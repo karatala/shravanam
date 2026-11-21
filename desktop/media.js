@@ -2,7 +2,7 @@ import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/pro
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
-import { initialPlaybackState, mediaKind, validPlaybackCommand } from "../src/playback.ts";
+import { initialPlaybackState, mediaKind, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo } from "./youtube.js";
 import { createLibraryStore } from "./library-store.js";
@@ -32,6 +32,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let serial = Promise.resolve();
   let closing = false;
   let positions = {};
+  let tapeRates = {};
   let sourceBindings = {};
   let recent = [];
   let openedExplicitly = false;
@@ -49,6 +50,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.forward = settings.forward;
     if (typeof settings.audioOnly === "boolean") audioOnly = settings.audioOnly;
     if (settings.positions && typeof settings.positions === "object" && !Array.isArray(settings.positions)) positions = Object.fromEntries(Object.entries(settings.positions).filter(([id, time]) => /^[a-f0-9]{64}$/.test(id) && Number.isFinite(time) && time >= 0));
+    if (settings.tapeRates && typeof settings.tapeRates === "object" && !Array.isArray(settings.tapeRates)) tapeRates = Object.fromEntries(Object.entries(settings.tapeRates).filter(([id, value]) => /^[a-f0-9]{64}$/.test(id) && validTapeRate(value)));
     if (settings.sourceBindings && typeof settings.sourceBindings === "object" && !Array.isArray(settings.sourceBindings)) sourceBindings = Object.fromEntries(Object.entries(settings.sourceBindings).filter(([id, sourceId]) => /^[a-f0-9]{64}$/.test(id) && typeof sourceId === "string" && /^[a-f0-9]{64}$/.test(sourceId)));
     if (Array.isArray(settings.recent)) recent = settings.recent.filter(entry => entry && /^[a-f0-9]{64}$/.test(entry.id) && typeof entry.path === "string" && isAbsolute(entry.path) && !entry.path.includes("\0") && typeof entry.name === "string" && mediaKind(entry.name) === entry.kind).slice(0, 20);
     for (const saved of Array.isArray(settings.links) ? settings.links.slice(0, 20) : []) {
@@ -80,7 +82,20 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
   player.executablePath = mpvPath;
-  const snapshot = () => ({ ...state, ...(currentId ? player.state : {}), loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error }, audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items], recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind })), recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind })) });
+  const tapeRate = () => tapeRates[currentId] ?? 100;
+  const snapshot = () => {
+    const correction = tapeRate();
+    return {
+      ...state, ...(currentId ? player.state : {}),
+      speed: currentId && correction === 100 ? player.state.speed : state.speed,
+      effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
+      loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
+      sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
+      recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind })),
+      recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind })),
+    };
+  };
   function cancelVideo() {
     videoGeneration++;
     videoAbort?.abort();
@@ -162,7 +177,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     currentId = id;
     cancelVideo();
     endedHandled = false;
-    await player.load(path, state.speed, library.position(binding), autoplay);
+    await player.load(path, state.speed, library.position(binding), autoplay, null, tapeRate());
     await readChapters(binding.mediaId);
     remember([entry]);
     await saveSettings();
@@ -192,7 +207,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await saveSettings();
       currentId = source.id;
       endedHandled = false;
-      await player.load(stream.url, state.speed, start, autoplay, stream);
+      await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate());
       if (!audioOnly && player.audioMaster !== false) startVideo(source);
       await readChapters(binding.mediaId, stream.chapters);
       if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
@@ -264,7 +279,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     rememberPosition();
     const temporary = `${settingsPath}.pending`;
     try {
-      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, positions, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
       await rename(temporary, settingsPath);
       if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
       await library.put("settings", { speed: state.speed, backward: state.backward, forward: state.forward });
@@ -438,10 +453,20 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "speed") {
           state.speed = command.value;
-          if (player.loaded) await player.request(["set_property", "speed", command.value]);
-          player.state.speed = command.value;
+          if (player.loaded && tapeRate() !== 100) await player.setAudioRate(command.value, tapeRate());
+          else {
+            if (player.loaded) await player.request(["set_property", "speed", command.value]);
+            player.state.speed = command.value;
+          }
+        }
+        if (command.type === "tape-rate") {
+          if (command.id !== currentId) return;
+          if (player.loaded) await player.setAudioRate(state.speed, command.value);
+          if (command.value === 100) delete tapeRates[currentId]; else tapeRates[currentId] = command.value;
+        }
+        if (command.type === "speed" || command.type === "tape-rate") {
           const sleepState = sleep.snapshot();
-          if (player.loaded && sleepState.phase === "signal") { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, command.value)]); }
+          if (player.loaded && sleepState.phase === "signal") { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, player.state.speed)]); }
           await saveSettings();
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }

@@ -30,6 +30,7 @@ import androidx.media3.common.ForwardingSimpleBasePlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -91,6 +92,7 @@ public final class PlaybackService extends MediaSessionService {
     private JSObject error;
     private int backward;
     private int forward;
+    private float listeningSpeed = 1;
     private boolean destroyed;
     private boolean changingMedia;
     private boolean openingFile;
@@ -157,7 +159,8 @@ public final class PlaybackService extends MediaSessionService {
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build();
         this.player.setTrackSelectionParameters(this.player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
         float speed = this.settings.getFloat("speed", 1);
-        this.player.setPlaybackSpeed(Float.isFinite(speed) ? Math.max(0.25f, Math.min(3, speed)) : 1);
+        this.listeningSpeed = Float.isFinite(speed) ? Math.max(0.25f, Math.min(3, speed)) : 1;
+        this.applyAudioRate();
         this.controls = new SessionPlayer();
         this.setMediaNotificationProvider(new DefaultMediaNotificationProvider.Builder(this).setChannelId("shravanam.playback").setChannelName(R.string.shravanam_playback_channel).build());
         MediaSession.Builder builder = new MediaSession.Builder(this, this.controls).setShowPlayButtonIfPlaybackIsSuppressed(true).setCallback(new MediaSession.Callback() {
@@ -522,6 +525,17 @@ public final class PlaybackService extends MediaSessionService {
 
     private void seekBy(long milliseconds) { this.seekTo(this.player.getCurrentPosition() + milliseconds); }
 
+    private int tapeRate(MediaFile file) {
+        if (file == null) return 100;
+        int value = this.settings.getInt("tape-rate." + file.id, 100);
+        return value >= 80 && value <= 120 ? value : 100;
+    }
+
+    private void applyAudioRate() {
+        float factor = this.tapeRate(this.current) / 100f;
+        this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
+    }
+
     private void seekTo(long milliseconds) {
         if (this.current == null) return;
         long duration = this.player.getDuration();
@@ -682,6 +696,7 @@ public final class PlaybackService extends MediaSessionService {
             this.current = file;
             this.offlineDownload = "";
             this.player.setMediaItem(item, position);
+            this.applyAudioRate();
             this.settings.edit().putString("last-media", file.id).apply();
             this.player.prepare();
             if (autoplay) this.player.play();
@@ -751,6 +766,7 @@ public final class PlaybackService extends MediaSessionService {
                             DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, http));
                             ((ExoPlayer) this.player).setMediaSource(factory.createMediaSource(item), start);
                         }
+                        this.applyAudioRate();
                         PlaybackDiagnostics.record(local == null ? "youtube.audio.prepare" : "offline.audio.prepare", processId + " native source accepted at " + start + "ms");
                         this.player.prepare();
                         this.settings.edit().putString("last-media", file.id).apply();
@@ -823,7 +839,20 @@ public final class PlaybackService extends MediaSessionService {
                 else this.controls.play();
                 break;
             case "seek": this.seekTo((long) (PlaybackService.number(command, "time", 0, Long.MAX_VALUE / 1000.0) * 1000)); break;
-            case "speed": this.player.setPlaybackSpeed((float) PlaybackService.number(command, "value", 0.25, 3)); break;
+            case "speed":
+                this.listeningSpeed = (float) PlaybackService.number(command, "value", 0.25, 3);
+                this.applyAudioRate();
+                break;
+            case "tape-rate":
+                if (this.current == null || this.resuming != null || !this.current.id.equals(command.getString("id", ""))) break;
+                double correction = PlaybackService.number(command, "value", 80, 120);
+                if (correction != Math.rint(correction)) throw new IllegalArgumentException("Cassette correction requires a whole percent from 80 to 120");
+                String tapeKey = "tape-rate." + this.current.id;
+                SharedPreferences.Editor edit = this.settings.edit();
+                if (correction == 100) edit.remove(tapeKey); else edit.putInt(tapeKey, (int) correction);
+                edit.apply();
+                this.applyAudioRate();
+                break;
             case "intervals":
                 double back = PlaybackService.number(command, "backward", 1, 600);
                 double next = PlaybackService.number(command, "forward", 1, 600);
@@ -859,14 +888,14 @@ public final class PlaybackService extends MediaSessionService {
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
             .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("duration", this.resuming == null && duration > 0 ? duration / 1000.0 : 0)
             .put("paused", this.paused())
-            .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.player.getPlaybackParameters().speed)
+            .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }
 
     void saveProgress() { this.saveProgress(false); }
 
     private void saveProgress(boolean flush) {
-        SharedPreferences.Editor edit = this.settings.edit().putFloat("speed", this.player.getPlaybackParameters().speed).putInt("backward", this.backward).putInt("forward", this.forward);
+        SharedPreferences.Editor edit = this.settings.edit().putFloat("speed", this.listeningSpeed).putInt("backward", this.backward).putInt("forward", this.forward);
         if (!this.changingMedia && this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE && this.player.getPlayerError() == null) {
             long position = this.player.getPlaybackState() == Player.STATE_ENDED ? 0 : Math.max(0, this.player.getCurrentPosition());
             edit.putLong("position." + this.current.id, position);

@@ -1,6 +1,7 @@
 import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
 import { mergeLibraries } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
+import { validTapeRate } from "../playback";
 
 type Row = { key?: number; record: LibraryRecord };
 type Identity = { prefix: string; counter: number; generation: number; skippedLegacy: number };
@@ -165,6 +166,22 @@ async function connect() {
     saveSettings(settings: PlaybackSettings, generation: number) {
       if (!validSettings(settings)) return Promise.reject(new DataError("format"));
       return writePrimary("playback-settings", makeRecord("playback-settings", "settings", settings), generation);
+    },
+    tapeRate(binding: Binding) {
+      return transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => {
+        read(tx.objectStore("meta").get(`tape-rate.${binding.mediaId}`), value => finish(validTapeRate(value) ? value : 100));
+      });
+    },
+    saveTapeRate(binding: Binding, value: number) {
+      return transaction<void>(db, ["meta"], "readwrite", (tx, read, finish) => {
+        const meta = tx.objectStore("meta");
+        read(meta.get("identity"), (identity: Identity) => {
+          if (identity.generation !== binding.generation) throw new DataError("changed");
+          const key = `tape-rate.${binding.mediaId}`;
+          if (value === 100) meta.delete(key); else meta.put(value, key);
+          finish();
+        });
+      });
     },
     openMedia(file: FileIdentity, mediaType: "audio" | "video", generation: number) {
       if (!validFile(file)) return Promise.reject(new DataError("format"));

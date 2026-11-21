@@ -28,6 +28,7 @@ export class MpvPlayer {
     this.videoTrackId = null;
     this.videoTracks = [];
     this.audioMaster = false;
+    this.independentPitch = undefined;
     this.videoAdding = Promise.resolve();
     this.audioHeaders = [];
   }
@@ -42,6 +43,7 @@ export class MpvPlayer {
 
   async startProcess(iinaOnly = false) {
     if (this.closed) throw new Error("Player is closed");
+    this.independentPitch = undefined;
     const binaryName = process.platform === "win32" ? "mpv.exe" : "mpv";
     const candidates = [join(dirname(process.execPath), "mpv", binaryName), join(dirname(process.execPath), "..", "Resources", "mpv", "bin", binaryName), Bun.which(binaryName)];
     if (process.platform === "darwin") candidates.push("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/Applications/mpv.app/Contents/MacOS/mpv", join(homedir(), "Applications/mpv.app/Contents/MacOS/mpv"));
@@ -305,7 +307,23 @@ export class MpvPlayer {
     }
   }
 
-  async load(path, speed, position = 0, autoplay = true, stream = null) {
+  async setAudioRate(speed, tapeRate) {
+    const factor = tapeRate / 100;
+    if (tapeRate !== 100 && this.independentPitch === undefined) {
+      try { await this.request(["get_property", "pitch"]); this.independentPitch = true; }
+      catch (error) {
+        if (error.message !== "property not found") throw error;
+        this.independentPitch = false;
+      }
+    }
+    if (this.independentPitch === true) await this.request(["set_property", "pitch", factor]);
+    if (this.independentPitch === false) await this.request(["set_property", "audio-pitch-correction", tapeRate === 100]);
+    const effective = this.independentPitch === false && tapeRate !== 100 ? factor : speed * factor;
+    await this.request(["set_property", "speed", effective]);
+    this.state.speed = effective;
+  }
+
+  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = 100) {
     this.mediaGeneration++;
     this.videoGeneration++;
     this.videoTrackId = null;
@@ -341,10 +359,9 @@ export class MpvPlayer {
       const duration = await this.request(["get_property", "duration"]).catch(() => 0);
       if (Number.isFinite(duration)) this.state.duration = duration;
       if (position > 0 && (!this.state.duration || position < this.state.duration)) { await this.request(["seek", position, "absolute+exact"]); this.state.time = position; }
-      await this.request(["set_property", "speed", speed]);
+      await this.setAudioRate(speed, tapeRate);
       await this.request(["set_property", "pause", !autoplay]);
       if (this.backend === "iina") await this.request(["set_property", "mute", false]);
-      this.state.speed = speed;
       this.state.paused = !autoplay;
       this.loaded = true;
     } finally {

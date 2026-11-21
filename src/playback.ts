@@ -32,6 +32,9 @@ export type PlaybackState = {
   videoError?: PlaybackError | null;
   systemControls?: SystemControlsState;
   speed: number;
+  effectiveSpeed?: number;
+  tapeRate?: number;
+  tapeIndependent?: boolean;
   backward: number;
   forward: number;
   audioOnly?: boolean;
@@ -40,7 +43,11 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string };
+export type PlaybackCommand = { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+
+export function validTapeRate(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 80 && value <= 120;
+}
 
 export function initialPlaybackState(): PlaybackState {
   return { items: [], recent: [], currentId: null, time: 0, duration: 0, paused: true, loading: false, speed: 1, backward: 15, forward: 30, error: null };
@@ -55,6 +62,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "mpv-path") return typeof command.value === "string" && command.value.length <= 32768 && !command.value.includes("\0");
   if (command.type === "seek") return Number.isFinite(command.time) && command.time >= 0;
   if (command.type === "speed") return Number.isFinite(command.value) && command.value >= 0.25 && command.value <= 3;
+  if (command.type === "tape-rate") return typeof command.id === "string" && validTapeRate(command.value);
   if (command.type === "intervals") return [command.backward, command.forward].every(value => Number.isInteger(value) && value >= 1 && value <= 600);
   return false;
 }

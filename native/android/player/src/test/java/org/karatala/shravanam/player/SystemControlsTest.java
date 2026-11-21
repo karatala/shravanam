@@ -22,6 +22,7 @@ import androidx.media3.common.SimpleBasePlayer;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.session.MediaSession;
 import androidx.media3.test.utils.FakePlayer;
+import com.getcapacitor.JSObject;
 import com.google.common.collect.ImmutableList;
 import java.lang.reflect.Constructor;
 import java.util.concurrent.ExecutorService;
@@ -71,6 +72,22 @@ public final class SystemControlsTest {
             ((ExecutorService) ReflectionHelpers.getField(this.service, "fileWorker")).shutdownNow();
             ((ExecutorService) ReflectionHelpers.getField(this.service, "youtubeWorker")).shutdownNow();
         }
+    }
+
+    @Test public void cassetteCorrectionChangesPitchAndKeepsListeningSpeedIndependent() throws Exception {
+        String id = this.audio.getCurrentMediaItem().mediaId;
+        this.service.command(new JSObject().put("type", "speed").put("value", 1.25));
+        this.audio.seekTo(42000);
+        this.service.command(new JSObject().put("type", "tape-rate").put("id", id).put("value", 95));
+        assertEquals(0.95f, this.audio.getPlaybackParameters().pitch, 0.0001f);
+        assertEquals(1.1875f, this.audio.getPlaybackParameters().speed, 0.0001f);
+        assertEquals(1.25, this.service.snapshot().getDouble("speed"), 0.0001);
+        assertEquals(42000, this.audio.getCurrentPosition());
+        this.service.command(new JSObject().put("type", "tape-rate").put("id", "stale-selection").put("value", 100));
+        assertEquals(95, this.service.snapshot().getInt("tapeRate"));
+        this.service.command(new JSObject().put("type", "tape-rate").put("id", id).put("value", 100));
+        assertEquals(1f, this.audio.getPlaybackParameters().pitch, 0f);
+        assertEquals(1.25f, this.audio.getPlaybackParameters().speed, 0f);
     }
 
     @Test public void offlineYouTubeUsesTheSamePositionAndColdPlayPathWithoutResolvingStreams() throws Exception {

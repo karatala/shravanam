@@ -65,6 +65,12 @@ With IINA, Shravanam starts and owns a separate application process. It does not
 
 For the first IINA check, restart `bun run dev`, open a local MP3 or M4B, and check play/pause, speed, seeking, browser reload, and paused restoration after a terminal restart. Open a local video and switch Listen/Watch. Keep a separate IINA window open to check that closing Shravanam affects only its own player process. The user confirmed basic playback after updating IINA. Stop/close recovery and the remaining checks above still need verification. After closing the player, Play reopens the file at its latest received position; bootstrap and stopped-player properties must not replace that position. Pasted YouTube links are supported as described below; other sites and OS link associations remain pending.
 
+### Cassette correction
+
+Open a recording and go to **Settings → Audio correction**. If the recording sounds too fast and high, try **95%**. This slows playback and lowers pitch together. Use **100%** to reset. The app remembers the value for this recording on this device. Times and bookmarks still refer to the original recording.
+
+On Android and mpv builds with independent pitch control, you can also change listening speed without changing the corrected pitch. In standalone browser playback and older mpv/IINA builds, cassette correction sets the playback speed while it is active.
+
 ## YouTube playback on desktop
 
 In default `bun run dev` or native desktop, paste an HTTPS link to one recorded YouTube video and press **Open link**. Watch URLs, youtu.be links, Shorts, and embed links are accepted. A video link with a playlist parameter opens only that video. Playlist-only links, active/upcoming live streams, sign-in, PWA links, and other sites are not supported in this step. Android playback is described below.

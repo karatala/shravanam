@@ -49,3 +49,28 @@ test("opening a local file clears the previous stream title", async () => {
   await player.load("/local/book.mp3", 1, 0, false);
   expect(commands.filter(command => command[1] === "force-media-title").map(command => command[2])).toEqual(["YouTube title", ""]);
 });
+
+test("cassette correction changes pitch independently of listening speed and clears on the next file", async () => {
+  const { player, commands } = loadPlayer();
+  await player.load("/local/cassette.mp3", 1.25, 15, true, null, 95);
+  expect(commands).toContainEqual(["set_property", "pitch", 0.95]);
+  expect(player.state.speed).toBe(1.1875);
+  expect(player.state.time).toBe(15);
+  await player.load("/local/digital.mp3", 1.25);
+  expect(commands.filter(command => command[0] === "set_property" && command[1] === "pitch").at(-1)).toEqual(["set_property", "pitch", 1]);
+  expect(player.state.speed).toBe(1.25);
+});
+
+test("older mpv couples pitch to the cassette speed and restores pitch preservation on reset", async () => {
+  const player = new MpvPlayer("unused", () => {});
+  const commands = [];
+  player.request = async command => {
+    if (command[1] === "pitch") throw new Error("property not found");
+    commands.push(command);
+  };
+  await player.setAudioRate(1.25, 95);
+  expect(player.independentPitch).toBe(false);
+  expect(commands).toEqual([["set_property", "audio-pitch-correction", false], ["set_property", "speed", 0.95]]);
+  await player.setAudioRate(1.25, 100);
+  expect(commands.slice(-2)).toEqual([["set_property", "audio-pitch-correction", true], ["set_property", "speed", 1.25]]);
+});

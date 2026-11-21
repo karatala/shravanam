@@ -31,7 +31,12 @@ export function systemActionCommand(action, state) {
   if (["back", "previous", "rewind"].includes(selected.action)) return { type: "seek", time: Math.max(0, time - state.backward) };
   if (["forward", "next", "fastforward"].includes(selected.action)) return { type: "seek", time: Math.min(duration, time + state.forward) };
   if (selected.action === "seek" && Number.isFinite(selected.position) && selected.position >= 0) return { type: "seek", time: Math.min(duration, selected.position) };
-  if (selected.action === "speed" && Number.isFinite(selected.value) && selected.value >= 0.25 && selected.value <= 3) return { type: "speed", value: selected.value };
+  if (selected.action === "speed" && Number.isFinite(selected.value)) {
+    const factor = (state.tapeRate ?? 100) / 100;
+    if (factor !== 1 && state.tapeIndependent === false) return null;
+    const speed = selected.value / factor;
+    if (speed >= 0.25 && speed <= 3) return { type: "speed", value: speed };
+  }
   return null;
 }
 
@@ -72,7 +77,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     try {
       const state = await getPlaybackState();
       if (disposed) return;
-      send({ type: "state", available: Boolean(state.currentId) && !state.loading, title: state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam", paused: state.paused, position: state.time, duration: state.duration, speed: state.speed });
+      send({ type: "state", available: Boolean(state.currentId) && !state.loading, title: state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam", paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed });
     } catch (failure) { fail(failure); }
     finally { updating = false; }
   }

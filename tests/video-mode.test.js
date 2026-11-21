@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { MpvPlayer } from "../desktop/mpv.js";
@@ -16,7 +16,8 @@ async function fixture(check) {
   const resolutions = [];
   class Player {
     constructor() { engine = this; this.state = { time: 0, duration: 600, paused: true, speed: 1, loading: false, volume: 100 }; this.loaded = false; this.audioOnly = true; this.loads = []; this.videos = []; this.commands = []; }
-    async load(path, speed, position, autoplay) { this.loads.push(path); this.loaded = true; Object.assign(this.state, { time: position, speed, paused: !autoplay }); }
+    async load(path, speed, position, autoplay, stream, tapeRate = 100) { this.loads.push(path); this.loaded = true; Object.assign(this.state, { time: position, paused: !autoplay }); await this.setAudioRate(speed, tapeRate); }
+    async setAudioRate(speed, tapeRate) { this.state.speed = speed * (tapeRate / 100); }
     async setAudioOnly(value) { this.audioOnly = value; }
     async addVideo(stream) { this.videos.push(stream); }
     async request(command) { this.commands.push(command); if (command[0] === "set_property" && command[1] === "pause") this.state.paused = command[2]; }
@@ -44,6 +45,21 @@ test("Watch loads audio once and keeps pause/speed commands responsive while vid
   expect(media.snapshot().time).toBe(42);
   expect(media.snapshot().speed).toBe(1.25);
   expect(media.snapshot().videoLoading).toBe(false);
+}));
+
+test("cassette correction belongs to the active recording and saves without restarting playback", () => fixture(async ({ profile, media, engine }) => {
+  const first = await media.command({ type: "open-youtube", url: "https://youtu.be/dQw4w9WgXcQ" });
+  engine.state.time = 42;
+  await media.command({ type: "speed", value: 1.25 });
+  const changed = await media.command({ type: "tape-rate", id: first.currentId, value: 95 });
+  expect(changed).toMatchObject({ speed: 1.25, effectiveSpeed: 1.1875, tapeRate: 95, time: 42, paused: false });
+  expect(engine.loads).toHaveLength(1);
+  expect(JSON.parse(await readFile(join(profile, "playback.json"), "utf8")).tapeRates).toEqual({ [first.currentId]: 95 });
+  const other = await media.command({ type: "open-youtube", url: "https://youtu.be/vejUfsSFYaM" });
+  expect(other.tapeRate).toBe(100);
+  expect((await media.command({ type: "tape-rate", id: first.currentId, value: 100 })).tapeRate).toBe(100);
+  expect((await media.command({ type: "select", id: first.currentId })).tapeRate).toBe(95);
+  expect((await media.command({ type: "tape-rate", id: first.currentId, value: 100 })).effectiveSpeed).toBe(1.25);
 }));
 
 test("switching Listen to Watch does not reload, seek, or pause the current audio", () => fixture(async ({ media, engine, video }) => {

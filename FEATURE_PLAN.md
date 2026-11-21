@@ -162,6 +162,8 @@ Reference: [mpv manual](https://mpv.io/manual/stable/).
 ### [ ] Core controls and library state
 
 - ✅ Add local play/pause and playback speed from 0.25× to 3× in browser, desktop, and Android source.
+- ✅ Add per-recording cassette correction from 80% to 120% with live rate/pitch changes, a 100% reset, and device-local storage. Keep original recording timestamps. Android and mpv with independent pitch control combine correction with the selected listening speed. Browser and older mpv use the correction rate directly while it is active.
+- [ ] Check the correction on Android hardware during audio/video playback, after service restart, and while switching between an online item and its offline copy.
 - ✅ Add configurable backward/forward intervals, initially 15/30 seconds, plus Space and Left/Right shortcuts in the app. Settings persist.
 - [ ] Seek with buttons and gestures. Define gesture direction, distance, and accidental-touch handling before implementation.
 - ✅ Add desktop chapter extraction from native files and resolved YouTube metadata, manual chapter creation/editing, and previous/next chapter navigation. Keep chapter actions separate from configured time-jump buttons. Android/PWA chapter adapters remain pending.

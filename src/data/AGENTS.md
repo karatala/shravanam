@@ -22,6 +22,7 @@
 - Browser playback writes update one record, not a whole library snapshot. Use transaction-owned identity counters and local bindings. Preserve legacy localStorage after migration.
 - Increment the storage generation on import/restore. Reject writes from players opened against an older generation so another tab cannot overwrite restored progress.
 - Keep the bounded recent list and file handles in local metadata, outside portable archives and recovery snapshots. Filter recent entries against active media records after import/restore. Never persist browser File objects or media blobs for this feature.
+- Browser cassette correction uses device-local metadata keyed by media ID. Check the binding generation before writes and remove the override at 100%. Keep it outside library archives and recovery data.
 - Desktop migrates `playback.json` without clearing the original. Its library is authoritative for logical records and progress; recent paths and playback mode stay local. Do not merge browser and desktop profiles automatically or describe browser exports as backups of another adapter's store.
 - Desktop online and downloaded copies share a canonical source identity. Local file relinking requires one matching filename/size/modification-time tuple; this is metadata matching, not content verification. Renamed/changed-file relinking and Android migration remain pending.
 - Desktop progress IDs identify device and media. Preserve other device positions and intentional rewinds; a new device must not select a resume position by maximum time or wall-clock order.

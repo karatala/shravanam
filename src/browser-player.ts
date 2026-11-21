@@ -6,6 +6,7 @@ import { DataError } from "./data/model";
 export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void) {
   const library = await browserLibrary();
   const state = initialPlaybackState();
+  if ("preservesPitch" in element) { state.tapeRate = 100; state.tapeIndependent = false; }
   const { settings, generation } = await library.playbackDefaults();
   Object.assign(state, settings);
   let recent = await library.recentFiles();
@@ -54,9 +55,17 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       emit();
     }
   }
+  function applyAudioRate() {
+    const tapeRate = state.tapeRate ?? 100;
+    const corrected = tapeRate !== 100;
+    if (state.tapeRate !== undefined) element.preservesPitch = !corrected;
+    const rate = corrected ? tapeRate / 100 : state.speed;
+    element.defaultPlaybackRate = rate;
+    element.playbackRate = rate;
+  }
   function loaded() {
     state.loading = false;
-    element.playbackRate = state.speed;
+    applyAudioRate();
     if (resumeTime !== null && Number.isFinite(element.duration)) element.currentTime = resumeTime < element.duration ? resumeTime : 0;
     resumeTime = null;
     synchronize();
@@ -94,9 +103,10 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     state.duration = 0;
     state.paused = true;
     resumeTime = 0;
-    const savedPosition = await library.position(binding);
+    const [savedPosition, tapeRate] = await Promise.all([library.position(binding), state.tapeRate === undefined ? undefined : library.tapeRate(binding)]);
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;
     resumeTime = savedPosition;
+    state.tapeRate = tapeRate;
     const entry = opened.get(id);
     if (entry) await remember([entry]);
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;
@@ -176,7 +186,16 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         if (element.paused) await play(); else element.pause();
       }
       if (command.type === "seek" && state.currentId && !state.loading) element.currentTime = Math.min(command.time, state.duration);
-      if (command.type === "speed") { state.speed = command.value; element.defaultPlaybackRate = command.value; element.playbackRate = command.value; }
+      if (command.type === "speed") { state.speed = command.value; applyAudioRate(); }
+      if (command.type === "tape-rate" && state.tapeRate !== undefined && command.id === state.currentId && !state.loading) {
+        const binding = bindings.get(command.id);
+        const version = loadVersion;
+        if (!binding) return;
+        await library.saveTapeRate(binding, command.value);
+        if (disposed || version !== loadVersion) return;
+        state.tapeRate = command.value;
+        applyAudioRate();
+      }
       if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; }
       if (command.type === "speed" || command.type === "intervals") {
         await library.saveSettings({ speed: state.speed, backward: state.backward, forward: state.forward }, generation);

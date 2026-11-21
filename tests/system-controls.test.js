@@ -20,6 +20,8 @@ test("system next/previous and transport seeking use configured intervals and me
   expect(systemActionCommand({ action: "seek", position: -1 }, state)).toBeNull();
   expect(systemActionCommand({ action: "speed", value: 1.25 }, state)).toEqual({ type: "speed", value: 1.25 });
   expect(systemActionCommand({ action: "speed", value: 20 }, state)).toBeNull();
+  expect(systemActionCommand({ action: "speed", value: 1.1875 }, { ...state, tapeRate: 95 })).toEqual({ type: "speed", value: 1.25 });
+  expect(systemActionCommand({ action: "speed", value: 1.25 }, { ...state, tapeRate: 95, tapeIndependent: false })).toBeNull();
 });
 
 test("global shortcuts require explicit modifiers, known keys, and supported actions", () => {

@@ -106,7 +106,7 @@ public sealed class ShravanamSystemControls : Form {
             }
             bool paused = input.ContainsKey("paused") && Convert.ToBoolean(input["paused"]);
             this.controls.PlaybackStatus = paused ? MediaPlaybackStatus.Paused : MediaPlaybackStatus.Playing;
-            this.controls.PlaybackRate = Math.Min(3, Math.Max(0.25, Number(input, "speed", 1)));
+            this.controls.PlaybackRate = Math.Min(3.6, Math.Max(0.2, Number(input, "speed", 1)));
             double duration = Math.Max(0, Number(input, "duration", 0));
             double position = Math.Max(0, Number(input, "position", 0));
             if (duration > 0) position = Math.Min(position, duration);
