@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSettings, validateLibrary } from "../src/data/model.ts";
 import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archive.ts";
+import { importYouTubeRecords } from "../src/youtube-library.ts";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -161,6 +162,12 @@ export async function createLibraryStore(profile) {
       });
     },
     put: (kind, value, id) => transaction(draft => putRecord(draft, kind, value, id)),
+    importYouTube(mediaId, payload, language, generation) {
+      return transaction(draft => {
+        if (generation !== draft.identity.generation) throw new DataError("changed");
+        draft.library.records.push(...importYouTubeRecords(draft.library, mediaId, payload, language));
+      });
+    },
     position(binding) {
       if (binding.generation !== store.identity.generation) throw new DataError("changed");
       const progress = store.library.records.find(record => record.id === binding.progressId && record.kind === "progress" && record.value.mediaId === binding.mediaId);
@@ -175,7 +182,8 @@ export async function createLibraryStore(profile) {
         return putRecord(draft, "progress", { mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }, binding.progressId);
       });
     },
-    importLibrary(incoming, preferIncoming = false) {
+    importLibrary(incoming, preferIncoming = false, exact = false) {
+      if (exact) return api.replaceLibrary(incoming);
       const checked = clone(validateLibrary(incoming));
       return transaction(draft => {
         const merged = mergeLibraries(draft.library, checked, preferIncoming);
@@ -194,6 +202,15 @@ export async function createLibraryStore(profile) {
         const previous = draft.previous.library;
         draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
         draft.library = previous;
+        advanceGeneration(draft);
+      });
+    },
+    replaceLibrary(snapshot) {
+      const checked = clone(validateLibrary(snapshot));
+      return transaction(draft => {
+        if (canonical(draft.library) === canonical(checked)) return;
+        draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
+        draft.library = checked;
         advanceGeneration(draft);
       });
     },

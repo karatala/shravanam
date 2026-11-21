@@ -16,7 +16,7 @@ The website runs in a plain, muted WebView without the app's Capacitor bridge, l
 
 Tap **Download** on a recorded YouTube page to choose audio or video up to 480p/720p/1080p. The separate native download service continues after the browser closes. The main **Downloads** view shows part progress, Cancel, Retry, and ready offline Listen/Watch actions. Ready copies share the online video's position. Android packages its own extraction and FFmpeg runtime; there is no executable path setting. After interruption, retry is explicit and partial files remain available. Downloads live in app-private storage outside Android backup and portable library archives.
 
-Only a recorded YouTube URL can be handed to playback or downloads. Website login does not authenticate the extractor. Private/authenticated videos, live streams, scripts, and OS Share/Open With for links remain pending on Android. Real same-page navigation, AV synchronization, download/mux cancellation, restart, and airplane-mode playback still need device checks.
+Only a recorded YouTube URL can be handed to playback or downloads. Website login does not authenticate the extractor. Android also accepts recorded YouTube links through explicit Share/Open with. Private/authenticated videos, live streams, and scripts remain pending. Real same-page navigation, AV synchronization, download/mux cancellation, restart, and airplane-mode playback still need device checks.
 
 ## Download and use offline
 

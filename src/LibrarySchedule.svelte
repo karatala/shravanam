@@ -1,0 +1,126 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Capacitor } from "@capacitor/core";
+  import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
+  import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, syncMinutes, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
+  import { releasePointerFocus } from "./pointer-input";
+
+  let { view, blocked, playing, webdav, onbusy, onrefresh, onrestore }: {
+    view: string; blocked: boolean; playing: boolean; webdav: NativeLibraryState["webdav"];
+    onbusy: (value: boolean) => void; onrefresh: () => Promise<void>; onrestore: (archive: string) => Promise<void>;
+  } = $props();
+  const russian = document.documentElement.lang === "ru";
+  const text = (english: string, translation: string) => russian ? translation : english;
+  let stored = $state.raw<MaintenanceState | null>(null);
+  let working = $state(false);
+  let selected = $state("");
+  let failure = $state("");
+  let needsReview = $state(false);
+  let nextSyncAttempt = 0;
+  let ownPreview = "";
+  let nextBackupAttempt = 0;
+  let mounted = false;
+  let checkingSchedule = false;
+
+  async function maintenance(command: MaintenanceCommand) {
+    if (Capacitor.getPlatform() !== "android") return requestLibrary({ type: "maintenance", command });
+    const { readAndroidData, writeAndroidData } = await import("./android-data");
+    return maintainLibrary({ read: readAndroidData, write: writeAndroidData }, command, async () => (await requestLibrary({ type: "export" })).archive);
+  }
+  async function update(command: MaintenanceCommand) {
+    stored = await maintenance(command) as MaintenanceState;
+    if (!stored.backups.some(entry => entry.id === selected)) selected = stored.backups[0]?.id ?? "";
+  }
+  async function run(operation: () => Promise<void>) {
+    if (working || blocked || !mounted) return;
+    working = true; onbusy(true); failure = "";
+    try { await operation(); }
+    catch (error) { const detail = libraryFailure(error).split(" / "); failure = russian ? detail.at(-1)! : detail[0]; }
+    finally { working = false; onbusy(false); }
+  }
+  function configure(key: keyof Schedule, value: string) {
+    if (!stored) return;
+    void run(() => update({ type: "settings", key, value: Number(value) })).then(tick);
+  }
+  async function tick() {
+    if (!mounted || document.hidden || working || blocked || checkingSchedule) return;
+    if (!stored) { if (!failure) await run(() => update({ type: "state" })); return; }
+    checkingSchedule = true;
+    try {
+      // Other controls of this playback host can change the schedule while this page stays open.
+      const { settings } = await maintenance({ type: "schedule" });
+      if (!mounted || working || blocked || document.hidden) return;
+      stored = { ...stored, settings };
+    } catch (error) {
+      const detail = libraryFailure(error).split(" / "); failure = russian ? detail.at(-1)! : detail[0];
+      return;
+    } finally { checkingSchedule = false; }
+    const now = Date.now();
+    const backupDue = now >= nextBackupAttempt && due(stored.settings.backup, stored.checkedAt, now);
+    const syncDue = !playing && webdav.connected && navigator.onLine !== false && now >= nextSyncAttempt && due(stored.settings.sync, webdav.lastSync, now);
+    if (!backupDue && !syncDue) return;
+    void run(async () => {
+      if (backupDue) { nextBackupAttempt = now + 300000; await update({ type: "create" }); }
+      if (!syncDue || playing || !mounted || document.hidden) return;
+      nextSyncAttempt = now + 300000;
+      let preview = webdav.preview;
+      if (preview && preview.token !== ownPreview) return; // A manual review is open.
+      if (!preview) {
+        const inspected: NativeLibraryState = await requestLibrary({ type: "sync-preview" });
+        preview = inspected.webdav.preview;
+        ownPreview = preview?.token ?? "";
+      }
+      needsReview = !!preview?.autoConflicts;
+      if (preview && !needsReview && mounted && !playing && !document.hidden) {
+        const { applied } = await requestLibrary({ type: "sync-apply-idle", token: preview.token });
+        if (applied) ownPreview = "";
+      }
+      await onrefresh();
+    });
+  }
+  onMount(() => {
+    mounted = true;
+    void run(() => update({ type: "state" })).then(tick);
+    const interval = setInterval(tick, 30000);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("online", tick);
+    return () => { mounted = false; clearInterval(interval); document.removeEventListener("visibilitychange", tick); window.removeEventListener("online", tick); };
+  });
+
+  function intervalLabel(minutes: number) {
+    if (minutes === 0) return text("Off", "Выкл.");
+    if (minutes < 60) return minutes + text(" min", " мин");
+    if (minutes < 1440) return minutes / 60 + text(" h", " ч");
+    return minutes / 1440 + text(" d", " дн.");
+  }
+</script>
+
+{#if stored}
+  <div class="row">
+  {#if view === "backup"}
+    <label>{text("Local backups", "Локальные копии")} <select disabled={blocked || working} value={stored.settings.backup} onchange={event => configure("backup", event.currentTarget.value)}>{#each backupMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
+    <label>{text("Keep up to", "Хранить до")} <select disabled={blocked || working} value={stored.settings.count} onchange={event => configure("count", event.currentTarget.value)}>{#each backupCounts as count}<option value={count}>{count} {text("copies", "шт.")}</option>{/each}</select></label>
+    <select aria-label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} onchange={event => configure("days", event.currentTarget.value)}>{#each backupDays as days}<option value={days}>{days} {text("days", "дн.")}</option>{/each}</select>
+    <button disabled={blocked || working} onclick={() => run(() => update({ type: "create" }))} onpointerup={releasePointerFocus}>{text("Back up now", "Создать копию")}</button>
+    {#if stored.backups.length}
+      <select aria-label={text("Saved local versions", "Сохранённые версии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</select>
+      <button disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} onpointerup={releasePointerFocus}>{text("Review restore", "Проверить восстановление")}</button>
+    {/if}
+  {:else}
+    <label>{text("Automatic synchronization", "Автосинхронизация")} <select disabled={blocked || working} value={stored.settings.sync} onchange={event => configure("sync", event.currentTarget.value)}>{#each syncMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
+  {/if}
+  </div>
+  {#if view === "backup"}<p>{text("Copies stay on this device, up to 48 MiB. Scheduled work resumes when the interface is open.", "Копии хранятся на устройстве, до 48 МиБ. Расписание возобновляется при открытии интерфейса.")}</p>
+  {:else if stored.settings.sync}<p>{text("Runs with the interface open, playback paused and WebDAV connected. Review conflicts manually.", "Работает при открытом интерфейсе, на паузе и с подключённым WebDAV. Конфликты проверяются вручную.")}</p>
+  {/if}
+  {#if view === "sync" && needsReview && webdav.preview?.autoConflicts}<p role="status">{text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».")}</p>{/if}
+{/if}
+{#if failure}<p role="alert">{failure} {#if !stored}<button disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)}>{text("Retry", "Повторить")}</button>{/if}</p>{/if}
+
+<style>
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+  label, p { font-size: 12px; color: #bbb; }
+  select, button { min-height: 30px; padding: 5px 7px; background: #242424; color: #eee; border: none; border-radius: 4px; }
+  button:disabled, select:disabled { opacity: 0.5; }
+  p[role="alert"] { color: #ffb3a7; }
+</style>

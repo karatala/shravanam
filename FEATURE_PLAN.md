@@ -1,6 +1,6 @@
 # Shravanam feature plan
 
-This document tracks implemented source and remaining work. ✅ marks completed source or a recorded decision; platform verification is listed separately and is not implied. `TODOS.md` retains the original Russian feature text. Desktop timer behavior and the first manual WebDAV adapter are approved below. Android and standalone PWA adapters for the new library, timer, and synchronization controls remain pending.
+This document tracks implemented source and remaining work. ✅ marks completed source or a recorded decision; platform verification is listed separately and is not implied. `TODOS.md` retains the original Russian feature text. Desktop and Android use shared timer, library, and WebDAV rules. The standalone PWA retains its browser archive tools.
 
 ## Current scope
 
@@ -13,7 +13,7 @@ This document tracks implemented source and remaining work. ✅ marks completed 
 - [ ] Design a separate `karatala-ui` library from common needs in several projects. This is deferred and is not part of the player implementation.
 - ✅ Add GitHub Actions source based on Rachana for web checks/builds, Windows/Linux/macOS builds, and an Android debug APK, with downloadable artifacts.
 - [ ] Verify the first GitHub CI run. Release publication, Pages, and iOS CI remain separate setup work.
-- ✅ Record synchronization, export/import, and backup/restore requirements in `DATA_PLAN.md`. Browser persistence uses IndexedDB. Desktop now has a shared-library adapter and manual WebDAV synchronization; Android migration and other destinations remain pending.
+- ✅ Record synchronization, export/import, and backup/restore requirements in `DATA_PLAN.md`. Browser persistence uses IndexedDB. Desktop and Android have shared-library adapters and HTTPS WebDAV synchronization.
 - ✅ Add the shared record model, JSON archive v1, browser migration, export/import preview, conflict preservation, and local recovery. Runtime verification remains pending.
 - ✅ Add a separate 20-file recent list and paused restoration of the last file in browser, desktop, and Android source. Browser restoration uses supported file handles and existing permission; otherwise it asks for access or reselection. Runtime verification remains pending.
 - ✅ Make default browser development a control surface for Bun-owned files and the shared mpv player. Add authenticated loopback commands, system file selection based on Rachana, independent development profile, and explicit `dev:web` mode for PWA checks.
@@ -25,7 +25,7 @@ This document tracks implemented source and remaining work. ✅ marks completed 
 - ✅ Check the native macOS file dialog with user-operated Cancel and Open. The selected MP3 started and could be paused. The native profile retained its position separately from browser development.
 - ✅ Check native macOS interface controls with the user after restart. The restored file appeared paused near 20 seconds. After clicking the forward button, Space started and paused playback, and Left sought backward. Maximizing and returning to the normal window size worked.
 - ✅ Add desktop source for a separate website browser with a trusted local toolbar, YouTube search/navigation, single-command Listen/Watch handoff, manual yt-dlp downloads, and local userscript import/editing. Keep external pages outside the app bridge. Native site and real-download checks remain pending.
-- ✅ Add desktop chapters, ordered local playlists with automatic next-item playback, searchable editable notes, and imported SRT/VTT subtitles with local cue editing. These records use the shared library and portable archives. Android/PWA editing adapters and native subtitle overlay remain pending.
+- ✅ Add desktop chapters, ordered local playlists with automatic next-item playback, searchable editable notes, and imported SRT/VTT subtitles with local cue editing. These records use the shared library and portable archives. Android exposes the shared editing controls. Standalone PWA editing and native subtitle overlays remain pending.
 - ✅ Add desktop archive export, checked import preview, conflict retention, local pre-import recovery, and explicit file relinking. Add a manual WebDAV preview/apply flow with separate device files and conditional publication. Real-server verification remains pending.
 - ✅ Add Bun-owned adaptive sleep timing, saved possible-sleep and actual-pause positions, configurable spoken time through installed system voices, and an explicit desktop background action with tray controls. Source and unit checks do not establish support on other native targets.
 - ✅ Keep YouTube audio running during Listen/Watch changes. Prepare video outside the command queue, attach it asynchronously to the audio clock, and remove its external tracks in Listen. Native Windows checks covered delayed video loading and a real YouTube stream with one main-file load, an unchanged process, responsive controls, and synchronized video.
@@ -38,14 +38,17 @@ This document tracks implemented source and remaining work. ✅ marks completed 
 
 - ✅ Define the first shared logical model and implement browser progress/settings migration while retaining old data.
 - ✅ Connect the desktop library adapter to the Bun playback owner. Allocate device-local opaque record IDs, migrate valid playback settings, local recents, source links, and positions without clearing playback.json, and associate online/downloaded copies with the same logical media record.
-- [ ] Migrate Android native storage and connect the new library controls on Android and standalone PWA. Verify file access and relinking on each target.
+- ✅ Collect Android service progress, speed, intervals, and listening sessions into the portable records. Keep native grants local.
+- [ ] Connect standalone PWA library editing and verify file access and relinking on devices.
 - ✅ Persist desktop progress, source/media metadata, chapters, playlists, notes, and imported subtitle originals, edits, and cues in shared records. Preserve archive variants rather than discarding conflicting text.
-- [ ] Complete viewed/listened history capture, descriptions/comments, transcripts, bookmark controls, and selected-item exports.
+- ✅ Record actual desktop and Android listening spans. Add a one-tap bookmark and searchable history with return to the recorded position.
+- [ ] Complete descriptions/comments, transcripts, and selected-item exports.
 - ✅ Add desktop portable archive export, validated import preview, retained conflicting variants, repeated-import deduplication, and pre-import recovery. Export excludes media bytes, device-local paths, credentials, downloads, and website sessions.
 - [ ] Define offline changes, revisions, deletions, and conflict handling for multiple devices. Preserve concurrent text edits and intentional rewinds.
 - ✅ Select WebDAV as the first desktop destination. Implement explicit connection, remote preview, merge-priority selection, manual apply, retry, and disconnect. Keep one device archive per remote file, require ETag/conditional writes, and retain the password only in process memory.
-- [ ] Verify a real WebDAV server and two real devices. Add automatic scheduling, causal revisions/deletion markers, attachment/media transfer, and other provider adapters separately. Manual snapshot exchange does not implement these capabilities.
-- [ ] Define encryption, credential storage, automatic sync/backups, retention, and provider changes before enabling them.
+- ✅ Share WebDAV preview/apply and verified local backup rotation on desktop and Android. Optional schedules run with a visible interface. Automatic sync requires paused playback and a conflict-free preview.
+- [ ] Verify exchange on a real server with a desktop and a phone. Implement causal revisions, deletion markers, attachment transfer, and additional providers separately.
+- [ ] Define encryption, persistent credential storage, and provider changes.
 
 ## [ ] Stage 1: playback ownership and first playable version
 
@@ -63,7 +66,7 @@ The desktop implementation uses a separate mpv process controlled by Bun through
 - ✅ Use mpv for desktop local playback and Media3 1.11.1 for Android local audio. Keep format, resource, packaging, and license validation open before distribution.
 - ✅ Store desktop progress and settings through the native shared-library adapter, outside the WebView. Keep playback.json and local bindings for device access and migration. Development control mode uses a separate Shravanam-dev profile; standalone PWA progress uses IndexedDB.
 - ✅ Store manual desktop downloads in private profile-owned directories with a checked download index. Keep media out of the shell cache. Cross-device media backup and automatic cache policies remain pending.
-- ✅ Define shared select, play/pause, seek, speed, and interval commands and playback state in `src/playback.ts`. Android maps the existing commands to its service. Desktop also has host-owned sleep commands and tray controls; global system controls remain pending.
+- ✅ Define shared select, play/pause, seek, speed, and interval commands and playback state in `src/playback.ts`. Android maps the existing commands to its service. Desktop has host-owned sleep commands and tray controls. Android runs the shared timer rules in its playback service.
 - ✅ Start with local files: MP3, M4A/M4B, AAC, FLAC, OGG/Opus, WAV, MP4/M4V, WebM, MKV, MOV. Browser codec support varies. Recorded YouTube links have desktop and Android audio resolvers. Generic URLs, other sites, and PWA links remain pending.
 
 ### [ ] File drag-and-drop and associations
@@ -86,7 +89,8 @@ Verification: drag a file from the OS file manager into the native window and th
 ### [ ] Optional persistent link opening
 
 - [ ] Provide an optional, short setup flow to open selected websites, for example YouTube, in Shravanam persistently. Show actual enabled state and a matching disable/restore action. Keep ordinary file associations independent of website rules.
-- [ ] Support explicit Open link and OS Share/Open with input even when automatic website opening is disabled.
+- ✅ Android receives explicit YouTube Share/Open with links independently of automatic website routing.
+- [ ] Add external link intake on the remaining targets.
 - [ ] Select a supported per-platform routing method. Evaluate Android user-approved domain handling and desktop browser integration or a link-routing helper. A custom application URL scheme alone does not reroute ordinary HTTPS links.
 - [ ] Require the platform's user choice where needed and lead directly to the relevant settings. Do not claim automatic domain verification for YouTube or change the default handler for all web links merely to enable one site.
 - [ ] Record prior routing settings where they can be read, and track only changes made by Shravanam. On disable, remove its routing rules and restore the recorded choice where supported. Do not overwrite a newer choice made by the user in another application.
@@ -166,7 +170,7 @@ Reference: [mpv manual](https://mpv.io/manual/stable/).
 - [ ] Check the correction on Android hardware during audio/video playback, after service restart, and while switching between an online item and its offline copy.
 - ✅ Add configurable backward/forward intervals, initially 15/30 seconds, plus Space and Left/Right shortcuts in the app. Settings persist.
 - [ ] Seek with buttons and gestures. Define gesture direction, distance, and accidental-touch handling before implementation.
-- ✅ Add desktop chapter extraction from native files and resolved YouTube metadata, manual chapter creation/editing, and previous/next chapter navigation. Keep chapter actions separate from configured time-jump buttons. Android/PWA chapter adapters remain pending.
+- ✅ Add desktop chapter extraction from native files and resolved YouTube metadata, manual chapter creation/editing, and previous/next chapter navigation. Keep chapter actions separate from configured time-jump buttons. Android supports manual chapters and importing chapters from recorded YouTube videos. Local-file chapter extraction on Android and PWA chapter editing remain pending.
 - ✅ Persist position per local file and restore it on reopening. Browser identity uses name, size, and modification time; desktop identity uses canonical path, size, and modification time. Completed items restart at zero. macOS IINA checks are recorded below; other targets remain pending.
 - ✅ Keep the 20 most recent files, deduplicated and ordered by reopening, independently of the active session list. Automatically reopen the last file paused when access is available. Preserve missing/inaccessible entries for recovery; newer explicit opening must win over pending startup restoration.
 - ✅ Check changed local-file identity with isolated WAVs and macOS IINA 1.5.1. Selecting the old entry reported `changed-file` and retained the current source, pause, and position. Explicitly opening the changed file created a new identity at zero; the old identity kept its saved progress.
@@ -175,7 +179,7 @@ Reference: [mpv manual](https://mpv.io/manual/stable/).
 - [ ] Complete restart and recent-file checks on each platform: saved position, no startup sound, incoming-file priority, changed/deleted files, revoked access, temporary Android grants, browser picker/drop handles, and browser fallback without handles. Verify browser import/restore still leaves playback stopped.
 - ✅ Add desktop saved local playlists, ordered add/remove/move actions, explicit playlist playback, and next-item selection at EOF. Chapter actions seek within the current item; queue transitions select another item. Persist the playlist, not an automatic restart of an active queue.
 - ✅ Add desktop audio-only Listen and native-window Watch modes, plus Android native video-screen source. Standalone PWA mode parity and Android runtime checks remain pending.
-- [ ] Keep watched/listened history. Decide how completion and partial listening are recorded.
+- ✅ Record played intervals on desktop and Android, split them at seeks and source changes, and keep separate per-device progress and completion.
 - [ ] Handle calls, other audio, output-device changes, and removed headphones without unexpected playback.
 
 Stage verification: open a supported source, change speed, seek, reopen at the saved position, and confirm that queue and chapter actions do not replace the configured time jumps.
@@ -206,16 +210,19 @@ Stage verification: compare playback with the interface open and disposed; confi
 - [ ] Automatic downloading. Define triggers, queue limits, network conditions, storage limits, and retry behavior before enabling it.
 - ✅ Represent downloading, finishing, interrupted, ready, and failed states in the desktop interface. An incomplete file cannot open as offline-ready. A waiting queue remains pending with automatic downloading.
 - ✅ Add manual paste/open of individual recorded YouTube links on desktop, including video links with playlist parameters and explicit timestamps. Keep 20 canonical source links separate from local recents; store no signed stream URLs.
-- ✅ Add Android paste/open for recorded YouTube audio through packaged youtubedl-android 0.18.1 and the existing Media3 service. Keep source resolution native, cancellation/generation checks, fresh stream retries, separate 20-link history, saved positions, and capability hints for older APKs. Add separate video extraction for Watch and manual offline downloads through a separate native service. Live streams, link Share/Open With, and scripts remain pending.
+- ✅ Add Android paste/open for recorded YouTube audio through packaged youtubedl-android 0.18.1 and the existing Media3 service. Keep source resolution native, cancellation/generation checks, fresh stream retries, separate 20-link history, saved positions, and capability hints for older APKs. Add separate video extraction for Watch and manual offline downloads through a separate native service. Live streams and Android scripts remain pending.
 - [ ] Verify Android YouTube on a device: public/invalid/unavailable links, explicit timestamps, network loss and fresh Play retry, source changes during extraction, pause/stop/media keys while resolving, progress/restart, local-file switching, UI reload/background, and decoder behavior. Confirm that signed addresses/headers are absent from saved data and snapshots.
-- [ ] Add OS Share/Open with input for YouTube links and Android/PWA adapters. Separate receipt of the link from successful media extraction and playback.
+- ✅ Android accepts a shared text link or an explicit HTTPS YouTube Open with request. Preserve explicit timestamps and queue requests during service connection.
+- [ ] Check cold/warm sharing and activity recreation on a phone. Add link acquisition for standalone PWA.
 - ✅ Bind desktop downloaded files to their YouTube logical media record and shared progress, retain the title, and restore the local copy paused without fetching streams. Notes, chapters, and playlists retain that logical identity. Cross-device local-file relinking remains explicit.
-- [ ] Search the saved archive and watched/listened history.
+- ✅ Search desktop and Android listening history and return to a recorded interval.
+- [ ] Add search across the full saved archive.
 - ✅ Add searchable personal notes on opened local files and desktop YouTube videos, including online items without a download. Keep timed notes and seek to their stored positions.
 - [ ] Add direct note-creation flows for channels and source playlists. Local playlist creation does not implement those source flows.
 - ✅ Use the existing desktop WebviewJS/system WebView with a separate website context and local toolbar. Use the existing installed yt-dlp discovery and runtime restrictions for explicit offline downloads. Keep the Bun host. Android has a separate muted website WebView, native YouTube handoff, and a packaged manual-download adapter; device checks remain pending.
 - [ ] Investigate reuse of an existing downloader before implementing a browser. Define manual file import versus watched-folder import separately.
-- [ ] Evaluate yt-dlp for both media sources and related data: manual and automatic subtitles, descriptions, chapters, and comments where available. Use metadata extraction or `--skip-download` when media bytes are not needed; assess desktop and Android integration separately.
+- ✅ Import available YouTube chapters and one selected caption language on desktop and Android without downloading media.
+- [ ] Evaluate source descriptions and comments.
 - [ ] Maintain an explicit list of supported sites and source capabilities. The wish to load media from any site remains a research goal, not a promise.
 
 Stage verification: share a supported link, choose an available format, download it, disconnect, and resume at the saved position. Confirm that duplicate imports keep notes attached to the intended item.
@@ -242,11 +249,12 @@ Verification: find a video through the embedded browser, download the selected f
 ## [ ] Stage 4: bookmarks, notes, subtitles, and transcription
 
 - ✅ Add desktop editable notes with an optional explicit timestamp, search across saved notes, and seek from a timed result. Preserve the selected note target while another file opens.
-- [ ] Add dedicated bookmark controls. The shared bookmark record alone does not implement the interface.
+- ✅ Save a bookmark at the current time with one tap and seek from the recording's bookmark list on desktop and Android.
 - ✅ Import desktop SRT/VTT files up to 1,000,000 bytes. Keep the original text, language, edited copy, and parsed cues; display the current cue in Shravanam and seek from a subtitle line. Render imported text as text, not executable markup.
 - ✅ Edit local subtitle text and timing without replacing its original source. Keep alternate note versions visible after archive or WebDAV merges.
-- [ ] Extract available YouTube subtitles and chapter timestamps with descriptions.
-- [ ] Evaluate yt-dlp subtitle retrieval with `--write-subs` and `--write-auto-subs`, and selected languages. Import available descriptions and chapters from metadata and comments through `--write-comments`. Retrieving existing automatic captions is separate from generating a new transcript.
+- ✅ Import available chapter titles and times plus existing selected-language captions from a recorded YouTube video.
+- ✅ Request manual or automatic captions in the selected language and preserve local edits on repeated import.
+- [ ] Add description and comment import.
 - [ ] Import useful video-description text and selected comments as local notes.
 - [ ] Let the user keep only useful parts of imported descriptions and comments and edit their local copies. Do not publish these edits back to the source.
 - [ ] Attach an imported note to a parsed timestamp or a time chosen by the user. Do not invent a time for text without one.
@@ -255,7 +263,7 @@ Verification: find a video through the embedded browser, download the selected f
 - [ ] Transcribe media when required. Decide languages, processing location, timing accuracy, compute limits, and whether a remote service is acceptable.
 - ✅ Search desktop personal notes on saved media, including opened online YouTube videos. Timed results open the correct logical item before seeking.
 - [ ] Add channel/source-playlist note creation and full subtitle/transcript search. Import source descriptions/comments and generate transcripts separately from local SRT/VTT support.
-- [ ] Connect these editing tools on Android and standalone PWA, and add native subtitle overlay where supported.
+- [ ] Connect editing tools on standalone PWA and add native subtitle overlays where supported.
 
 Stage verification: import a timed note, edit it locally, reload metadata, and confirm the edit remains intact. Selecting a timed result must seek to its saved position.
 
@@ -285,7 +293,8 @@ Stage verification: import a timed note, edit it locally, reload metadata, and c
 
 ### [ ] Remaining timer adapters and checks
 
-- [ ] Implement Android and standalone PWA timing/signal adapters with their own background guarantees.
+- ✅ Run the same TypeScript timer in Bun and the Android playback service. The phone mixes faded brown noise and can report a signal failure without pausing the recording.
+- [ ] Verify the Android 3 min / 1 min / 2-repeat cycle with the screen locked, saved markers, pause, response and interface reload. Add a standalone PWA timing/signal adapter.
 - [ ] Verify real headset and system-volume events on devices before using them as responses. Current desktop volume observation covers the application/mpv volume, not OS hardware-volume events.
 - [ ] Verify audible signal level/fades and user responses on each advertised desktop backend. The muted IINA check does not replace an audible check.
 
@@ -297,7 +306,8 @@ Verification: Bun tests cover the full default cycle, 100% to 70% to 49% volume 
 - ✅ Use installed offline system voices through the Bun host: macOS say, Windows System.Speech, or installed eSpeak on Linux. Do not download a voice automatically. A voice unavailable on the current device requires a new selection. Milena is present on the current macOS system; Windows/Linux runtime checks remain pending.
 - ✅ Follow local clock boundaries and skip missed announcements. Default to active playback only. An optional setting also permits speech during a manual pause after playback in the current session; restored-paused startup does not speak.
 - ✅ Suppress speech during the sleep signal and after the sleep timer pauses playback. Cancel pending speech on pause, file change, and shutdown; pending voice discovery cannot restart a cancelled announcement.
-- [ ] Add Android and standalone PWA speech adapters and verify each supported system voice/backend on its platform.
+- ✅ Android runs the shared speech schedule in the playback service and uses installed offline system voices for announcements and testing.
+- [ ] Verify real Android speech with the screen locked and timer interruptions. Add standalone PWA speech support.
 
 Verification: Bun tests cover clock-boundary deduplication, skipped announcements, selected days, day boundaries, 12-hour formatting, startup pause, unavailable/loading player state, sleep overlap, and cancellation while voice discovery is pending. Real voice output and desktop background checks remain separate.
 
@@ -328,4 +338,4 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Add desktop WebView disposal and tray controls after the library, notes/subtitles, manual sync, and timer source. Keep actual native background checks separate from unit coverage.
 - ✅ Resolve the desktop adaptive timer sequence and configurable spoken-time behavior with the user. The approved defaults and remaining hardware/platform checks are recorded above.
 - ✅ Select installed yt-dlp for desktop YouTube and downloads, and packaged youtubedl-android with FFmpeg for recorded Android YouTube audio/video and manual offline copies. PWA acquisition and arbitrary-site media support remain pending.
-- [ ] Finish desktop target checks and Android device playback checks. Verify real WebDAV synchronization and preserve the remaining adapter, history, transcription, and hardware-control work above.
+- [ ] Finish desktop target checks and Android device playback checks. Verify real desktop-to-phone WebDAV exchange, timer signals, speech, link sharing, history and metadata import on the target devices.

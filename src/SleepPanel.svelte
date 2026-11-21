@@ -78,7 +78,7 @@
       <div class="fields">
         <button type="button" disabled={busy} onclick={() => action({ type: "voices" })} onpointerup={releasePointerFocus}>{text("Load system voices", "Загрузить системные голоса")}</button>
         {#if languages.length}<label>{text("Language", "Язык")}<select bind:value={language} onchange={() => { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; }}>{#each languages as item}<option value={item}>{item}</option>{/each}</select></label>{/if}
-        <label>{text("Voice", "Голос")}<select bind:value={speech.voice}>{#if !voices.some(voice => voice.id === speech.voice)}<option value={speech.voice}>{speech.voice}</option>{/if}{#each voices as voice}<option value={voice.id}>{voice.name} ({voice.language})</option>{/each}</select></label>
+        <label>{text("Voice", "Голос")}<select bind:value={speech.voice}>{#if !voices.some(voice => voice.id === speech.voice)}<option value={speech.voice}>{speech.voice === "system-default" ? text("System voice", "Системный голос") : speech.voice}</option>{/if}{#each voices as voice}<option value={voice.id}>{voice.name} ({voice.language})</option>{/each}</select></label>
         <button type="button" disabled={busy} onclick={() => action({ type: "test-voice" }, true)} onpointerup={releasePointerFocus}>{text("Test voice", "Проверить голос")}</button>
       </div>
       <label><input type="checkbox" bind:checked={speech.whilePaused} />{text("Also speak during a manual pause", "Озвучивать и при ручной паузе")}</label>

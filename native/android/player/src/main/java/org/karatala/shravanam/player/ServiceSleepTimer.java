@@ -1,0 +1,122 @@
+package org.karatala.shravanam.player;
+
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import androidx.media3.common.Player;
+import com.getcapacitor.JSObject;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Supplier;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.Function;
+import org.mozilla.javascript.ScriptableObject;
+
+final class ServiceSleepTimer {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SharedPreferences preferences;
+    private final SleepAudio audio;
+    private final Supplier<JSObject> playback;
+    private final Player player;
+    private final ScriptableObject scope;
+    private final Function dispatch;
+    private final Function recordHistory;
+    private JSONObject state = new JSONObject();
+    private final Runnable clock = this::tick;
+
+    ServiceSleepTimer(android.content.Context service, Player player, Supplier<JSObject> playback) throws Exception {
+        this.player = player;
+        this.playback = playback;
+        this.audio = new SleepAudio(service);
+        this.preferences = service.getSharedPreferences("shravanam.sleep", android.content.Context.MODE_PRIVATE);
+        try (Context runtime = Context.enter(); InputStreamReader reader = new InputStreamReader(service.getResources().openRawResource(R.raw.shravanam_sleep), StandardCharsets.UTF_8)) {
+            runtime.setOptimizationLevel(-1);
+            runtime.setLanguageVersion(Context.VERSION_ES6);
+            this.scope = runtime.initSafeStandardObjects();
+            ScriptableObject.putProperty(this.scope, "globalThis", this.scope);
+            runtime.evaluateReader(this.scope, reader, "sleep.js", 1, null);
+            this.recordHistory = (Function) ScriptableObject.getProperty(this.scope, "shravanamHistory");
+            this.dispatch = (Function) ScriptableObject.getProperty(this.scope, "shravanamSleep");
+        }
+        JSONObject saved;
+        try { saved = new JSONObject(this.preferences.getString("state", "{}")); }
+        catch (org.json.JSONException failure) { saved = new JSONObject(); }
+        this.update(new JSObject().put("type", "init").put("saved", saved));
+    }
+
+    void tick() {
+        try { this.update(new JSObject().put("type", "tick")); }
+        catch (Exception failure) {
+            this.handler.removeCallbacks(this.clock);
+            this.audio.stopSpeech();
+            this.audio.stopSignal();
+            this.audio.error = "Cannot run the sleep timer. Stop and start the timer again. / Не удалось запустить таймер сна. Выключите и снова включите таймер.";
+            PlaybackDiagnostics.record("sleep.tick.failed", "Cannot run the timer", failure);
+        }
+    }
+
+    void command(JSObject command) throws Exception {
+        this.audio.error = "";
+        this.update(new JSObject().put("type", "command").put("command", command));
+        if ("voices".equals(command.optString("type"))) this.audio.loadVoices();
+    }
+
+    private void update(JSObject input) throws Exception {
+        input.put("context", this.playback.get()).put("elapsedMs", SystemClock.elapsedRealtime()).put("wallMs", System.currentTimeMillis());
+        JSONObject result = new JSONObject(this.call(this.dispatch, input.toString()));
+        this.state = result.getJSONObject("state");
+        if (result.has("saved")) this.preferences.edit().putString("state", result.getJSONObject("saved").toString()).apply();
+        this.handler.removeCallbacks(this.clock);
+        if (result.getBoolean("clock")) this.handler.postDelayed(this.clock, 500);
+        JSONArray effects = result.getJSONArray("effects");
+        for (int idx = 0; idx < effects.length(); idx++) {
+            JSONObject effect = effects.getJSONObject(idx);
+            switch (effect.getString("type")) {
+                case "pause": this.player.pause(); break;
+                case "resume": this.player.play(); break;
+                case "volume": this.player.setVolume((float) (effect.getDouble("value") / 100)); break;
+                case "signal-start":
+                    try { this.audio.startSignal(effect.getDouble("seconds"), this.player.getVolume() * (float) effect.getDouble("gain")); }
+                    catch (Exception failure) {
+                        this.update(new JSObject().put("type", "command").put("command", new JSObject().put("type", "stop")));
+                        this.audio.error = "Cannot play the sleep signal. Check the audio output and start the timer again. / Не удалось проиграть сигнал таймера. Проверьте вывод звука и снова включите таймер.";
+                        PlaybackDiagnostics.record("sleep.signal.failed", "Cannot mix the sleep signal", failure);
+                        return;
+                    }
+                    break;
+                case "signal-stop": this.audio.stopSignal(); break;
+                case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text")); break;
+                case "speech-stop": this.audio.stopSpeech(); break;
+            }
+        }
+    }
+
+    private String call(Function entry, String input) {
+        try (Context runtime = Context.enter()) {
+            runtime.setOptimizationLevel(-1);
+            runtime.setLanguageVersion(Context.VERSION_ES6);
+            return Context.toString(entry.call(runtime, this.scope, this.scope, new Object[]{input}));
+        }
+    }
+
+    JSONObject history(JSObject sample) {
+        try {
+            String result = this.call(this.recordHistory, sample == null ? "null" : sample.toString());
+            return result.equals("null") ? null : new JSONObject(result);
+        } catch (Exception failure) {
+            PlaybackDiagnostics.record("history.sample.failed", "Cannot update listening history", failure);
+            return null;
+        }
+    }
+
+    JSONObject snapshot() {
+        try { this.state.put("voices", this.audio.voices).put("error", this.audio.error); }
+        catch (org.json.JSONException failure) { throw new IllegalStateException(failure); }
+        return this.state;
+    }
+
+    void close() { this.handler.removeCallbacks(this.clock); this.audio.close(); }
+}

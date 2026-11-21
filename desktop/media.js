@@ -4,7 +4,9 @@ import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
-import { youtubeSource, resolveYouTube, resolveYouTubeVideo } from "./youtube.js";
+import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata } from "./youtube.js";
+import { youtubeLibraryUrl } from "../src/youtube-library.ts";
+import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { createWebDav } from "./webdav.js";
 import { primaryRecords, validLibraryCommand } from "../src/library.ts";
@@ -13,6 +15,8 @@ import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createSpeechService } from "./speech.js";
 import { validSleepCommand } from "../src/sleep.ts";
 import { DataError } from "../src/data/model.ts";
+import { maintainLibrary } from "../src/data/library-maintenance.ts";
+import { maintenanceStorage } from "./maintenance-storage.js";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
   const state = initialPlaybackState();
@@ -66,6 +70,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
   const library = await createLibraryStore(profile);
+  const history = createListeningHistory(library.deviceId());
+  let pendingHistory = null;
   await library.migrateLegacy({ recent, links: [...links.values()], positions, sourceBindings, speed: state.speed, backward: state.backward, forward: state.forward });
   const portableSettings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
   if (portableSettings) { state.speed = portableSettings.speed; state.backward = portableSettings.backward; state.forward = portableSettings.forward; }
@@ -160,9 +166,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }
     recent = ordered;
   }
-  async function select(id, autoplay = true) {
+  async function select(id, autoplay = true, position) {
     speech.stop();
-    if (links.has(id)) return selectLink(links.get(id), autoplay);
+    if (links.has(id)) return selectLink(links.get(id), autoplay, position);
     const path = paths.get(id);
     if (!path) return;
     let entry;
@@ -177,7 +183,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     currentId = id;
     cancelVideo();
     endedHandled = false;
-    await player.load(path, state.speed, library.position(binding), autoplay, null, tapeRate());
+    await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate());
     await readChapters(binding.mediaId);
     remember([entry]);
     await saveSettings();
@@ -260,7 +266,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     const settings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
     if (settings) { state.speed = settings.speed; state.backward = settings.backward; state.forward = settings.forward; player.state.speed = settings.speed; }
   }
-  async function playLibraryMedia(mediaId) {
+  async function playLibraryMedia(mediaId, position) {
     const record = primaryRecords(library.snapshot()).find(record => record.id === mediaId && record.kind === "media");
     if (!record) throw new Error("Cannot find this library item. Refresh the library. / Элемент библиотеки не найден. Обновите библиотеку.");
     const access = library.resolve(mediaId);
@@ -268,20 +274,27 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const entry = await inspectPath(access.path);
       if (entry.id !== access.key) throw new Error("This file changed. Open it again with Open files. / Файл изменился. Выберите его снова через «Открыть файлы».");
       register(entry);
-      return select(entry.id);
+      return select(entry.id, true, position);
     }
     const source = primaryRecords(library.snapshot()).find(source => source.id === record.value.sourceId && source.kind === "source");
-    if (source) return selectLink(youtubeSource(source.value.url));
+    if (source) return selectLink(youtubeSource(source.value.url), true, position);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
   const libraryState = () => ({ library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id ?? null });
   async function saveSettings() {
     rememberPosition();
+    const binding = library.binding(currentId);
+    const heard = history.sample(binding && player.loaded && !player.state.loading ? { mediaId: binding.mediaId, position: player.state.time, playing: !player.state.paused, now: Date.now() } : null);
+    if (heard) pendingHistory = heard;
     const temporary = `${settingsPath}.pending`;
     try {
       await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
       await rename(temporary, settingsPath);
       if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
+      if (pendingHistory) {
+        await library.put("history", pendingHistory.value, pendingHistory.id);
+        pendingHistory = null;
+      }
       await library.put("settings", { speed: state.speed, backward: state.backward, forward: state.forward });
       if (state.error?.code === "storage") state.error = null;
       return true;
@@ -318,6 +331,17 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       });
     },
     libraryRequest(request) {
+      if (request.type === "command" && request.command?.type === "import-youtube" && validLibraryCommand(request.command)) {
+        const { mediaId, language } = request.command;
+        const generation = library.generation();
+        const url = youtubeLibraryUrl(library.snapshot(), mediaId);
+        const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
+        return extract(url, language, resolverAbort.signal).then(async payload => {
+          if (closing) throw new DataError("changed");
+          await library.importYouTube(mediaId, payload, language, generation);
+          return libraryState();
+        });
+      }
       if (request.type === "sync-preview") {
         const prepared = serial.then(async () => { if (!await saveSettings()) throw new DataError("storage"); });
         serial = prepared.catch(() => {});
@@ -326,6 +350,17 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const result = serial.then(async () => {
         if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
         if (request.type === "state") return libraryState();
+        if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile), request.command, async () => {
+          if (!await saveSettings()) throw new DataError("storage");
+          return library.exportArchive();
+        });
+        if (request.type === "sync-apply-idle") {
+          const preview = webdav.state().preview;
+          if (!preview || request.token !== preview.token || preview.autoConflicts || resolving || player.state.loading || currentId && !player.state.paused) return { applied: false };
+          await webdav.apply(false, true);
+          await applyLibrarySettings();
+          return { applied: true };
+        }
         if (request.type === "export") { if (!await saveSettings()) throw new DataError("storage"); return { archive: await library.exportArchive() }; }
         if (request.type === "preview-import") {
           const archive = await decodeArchive(request.archive);
@@ -333,10 +368,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           const { added, conflicts, duplicates } = mergeLibraries(library.snapshot(), archive.payload);
           return { added, conflicts, duplicates, createdAt: archive.createdAt, token: importPreview.token };
         }
-        if (request.type === "import") {
+        if (request.type === "import" || request.type === "restore-archive") {
           if (!importPreview || request.token !== importPreview.token) throw new DataError("changed");
           await pauseForDataChange();
-          await library.importLibrary(importPreview.payload, request.preferIncoming === true);
+          if (request.type === "restore-archive") await library.replaceLibrary(importPreview.payload);
+          else await library.importLibrary(importPreview.payload, request.preferIncoming === true);
           await applyLibrarySettings();
           importPreview = null;
         } else if (request.type === "restore") {
@@ -354,7 +390,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
             if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
             activePlaylist = playlist ? { id: playlist.id, mediaIds: [...playlist.value.mediaIds], idx: playlist.value.mediaIds.indexOf(command.mediaId) } : null;
-            await playLibraryMedia(command.mediaId);
+            await playLibraryMedia(command.mediaId, command.time);
           }
         } else throw new Error("Cannot use this library action. Reload and retry. / Не удалось выполнить действие с библиотекой. Обновите страницу и повторите попытку.");
         return libraryState();
@@ -446,6 +482,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           }
         }
         if (command.type === "seek" && player.loaded) {
+          await saveSettings();
+          history.reset();
           const time = Math.min(command.time, player.state.duration || command.time);
           await player.request(["seek", time, "absolute+exact"]);
           player.state.time = time;

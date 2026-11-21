@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.provider.OpenableColumns;
+import android.provider.DocumentsContract;
 import com.getcapacitor.JSObject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +23,8 @@ final class MediaFile {
     final String name;
     final String kind;
     final boolean temporary;
+    private long byteSize = -1;
+    private long modified = -1;
 
     private MediaFile(String id, Uri uri, String name, String kind, boolean temporary) {
         this.id = id;
@@ -35,10 +38,13 @@ final class MediaFile {
         if (!"content".equals(uri.getScheme())) throw new SecurityException("Only granted content URIs are accepted");
         String name = uri.getLastPathSegment();
         long size = -1;
-        try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE }, null, null, null, cancellation)) {
+        long modified = -1;
+        try (Cursor cursor = resolver.query(uri, null, null, null, null, cancellation)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
                 int sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE);
+                int modifiedColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                if (modifiedColumn >= 0 && !cursor.isNull(modifiedColumn)) modified = cursor.getLong(modifiedColumn);
                 if (nameColumn >= 0 && !cursor.isNull(nameColumn)) name = cursor.getString(nameColumn);
                 if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn);
             }
@@ -65,14 +71,24 @@ final class MediaFile {
             id.append(Character.forDigit((value & 255) >> 4, 16));
             id.append(Character.forDigit(value & 15, 16));
         }
-        return new MediaFile(id.toString(), uri, name, kind, temporary);
+        MediaFile file = new MediaFile(id.toString(), uri, name, kind, temporary);
+        file.byteSize = size;
+        file.modified = modified;
+        return file;
     }
 
     JSObject snapshot() {
         return new JSObject().put("id", this.id).put("name", this.name).put("kind", this.kind).put("temporary", this.temporary);
     }
 
-    JSObject stored() { return this.snapshot().put("uri", this.uri.toString()); }
+    JSObject portable() {
+        JSObject result = this.snapshot();
+        if (this.youtube()) result.put("url", this.uri.toString());
+        else if (this.byteSize >= 0 && this.modified > 0 && !this.name.contains("/") && !this.name.contains("\\")) result.put("file", new JSObject().put("name", this.name).put("size", this.byteSize).put("lastModified", this.modified));
+        return result;
+    }
+
+    JSObject stored() { return this.snapshot().put("uri", this.uri.toString()).put("byteSize", this.byteSize).put("modified", this.modified); }
 
     boolean youtube() { return "https".equals(this.uri.getScheme()); }
 
@@ -89,6 +105,9 @@ final class MediaFile {
             return youtube(source, name);
         }
         if (!id.matches("[a-f0-9]{64}") || !"content".equals(uri.getScheme()) || name.isEmpty() || !("audio".equals(kind) || "video".equals(kind))) throw new IOException("Invalid recent media");
-        return new MediaFile(id, uri, name, kind, value.getBoolean("temporary"));
+        MediaFile file = new MediaFile(id, uri, name, kind, value.getBoolean("temporary"));
+        file.byteSize = value.optLong("byteSize", -1);
+        file.modified = value.optLong("modified", -1);
+        return file;
     }
 }

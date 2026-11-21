@@ -1,18 +1,21 @@
 <script lang="ts">
+  import { Capacitor } from "@capacitor/core";
   import { canonical, DataError, MAX_BYTES } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import { releasePointerFocus } from "./pointer-input";
+  import LibrarySchedule from "./LibrarySchedule.svelte";
 
-  let { state: libraryState, onrefresh }: { state: NativeLibraryState; onrefresh: () => Promise<void> } = $props();
+  let { state: libraryState, playing, onrefresh }: { state: NativeLibraryState; playing: boolean; onrefresh: () => Promise<void> } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => new Date(value).toLocaleString(russian ? "ru" : "en");
   let busy = $state(false);
+  let scheduleBusy = $state(false);
   let failure = $state("");
   let message = $state("");
   let dialogOpen = $state(false);
   let preferIncoming = $state(false);
-  let preview = $state.raw<{ type: "import"; added: number; conflicts: number; duplicates: number; createdAt: number; token: string } | { type: "restore"; expected: string; createdAt: number } | { type: "sync"; token: string } | null>(null);
+  let preview = $state.raw<{ type: "import"; added: number; conflicts: number; duplicates: number; createdAt: number; token: string } | { type: "restore"; expected: string; createdAt: number } | { type: "version"; token: string; createdAt: number; records: number } | { type: "sync"; token: string } | null>(null);
   let webdavUrl = $state("");
   let username = $state("");
   let password = $state("");
@@ -20,7 +23,7 @@
   let view = $state("backup");
   let archiveInput: HTMLInputElement;
   let dialog: HTMLDialogElement;
-  const unavailable = $derived(busy || libraryState.webdav.busy);
+  const unavailable = $derived(busy || scheduleBusy || libraryState.webdav.busy);
   $effect(() => { if (!settingsDirty) { webdavUrl = libraryState.webdav.url; username = libraryState.webdav.username; } });
 
   function report(error: unknown) {
@@ -40,9 +43,16 @@
   }
   async function exportArchive() {
     const result = await requestLibrary({ type: "export" }) as { archive: string };
+    const filename = `shravanam-data-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    if (Capacitor.getPlatform() === "android") {
+      const { androidData } = await import("./android-data");
+      const { saved } = await androidData.saveArchive({ archive: result.archive, filename });
+      if (saved) message = text("Archive saved.", "Архив сохранён.");
+      return;
+    }
     const url = URL.createObjectURL(new Blob([result.archive], { type: "application/json" }));
     const link = document.createElement("a");
-    link.href = url; link.download = `shravanam-data-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    link.href = url; link.download = filename;
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     message = text("Archive prepared. Keep the downloaded file in a separate backup location.", "Архив подготовлен. Сохраните скачанный файл отдельно как резервную копию.");
@@ -73,9 +83,14 @@
     if (!preview) return;
     if (preview.type === "import") await requestLibrary({ type: "import", preferIncoming, token: preview.token });
     else if (preview.type === "restore") await requestLibrary({ type: "restore", expected: preview.expected });
+    else if (preview.type === "version") await requestLibrary({ type: "restore-archive", token: preview.token });
     else await requestLibrary({ type: "sync-apply", preferIncoming, token: preview.token });
     await onrefresh(); dialog.close();
-    message = text("Library data saved. All different versions are retained.", "Данные библиотеки сохранены. Все разные версии сохранены.");
+    message = text("Library data saved.", "Данные библиотеки сохранены.");
+  }
+  async function inspectVersion(archive: string) {
+    const inspected = await requestLibrary({ type: "preview-import", archive });
+    showPreview({ type: "version", token: inspected.token, createdAt: inspected.createdAt, records: JSON.parse(archive).payload.records.length });
   }
 </script>
 
@@ -93,7 +108,7 @@
   </div>
 
   <div hidden={view !== "sync"}>
-    <p>{text("Use the same existing WebDAV folder on each device. Synchronization is manual and excludes media files.", "Используйте одну существующую папку WebDAV на всех устройствах. Синхронизация ручная, без медиафайлов.")}</p>
+    <p>{text("Use the same existing WebDAV folder on each device to exchange library records and positions.", "Укажите одну существующую папку WebDAV на всех устройствах для обмена библиотекой и позициями.")}</p>
     <p>{text("Data is not encrypted by the app on the server. The password stays in memory until restart and is excluded from archives.", "Приложение не шифрует данные на сервере. Пароль остаётся в памяти до перезапуска и не входит в архивы.")}</p>
     <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync); }}>
       <label class="full">{text("WebDAV folder URL", "Адрес папки WebDAV")}<input type="url" required maxlength="8192" placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
@@ -107,15 +122,17 @@
     <p role="status">{libraryState.webdav.connected ? text("Connected for this session", "Подключено на время работы") : text("Disconnected", "Отключено")}{libraryState.webdav.busy ? text(" · synchronizing", " · синхронизация") : ""}</p>
     {#if libraryState.webdav.lastSync !== null}<p>{text("Last synchronization", "Последняя синхронизация")}: {date(libraryState.webdav.lastSync)}</p>{/if}
   </div>
+  <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
   {#if message}<p role="status">{message}</p>{/if}
   {#if failure && !dialogOpen}<p class="error" role="alert">{failure}</p>{/if}
 </section>
 
 <dialog bind:this={dialog} aria-label={text("Review library changes", "Проверка изменений библиотеки")} oncancel={event => { if (unavailable) event.preventDefault(); }} onclose={() => { dialogOpen = false; preview = null; }}>
   {#if preview}
-    <h2>{preview.type === "import" ? text("Import archive", "Импорт архива") : preview.type === "restore" ? text("Restore previous copy", "Восстановить предыдущую копию") : text("Synchronize library", "Синхронизировать библиотеку")}</h2>
-    {#if preview.type === "restore"}
+    <h2>{preview.type === "import" ? text("Import archive", "Импорт архива") : preview.type === "sync" ? text("Synchronize library", "Синхронизировать библиотеку") : text("Restore a backup", "Восстановить копию")}</h2>
+    {#if preview.type === "restore" || preview.type === "version"}
       <p>{text("Created", "Создано")}: {date(preview.createdAt)}</p>
+      {#if preview.type === "version"}<p>{text("Library records in this copy", "Записей в выбранной копии")}: {preview.records}</p>{/if}
       <p>{text("The previous library will become active. Current data will stay in the local recovery copy.", "Предыдущая библиотека станет активной. Текущие данные останутся в локальной копии для восстановления.")}</p>
     {:else}
       {@const counts = preview.type === "import" ? preview : libraryState.webdav.preview}

@@ -78,6 +78,18 @@ test("each device retains its own progress for a shared source, including an int
   expect(second.position(second.binding(online.key))).toBe(20);
 });
 
+test("restoring an older version replaces later records and retains them in the previous recovery slot", async () => {
+  const library = await createLibraryStore(await profile());
+  const before = library.snapshot();
+  await library.bindSource(online);
+  const newer = library.snapshot();
+  await library.replaceLibrary(before);
+  expect(library.snapshot()).toEqual(before);
+  expect(library.recovery().library).toEqual(newer);
+  await library.restorePrevious(canonical(library.recovery()));
+  expect(library.snapshot()).toEqual(newer);
+});
+
 test("native file matching uses complete metadata and never titles alone", async () => {
   const first = await createLibraryStore(await profile());
   const firstBinding = await first.bindLocal(local);

@@ -20,6 +20,7 @@ export type PlaybackState = {
   sourceBrowserSupported?: boolean;
   diagnosticsSupported?: boolean;
   downloadsSupported?: boolean;
+  librarySupported?: boolean;
   sourceUrl?: string;
   offline?: boolean;
   currentId: string | null;

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
+import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
@@ -41,7 +42,8 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private static final class ImportBatch {
         final List<Uri> uris;
         final PluginCall call;
-        ImportBatch(List<Uri> uris, PluginCall call) { this.uris = uris; this.call = call; }
+        final Intent sharedLink;
+        ImportBatch(List<Uri> uris, PluginCall call, Intent sharedLink) { this.uris = uris; this.call = call; this.sharedLink = sharedLink; }
     }
 
     // Only the controller binds the service. UI destruction releases this binding, not playback.
@@ -79,7 +81,70 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void sleepCommand(PluginCall call) {
+        this.run(call, service -> {
+            try {
+                service.sleepCommand(call.getObject("command"));
+                call.resolve(service.snapshot());
+            } catch (Exception failure) {
+                PlaybackDiagnostics.record("sleep.command.failed", "Cannot change sleep timer", failure);
+                call.reject("Cannot change the sleep timer. Check its times and open a recording. / Не удалось изменить таймер. Проверьте интервалы и откройте запись.");
+            }
+        });
+    }
+
+    @PluginMethod
     public void getPlaybackState(PluginCall call) { this.run(call, service -> call.resolve(service.snapshot())); }
+
+    @PluginMethod
+    public void playLibrary(PluginCall call) { this.run(call, service -> { service.playLibrary(call.getData()); call.resolve(service.snapshot()); }); }
+
+    @PluginMethod
+    public void libraryFacts(PluginCall call) {
+        this.run(call, service -> {
+            try { call.resolve(service.libraryFacts()); }
+            catch (Exception failure) { call.reject("Cannot read saved playback data"); }
+        });
+    }
+
+    @PluginMethod
+    public void libraryValues(PluginCall call) {
+        this.run(call, service -> {
+            try { service.applyLibraryValues(call.getData()); call.resolve(); }
+            catch (Exception failure) { call.reject("Cannot apply playback data. Wait until the current recording is ready and try again."); }
+        });
+    }
+
+    @PluginMethod
+    public void acknowledgeHistory(PluginCall call) {
+        this.run(call, service -> {
+            try { service.acknowledgeHistory(call.getObject("records")); call.resolve(); }
+            catch (Exception failure) { call.reject("Cannot finish saving listening history"); }
+        });
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean readingMetadata = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    @PluginMethod
+    public void youtubeLibraryMetadata(PluginCall call) {
+        if (!this.readingMetadata.compareAndSet(false, true)) { call.reject("Finish the current YouTube import first. / Дождитесь завершения текущего импорта YouTube."); return; }
+        String processId = "shravanam-text-" + java.util.UUID.randomUUID();
+        android.content.Context context = this.getContext().getApplicationContext();
+        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        Object timerToken = new Object();
+        Thread worker = new Thread(() -> {
+            try { call.resolve(YouTubeLibraryMetadata.read(context, call.getString("url"), call.getString("language"), processId)); }
+            catch (Exception | LinkageError failure) { call.reject("Cannot import YouTube chapters and subtitles. Check the language and connection, then retry. / Не удалось импортировать главы и субтитры YouTube. Проверьте язык и соединение, затем повторите."); }
+            finally { handler.removeCallbacksAndMessages(timerToken); this.readingMetadata.set(false); }
+        }, "shravanam-youtube-text");
+        Runnable timeout = () -> {
+            if (!worker.isAlive()) return;
+            worker.interrupt();
+            new Thread(() -> { try { com.yausername.youtubedl_android.YoutubeDL.INSTANCE.destroyProcessById(processId); } catch (Exception | LinkageError ignored) {} }, "shravanam-cancel-text").start();
+        };
+        handler.postAtTime(timeout, timerToken, android.os.SystemClock.uptimeMillis() + 60000);
+        worker.start();
+    }
 
     @PluginMethod
     public void getDownloads(PluginCall call) {
@@ -193,11 +258,25 @@ public final class ShravanamPlayerPlugin extends Plugin {
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
-        if (intent == null) return;
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         String action = intent.getAction();
         if (!Intent.ACTION_VIEW.equals(action) && !Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
         // BridgeActivity delivers the initial intent as well. Do not replay it after recreation.
         this.getActivity().setIntent(new Intent(this.getContext(), this.getActivity().getClass()).setAction(Intent.ACTION_MAIN));
+        if (SharedYouTubeIntent.accepts(intent)) {
+            String url;
+            try { url = SharedYouTubeIntent.link(intent); }
+            catch (RuntimeException invalidExtra) { url = null; }
+            if (url == null) {
+                Toast.makeText(this.getContext(), R.string.shravanam_share_link, Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent pending = SharedYouTubeIntent.pending(url);
+            this.getActivity().setIntent(pending);
+            this.incoming.add(new ImportBatch(null, null, pending));
+            this.drainIncoming();
+            return;
+        }
         this.enqueue(intent, null);
     }
 
@@ -228,7 +307,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
             return;
         }
         if (uris.isEmpty()) { if (call != null) this.getPlaybackState(call); return; }
-        this.incoming.add(new ImportBatch(new ArrayList<>(uris), call));
+        this.incoming.add(new ImportBatch(new ArrayList<>(uris), call, null));
         this.drainIncoming();
     }
 
@@ -236,12 +315,27 @@ public final class ShravanamPlayerPlugin extends Plugin {
         if (this.destroyed || this.importing || this.incoming.isEmpty()) return;
         this.importing = true;
         ImportBatch batch = this.incoming.remove();
-        this.withService(service -> service.openUris(batch.uris, () -> {
-            if (batch.call != null && !this.destroyed) batch.call.resolve(service.snapshot());
+        this.withService(service -> {
+            if (batch.sharedLink == null) {
+                service.openUris(batch.uris, () -> {
+                    if (batch.call != null && !this.destroyed) batch.call.resolve(service.snapshot());
+                    this.importing = false;
+                    this.drainIncoming();
+                });
+                return;
+            }
+            JSObject command = new JSObject().put("type", "open-youtube").put("url", batch.sharedLink.getStringExtra(Intent.EXTRA_TEXT));
+            service.command(command);
+            if (this.getActivity().getIntent() == batch.sharedLink) this.getActivity().setIntent(new Intent(Intent.ACTION_MAIN));
+            NativeVideoActivity.present(this.getActivity(), service, command);
             this.importing = false;
             this.drainIncoming();
-        }), failure -> {
+        }, failure -> {
             Log.e("Shravanam", "Cannot import Android media", failure);
+            if (batch.sharedLink != null) {
+                if (this.getActivity().getIntent() == batch.sharedLink) this.getActivity().setIntent(new Intent(Intent.ACTION_MAIN));
+                Toast.makeText(this.getContext(), R.string.shravanam_share_failed, Toast.LENGTH_LONG).show();
+            }
             if (batch.call != null) batch.call.reject("Cannot open the Android player. Close and reopen the app, then select the file again.", failure);
             this.importing = false;
             this.drainIncoming();

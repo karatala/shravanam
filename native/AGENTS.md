@@ -16,7 +16,7 @@
 
 - Pass file paths as argument arrays, never shell commands. Keep cold-launch file requests until the host starts.
 - Register Shravanam as an available viewer. Do not change existing default applications.
-- Desktop registration is an explicit user action. Keep the application at the registered location. Android declares supported incoming media intents in its manifest and leaves default selection to the user.
+- Desktop registration is an explicit user action. Keep the application at the registered location. Android declares incoming media files, text sharing, and supported YouTube HTTPS links. Keep default link handling under user control.
 - Native sources do not establish verified behavior on a platform. Keep device checks in `FEATURE_PLAN.md`.
 
 ## Work Guidance

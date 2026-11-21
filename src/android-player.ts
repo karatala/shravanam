@@ -1,5 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PlaybackCommand, PlaybackState } from "./playback";
+import type { YouTubeLibraryMetadata } from "./youtube-library";
 
 export type AndroidDownload = {
   id: string; sourceId: string; url: string; title: string; audioOnly: boolean; quality: number;
@@ -10,11 +11,17 @@ export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string
 export type AndroidDownloadCommand = { type: "start"; url: string; audioOnly: boolean; quality: number } | { type: "cancel" | "retry"; id: string };
 
 interface AndroidPlayerPlugin {
+  libraryFacts(): Promise<import("./android-data").PlaybackFacts>;
+  playLibrary(options: { key?: string; url?: string; time?: number }): Promise<PlaybackState>;
+  libraryValues(values: import("./data/android-records").PlayerValues): Promise<void>;
+  acknowledgeHistory(options: { records: Record<string, number> }): Promise<void>;
+  sleepCommand(options: { command: import("./sleep").SleepCommand }): Promise<PlaybackState>;
   chooseMedia(): Promise<PlaybackState>;
   getPlaybackState(): Promise<PlaybackState>;
   playbackCommand(options: { command: PlaybackCommand }): Promise<PlaybackState>;
   openBrowser(options: { url?: string }): Promise<void>;
   showDiagnostics(): Promise<void>;
+  youtubeLibraryMetadata(options: { url: string; language: string }): Promise<YouTubeLibraryMetadata>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
   openDownload(options: { id: string; audioOnly: boolean }): Promise<PlaybackState>;

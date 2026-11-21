@@ -4,6 +4,9 @@ import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive } from "../src/data/archive.ts";
 import { canonical } from "../src/data/model.ts";
+import { newAndroidRecords, collectPlayback, putPrimary } from "../src/data/android-records.ts";
+import { webDavSession } from "../src/data/webdav.ts";
+import { mergeLibraries } from "../src/data/archive.ts";
 
 const address = "https://fixture.test/dav/books/";
 const collection = "/dav/books/shravanam-v1/";
@@ -47,6 +50,11 @@ async function withDav(check) {
     }
     return new Response(null, { status: 405 });
   } });
+  const fetcher = (input, options) => {
+    const url = new URL(input);
+    if (url.origin !== "https://fixture.test") throw new Error("Unexpected test destination");
+    return fetch(new URL(url.pathname, server.url), options);
+  };
   async function client() {
     const profile = join(directory, `device-${clients.length}`);
     await mkdir(profile);
@@ -60,12 +68,12 @@ async function withDav(check) {
       async setAudioOnly(value) { this.audioOnly = value; }
       async close() {}
     }
-    const media = await createMediaPlayer(profile, { Player, fetch(input, options) { const url = new URL(input); if (url.origin !== "https://fixture.test") throw new Error("Unexpected test destination"); return fetch(new URL(url.pathname, server.url), options); } });
+    const media = await createMediaPlayer(profile, { Player, fetch: fetcher });
     clients.push(media);
     await media.libraryRequest({ type: "sync-configure", url: address, username: "listener", password });
     return { media, engine, path, profile };
   }
-  try { await check({ fixture, client }); }
+  try { await check({ fixture, client, fetcher }); }
   finally { for (const media of clients) await media.close(); server.stop(true); }
 }
 
@@ -74,6 +82,46 @@ async function synchronize(media, preferIncoming = false) {
   return media.libraryRequest({ type: "sync-apply", preferIncoming, token: preview.webdav.preview.token });
 }
 const save = (media, kind, value, id) => media.libraryRequest({ type: "command", command: { type: "save", kind, value, ...(id ? { id } : {}) } });
+
+test("Android and desktop independently opened the same YouTube recording, then exchanged bookmarks and an intentional rewind", () => withDav(async ({ client, fetcher }) => {
+  const desktop = await client();
+  await desktop.media.openDownloaded(desktop.path, source, true, "Shared book");
+  await desktop.media.command({ type: "seek", time: 88 });
+  await desktop.media.command({ type: "pause", value: true });
+  const desktopId = desktop.media.snapshot().libraryMediaId;
+  await save(desktop.media, "bookmark", { mediaId: desktopId, time: 88, label: "On desktop" });
+  await synchronize(desktop.media);
+
+  const android = newAndroidRecords();
+  const key = "1".repeat(64);
+  const file = { id: key, name: "Shared book", url: source, kind: "video", position: 54, duration: 300, completed: false };
+  const facts = { currentId: key, files: [file], history: [], settings: { speed: 1, backward: 15, forward: 30 } };
+  await collectPlayback(android, facts, 1000);
+  expect(android.bindings[key].mediaId).toBe(desktopId);
+  const dav = webDavSession({ url: "", username: "", lastSync: null }, async () => {}, {
+    deviceId: () => android.deviceId, snapshot: () => android.library,
+    importLibrary: async (incoming, preferIncoming) => { android.library = mergeLibraries(android.library, incoming, preferIncoming).library; }
+  }, fetcher);
+  await dav.configure({ url: address, username: "listener", password });
+  await dav.inspect();
+  await dav.apply(false, true);
+  expect(android.library.records.some(record => record.kind === "bookmark" && record.value.label === "On desktop")).toBe(true);
+  expect(android.library.records.some(record => record.kind === "progress" && record.value.position === 88)).toBe(true);
+
+  const firstPreview = await desktop.media.libraryRequest({ type: "sync-preview" });
+  await desktop.media.libraryRequest({ type: "sync-apply-idle", token: firstPreview.webdav.preview.token });
+  file.position = 7;
+  await collectPlayback(android, facts, 2000);
+  putPrimary(android.library, { id: "phone-mark", kind: "bookmark", updatedAt: 2000, value: { mediaId: desktopId, time: 7, label: "On phone" } });
+  await dav.inspect();
+  await dav.apply(false, true);
+  const nextPreview = await desktop.media.libraryRequest({ type: "sync-preview" });
+  const applied = await desktop.media.libraryRequest({ type: "sync-apply-idle", token: nextPreview.webdav.preview.token });
+  expect(applied.applied).toBe(true);
+  const { library } = await desktop.media.libraryRequest({ type: "state" });
+  expect(library.records.find(record => record.id === "phone-mark")?.value.time).toBe(7);
+  expect(library.records.find(record => record.id === android.bindings[key].progressId)?.value.position).toBe(7);
+}));
 
 test("native hosts synchronize streamed WebDAV records, conflicts, and separate rewind positions over HTTP", () => withDav(async ({ fixture, client }) => {
   const first = await client();

@@ -1,11 +1,13 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Library, LibraryRecord, Values } from "./data/model";
-  import { primaryRecords, type LibraryCommand } from "./library";
+  import { primaryRecords, searchHistory, matchingFilePositions, type LibraryCommand } from "./library";
+  import { validSubtitleLanguage } from "./youtube-library";
   import { formatTime } from "./playback";
   import { releasePointerFocus } from "./pointer-input";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh }: {
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -13,7 +15,8 @@
     loading: boolean;
     oncommand: (command: LibraryCommand) => Promise<unknown>;
     onseek: (time: number) => Promise<unknown> | void;
-    onplay: (mediaId: string, playlistId?: string) => Promise<unknown> | void;
+    onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown> | void;
+    onrefresh?: () => Promise<unknown> | void;
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -30,6 +33,8 @@
   let noteTimed = $state(true);
   let noteTime = $state("");
   let search = $state("");
+  let historyQuery = $state("");
+  let historyLimit = $state(50);
   let chapterId = $state<string | undefined>();
   let chapterTargetId = $state<string | null>(null);
   let chapterTitle = $state("");
@@ -41,18 +46,24 @@
   let subtitleEditId = $state("");
   let subtitleSource = $state("");
   let subtitleLanguage = $state("");
+  let youtubeLanguage = $state(russian ? "ru" : "en");
+  let importNotice = $state<{ mediaId: string; message: string } | null>(null);
   let subtitleTargetId = $state<string | null>(null);
   let cueLimit = $state(100);
   let subtitleInput: HTMLInputElement;
   const records = $derived(primaryRecords(library));
   const media = $derived(records.filter(record => record.kind === "media"));
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
+  const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
+  const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
+  const history = $derived(searchHistory(library, historyQuery));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
   const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < time - 0.5).at(-1));
   const nextChapter = $derived(chapters.find(chapter => chapter.value.start > time + 0.5));
   const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (search ? record.value.text.toLocaleLowerCase().includes(search.toLocaleLowerCase()) : record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const alternativeNotes = $derived(library.records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && !records.includes(record) && notes.some(note => note.id === record.id)));
   const positions = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId).sort((first, second) => second.updatedAt - first.updatedAt));
+  const matchingPositions = $derived(matchingFilePositions(records, currentMediaId));
   const playlists = $derived(records.filter(record => record.kind === "playlist"));
   const playlist = $derived(playlists.find(record => record.id === playlistId));
   const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && record.value.role === "subtitle"));
@@ -71,12 +82,28 @@
     if (busy) return;
     busy = true; failure = "";
     try { await operation(); }
-    catch (error) { console.error("Library operation failed", error); failure = timedTextError(error, russian); }
+    catch (error) { failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : timedTextError(error, russian); }
     finally { busy = false; }
   }
   function newNote() {
     noteEditorOpen = true;
     noteId = undefined; noteTargetId = currentMediaId; noteText = ""; noteTimed = true; noteTime = formatTime(time);
+  }
+  async function bookmarkHere() {
+    if (!currentMediaId) return;
+    await oncommand({ type: "save", kind: "bookmark", value: { mediaId: currentMediaId, time, label: "" } });
+    view = "bookmarks";
+  }
+  async function importYouTube() {
+    const mediaId = currentMediaId;
+    if (!mediaId) return;
+    const language = youtubeLanguage.trim();
+    importNotice = null;
+    await oncommand({ type: "import-youtube", mediaId, language });
+    await tick();
+    const chapterCount = records.filter(record => record.kind === "chapter" && record.value.mediaId === mediaId).length;
+    const hasSubtitles = records.some(record => record.kind === "text" && record.value.targetId === mediaId && record.value.role === "subtitle" && record.value.language.toLowerCase() === language.toLowerCase());
+    importNotice = { mediaId, message: text(`Chapters in library: ${chapterCount}. ${language} subtitles ${hasSubtitles ? "available" : "unavailable"}.`, `Глав в библиотеке: ${chapterCount}. Субтитры (${language}): ${hasSubtitles ? "есть" : "отсутствуют"}.`) };
   }
   function editNote(record: Extract<LibraryRecord, { kind: "note" }>) {
     noteEditorOpen = true;
@@ -93,8 +120,11 @@
   async function openNote(record: Extract<LibraryRecord, { kind: "note" }>) {
     const target = media.find(item => item.id === record.value.targetId || item.value.sourceId === record.value.targetId);
     if (!target) { failure = text("Cannot open this note's source yet. Open its video or file first, then select the note again.", "Источник этой заметки пока не открыт. Сначала откройте его ролик или файл, затем выберите заметку снова."); return; }
-    if (target.id !== currentMediaId) await onplay(target.id);
-    if (record.value.time !== null) await onseek(record.value.time);
+    await openPosition(target.id, record.value.time);
+  }
+  async function openPosition(mediaId: string, position: number | null) {
+    if (mediaId !== currentMediaId) await onplay(mediaId, undefined, position ?? undefined);
+    else if (position !== null) await onseek(position);
   }
   function newChapter() {
     chapterEditorOpen = true;
@@ -151,16 +181,40 @@
 
 <section aria-label={text("Library", "Библиотека")}>
   <nav class="view-nav" aria-label={text("Library tools", "Разделы библиотеки")}>
+    <button type="button" class="quickmark" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} onpointerup={releasePointerFocus}>{text("+ Bookmark here", "+ Закладка здесь")}</button>
+    <button type="button" aria-pressed={view === "bookmarks"} onclick={() => { view = "bookmarks"; }} onpointerup={releasePointerFocus}>{text("Bookmarks", "Закладки")} <span>{bookmarks.length}</span></button>
+    <button type="button" aria-pressed={view === "history"} onclick={() => { view = "history"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("History", "История")}</button>
     <button type="button" aria-pressed={view === "chapters"} onclick={() => { view = "chapters"; }} onpointerup={releasePointerFocus}>{text("Chapters", "Главы")} <span>{chapters.length}</span></button>
     <button type="button" aria-pressed={view === "playlists"} onclick={() => { view = "playlists"; }} onpointerup={releasePointerFocus}>{text("Playlists", "Плейлисты")} <span>{playlists.length}</span></button>
     <button type="button" aria-pressed={view === "notes"} onclick={() => { view = "notes"; }} onpointerup={releasePointerFocus}>{text("Notes", "Заметки")} <span>{notes.length}</span></button>
     <button type="button" aria-pressed={view === "subtitles"} onclick={() => { view = "subtitles"; }} onpointerup={releasePointerFocus}>{text("Subtitles", "Субтитры")} <span>{subtitles.length}</span></button>
-    <button type="button" aria-pressed={view === "positions"} onclick={() => { view = "positions"; }} onpointerup={releasePointerFocus}>{text("Positions", "Позиции")} <span>{positions.length}</span></button>
+    <button type="button" aria-pressed={view === "positions"} onclick={() => { view = "positions"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("Positions", "Позиции")} <span>{positions.length + matchingPositions.length}</span></button>
   </nav>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  <div class="library-view" hidden={view !== "bookmarks"}>
+    <ul>{#each bookmarks as mark (mark.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(mark.value.time))} onpointerup={releasePointerFocus}>{formatTime(mark.value.time)}{mark.value.label ? ` · ${mark.value.label}` : ""}</button></li>{/each}</ul>
+    {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
+  </div>
+  <div class="library-view" hidden={view !== "history"}>
+    <label class="search">{text("Search listening history", "Поиск по истории прослушивания")}<input type="search" bind:value={historyQuery} oninput={() => { historyLimit = 50; }} /></label>
+    <ul>{#each history.slice(0, historyLimit) as item (item.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => openPosition(item.mediaId, item.from))} onpointerup={releasePointerFocus}>{item.title} · {new Date(item.startedAt).toLocaleString(russian ? "ru" : "en")} · {formatTime(item.from)} - {formatTime(item.to)}</button></li>{/each}</ul>
+    {#if history.length > historyLimit}<button onclick={() => { historyLimit += 50; }} onpointerup={releasePointerFocus}>{text("Show more", "Показать ещё")}</button>{/if}
+    {#if !history.length}<p class="empty">{historyQuery ? text("No matching recordings.", "Записи не найдены.") : text("Listening history is empty.", "История прослушивания пока пуста.")}</p>{/if}
+  </div>
+  {#if youtube && (view === "chapters" || view === "subtitles")}
+    <form onsubmit={event => { event.preventDefault(); void action(importYouTube); }}>
+      <label>{text("Subtitle language", "Язык субтитров")}<input class="clock" placeholder="ru" maxlength="32" bind:value={youtubeLanguage} /></label>
+      <button disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} onpointerup={releasePointerFocus}>{text("Import chapters and subtitles from YouTube", "Загрузить главы и субтитры с YouTube")}</button>
+    </form>
+    {#if importNotice && importNotice.mediaId === currentMediaId}<p role="status">{importNotice.message}</p>{/if}
+  {/if}
   <div class="library-view" hidden={view !== "positions"}>
     <ul>{#each positions as position (position.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} onpointerup={releasePointerFocus}>{formatTime(position.value.position)} · {new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")}{position.value.completed ? text(" · completed", " · завершено") : ""}</button></li>{/each}</ul>
-    {#if !positions.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
+    {#if matchingPositions.length}
+      <p>{text("Positions from files with the same name, size and modification time", "Позиции файлов с тем же именем, размером и временем изменения")}</p>
+      <ul>{#each matchingPositions as position (position.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} onpointerup={releasePointerFocus}>{formatTime(position.value.position)} · {new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")}{position.value.completed ? text(" · completed", " · завершено") : ""}</button></li>{/each}</ul>
+    {/if}
+    {#if !positions.length && !matchingPositions.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
     <div class="actions">
@@ -250,6 +304,7 @@
   section { min-width: 0; }
   .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
   .view-nav button { color: #aaa; background: transparent; }
+  .view-nav .quickmark { color: #eee; background: #242424; }
   .view-nav button[aria-pressed="true"] { color: #fec965; background: #2c271d; }
   .view-nav span { margin-left: 4px; color: #777; font-variant-numeric: tabular-nums; }
   .secondary-nav { margin: 10px 0 6px; }

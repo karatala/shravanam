@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { tapeCorrection } from "../src/playback.ts";
 
 async function fixture() {
@@ -92,7 +93,8 @@ test("standard Android preparation includes runtime server settings and the debu
   await mkdir(join(directory, "src"));
   await mkdir(join(directory, "native"));
   await cp("native/android", join(directory, "native/android"), { recursive: true });
-  await copyFile("src/playback.ts", join(directory, "src/playback.ts"));
+  await cp("src", join(directory, "src"), { recursive: true });
+  await copyFile("scripts/prepare-sleep.js", join(directory, "scripts/prepare-sleep.js"));
   await copyFile("scripts/prepare-android.js", join(directory, "scripts/prepare-android.js"));
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
   await mkdir(join(directory, "android/app"));
@@ -100,12 +102,37 @@ test("standard Android preparation includes runtime server settings and the debu
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  const runtime = {};
+  runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);
+  const context = { mediaId: "book", time: 0, playing: true, volume: 100 };
+  const step = (type, command, seconds) => JSON.parse(runtime.shravanamSleep(JSON.stringify({ type, command, context, elapsedMs: seconds * 1000, wallMs: 1000000 + seconds * 1000 })));
+  const defaults = step("init", null, 0).state;
+  step("command", { type: "configure", settings: { ...defaults.settings, firstMinutes: 3, repeatMinutes: 1, repeats: 2 }, speech: defaults.speech }, 0);
+  step("command", { type: "start" }, 0);
+  let markers;
+  const effects = [];
+  for (let second = 1; second <= 315; second++) {
+    context.time = second;
+    const result = step("tick", null, second);
+    if (result.saved) markers = result.saved.markers;
+    for (const effect of result.effects) {
+      effects.push(effect.type);
+      if (effect.type === "volume") context.volume = effect.value;
+    }
+  }
+  expect(effects.filter(type => type === "signal-start")).toHaveLength(3);
+  expect(effects.at(-1)).toBe("pause");
+  expect(markers.book).toEqual({ mediaId: "book", time: 180, pausedAt: 315 });
+  expect(JSON.parse(runtime.shravanamHistory(JSON.stringify({ mediaId: "book", position: 0, playing: true, now: 1000 })))).toBeNull();
+  expect(JSON.parse(runtime.shravanamHistory(JSON.stringify({ mediaId: "book", position: 1, playing: true, now: 2000 }))).value.to).toBe(1);
   const tapeLimits = await readFile(join(modulePath, "src/main/java/org/karatala/shravanam/player/TapeCorrection.java"), "utf8");
   for (const [name, value] of Object.entries(tapeCorrection)) expect(tapeLimits).toContain(`static final int ${name.toUpperCase()} = ${value};`);
   const debugManifest = await readFile(join(modulePath, "src/debug/AndroidManifest.xml"), "utf8");
   expect(debugManifest).toContain('android:usesCleartextTraffic="true"');
   const mainManifest = await readFile(join(modulePath, "src/main/AndroidManifest.xml"), "utf8");
   expect(mainManifest).not.toContain("usesCleartextTraffic");
+  expect(mainManifest).toContain('android:mimeType="text/plain"');
+  expect(await Bun.file(join(modulePath, "src/test/java/org/karatala/shravanam/player/SharedYouTubeIntentTest.java")).exists()).toBe(true);
   expect(mainManifest).toContain('android:extractNativeLibs="true"');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.NativeVideoActivity" android:exported="false"');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.SourceBrowserActivity" android:exported="false"');

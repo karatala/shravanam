@@ -2,14 +2,16 @@
 
 ## Purpose
 
-- Own the shared logical library model, portable archive codec, and browser persistence adapter. Desktop uses this format through its host-owned adapter; Android migration remains pending.
+- Own the shared record model, archive codec, WebDAV protocol, backup retention, Android playback projection and browser storage.
 
 ## Ownership
 
 - `model.ts` defines and validates versioned records and references. Imported variants with the same logical ID are preserved; array order selects the current version.
 - `archive.ts` owns bounded JSON archives, canonical SHA-256 integrity checks, and non-destructive merge previews.
 - `browser-store.ts` owns IndexedDB transactions, legacy browser migration, local file bindings, recent-file handles, and one recoverable pre-import snapshot.
-- `../../desktop/library-store.js` owns desktop `library.json`, stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`. `../../desktop/webdav.js` owns the first manual synchronization transport.
+- `../../desktop/library-store.js` owns desktop `library.json`, stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`. `webdav.ts` owns the shared snapshot protocol. Desktop and Android supply transport and storage.
+- `android-records.ts` maps native descriptors, progress and history to portable records. Commit before acknowledging service history. Persist pending progress/settings until the native service accepts the update.
+- `library-maintenance.ts` verifies and rotates device-local backup archives by count, age and byte limit, independent of WebDAV.
 - `FORMAT.md` documents archive v1, record fields, merge priority, limits, and remaining platform work.
 
 ## Local Contracts
@@ -24,10 +26,10 @@
 - Keep the bounded recent list and file handles in local metadata, outside portable archives and recovery snapshots. Filter recent entries against active media records after import/restore. Never persist browser File objects or media blobs for this feature.
 - Browser cassette correction uses device-local metadata keyed by media ID. Check the binding generation before writes and remove the override at 100%. Keep it outside library archives and recovery data.
 - Desktop migrates `playback.json` without clearing the original. Its library is authoritative for logical records and progress; recent paths and playback mode stay local. Do not merge browser and desktop profiles automatically or describe browser exports as backups of another adapter's store.
-- Desktop online and downloaded copies share a canonical source identity. Local file relinking requires one matching filename/size/modification-time tuple; this is metadata matching, not content verification. Renamed/changed-file relinking and Android migration remain pending.
+- Desktop online and downloaded copies share a canonical source identity. Local file relinking requires one matching filename/size/modification-time tuple; this is metadata matching, not content verification. Android uses the same unique match when the provider reports complete metadata. Renamed/changed-file relinking remains pending.
 - Desktop progress IDs identify device and media. Preserve other device positions and intentional rewinds; a new device must not select a resume position by maximum time or wall-clock order.
 - The Bun host caches stable player progress and saves it after engine disconnect. Export/import/restore and synchronization must flush progress first. A failed flush blocks the data action and keeps active progress ownership.
-- Manual desktop WebDAV publishes separate device archives with conditional ETag writes and preserves record variants. It does not implement causal revisions, deletion markers, a durable outgoing queue, or automatic scheduling. Session passwords stay outside the library and exports.
+- Desktop and Android WebDAV publish separate device archives with conditional ETag writes and preserve record variants. A visible-interface schedule can apply a conflict-free preview while playback is paused. Causal revisions, deletion markers, and a durable outgoing queue remain pending. Session passwords stay outside the library and exports.
 
 ## Work Guidance
 

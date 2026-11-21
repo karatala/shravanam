@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { metadataOptions, validSubtitleLanguage } from "../src/youtube-library.ts";
 
 export function youtubeSource(input) {
   try {
@@ -55,8 +56,8 @@ function streamInfo(format, fallbackHeaders) {
   return { url: url.href, headers };
 }
 
-export function downloaderArguments() {
-  const args = ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--socket-timeout", "15", "--retries", "1", "--extractor-retries", "1"];
+function installedRuntimeArguments() {
+  const args = [];
   // Enable installed runtimes only. Never download a runtime or helper code.
   for (const runtime of ["node", "bun"]) {
     const executablePath = Bun.which(runtime);
@@ -65,9 +66,35 @@ export function downloaderArguments() {
   return args;
 }
 
+export function downloaderArguments() {
+  return ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--socket-timeout", "15", "--retries", "1", "--extractor-retries", "1", ...installedRuntimeArguments()];
+}
+
 export function resolveYouTube(source, audioOnly, signal) { return resolveStreams(source, audioOnly ? "audio" : "watch", signal); }
 
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
+
+export async function extractLibraryMetadata(url, language, signal) {
+  const source = youtubeSource(url);
+  if (!validSubtitleLanguage(language)) throw new Error("Enter a subtitle language such as ru or en. / Укажите язык субтитров, например ru или en.");
+  const executable = await findDownloader();
+  const directory = await mkdtemp(join(tmpdir(), "shravanam-subs-"));
+  try {
+    const options = [...metadataOptions.flags, ...Object.entries(metadataOptions.values).flat(), ...installedRuntimeArguments(), "--sub-langs", language, "-P", directory, "--", source.url];
+    const metadata = await new Promise((resolve, reject) => execFile(executable, options, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024, windowsHide: true }, (error, output) => {
+      if (error) reject(new Error("Cannot get YouTube chapters and subtitles. Check the connection and update yt-dlp, then retry. / Не удалось получить главы и субтитры YouTube. Проверьте соединение и обновите yt-dlp, затем повторите."));
+      else resolve(output);
+    }));
+    const result = JSON.parse(metadata);
+    const path = join(directory, `track.${language}.vtt`);
+    let subtitles = null;
+    try {
+      if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed 1 MB. Try another language or import a shorter subtitle file. / Субтитры превышают 1 МБ. Попробуйте другой язык или импортируйте файл меньшего размера.");
+      subtitles = await readFile(path, "utf8");
+    } catch (error) { if (error.code !== "ENOENT") throw error; }
+    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, subtitles };
+  } finally { await rm(directory, { recursive: true, force: true }); }
+}
 
 async function resolveStreams(source, mode, signal) {
   const audioOnly = mode === "audio";

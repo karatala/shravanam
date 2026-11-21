@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 
-async function fixture(check) {
+async function fixture(check, dependencies = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "media-library-"));
   let engine;
@@ -17,10 +17,28 @@ async function fixture(check) {
   }
   const paths = [join(profile, "one.wav"), join(profile, "two.wav")];
   for (const path of paths) await writeFile(path, "fixture");
-  const media = await createMediaPlayer(profile, { Player });
+  const media = await createMediaPlayer(profile, { Player, ...dependencies });
   try { await check({ profile, paths, media, engine }); }
   finally { await media.close(); }
 }
+
+test("a pending YouTube library import does not block playback or attach subtitles to a newer selection", async () => {
+  const videoId = "jNQXAC9IVRw";
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const extraction = Promise.withResolvers();
+  await fixture(async ({ media, paths }) => {
+    await media.openDownloaded(paths[0], url, true, "Original video");
+    const mediaId = media.snapshot().libraryMediaId;
+    const importing = media.libraryRequest({ type: "command", command: { type: "import-youtube", mediaId, language: "ru" } });
+    await media.openPaths([paths[1]]);
+    expect(media.snapshot().libraryMediaId).not.toBe(mediaId);
+    extraction.resolve({ videoId, chapters: [], subtitles: "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n" });
+    const state = await importing;
+    expect(state.library.records.find(record => record.kind === "text")?.value.targetId).toBe(mediaId);
+    await media.libraryRequest({ type: "command", command: { type: "play", mediaId, time: 1.25 } });
+    expect(media.snapshot().time).toBe(1.25);
+  }, { extractLibraryMetadata: (source, language) => { expect(source).toBe(url); expect(language).toBe("ru"); return extraction.promise; } });
+});
 
 test("native chapters and playlist order survive data export and advance once on EOF", () => fixture(async ({ media, paths, engine }) => {
   await media.openPaths(paths);

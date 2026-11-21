@@ -50,6 +50,41 @@ async function client(fixture) {
 }
 async function synchronize(dav) { await dav.inspect(); return dav.apply(); }
 
+test("scheduled sync publishes an intentional rewind but requires review for concurrent edits to the same note", async () => {
+  const fixture = server();
+  const first = await client(fixture);
+  const second = await client(fixture);
+  const binding = await first.library.bindSource(source);
+  const note = await first.library.put("note", { targetId: binding.mediaId, text: "Original", time: 5 });
+  await first.library.saveProgress(binding, 100, 200, false);
+  await synchronize(first.dav);
+  await synchronize(second.dav);
+  await first.library.saveProgress(first.library.binding(source.key), 20, 200, false);
+  for (const device of [first, first, second]) {
+    expect((await device.dav.inspect()).preview.autoConflicts).toBe(0);
+    await device.dav.apply(false, true);
+  }
+  expect(second.library.snapshot().records.find(record => record.id === binding.progressId).value.position).toBe(20);
+  for (const time of [23, 19, 17]) {
+    await first.library.saveProgress(first.library.binding(source.key), time, 200, false);
+    for (const device of [first, second]) {
+      await device.dav.inspect(); await device.dav.apply(false, true);
+      const positions = device.library.snapshot().records.filter(record => record.id === binding.progressId);
+      expect(positions).toHaveLength(1);
+      expect(positions[0].value.position).toBe(time);
+    }
+  }
+  await second.library.put("note", { ...note.value, text: "Second edit" }, note.id);
+  await synchronize(second.dav);
+  await first.library.put("note", { ...note.value, text: "First edit" }, note.id);
+  const changes = await first.dav.inspect();
+  expect(changes.preview.autoConflicts).toBe(1);
+  const writes = fixture.calls.filter(call => call.method === "PUT").length;
+  await expect(first.dav.apply(false, true)).rejects.toMatchObject({ code: "changed" });
+  expect(fixture.calls.filter(call => call.method === "PUT")).toHaveLength(writes);
+  expect(first.library.snapshot().records.find(record => record.id === note.id).value.text).toBe("First edit");
+});
+
 test("manual WebDAV sync retains concurrent note variants and per-device rewinds without duplicates", async () => {
   const fixture = server();
   const first = await client(fixture);

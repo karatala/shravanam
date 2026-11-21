@@ -43,6 +43,7 @@
   let nativeLibrary = $state.raw<NativeLibraryState | null>(null);
   let libraryError = $state("");
   let libraryLoading = $state(false);
+  let shownLibraryTarget = $state<string | null>();
   let libraryTarget: string | null | undefined;
   let backgroundError = $state("");
   let mpvPath = $state("");
@@ -124,8 +125,13 @@
     }
   }
   async function refreshLibrary() {
-    if (!nativeDesktop) return;
-    try { nativeLibrary = await requestLibrary({ type: "state" }); libraryError = ""; }
+    if (!nativeDesktop && !(android && playback.librarySupported)) return;
+    const target = android ? playback.currentId : playback.libraryMediaId;
+    try {
+      const state = await requestLibrary({ type: "state" });
+      if (target !== (android ? playback.currentId : playback.libraryMediaId)) return;
+      nativeLibrary = state; shownLibraryTarget = target; libraryError = "";
+    }
     catch (error) { libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); }
   }
   async function browseMpv() {
@@ -155,7 +161,7 @@
     libraryLoading = true;
     try {
       nativeLibrary = await requestLibrary({ type: "command", command: action });
-      playback = await desktopPlayer()!.getPlaybackState();
+      playback = await (android ? androidPlayer.getPlaybackState() : desktopPlayer()!.getPlaybackState());
       libraryError = "";
     } catch (error) { libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); throw error; }
     finally { libraryLoading = false; }
@@ -191,7 +197,15 @@
     const poll = async () => {
       if (!nativePlayer || polling || document.hidden || (nativeDesktop && !desktopPlayer())) return;
       polling = true;
-      try { const next = await (android ? androidPlayer.getPlaybackState() : desktopPlayer()!.getPlaybackState()); if (active) { playback = next; ready = true; if (interfaceError?.code === "host") interfaceError = null; if (nativeDesktop && libraryTarget !== next.libraryMediaId) { libraryTarget = next.libraryMediaId; void refreshLibrary(); } } }
+      try {
+        const next = await (android ? androidPlayer.getPlaybackState() : desktopPlayer()!.getPlaybackState());
+        if (active) {
+          playback = next; ready = true;
+          if (interfaceError?.code === "host") interfaceError = null;
+          const target = android ? next.currentId : next.libraryMediaId;
+          if ((nativeDesktop || (android && next.librarySupported)) && libraryTarget !== target) { libraryTarget = target; void refreshLibrary(); }
+        }
+      }
       catch (error) { if (active) { console.error(error); playback = { ...playback, error: { code: android ? "android-player" : bunPlayer ? "host" : "player" } }; } }
       finally { polling = false; }
     };
@@ -306,14 +320,16 @@
     {#if android && playback.downloadsSupported}<button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}>{text("Downloads", "Загрузки")}</button>{/if}
     {#if nativeDesktop}
       <button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}>{text("Sources", "Источники")}</button>
+    {/if}
+    {#if nativeDesktop || playback.sleep}
       <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}>{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.remainingSeconds)}</span>{/if}</button>
     {/if}
     <button type="button" class:active={panel === "settings"} aria-pressed={panel === "settings"} onclick={() => panel = "settings"} onpointerup={releasePointerFocus}>{text("Settings", "Настройки")}</button>
   </nav>
 
   <div class="workspace-panel" hidden={panel !== "library"}>
-    {#if nativeDesktop && nativeLibrary}
-      <LibraryPanel library={nativeLibrary.library} currentMediaId={playback.libraryMediaId ?? null} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}) })} />
+    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}
+      <LibraryPanel library={nativeLibrary.library} currentMediaId={android ? shownLibraryTarget === playback.currentId ? nativeLibrary.mediaId : null : playback.libraryMediaId ?? null} onrefresh={refreshLibrary} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     {/if}
     <div class="record-groups">
       {#if playback.items.length > 1}
@@ -338,7 +354,9 @@
   </div>
   {#if nativeDesktop}
     <div class="workspace-panel" hidden={panel !== "sources"}><SourcesPanel /></div>
-    <div class="workspace-panel" hidden={panel !== "sleep"}>{#if playback.sleep}<SleepPanel state={playback.sleep} oncommand={async action => { playback = await desktopPlayer()!.sleepCommand(action); }} onseek={time => { void command({ type: "seek", time }); }} />{/if}</div>
+  {/if}
+  {#if playback.sleep}
+    <div class="workspace-panel" hidden={panel !== "sleep"}><SleepPanel state={playback.sleep} oncommand={async action => { playback = android ? await androidPlayer.sleepCommand({ command: action }) : await desktopPlayer()!.sleepCommand(action); }} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} /></div>
   {/if}
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "sources"}><AndroidDownloads {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "sources"} onplay={state => { playback = state; interfaceError = null; }} /></div>{/if}
   <div class="workspace-panel settings" hidden={panel !== "settings"}>
@@ -372,7 +390,7 @@
       <div class="shortcuts">{#each playback.systemControls.shortcuts as shortcut}<span><kbd>{shortcut.key}</kbd>{({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") } as Record<string, string>)[shortcut.action]}{playback.systemControls.available && !shortcut.registered ? text(" · occupied", " · занято") : ""}</span>{/each}</div>
       {#if playback.systemControls.error}<p class="error" role="alert">{playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error}</p>{/if}
     {/if}
-    {#if nativeDesktop && nativeLibrary}<NativeLibraryTools state={nativeLibrary} onrefresh={refreshLibrary} />{/if}
+    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
   </div>
   {#if libraryError}<p class="error" role="alert">{libraryError}</p>{/if}
