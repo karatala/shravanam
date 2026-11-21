@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import windowsScript from "../native/windows/system-controls.ps1" with { type: "text" };
+import { tapeCorrection } from "../src/playback.ts";
 
 const actions = new Set(["toggle", "back", "forward", "open"]);
 const keyCodes = { Space: 0x20, Left: 0x25, Up: 0x26, Right: 0x27, Down: 0x28, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22 };
@@ -32,7 +33,7 @@ export function systemActionCommand(action, state) {
   if (["forward", "next", "fastforward"].includes(selected.action)) return { type: "seek", time: Math.min(duration, time + state.forward) };
   if (selected.action === "seek" && Number.isFinite(selected.position) && selected.position >= 0) return { type: "seek", time: Math.min(duration, selected.position) };
   if (selected.action === "speed" && Number.isFinite(selected.value)) {
-    const factor = (state.tapeRate ?? 100) / 100;
+    const factor = (state.tapeRate ?? tapeCorrection.neutral) / tapeCorrection.neutral;
     if (factor !== 1 && state.tapeIndependent === false) return null;
     const speed = selected.value / factor;
     if (speed >= 0.25 && speed <= 3) return { type: "speed", value: speed };

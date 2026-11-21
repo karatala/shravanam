@@ -5,6 +5,7 @@ import { constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
+import { playbackAudioRate, tapeCorrection } from "../src/playback.ts";
 
 export class MpvPlayer {
   constructor(profile, onChange) {
@@ -308,22 +309,21 @@ export class MpvPlayer {
   }
 
   async setAudioRate(speed, tapeRate) {
-    const factor = tapeRate / 100;
-    if (tapeRate !== 100 && this.independentPitch === undefined) {
+    if (tapeRate !== tapeCorrection.neutral && this.independentPitch === undefined) {
       try { await this.request(["get_property", "pitch"]); this.independentPitch = true; }
       catch (error) {
         if (error.message !== "property not found") throw error;
         this.independentPitch = false;
       }
     }
-    if (this.independentPitch === true) await this.request(["set_property", "pitch", factor]);
-    if (this.independentPitch === false) await this.request(["set_property", "audio-pitch-correction", tapeRate === 100]);
-    const effective = this.independentPitch === false && tapeRate !== 100 ? factor : speed * factor;
-    await this.request(["set_property", "speed", effective]);
-    this.state.speed = effective;
+    const rate = playbackAudioRate(speed, tapeRate, this.independentPitch !== false);
+    if (this.independentPitch === true) await this.request(["set_property", "pitch", rate.pitch]);
+    if (this.independentPitch === false) await this.request(["set_property", "audio-pitch-correction", rate.preservePitch]);
+    await this.request(["set_property", "speed", rate.speed]);
+    this.state.speed = rate.speed;
   }
 
-  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = 100) {
+  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = tapeCorrection.neutral) {
     this.mediaGeneration++;
     this.videoGeneration++;
     this.videoTrackId = null;

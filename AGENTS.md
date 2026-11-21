@@ -95,6 +95,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 
 - Shravanam is a lightweight audiobook listener. Use the sibling Rachana project in `../Komprohit` as the source for platform patterns, not its notation engine or music assets.
 - Use Bun for builds and local serving. Do not add Vite. Keep Svelte 5, Bun with WebviewJS for desktop, and Capacitor for iOS and Android.
+- Keep portable behavior, validation, and defaults in shared TypeScript. Write platform-specific code for OS APIs, media engines, and work that must run without the interface. Keep those adapters small. If a native service needs shared constants while the interface is closed, derive them from the TypeScript source during preparation.
 - Keep UI controls local for now. Do not depend on `karatala-ui` or create its replacement here. A future separate `karatala-ui` library will draw from several projects; its design is not decided.
 - Use `org.karatala.shravanam` as the initial native application ID. Keep native profiles, ports, cache names, and future hosting separate from Rachana.
 - The current source includes the application shell and local-file playback: browser media playback, desktop mpv through private IPC, and an Android Media3 service behind a local Capacitor plugin. `TODOS.md` preserves the user's feature text. `FEATURE_PLAN.md` separates implemented source from pending native checks and future features.

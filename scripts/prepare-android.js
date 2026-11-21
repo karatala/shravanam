@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { mediaExtensions, mediaKind } from "../src/playback.ts";
+import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
 
 export async function applyAndroidPlayer() {
   const modulePath = "android/shravanam-player";
@@ -8,6 +8,16 @@ export async function applyAndroidPlayer() {
   const mediaTypes = `${modulePath}/src/main/res/raw/shravanam_media_types.json`;
   await mkdir(dirname(mediaTypes), { recursive: true });
   await writeFile(mediaTypes, JSON.stringify(Object.fromEntries(mediaExtensions.map(extension => [extension, mediaKind(`media.${extension}`)]))));
+  await writeFile(`${modulePath}/src/main/java/org/karatala/shravanam/player/TapeCorrection.java`, `// Generated from src/playback.ts.
+package org.karatala.shravanam.player;
+
+final class TapeCorrection {
+    static final int MIN = ${tapeCorrection.min};
+    static final int MAX = ${tapeCorrection.max};
+    static final int NEUTRAL = ${tapeCorrection.neutral};
+    private TapeCorrection() {}
+}
+`);
   const activity = "android/app/src/main/java/org/karatala/shravanam/MainActivity.java";
   await mkdir(dirname(activity), { recursive: true });
   await cp("native/android/MainActivity.java", activity);

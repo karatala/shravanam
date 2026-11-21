@@ -526,13 +526,13 @@ public final class PlaybackService extends MediaSessionService {
     private void seekBy(long milliseconds) { this.seekTo(this.player.getCurrentPosition() + milliseconds); }
 
     private int tapeRate(MediaFile file) {
-        if (file == null) return 100;
-        int value = this.settings.getInt("tape-rate." + file.id, 100);
-        return value >= 80 && value <= 120 ? value : 100;
+        if (file == null) return TapeCorrection.NEUTRAL;
+        int value = this.settings.getInt("tape-rate." + file.id, TapeCorrection.NEUTRAL);
+        return value >= TapeCorrection.MIN && value <= TapeCorrection.MAX ? value : TapeCorrection.NEUTRAL;
     }
 
     private void applyAudioRate() {
-        float factor = this.tapeRate(this.current) / 100f;
+        float factor = (float) this.tapeRate(this.current) / TapeCorrection.NEUTRAL;
         this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
     }
 
@@ -845,11 +845,11 @@ public final class PlaybackService extends MediaSessionService {
                 break;
             case "tape-rate":
                 if (this.current == null || this.resuming != null || !this.current.id.equals(command.getString("id", ""))) break;
-                double correction = PlaybackService.number(command, "value", 80, 120);
-                if (correction != Math.rint(correction)) throw new IllegalArgumentException("Cassette correction requires a whole percent from 80 to 120");
+                double correction = PlaybackService.number(command, "value", TapeCorrection.MIN, TapeCorrection.MAX);
+                if (correction != Math.rint(correction)) throw new IllegalArgumentException("Cassette correction requires a whole percent");
                 String tapeKey = "tape-rate." + this.current.id;
                 SharedPreferences.Editor edit = this.settings.edit();
-                if (correction == 100) edit.remove(tapeKey); else edit.putInt(tapeKey, (int) correction);
+                if (correction == TapeCorrection.NEUTRAL) edit.remove(tapeKey); else edit.putInt(tapeKey, (int) correction);
                 edit.apply();
                 this.applyAudioRate();
                 break;

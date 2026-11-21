@@ -2,7 +2,7 @@ import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/pro
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
-import { initialPlaybackState, mediaKind, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
+import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo } from "./youtube.js";
 import { createLibraryStore } from "./library-store.js";
@@ -82,12 +82,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
   player.executablePath = mpvPath;
-  const tapeRate = () => tapeRates[currentId] ?? 100;
+  const tapeRate = () => tapeRates[currentId] ?? tapeCorrection.neutral;
   const snapshot = () => {
     const correction = tapeRate();
     return {
       ...state, ...(currentId ? player.state : {}),
-      speed: currentId && correction === 100 ? player.state.speed : state.speed,
+      speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
@@ -453,7 +453,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "speed") {
           state.speed = command.value;
-          if (player.loaded && tapeRate() !== 100) await player.setAudioRate(command.value, tapeRate());
+          if (player.loaded && tapeRate() !== tapeCorrection.neutral) await player.setAudioRate(command.value, tapeRate());
           else {
             if (player.loaded) await player.request(["set_property", "speed", command.value]);
             player.state.speed = command.value;
@@ -462,7 +462,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (command.type === "tape-rate") {
           if (command.id !== currentId) return;
           if (player.loaded) await player.setAudioRate(state.speed, command.value);
-          if (command.value === 100) delete tapeRates[currentId]; else tapeRates[currentId] = command.value;
+          if (command.value === tapeCorrection.neutral) delete tapeRates[currentId]; else tapeRates[currentId] = command.value;
         }
         if (command.type === "speed" || command.type === "tape-rate") {
           const sleepState = sleep.snapshot();

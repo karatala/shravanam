@@ -1,4 +1,4 @@
-import { initialPlaybackState, mediaKind, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
+import { initialPlaybackState, mediaKind, playbackAudioRate, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
 import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser-store";
 import type { BrowserMediaFile } from "./browser-files";
 import { DataError } from "./data/model";
@@ -6,7 +6,7 @@ import { DataError } from "./data/model";
 export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void) {
   const library = await browserLibrary();
   const state = initialPlaybackState();
-  if ("preservesPitch" in element) { state.tapeRate = 100; state.tapeIndependent = false; }
+  if ("preservesPitch" in element) { state.tapeRate = tapeCorrection.neutral; state.tapeIndependent = false; }
   const { settings, generation } = await library.playbackDefaults();
   Object.assign(state, settings);
   let recent = await library.recentFiles();
@@ -56,12 +56,10 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     }
   }
   function applyAudioRate() {
-    const tapeRate = state.tapeRate ?? 100;
-    const corrected = tapeRate !== 100;
-    if (state.tapeRate !== undefined) element.preservesPitch = !corrected;
-    const rate = corrected ? tapeRate / 100 : state.speed;
-    element.defaultPlaybackRate = rate;
-    element.playbackRate = rate;
+    const rate = playbackAudioRate(state.speed, state.tapeRate ?? tapeCorrection.neutral, false);
+    if (state.tapeRate !== undefined) element.preservesPitch = rate.preservePitch;
+    element.defaultPlaybackRate = rate.speed;
+    element.playbackRate = rate.speed;
   }
   function loaded() {
     state.loading = false;

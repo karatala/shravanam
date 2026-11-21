@@ -3,7 +3,7 @@
   import { Capacitor } from "@capacitor/core";
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
-  import { formatTime, initialPlaybackState, mediaAccept, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
+  import { formatTime, initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { releasePointerFocus } from "./pointer-input";
   import { DataError } from "./data/model";
   import LibraryTools from "./LibraryTools.svelte";
@@ -26,6 +26,7 @@
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
   let playback: PlaybackState = $state(initialPlaybackState());
+  const coupledTape = $derived(playback.tapeIndependent === false && (playback.tapeRate ?? tapeCorrection.neutral) !== tapeCorrection.neutral);
   const youtubeAvailable = $derived(nativeDesktop || (android && playback.youtubeSupported === true));
   let interfaceError = $state<PlaybackError | null>(null);
   let mediaElement = $state<HTMLVideoElement>();
@@ -110,6 +111,7 @@
   function addFiles(files: BrowserMediaFile[]) { void browserPlayer?.addFiles(files).catch(browserFailure); }
 
   async function command(action: PlaybackCommand) {
+    if (!validPlaybackCommand(action)) return;
     androidBrowserError = "";
     interfaceError = null;
     try {
@@ -276,7 +278,7 @@
         <button type="button" class="action primary" disabled={playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}>{playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")}</button>
         <button type="button" class="action" disabled={playback.loading} title={text("Seek forward", "Перемотка вперёд")} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} onpointerup={releasePointerFocus}>+{playback.forward} {text("s", "с")}</button>
       </div>
-      <label class="speed">{text("Speed", "Скорость")}<select value={playback.speed} disabled={playback.tapeIndependent === false && playback.tapeRate !== 100} onchange={event => command({ type: "speed", value: Number(event.currentTarget.value) })}>{#each [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
+      <label class="speed">{text("Speed", "Скорость")}<select value={playback.speed} disabled={coupledTape} onchange={event => command({ type: "speed", value: Number(event.currentTarget.value) })}>{#each [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
     {/if}
     {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}
       <select class="mode" aria-label={text("Playback mode", "Режим воспроизведения")} title={text("Video opens in the player window", "Видео открывается в окне плеера")} disabled={!ready || playback.loading} value={playback.audioOnly ? "audio" : "video"} onchange={event => command({ type: "audio-only", value: event.currentTarget.value === "audio" })}><option value="audio">{text("Listen", "Слушать")}</option><option value="video" disabled={android && current?.kind !== "video"}>{text("Watch", "Смотреть")}</option></select>
@@ -344,11 +346,11 @@
     {#if playback.tapeRate !== undefined}
       <h3>{text("Audio correction", "Коррекция аудио")}</h3>
       <div class="intervals">
-        <label>{text("Cassette correction, %", "Коррекция кассеты, %")}<input type="number" required min="80" max="120" step="1" value={playback.tapeRate} disabled={!current || !ready || playback.loading} onchange={event => { if (current && event.currentTarget.reportValidity()) void command({ type: "tape-rate", id: current.id, value: Number(event.currentTarget.value) }); }} /></label>
-        <button type="button" class="action" disabled={!current || !ready || playback.loading || playback.tapeRate === 100} onclick={() => { if (current) void command({ type: "tape-rate", id: current.id, value: 100 }); }} onpointerup={releasePointerFocus}>{text("Reset to 100%", "Сбросить на 100%")}</button>
+        <label>{text("Cassette correction, %", "Коррекция кассеты, %")}<input type="number" required min={tapeCorrection.min} max={tapeCorrection.max} step="1" value={playback.tapeRate} disabled={!current || !ready || playback.loading} onchange={event => { if (current && event.currentTarget.reportValidity()) void command({ type: "tape-rate", id: current.id, value: Number(event.currentTarget.value) }); }} /></label>
+        <button type="button" class="action" disabled={!current || !ready || playback.loading || playback.tapeRate === tapeCorrection.neutral} onclick={() => { if (current) void command({ type: "tape-rate", id: current.id, value: tapeCorrection.neutral }); }} onpointerup={releasePointerFocus}>{text("Reset to 100%", "Сбросить на 100%")}</button>
       </div>
       <p class="hint">{text("Try 95% if the recording sounds too fast and high. Saved for this recording.", "Попробуйте 95%, если запись звучит слишком быстро и высоко. Значение сохраняется для этой записи.")}</p>
-      {#if playback.tapeIndependent === false && playback.tapeRate !== 100}<p class="hint">{text("Cassette correction sets the playback speed on this player. Reset it to use the regular speed control.", "В этом плеере коррекция кассеты задаёт скорость. Сбросьте её, чтобы снова пользоваться обычной скоростью.")}</p>{/if}
+      {#if coupledTape}<p class="hint">{text("Cassette correction sets the playback speed on this player. Reset it to use the regular speed control.", "В этом плеере коррекция кассеты задаёт скорость. Сбросьте её, чтобы снова пользоваться обычной скоростью.")}</p>{/if}
     {/if}
     {#if nativeDesktop}
       <h3>{text("Player", "Плеер")}</h3>

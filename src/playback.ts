@@ -45,8 +45,16 @@ export type PlaybackState = {
 };
 export type PlaybackCommand = { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
+export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
+
 export function validTapeRate(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 80 && value <= 120;
+  return typeof value === "number" && Number.isInteger(value) && value >= tapeCorrection.min && value <= tapeCorrection.max;
+}
+
+export function playbackAudioRate(speed: number, correction: number, independentPitch: boolean) {
+  const pitch = correction / tapeCorrection.neutral;
+  const coupled = !independentPitch && correction !== tapeCorrection.neutral;
+  return { speed: coupled ? pitch : speed * pitch, pitch, preservePitch: !coupled };
 }
 
 export function initialPlaybackState(): PlaybackState {

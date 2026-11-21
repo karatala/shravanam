@@ -1,7 +1,7 @@
 import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
 import { mergeLibraries } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
-import { validTapeRate } from "../playback";
+import { tapeCorrection, validTapeRate } from "../playback";
 
 type Row = { key?: number; record: LibraryRecord };
 type Identity = { prefix: string; counter: number; generation: number; skippedLegacy: number };
@@ -169,7 +169,7 @@ async function connect() {
     },
     tapeRate(binding: Binding) {
       return transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => {
-        read(tx.objectStore("meta").get(`tape-rate.${binding.mediaId}`), value => finish(validTapeRate(value) ? value : 100));
+        read(tx.objectStore("meta").get(`tape-rate.${binding.mediaId}`), value => finish(validTapeRate(value) ? value : tapeCorrection.neutral));
       });
     },
     saveTapeRate(binding: Binding, value: number) {
@@ -178,7 +178,7 @@ async function connect() {
         read(meta.get("identity"), (identity: Identity) => {
           if (identity.generation !== binding.generation) throw new DataError("changed");
           const key = `tape-rate.${binding.mediaId}`;
-          if (value === 100) meta.delete(key); else meta.put(value, key);
+          if (value === tapeCorrection.neutral) meta.delete(key); else meta.put(value, key);
           finish();
         });
       });

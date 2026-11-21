@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { tapeCorrection } from "../src/playback.ts";
 
 async function fixture() {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -99,6 +100,8 @@ test("standard Android preparation includes runtime server settings and the debu
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  const tapeLimits = await readFile(join(modulePath, "src/main/java/org/karatala/shravanam/player/TapeCorrection.java"), "utf8");
+  for (const [name, value] of Object.entries(tapeCorrection)) expect(tapeLimits).toContain(`static final int ${name.toUpperCase()} = ${value};`);
   const debugManifest = await readFile(join(modulePath, "src/debug/AndroidManifest.xml"), "utf8");
   expect(debugManifest).toContain('android:usesCleartextTraffic="true"');
   const mainManifest = await readFile(join(modulePath, "src/main/AndroidManifest.xml"), "utf8");

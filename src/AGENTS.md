@@ -51,6 +51,7 @@
 - Explain `player-closed` as stopped playback or a closed player, with Play to reopen at the saved position. Do not suggest changing the media format for this state.
 - Native player state is authoritative. Stop polling when the document is hidden and refresh on return; visibility changes must not pause native playback.
 - Cassette correction in Settings uses whole percentages from 80 to 120 for the selected recording. At 100 it is off. Send the current item ID with changes and hide the control if the player omits `tapeRate`. When the player reports `tapeIndependent: false`, disable ordinary speed while correction is active because that player links speed and pitch. Browser playback uses `preservesPitch` for this mode.
+- `playback.ts` owns the correction limits, command validation, and shared rate calculation. The interface, browser player, and Bun desktop use this policy. Android preparation generates the bounds for its service from the same source.
 - When duration is unknown, keep the saved/current time label, show `--:--` for duration, and keep the disabled seek slider at zero. Do not clamp a nonzero saved time into a fake one-second range and display it as completed playback.
 - `FEATURE_PLAN.md` records playback, downloads, and background audio requirements. Resolve its open behavior choices before implementing the affected feature.
 
