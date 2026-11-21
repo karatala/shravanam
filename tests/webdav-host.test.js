@@ -83,6 +83,21 @@ async function synchronize(media, preferIncoming = false) {
 }
 const save = (media, kind, value, id) => media.libraryRequest({ type: "command", command: { type: "save", kind, value, ...(id ? { id } : {}) } });
 
+test("scheduled WebDAV never stops active playback and keeps the selected item when it can sync on pause", () => withDav(async ({ fixture, client }) => {
+  const { media, path } = await client();
+  await media.openDownloaded(path, source, true, "Shared book");
+  const current = media.snapshot().currentId;
+  const preview = await media.libraryRequest({ type: "sync-preview" });
+  const request = { type: "sync-apply-idle", token: preview.webdav.preview.token };
+  expect(await media.libraryRequest(request)).toEqual({ applied: false });
+  expect(media.snapshot().paused).toBe(false);
+  expect(fixture.calls.some(call => call.method === "PUT")).toBe(false);
+  await media.command({ type: "pause", value: true });
+  expect(await media.libraryRequest(request)).toEqual({ applied: true });
+  expect(media.snapshot().currentId).toBe(current);
+  expect(media.snapshot().paused).toBe(true);
+}));
+
 test("Android and desktop independently opened the same YouTube recording, then exchanged bookmarks and an intentional rewind", () => withDav(async ({ client, fetcher }) => {
   const desktop = await client();
   await desktop.media.openDownloaded(desktop.path, source, true, "Shared book");
