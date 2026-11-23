@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { androidJava } from "./android-java.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const android = join(root, "android");
@@ -17,13 +18,6 @@ function tools(env) {
   if (!adb) throw new Error("ADB was not found. Install Android SDK Platform-Tools in Android Studio, then set ANDROID_HOME to the SDK folder or put adb on PATH.");
   if (sdk && !env.ANDROID_HOME) env.ANDROID_HOME = sdk;
 
-  const studioJdk = windows ? env.ProgramFiles && join(env.ProgramFiles, "Android", "Android Studio", "jbr")
-    : process.platform === "darwin" ? "/Applications/Android Studio.app/Contents/jbr/Contents/Home" : "/opt/android-studio/jbr";
-  const javac = windows ? "javac.exe" : "javac";
-  if (!env.JAVA_HOME && studioJdk && existsSync(join(studioJdk, "bin", javac))) env.JAVA_HOME = studioJdk;
-  if (env.JAVA_HOME ? !existsSync(join(env.JAVA_HOME, "bin", javac)) : !Bun.which("javac")) {
-    throw new Error("A Java JDK was not found. Set JAVA_HOME to a JDK 21 folder, for example the jbr folder in an Android Studio installation with Java 21.");
-  }
   return adb;
 }
 
@@ -46,12 +40,16 @@ async function deploy(alongside) {
   if (!selected && ready.length === 0) throw new Error("No authorized Android device found. Connect by USB or Wireless debugging, accept the prompt on the phone, and check adb devices.");
   if (!selected && ready.length > 1) throw new Error(`Multiple Android devices are ready (${ready.join(", ")}). Set ANDROID_SERIAL to one listed serial and run again.`);
   const serial = selected || ready[0];
+  const java = await androidJava(env);
   const app = alongside ? "Shravanam Dev" : "Shravanam";
+  console.log(`Using Java ${java.version} from '${java.home}'.`);
   console.log(`Building ${app} for ${serial}.`);
 
   const prepare = await run([process.execPath, "run", "prepare:android"]);
   if (prepare.code !== 0) throw new Error("Android preparation failed. Fix the error above and run the command again.");
-  const gradle = windows ? ["cmd.exe", "/d", "/c", "gradlew.bat"] : ["sh", "./gradlew"];
+  // The wrapper expands GRADLE_OPTS inside its Java invocation. Quoting keeps Windows path characters literal.
+  if (windows) env.GRADLE_OPTS = `${env.GRADLE_OPTS || ""} "-Dorg.gradle.java.home=${java.home}"`;
+  const gradle = windows ? [env.ComSpec || env.COMSPEC || "cmd.exe", "/d", "/c", "gradlew.bat"] : ["sh", "./gradlew", `-Dorg.gradle.java.home=${java.home}`];
   const build = await run([...gradle, ":app:assembleDebug", `-PshravanamAlongside=${alongside}`], { cwd: android });
   if (build.code !== 0) throw new Error("Android debug build failed. Fix the Gradle error above and run the command again.");
   const apk = join(android, "app", "build", "outputs", "apk", "debug", "app-debug.apk");

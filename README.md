@@ -135,7 +135,9 @@ PWA URLs are relative, so the output can be hosted at a root or a subpath. No pu
 
 ## Install Android updates from the computer
 
-Install the Bun dependencies and set up Android Studio with a JDK 21, Android SDK Platform 36, Build Tools 36.0.0, and Platform-Tools. The deploy command can find the default SDK and Android Studio JDK locations. For custom locations set `ANDROID_HOME` to the SDK and `JAVA_HOME` to the JDK. Restart the terminal after changing them.
+Install the Bun dependencies and set up Android Studio, JDK 21, Android SDK Platform 36, Build Tools 36.0.0, and Platform-Tools. The deploy command checks actual Java versions and prefers JDK 21 from `JAVA_HOME`, Android Studio, the user `.jdks` folder, system JDK folders, or PATH. It also accepts JDK 22-24 with the current Gradle wrapper. Android Studio can include Java 25, which requires a newer Gradle. In that case install JDK 21, for example Eclipse Temurin, in your `.jdks` folder or set `JAVA_HOME` to its folder. Each run prints the selected Java version and location and uses that JDK for the wrapper and Gradle daemon. [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html)
+
+For a custom Android SDK location set `ANDROID_HOME` to the SDK folder. Restart the terminal after changing environment variables.
 
 Connect the phone with USB debugging, or pair it once through **Wireless debugging** in Android Studio. Keep the phone and computer on the same network for Wi-Fi. Check that the phone is listed as `device` by `adb devices`. If several devices are ready, set `ANDROID_SERIAL` to the phone's listed serial. [Android device setup](https://developer.android.com/studio/run/device)
 
