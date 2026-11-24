@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
@@ -67,8 +68,8 @@
   </div>
   <form onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly, quality }); }}>
     <label class="link">YouTube<input type="url" required maxlength="2048" bind:value={url} placeholder="https://www.youtube.com/watch?v=…" /></label>
-    <select aria-label={text("Download format", "Формат загрузки")} bind:value={audioOnly}><option value={true}>{text("Audio", "Аудио")}</option><option value={false}>{text("Video", "Видео")}</option></select>
-    {#if !audioOnly}<select aria-label={text("Maximum video quality", "Максимальное качество видео")} bind:value={quality}>{#each [480, 720, 1080] as height}<option value={height}>{text("Up to", "До")} {height}p</option>{/each}</select>{/if}
+    <SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
+    {#if !audioOnly}<SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} />{/if}
     <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!ready || busy} onpointerup={releasePointerFocus}><Icon name="download" /></button>
   </form>
   {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
@@ -103,8 +104,8 @@
   nav button.active { color: var(--ui-accent, #fec965); background: var(--ui-subtle-surface, #29251c); }
   button:disabled { opacity: 0.5; cursor: default; }
   button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
-  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  input:not([type="checkbox"]), select, textarea { box-sizing: border-box; min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; font-size: 12px; min-width: 0; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
+  input:not([type="checkbox"]), textarea { box-sizing: border-box; min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; font-size: 12px; min-width: 0; }
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
   .link { flex: 1; min-width: 180px; }
   .link input { flex: 1; min-width: 0; }

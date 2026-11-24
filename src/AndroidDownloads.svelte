@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackState } from "./playback";
@@ -67,7 +68,7 @@
 <section aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
   <form onsubmit={event => { event.preventDefault(); void action({ type: "start", url: url.trim(), audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
     <label class="link">YouTube<input type="url" required maxlength="2048" bind:value={url} placeholder="https://youtu.be/…" autocomplete="off" /></label>
-    <select aria-label={text("Download format", "Формат загрузки")} bind:value={mode}><option value="audio">{text("Audio", "Аудио")}</option><option value="480">{text("Video ≤480p", "Видео ≤480p")}</option><option value="720">{text("Video ≤720p", "Видео ≤720p")}</option><option value="1080">{text("Video ≤1080p", "Видео ≤1080p")}</option></select>
+    <SegmentedControl label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `≤${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
     <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!loaded || pending || downloads.activeId !== null} onpointerup={releasePointerFocus}><Icon name="download" /></button>
   </form>
 
@@ -93,11 +94,11 @@
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
   .link { flex: 1; min-width: 180px; }
   input { flex: 1; min-width: 0; }
-  input, select, button { box-sizing: border-box; min-height: 28px; padding: 5px 8px; border: none; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
-  input, select { color: var(--ui-text-bright, #eee); }
+  input, button { box-sizing: border-box; min-height: 28px; padding: 5px 8px; border: none; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
+  input { color: var(--ui-text-bright, #eee); }
   button:disabled { opacity: 0.5; cursor: default; }
   button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
-  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
+  input:focus-visible, button:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
   ul { list-style: none; padding: 0; margin: 8px 0 0; }
   li { margin-top: 8px; padding: 8px; border-radius: 4px; background: #1d1d1d; }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import { defaultSleepSettings, defaultSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
   import { formatTime } from "./playback";
   import { releasePointerFocus } from "./pointer-input";
@@ -110,7 +111,7 @@
       <div class="voice-row">
         <label class="checkbox"><input type="checkbox" bind:checked={speech.enabled} />{text("Speak time", "Озвучивать время")}</label>
         <label class="interval-field">{text("Every, min", "Каждые, мин")}<input type="number" min="1" max="120" step="1" required bind:value={speech.intervalMinutes} /></label>
-        <label>{text("Format", "Формат")}<select bind:value={speech.hourFormat}><option value={24}>24</option><option value={12}>12</option></select></label>
+        <SegmentedControl label={text("Time format", "Формат времени")} value={speech.hourFormat} options={[{ value: 24, label: text("24 h", "24 ч") }, { value: 12, label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value; edited(); }} />
         <label class="phrase-field">{text("Phrase", "Фраза")}<input title={text("Use {hour} and {minute}", "Используйте {hour} и {minute}")} required maxlength="256" bind:value={speech.phrase} /></label>
       </div>
       <div class="voice-row">

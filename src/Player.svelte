@@ -14,6 +14,7 @@
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
   import type { LibraryCommand } from "./library";
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import SleepPanel from "./SleepPanel.svelte";
   import PlaybackTimeline from "./PlaybackTimeline.svelte";
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
@@ -313,7 +314,7 @@
       </form>
     {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
     {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}
-      <select class="mode" aria-label={text("Playback mode", "Режим воспроизведения")} title={text("Video opens in the player window", "Видео открывается в окне плеера")} disabled={!ready || playback.loading} value={playback.audioOnly ? "audio" : "video"} onchange={event => command({ type: "audio-only", value: event.currentTarget.value === "audio" })}><option value="audio">{text("Listen", "Слушать")}</option><option value="video" disabled={android && current?.kind !== "video"}>{text("Watch", "Смотреть")}</option></select>
+      <div class="mode"><SegmentedControl label={text("Playback mode", "Режим воспроизведения")} value={playback.audioOnly} disabled={!ready || playback.loading} options={[{ value: true, label: text("Listen", "Слушать"), icon: "volume" }, { value: false, label: text("Watch", "Смотреть"), icon: "watch", disabled: android && current?.kind !== "video" }]} onchange={value => command({ type: "audio-only", value })} /></div>
     {/if}
   </div>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />

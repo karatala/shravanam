@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand } from "./sources";
@@ -48,8 +49,8 @@
   <div class="actions">
     <button data-icon-action aria-label={text("Listen", "Слушать")} title={text("Listen", "Слушать")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: true })} onpointerup={releasePointerFocus}><Icon name="play" /></button>
     <button data-icon-action aria-label={text("Watch", "Смотреть")} title={text("Watch", "Смотреть")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: false })} onpointerup={releasePointerFocus}><Icon name="watch" /></button>
-    <select aria-label={text("Download format", "Формат загрузки")} bind:value={audioOnly}><option value={true}>{text("Audio", "Аудио")}</option><option value={false}>{text("Video", "Видео")}</option></select>
-    {#if !audioOnly}<select aria-label={text("Maximum video quality", "Максимальное качество видео")} bind:value={quality}>{#each [480, 720, 1080] as height}<option value={height}>{text("Up to", "До")} {height}p</option>{/each}</select>{/if}
+    <SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
+    {#if !audioOnly}<SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} />{/if}
     <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!ready || busy} onclick={() => action({ type: "download", url: "", audioOnly, quality })} onpointerup={releasePointerFocus}><Icon name="download" /></button>
     <span title={title}>{title}</span>
   </div>
@@ -63,8 +64,8 @@
   button { padding: 6px 10px; border-radius: 6px; background: #292929; white-space: nowrap; }
   button:disabled { opacity: 0.5; cursor: default; }
   button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  input, select { padding: 6px; background: #292929; color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
+  input { padding: 6px; background: #292929; color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; }
   input { flex: 1; min-width: 80px; }
   span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text-muted, #aaa); font-size: 13px; }
   p { margin: 0; color: var(--ui-text, #bbb); font-size: 12px; }

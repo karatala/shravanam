@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
@@ -39,9 +40,9 @@
     catch (error) { const detail = libraryFailure(error).split(" / "); failure = russian ? detail.at(-1)! : detail[0]; }
     finally { working = false; onbusy(false); }
   }
-  function configure(key: keyof Schedule, value: string) {
+  function configure(key: keyof Schedule, value: number) {
     if (!stored) return;
-    void run(() => update({ type: "settings", key, value: Number(value) })).then(tick);
+    void run(() => update({ type: "settings", key, value })).then(tick);
   }
   async function tick() {
     if (!mounted || document.hidden || working || blocked || checkingSchedule) return;
@@ -99,16 +100,16 @@
 {#if stored}
   <div class="row">
   {#if view === "backup"}
-    <label>{text("Local backups", "Локальные копии")} <select disabled={blocked || working} value={stored.settings.backup} onchange={event => configure("backup", event.currentTarget.value)}>{#each backupMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
-    <label>{text("Keep up to", "Хранить до")} <select disabled={blocked || working} value={stored.settings.count} onchange={event => configure("count", event.currentTarget.value)}>{#each backupCounts as count}<option value={count}>{count} {text("copies", "шт.")}</option>{/each}</select></label>
-    <select aria-label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} onchange={event => configure("days", event.currentTarget.value)}>{#each backupDays as days}<option value={days}>{days} {text("days", "дн.")}</option>{/each}</select>
+    <div class="setting"><span>{text("Local backups", "Локальные копии")}</span><SegmentedControl label={text("Local backups", "Локальные копии")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
+    <div class="setting"><span>{text("Keep up to", "Хранить до")}</span><SegmentedControl label={text("Keep up to", "Хранить до")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
+    <div class="setting"><span>{text("Retention period", "Срок хранения")}</span><SegmentedControl label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: `${days} ${text("days", "дн.")}` }))} onchange={value => configure("days", value)} /></div>
     <button disabled={blocked || working} data-icon-action aria-label={text("Back up now", "Создать копию")} title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} onpointerup={releasePointerFocus}><Icon name="save" /></button>
     {#if stored.backups.length}
       <select aria-label={text("Saved local versions", "Сохранённые версии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</select>
       <button disabled={blocked || working} data-icon-action aria-label={text("Review restore", "Проверить восстановление")} title={text("Review restore", "Проверить восстановление")} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} onpointerup={releasePointerFocus}><Icon name="history" /></button>
     {/if}
   {:else}
-    <label>{text("Automatic synchronization", "Автосинхронизация")} <select disabled={blocked || working} value={stored.settings.sync} onchange={event => configure("sync", event.currentTarget.value)}>{#each syncMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
+    <div class="setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
   {/if}
   </div>
   {#if view === "backup"}<p>{text("On this device · up to 48 MiB · with the interface open", "На устройстве · до 48 МиБ · при открытом интерфейсе")}</p>
@@ -120,8 +121,9 @@
 
 <style>
   button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
-  label, p { font-size: 11px; color: var(--ui-text, #bbb); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
+  .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .setting > span, p { font-size: 11px; color: var(--ui-text, #bbb); }
   select, button { min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; }
   button:disabled, select:disabled { opacity: 0.5; }
   p[role="alert"] { color: #ffb3a7; }
