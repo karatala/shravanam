@@ -14,6 +14,8 @@
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
   import type { LibraryCommand } from "./library";
   import SleepPanel from "./SleepPanel.svelte";
+  import PlaybackTimeline from "./PlaybackTimeline.svelte";
+  import type { SleepCommand, SleepTimelineMarker } from "./sleep";
   import SourcesPanel from "./SourcesPanel.svelte";
   import AndroidDownloads from "./AndroidDownloads.svelte";
 
@@ -26,6 +28,9 @@
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
   let playback: PlaybackState = $state(initialPlaybackState());
+  let playbackRevision = 0;
+  let playbackPending = 0;
+  let playbackCommands: Promise<unknown> = Promise.resolve();
   const coupledTape = $derived(playback.tapeIndependent === false && (playback.tapeRate ?? tapeCorrection.neutral) !== tapeCorrection.neutral);
   const youtubeAvailable = $derived(nativeDesktop || (android && playback.youtubeSupported === true));
   let interfaceError = $state<PlaybackError | null>(null);
@@ -45,6 +50,7 @@
   let libraryLoading = $state(false);
   let shownLibraryTarget = $state<string | null>();
   let libraryTarget: string | null | undefined;
+  let libraryBookmark = "";
   let backgroundError = $state("");
   let mpvPath = $state("");
   let savingMpvPath = $state(false);
@@ -55,6 +61,9 @@
   $effect(() => { mpvPath = savedMpvPath; });
   $effect(() => { if (playerPathFailure) panel = "settings"; });
   const current = $derived(playback.items.find(item => item.id === playback.currentId));
+  const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : playback.libraryMediaId ?? null);
+  const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
+  const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, createdAt: record.updatedAt }) as SleepTimelineMarker));
   const errorText = $derived.by(() => {
     const failure = interfaceError ?? playback.error ?? playback.videoError;
     if (!failure) return "";
@@ -111,13 +120,24 @@
   }
   function addFiles(files: BrowserMediaFile[]) { void browserPlayer?.addFiles(files).catch(browserFailure); }
 
+  async function updatePlayback(operation: () => Promise<PlaybackState>) {
+    playbackRevision++;
+    playbackPending++;
+    const pending = playbackCommands.then(operation);
+    playbackCommands = pending.catch(() => {});
+    try {
+      const next = await pending;
+      playback = next;
+    } finally { playbackPending--; }
+  }
+
   async function command(action: PlaybackCommand) {
     if (!validPlaybackCommand(action)) return;
     androidBrowserError = "";
     interfaceError = null;
     try {
-      if (nativeDesktop) playback = await desktopPlayer()!.playbackCommand(action);
-      else if (android) playback = await androidPlayer.playbackCommand({ command: action });
+      if (nativeDesktop) await updatePlayback(() => desktopPlayer()!.playbackCommand(action));
+      else if (android) await updatePlayback(() => androidPlayer.playbackCommand({ command: action }));
       else await browserPlayer?.command(action);
     } catch (error) {
       if (!nativePlayer) browserFailure(error);
@@ -133,6 +153,13 @@
       nativeLibrary = state; shownLibraryTarget = target; libraryError = "";
     }
     catch (error) { libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); }
+  }
+  async function sleepCommand(action: SleepCommand) {
+    await updatePlayback(() => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action));
+  }
+  async function resumeAt(time: number) {
+    await command({ type: "seek", time });
+    if (!interfaceError) await command({ type: "pause", value: false });
   }
   async function browseMpv() {
     savingMpvPath = true;
@@ -193,17 +220,25 @@
     let active = true;
     let polling = false;
     let dragDepth = 0;
+    let lastActivity = -1000;
+    const userActivity = (event: Event) => {
+      if (!nativeDesktop || !event.isTrusted || !playback.sleep || performance.now() - lastActivity < 500) return;
+      lastActivity = performance.now();
+      void sleepCommand({ type: "activity", kind: "button" }).catch(error => console.error("Cannot report timer activity", error));
+    };
     if (!nativePlayer) void startBrowser(true).catch(browserFailure);
     const poll = async () => {
-      if (!nativePlayer || polling || document.hidden || (nativeDesktop && !desktopPlayer())) return;
+      if (!nativePlayer || polling || playbackPending || document.hidden || (nativeDesktop && !desktopPlayer())) return;
       polling = true;
+      const revision = playbackRevision;
       try {
         const next = await (android ? androidPlayer.getPlaybackState() : desktopPlayer()!.getPlaybackState());
-        if (active) {
+        if (active && revision === playbackRevision && !playbackPending) {
           playback = next; ready = true;
           if (interfaceError?.code === "host") interfaceError = null;
           const target = android ? next.currentId : next.libraryMediaId;
-          if ((nativeDesktop || (android && next.librarySupported)) && libraryTarget !== target) { libraryTarget = target; void refreshLibrary(); }
+          const bookmark = android ? next.sleep?.timeline?.filter(mark => mark.kind === "bookmark").at(-1)?.id ?? "" : "";
+          if ((nativeDesktop || (android && next.librarySupported)) && (libraryTarget !== target || libraryBookmark !== bookmark)) { libraryTarget = target; libraryBookmark = bookmark; void refreshLibrary(); }
         }
       }
       catch (error) { if (active) { console.error(error); playback = { ...playback, error: { code: android ? "android-player" : bunPlayer ? "host" : "player" } }; } }
@@ -243,6 +278,9 @@
     window.addEventListener("drop", drop);
     window.addEventListener("shravanam-file-drag", nativeDrag);
     window.addEventListener("keydown", keydown, true);
+    window.addEventListener("pointerdown", userActivity, true);
+    window.addEventListener("keydown", userActivity, true);
+    window.addEventListener("wheel", userActivity, { capture: true, passive: true });
     return () => {
       active = false;
       mounted = false;
@@ -256,6 +294,9 @@
       window.removeEventListener("drop", drop);
       window.removeEventListener("shravanam-file-drag", nativeDrag);
       window.removeEventListener("keydown", keydown, true);
+      window.removeEventListener("pointerdown", userActivity, true);
+      window.removeEventListener("keydown", userActivity, true);
+      window.removeEventListener("wheel", userActivity, true);
     };
   });
 </script>
@@ -279,11 +320,7 @@
   </div>
   {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={current?.kind !== "video"} playsinline preload="metadata"><track kind="captions" /></video>{/if}
   {#if current}
-    <div class="timeline">
-      <span>{formatTime(playback.time)}</span>
-      <input aria-label={text("Playback position", "Позиция воспроизведения")} type="range" min="0" max={playback.duration || 1} step="0.1" value={playback.duration > 0 ? Math.min(playback.time, playback.duration) : 0} disabled={!playback.duration || playback.loading} onchange={event => command({ type: "seek", time: Number(event.currentTarget.value) })} />
-      <span>{playback.duration > 0 ? formatTime(playback.duration) : "--:--"}</span>
-    </div>
+    <PlaybackTimeline time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} />
   {/if}
   <div class="controls">
     {#if current}
@@ -329,7 +366,7 @@
 
   <div class="workspace-panel" hidden={panel !== "library"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}
-      <LibraryPanel library={nativeLibrary.library} currentMediaId={android ? shownLibraryTarget === playback.currentId ? nativeLibrary.mediaId : null : playback.libraryMediaId ?? null} onrefresh={refreshLibrary} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     {/if}
     <div class="record-groups">
       {#if playback.items.length > 1}
@@ -356,7 +393,7 @@
     <div class="workspace-panel" hidden={panel !== "sources"}><SourcesPanel /></div>
   {/if}
   {#if playback.sleep}
-    <div class="workspace-panel" hidden={panel !== "sleep"}><SleepPanel state={playback.sleep} oncommand={async action => { playback = android ? await androidPlayer.sleepCommand({ command: action }) : await desktopPlayer()!.sleepCommand(action); }} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} /></div>
+    <div class="workspace-panel" hidden={panel !== "sleep"}><SleepPanel state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} /></div>
   {/if}
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "sources"}><AndroidDownloads {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "sources"} onplay={state => { playback = state; interfaceError = null; }} /></div>{/if}
   <div class="workspace-panel settings" hidden={panel !== "settings"}>
@@ -414,8 +451,6 @@
   .backend { font-size: 11px; color: #888; padding-top: 3px; }
   video { display: block; width: 100%; max-height: 360px; margin: 8px 0; background: #000; }
   video.audio-only { display: none; }
-  .timeline { display: flex; align-items: center; gap: 10px; margin: 8px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .timeline input { flex: 1; min-width: 30px; margin: 0; accent-color: #fec965; }
   label { display: flex; align-items: center; gap: 6px; color: #aaa; font-size: 12px; }
   select, input[type="number"], input[type="url"], input[type="text"] { min-height: 30px; padding: 5px 8px; background: #242424; color: #eee; border: none; border-radius: 5px; font-size: 12px; }
   input[type="url"], input[type="text"] { flex: 1; min-width: 0; }

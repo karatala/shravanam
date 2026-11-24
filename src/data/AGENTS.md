@@ -10,7 +10,7 @@
 - `archive.ts` owns bounded JSON archives, canonical SHA-256 integrity checks, and non-destructive merge previews.
 - `browser-store.ts` owns IndexedDB transactions, legacy browser migration, local file bindings, recent-file handles, and one recoverable pre-import snapshot.
 - `../../desktop/library-store.js` owns desktop `library.json`, stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`. `webdav.ts` owns the shared snapshot protocol. Desktop and Android supply transport and storage.
-- `android-records.ts` maps native descriptors, progress and history to portable records. Commit before acknowledging service history. Persist pending progress/settings until the native service accepts the update.
+- `android-records.ts` maps native descriptors, progress and history to portable records. Map notification bookmarks to deterministic portable bookmark IDs so repeated service snapshots cannot duplicate them. Keep pause/rewind/sleep-event history in the timer owner's local timelineMarkers. Commit before acknowledging service history. Persist pending progress/settings until the native service accepts the update.
 - `library-maintenance.ts` verifies and rotates device-local backup archives by count, age and byte limit, independent of WebDAV.
 - `FORMAT.md` documents archive v1, record fields, merge priority, limits, and remaining platform work.
 

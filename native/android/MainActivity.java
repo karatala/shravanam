@@ -22,4 +22,9 @@ public class MainActivity extends BridgeActivity {
         super.onSaveInstanceState(state);
         SharedYouTubeIntent.save(this, state);
     }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        org.karatala.shravanam.player.PlaybackService.interfaceActivity();
+    }
 }

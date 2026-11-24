@@ -1,10 +1,11 @@
 import { registerPlugin } from "@capacitor/core";
 import type { DavTransport } from "./data/webdav";
 import type { FileIdentity, PlaybackSettings, Values } from "./data/model";
+import type { SleepTimelineMarker } from "./sleep";
 
 export type NativeFile = { id: string; name: string; kind: "audio" | "video"; url?: string; file?: FileIdentity; position: number; duration: number; completed: boolean };
 export type ListeningSpan = { id: string; file: NativeFile; value: Values["history"] };
-export type PlaybackFacts = { currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings };
+export type PlaybackFacts = { currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings; bookmarks?: { file: NativeFile; marker: SleepTimelineMarker }[] };
 type Document = { version: number; data: string | null };
 interface DataBridge {
   read(options: { name: string }): Promise<Document>;

@@ -182,7 +182,7 @@
 <section aria-label={text("Library", "Библиотека")}>
   <nav class="view-nav" aria-label={text("Library tools", "Разделы библиотеки")}>
     <button type="button" class="quickmark" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} onpointerup={releasePointerFocus}>{text("+ Bookmark here", "+ Закладка здесь")}</button>
-    <button type="button" aria-pressed={view === "bookmarks"} onclick={() => { view = "bookmarks"; }} onpointerup={releasePointerFocus}>{text("Bookmarks", "Закладки")} <span>{bookmarks.length}</span></button>
+    <button type="button" aria-pressed={view === "bookmarks"} onclick={() => { view = "bookmarks"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("Bookmarks", "Закладки")} <span>{bookmarks.length}</span></button>
     <button type="button" aria-pressed={view === "history"} onclick={() => { view = "history"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("History", "История")}</button>
     <button type="button" aria-pressed={view === "chapters"} onclick={() => { view = "chapters"; }} onpointerup={releasePointerFocus}>{text("Chapters", "Главы")} <span>{chapters.length}</span></button>
     <button type="button" aria-pressed={view === "playlists"} onclick={() => { view = "playlists"; }} onpointerup={releasePointerFocus}>{text("Playlists", "Плейлисты")} <span>{playlists.length}</span></button>

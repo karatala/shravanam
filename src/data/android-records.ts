@@ -59,6 +59,13 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
 
 export async function collectPlayback(store: AndroidRecords, facts: PlaybackFacts, now: number) {
   const ack: Record<string, number> = {};
+  for (const { file, marker } of facts.bookmarks ?? []) {
+    if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
+    const { mediaId } = await bind(store, file, now);
+    const id = "b-" + await hashText(store.deviceId + ":" + marker.id);
+    const existing = store.library.records.find(record => record.id === id);
+    if (!existing) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
+  }
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");

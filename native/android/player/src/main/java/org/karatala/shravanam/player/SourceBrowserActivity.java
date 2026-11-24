@@ -249,4 +249,6 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             if (this.resumed && this.page == null) this.createPage();
         });
     }
+    @Override public void onUserInteraction() { super.onUserInteraction(); PlaybackService.interfaceActivity(); }
+
 }

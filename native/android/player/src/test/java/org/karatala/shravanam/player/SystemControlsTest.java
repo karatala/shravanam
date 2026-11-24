@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.media.AudioManager;
 import android.os.CancellationSignal;
 import android.os.Looper;
+import android.view.KeyEvent;
+import java.time.Duration;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.concurrent.Future;
@@ -37,6 +39,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.shadows.ShadowSystemClock;
 
 @OptIn(markerClass = UnstableApi.class)
 @RunWith(RobolectricTestRunner.class)
@@ -57,6 +60,7 @@ public final class SystemControlsTest {
         // Keep real Media3 command/state behavior without an audio device, decoder, or network.
         ReflectionHelpers.setField(this.service, "player", this.audio);
         ReflectionHelpers.setField(this.service, "settings", RuntimeEnvironment.getApplication().getSharedPreferences("test.playback", Context.MODE_PRIVATE));
+        ReflectionHelpers.setField(this.service, "listeningLog", RuntimeEnvironment.getApplication().getSharedPreferences("test.listening", Context.MODE_PRIVATE));
         ReflectionHelpers.setField(this.service, "backward", 17);
         ReflectionHelpers.setField(this.service, "forward", 42);
         ReflectionHelpers.setField(this.service, "current", MediaFile.fromStored(new JSONObject().put("id", id).put("uri", "content://test/book").put("name", "Book").put("kind", "audio").put("temporary", false)));
@@ -119,26 +123,77 @@ public final class SystemControlsTest {
         assertEquals(57000, this.audio.getCurrentPosition());
     }
 
-    @Test public void headsetPreviousAndNextSeekWithinTheSameItem() {
+    @Test public void headsetPreviousAndNextRewindWhileExplicitForwardUsesItsInterval() {
         this.audio.setPosition(30000);
         assertTrue(this.controls.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM));
         assertTrue(this.controls.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM));
         this.controls.seekToPrevious();
         assertEquals(13000, this.audio.getCurrentPosition());
         this.controls.seekToNextMediaItem();
-        assertEquals(55000, this.audio.getCurrentPosition());
+        assertEquals(0, this.audio.getCurrentPosition());
         this.controls.seekBack();
-        assertEquals(38000, this.audio.getCurrentPosition());
+        assertEquals(0, this.audio.getCurrentPosition());
         this.controls.seekForward();
-        assertEquals(80000, this.audio.getCurrentPosition());
+        assertEquals(42000, this.audio.getCurrentPosition());
         this.controls.seekToPreviousMediaItem();
-        assertEquals(63000, this.audio.getCurrentPosition());
+        assertEquals(25000, this.audio.getCurrentPosition());
         this.controls.seekToNext();
-        assertEquals(105000, this.audio.getCurrentPosition());
+        assertEquals(8000, this.audio.getCurrentPosition());
         assertEquals(1, this.audio.getMediaItemCount());
         assertEquals("a".repeat(64), this.audio.getCurrentMediaItem().mediaId);
         assertEquals(17000, this.controls.getSeekBackIncrement());
         assertEquals(42000, this.controls.getSeekForwardIncrement());
+    }
+
+    @Test public void doubleHeadsetPressRewindsWithoutTogglingPlaybackAndSinglePressStillPauses() {
+        this.audio.play();
+        this.audio.setPosition(60000);
+        this.service.mediaKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HEADSETHOOK));
+        this.service.mediaKey(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HEADSETHOOK));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+        long beforeDouble = this.audio.getCurrentPosition();
+        this.service.mediaKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HEADSETHOOK));
+        assertEquals(beforeDouble - 17000, this.audio.getCurrentPosition());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
+        assertTrue(this.audio.getPlayWhenReady());
+        this.service.mediaKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HEADSETHOOK));
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
+        assertFalse(this.audio.getPlayWhenReady());
+        long beforeNext = this.audio.getCurrentPosition();
+        this.service.mediaKey(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT));
+        assertEquals(beforeNext - 17000, this.audio.getCurrentPosition());
+    }
+
+    @Test public void controllerPauseRewindScreenAndVolumeRestartTheTimerAndBookmarkSurvivesItsRestart() throws Exception {
+        this.audio.play();
+        this.audio.setPosition(45000);
+        ServiceSleepTimer timer = new ServiceSleepTimer(RuntimeEnvironment.getApplication(), this.audio, () -> new JSObject().put("mediaId", this.audio.getCurrentMediaItem().mediaId)
+            .put("time", this.audio.getCurrentPosition() / 1000.0).put("playing", this.audio.isPlaying()).put("volume", this.audio.getVolume() * 100).put("available", true));
+        ReflectionHelpers.setField(this.service, "sleepTimer", timer);
+        try {
+            JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);
+            timer.command(new JSObject().put("type", "configure").put("settings", settings).put("speech", timer.snapshot().getJSONObject("speech")));
+            timer.command(new JSObject().put("type", "start"));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            double markerTime = this.audio.getCurrentPosition() / 1000.0;
+            this.controls.pause();
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            assertFalse(this.audio.getPlayWhenReady());
+            this.controls.seekBack();
+            org.json.JSONArray markers = timer.snapshot().getJSONArray("timeline");
+            assertEquals("pause", markers.getJSONObject(markers.length() - 2).getString("kind"));
+            assertEquals("rewind", markers.getJSONObject(markers.length() - 1).getString("kind"));
+            assertEquals(markerTime, markers.getJSONObject(markers.length() - 1).getDouble("time"), 0);
+            this.service.userActivity("bookmark");
+            assertEquals(1, this.service.libraryFacts().getJSONArray("bookmarks").length());
+            this.service.userActivity("screen");
+            this.service.userActivity("volume");
+            assertFalse(this.audio.getPlayWhenReady());
+        } finally { timer.close(); ReflectionHelpers.setField(this.service, "sleepTimer", null); }
+        ServiceSleepTimer restored = new ServiceSleepTimer(RuntimeEnvironment.getApplication(), this.audio, () -> new JSObject().put("mediaId", this.audio.getCurrentMediaItem().mediaId).put("time", 28).put("playing", false).put("volume", 100));
+        try { assertEquals(1, restored.bookmarks(this.audio.getCurrentMediaItem().mediaId).length()); }
+        finally { restored.close(); }
     }
 
     @Test public void stopCancelsPendingPlaybackWithoutLosingTheCurrentPosition() throws Exception {

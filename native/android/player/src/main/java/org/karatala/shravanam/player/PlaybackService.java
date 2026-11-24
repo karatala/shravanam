@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -43,6 +44,8 @@ import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaStyleNotificationHelper;
 import androidx.media3.session.SessionCommands;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.google.common.collect.ImmutableList;
@@ -63,6 +66,7 @@ import org.json.JSONArray;
 
 @OptIn(markerClass = UnstableApi.class)
 public final class PlaybackService extends MediaSessionService {
+    private static final SessionCommand BOOKMARK = new SessionCommand("shravanam.bookmark", Bundle.EMPTY);
     private static final AtomicLong youtubeJobs = new AtomicLong();
     // Accessed only on the main thread. The controller binding owns the UI connection.
     static PlaybackService instance;
@@ -111,11 +115,29 @@ public final class PlaybackService extends MediaSessionService {
     private boolean dispatchingPlay;
     private CancellationSignal pendingRead;
     private boolean startupRestored;
+    private boolean automaticAction;
+    private int systemVolume = -1;
+    private Runnable headsetSingle;
+    private long interactionAt;
+    private final BroadcastReceiver screenActions = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { PlaybackService.this.userActivity("screen"); }
+    };
+    private final Runnable volumePoll = new Runnable() {
+        @Override public void run() {
+            if (PlaybackService.this.destroyed) return;
+            AudioManager manager = (AudioManager) PlaybackService.this.getSystemService(Context.AUDIO_SERVICE);
+            int volume = manager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (PlaybackService.this.systemVolume >= 0 && volume != PlaybackService.this.systemVolume) PlaybackService.this.userActivity("volume");
+            PlaybackService.this.systemVolume = volume;
+            PlaybackService.this.handler.postDelayed(this, 1000);
+        }
+    };
     private final BroadcastReceiver noisy = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) return;
             PlaybackService.this.selectionAutoplay = false;
-            PlaybackService.this.controls.pause();
+            PlaybackService.this.automaticAction = true;
+            try { PlaybackService.this.controls.pause(); } finally { PlaybackService.this.automaticAction = false; }
         }
     };
     private final Runnable checkpoint = new Runnable() {
@@ -174,13 +196,19 @@ public final class PlaybackService extends MediaSessionService {
                     Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
                     Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES, Player.COMMAND_GET_TRACKS).build();
-                return MediaSession.ConnectionResult.accept(SessionCommands.EMPTY, allowed);
+                return MediaSession.ConnectionResult.accept(new SessionCommands.Builder().add(BOOKMARK).build(), allowed);
+            }
+            @Override public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller, SessionCommand command, Bundle args) {
+                if (!BOOKMARK.customAction.equals(command.customAction)) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
+                PlaybackService.this.userActivity("bookmark");
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession session, MediaSession.ControllerInfo controller, boolean isForPlayback) {
                 return Futures.immediateFuture(PlaybackService.this.resumptionItems(isForPlayback));
             }
             @Override public boolean onMediaButtonEvent(MediaSession session, MediaSession.ControllerInfo controller, Intent intent) {
-                return intent.getBooleanExtra(ResumeMediaButtonReceiver.RESUME_REQUEST, false) && intent.getLongExtra(ResumeMediaButtonReceiver.RESUME_VERSION, PlaybackService.this.selectionVersion) != PlaybackService.this.selectionVersion;
+                if (intent.getBooleanExtra(ResumeMediaButtonReceiver.RESUME_REQUEST, false)) return intent.getLongExtra(ResumeMediaButtonReceiver.RESUME_VERSION, PlaybackService.this.selectionVersion) != PlaybackService.this.selectionVersion;
+                return PlaybackService.this.mediaKey(intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT));
             }
         });
         Intent launch = this.getPackageManager().getLaunchIntentForPackage(this.getPackageName());
@@ -230,6 +258,11 @@ public final class PlaybackService extends MediaSessionService {
         });
         PlaybackService.instance = this;
         this.handler.postDelayed(this.checkpoint, 5000);
+        IntentFilter screens = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        screens.addAction(Intent.ACTION_SCREEN_OFF);
+        screens.addAction(Intent.ACTION_USER_PRESENT);
+        ContextCompat.registerReceiver(this, this.screenActions, screens, ContextCompat.RECEIVER_NOT_EXPORTED);
+        this.handler.post(this.volumePoll);
     }
 
     private void restoreForInterface() {
@@ -427,12 +460,17 @@ public final class PlaybackService extends MediaSessionService {
 
         @Override protected ListenableFuture<?> handleSeek(int mediaItemIndex, long positionMs, int seekCommand) {
             if (seekCommand == COMMAND_SEEK_BACK || seekCommand == COMMAND_SEEK_TO_PREVIOUS || seekCommand == COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) PlaybackService.this.seekBy(-PlaybackService.this.backward * 1000L);
-            else if (seekCommand == COMMAND_SEEK_FORWARD || seekCommand == COMMAND_SEEK_TO_NEXT || seekCommand == COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) PlaybackService.this.seekBy(PlaybackService.this.forward * 1000L);
-            else return super.handleSeek(mediaItemIndex, positionMs, seekCommand);
+            else if (seekCommand == COMMAND_SEEK_TO_NEXT || seekCommand == COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) PlaybackService.this.seekBy(-PlaybackService.this.backward * 1000L);
+            else if (seekCommand == COMMAND_SEEK_FORWARD) PlaybackService.this.seekBy(PlaybackService.this.forward * 1000L);
+            else {
+                PlaybackService.this.userSeek(positionMs);
+                return super.handleSeek(mediaItemIndex, positionMs, seekCommand);
+            }
             return Futures.immediateVoidFuture();
         }
 
         @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean ready) {
+            PlaybackService.this.userActivity(ready ? "button" : "pause");
             PlaybackService.this.dispatchingPlay = true;
             try { return this.setPlaybackReady(ready); }
             finally { PlaybackService.this.dispatchingPlay = false; PlaybackService.this.finishResumeNotification(); }
@@ -484,6 +522,7 @@ public final class PlaybackService extends MediaSessionService {
         }
 
         @Override protected ListenableFuture<?> handleStop() {
+            PlaybackService.this.userActivity("pause");
             PlaybackService.this.saveProgress(true);
             PlaybackService.this.selectionAutoplay = false;
             ++PlaybackService.this.selectionVersion;
@@ -502,7 +541,8 @@ public final class PlaybackService extends MediaSessionService {
         this.controls.refresh();
         this.session.setMediaButtonPreferences(ImmutableList.of(
             new CommandButton.Builder(this.seekIcon(true, this.backward)).setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).setDisplayName(this.getString(R.string.shravanam_seek_back, this.backward)).build(),
-            new CommandButton.Builder(this.seekIcon(false, this.forward)).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).setDisplayName(this.getString(R.string.shravanam_seek_forward, this.forward)).build()));
+            new CommandButton.Builder(this.seekIcon(false, this.forward)).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).setDisplayName(this.getString(R.string.shravanam_seek_forward, this.forward)).build(),
+            new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(android.R.drawable.ic_input_add).setSessionCommand(BOOKMARK).setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).setDisplayName(this.getString(R.string.shravanam_bookmark)).build()));
     }
 
     private int seekIcon(boolean back, int seconds) {
@@ -546,7 +586,9 @@ public final class PlaybackService extends MediaSessionService {
     private void seekTo(long milliseconds) {
         if (this.current == null) return;
         long duration = this.player.getDuration();
-        this.player.seekTo(Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds));
+        long target = Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds);
+        this.userSeek(target);
+        this.player.seekTo(target);
         this.saveProgress();
     }
 
@@ -813,6 +855,7 @@ public final class PlaybackService extends MediaSessionService {
     void command(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
+        if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
                 String url = command.getString("url", "");
@@ -849,6 +892,10 @@ public final class PlaybackService extends MediaSessionService {
                 if (!this.paused()) this.controls.pause();
                 else this.controls.play();
                 break;
+            case "pause":
+                if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid pause value");
+                if (command.getBool("value")) this.controls.pause(); else this.controls.play();
+                break;
             case "seek": this.seekTo((long) (PlaybackService.number(command, "time", 0, Long.MAX_VALUE / 1000.0) * 1000)); break;
             case "speed":
                 this.listeningSpeed = (float) PlaybackService.number(command, "value", 0.25, 3);
@@ -883,6 +930,57 @@ public final class PlaybackService extends MediaSessionService {
         double number = ((Number) value).doubleValue();
         if (!Double.isFinite(number) || number < minimum || number > maximum) throw new IllegalArgumentException("Playback value is out of range");
         return number;
+    }
+
+    public static void interfaceActivity() {
+        PlaybackService service = PlaybackService.instance;
+        if (service == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - service.interactionAt < 250) return;
+        service.interactionAt = now;
+        service.userActivity("button");
+    }
+
+    void userActivity(String kind) { this.userActivity(new JSObject().put("type", "activity").put("kind", kind)); }
+
+    private void userSeek(long position) {
+        long from = Math.max(0, this.player.getCurrentPosition());
+        this.userActivity(new JSObject().put("type", "activity").put("kind", position < from ? "rewind" : "seek").put("time", Math.max(0, position) / 1000.0).put("from", from / 1000.0));
+    }
+
+    private void userActivity(JSObject activity) {
+        if (this.destroyed || this.automaticAction || this.changingMedia || this.sleepTimer == null || this.sleepTimer.effectsActive()) return;
+        try { this.sleepTimer.command(activity); }
+        catch (Exception failure) { PlaybackDiagnostics.record("sleep.activity.failed", "Cannot update the sleep timer", failure); }
+    }
+
+    boolean mediaKey(KeyEvent key) {
+        if (key == null) return false;
+        int code = key.getKeyCode();
+        boolean toggle = code == KeyEvent.KEYCODE_HEADSETHOOK || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        if (toggle) {
+            if (key.getAction() != KeyEvent.ACTION_DOWN || key.getRepeatCount() != 0) return true;
+            this.userActivity("button");
+            if (this.headsetSingle != null) {
+                this.handler.removeCallbacks(this.headsetSingle);
+                this.headsetSingle = null;
+                this.seekBy(-this.backward * 1000L);
+            } else {
+                long selection = this.selectionVersion;
+                this.headsetSingle = () -> {
+                    this.headsetSingle = null;
+                    if (!this.destroyed && selection == this.selectionVersion) { if (this.paused()) this.controls.play(); else this.controls.pause(); }
+                };
+                this.handler.postDelayed(this.headsetSingle, 300);
+            }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_MEDIA_NEXT) {
+            if (key.getAction() == KeyEvent.ACTION_DOWN && key.getRepeatCount() == 0) this.seekBy(-this.backward * 1000L);
+            return true;
+        }
+        if (key.getAction() == KeyEvent.ACTION_DOWN && key.getRepeatCount() == 0) this.userActivity("button");
+        return false;
     }
 
     private JSObject sleepContext() {
@@ -939,11 +1037,17 @@ public final class PlaybackService extends MediaSessionService {
         known.putAll(this.files);
         if (this.current != null) known.put(this.current.id, this.current);
         JSArray items = new JSArray();
-        for (MediaFile file : known.values()) items.put(file.portable().put("position", this.settings.getLong("position." + file.id, 0) / 1000.0)
-            .put("duration", this.settings.getLong("duration." + file.id, 0) / 1000.0).put("completed", this.settings.getBoolean("ended." + file.id, false)));
+        JSArray bookmarks = new JSArray();
+        for (MediaFile file : known.values()) {
+            JSObject descriptor = file.portable().put("position", this.settings.getLong("position." + file.id, 0) / 1000.0)
+                .put("duration", this.settings.getLong("duration." + file.id, 0) / 1000.0).put("completed", this.settings.getBoolean("ended." + file.id, false));
+            items.put(descriptor);
+            JSONArray markers = this.sleepTimer == null ? new JSONArray() : this.sleepTimer.bookmarks(file.id);
+            for (int idx = 0; idx < markers.length(); idx++) bookmarks.put(new JSObject().put("file", descriptor).put("marker", markers.getJSONObject(idx)));
+        }
         JSArray history = new JSArray();
         for (Object span : this.listeningLog.getAll().values()) if (span instanceof String) history.put(new JSONObject((String) span));
-        return new JSObject().put("currentId", this.current == null ? JSONObject.NULL : this.current.id).put("files", items).put("history", history)
+        return new JSObject().put("currentId", this.current == null ? JSONObject.NULL : this.current.id).put("files", items).put("history", history).put("bookmarks", bookmarks)
             .put("settings", new JSObject().put("speed", this.listeningSpeed).put("backward", this.backward).put("forward", this.forward));
     }
 
@@ -1032,6 +1136,7 @@ public final class PlaybackService extends MediaSessionService {
         this.fileWorker.shutdownNow();
         this.youtubeWorker.shutdownNow();
         this.unregisterReceiver(this.noisy);
+        this.unregisterReceiver(this.screenActions);
         this.controls.release();
         this.session.release();
         super.onDestroy();

@@ -18,4 +18,5 @@
     <string name="shravanam_source_youtube">YouTube</string>
     <string name="shravanam_seek_back">Back %1$d seconds</string>
     <string name="shravanam_seek_forward">Forward %1$d seconds</string>
+    <string name="shravanam_bookmark">Bookmark</string>
 </resources>

@@ -80,6 +80,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const speech = createSpeechService(dependencies.speech);
   let voices = [];
   let sleepError = "";
+  let sleepSample = null;
   const player = new (dependencies.Player ?? MpvPlayer)(profile, code => {
     rememberPosition();
     if (code) state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
@@ -124,6 +125,25 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }).finally(() => { if (generation === videoGeneration) { videoLoading = false; videoAbort = null; } });
   }
   const sleepContext = () => ({ mediaId: library.binding(currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(currentId && player.loaded && !player.state.loading && !resolving), playing: Boolean(currentId && player.loaded && !player.state.paused && !player.state.loading && !resolving), volume: player.state.volume ?? 100 });
+  function rememberSleepSample() {
+    const context = sleepContext();
+    sleepSample = context.available && !player.ended ? { ...context, now: performance.now(), speed: player.state.speed } : null;
+  }
+  async function sleepActivity(kind, time, from) {
+    await applySleepEffects(await sleep.command({ type: "activity", kind, ...(time === undefined ? {} : { time }), ...(from === undefined ? {} : { from }) }, sleepContext()));
+  }
+  async function observeSleepActivity() {
+    const previous = sleepSample;
+    const context = sleepContext();
+    rememberSleepSample();
+    if (!previous || !context.available || player.ended || previous.mediaId !== context.mediaId) return;
+    const elapsed = Math.max(0, (performance.now() - previous.now) / 1000);
+    if (context.time < previous.time - 0.25) await sleepActivity("rewind", context.time, previous.time);
+    else if (context.time - previous.time > elapsed * Math.max(1, previous.speed) + 1) await sleepActivity("seek", context.time, previous.time);
+    if (previous.playing && !context.playing) await sleepActivity("pause", context.time);
+    else if (!previous.playing && context.playing) await sleepActivity("button", context.time);
+    if (Math.abs(context.volume - previous.volume) > 0.5) await sleepActivity("volume", context.time);
+  }
   async function applySleepEffects(effects) {
     for (const effect of effects) {
       if (effect.type === "speech-stop") speech.stop();
@@ -134,6 +154,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       } else if (effect.type === "signal-stop" && player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } }
       else if (effect.type === "volume" && player.loaded) { await player.request(["set_property", "volume", effect.value]); player.state.volume = effect.value; }
       else if ((effect.type === "pause" || effect.type === "resume") && player.loaded) { await player.request(["set_property", "pause", effect.type === "pause"]); player.state.paused = effect.type === "pause"; await saveSettings(); }
+    }
+    if (sleepSample) for (const effect of effects) {
+      if (effect.type === "volume") sleepSample.volume = effect.value;
+      if (effect.type === "pause" || effect.type === "resume") sleepSample.playing = effect.type === "resume";
     }
   }
   function queue(action) {
@@ -187,6 +211,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     await readChapters(binding.mediaId);
     remember([entry]);
     await saveSettings();
+    rememberSleepSample();
   }
   async function selectLink(source, autoplay = true, position, audioOnly = player.audioOnly) {
     speech.stop();
@@ -218,7 +243,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await readChapters(binding.mediaId, stream.chapters);
       if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
       await saveSettings();
-    } finally { resolving = false; }
+    } finally { resolving = false; rememberSleepSample(); }
   }
   async function openRecent(id, autoplay) {
     const entry = recent.find(item => item.id === id);
@@ -261,6 +286,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.paused = true;
     state.time = 0;
     state.duration = 0;
+    rememberSleepSample();
   }
   async function applyLibrarySettings() {
     const settings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
@@ -313,6 +339,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (closing || advancing) return;
     advancing = true;
     void queue(async () => {
+      await observeSleepActivity();
       await applySleepEffects(await sleep.tick(sleepContext()));
       if (!activePlaylist || !player.ended || endedHandled) return;
       endedHandled = true;
@@ -385,7 +412,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         else if (request.type === "sync-disconnect") webdav.disconnect();
         else if (request.type === "command" && validLibraryCommand(request.command)) {
           const command = request.command;
-          if (command.type === "save") await library.put(command.kind, command.value, command.id);
+          if (command.type === "save") {
+            await library.put(command.kind, command.value, command.id);
+            if (command.kind === "bookmark" && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
+            else await sleepActivity("button");
+          }
           else {
             const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
             if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
@@ -445,6 +476,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!validPlaybackCommand(command)) return Promise.resolve(snapshot());
       if (["select", "recent", "open-youtube"].includes(command.type)) openedExplicitly = true;
       return queue(async () => {
+        if (!["toggle", "pause", "seek"].includes(command.type)) await sleepActivity("button");
         if (["select", "recent", "open-youtube"].includes(command.type)) activePlaylist = null;
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
@@ -474,6 +506,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           else if (player.loaded) {
             state.error = null;
             const paused = command.type === "pause" ? command.value : !player.state.paused;
+            await sleepActivity(paused ? "pause" : "button", player.state.time);
             if (!paused && player.state.duration && player.state.time >= player.state.duration) { await player.request(["seek", 0, "absolute+exact"]); player.state.time = 0; }
             await player.request(["set_property", "pause", paused]);
             player.state.paused = paused;
@@ -485,6 +518,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           await saveSettings();
           history.reset();
           const time = Math.min(command.time, player.state.duration || command.time);
+          await sleepActivity(time < player.state.time ? "rewind" : "seek", time, player.state.time);
           await player.request(["seek", time, "absolute+exact"]);
           player.state.time = time;
           await saveSettings();
@@ -514,6 +548,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           if (!command.value && player.loaded && links.has(currentId) && player.audioMaster !== false) startVideo(links.get(currentId));
           await saveSettings();
         }
+        rememberSleepSample();
       });
     },
     async close() {

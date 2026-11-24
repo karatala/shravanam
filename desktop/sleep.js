@@ -1,7 +1,7 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { validSleepSettings, validSpeechSettings } from "../src/sleep.ts";
-import { AdaptiveSleepTimer, badSettings, savedSleepMarkers } from "../src/sleep-engine.ts";
+import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
 
 export function sleepSignalFilter(seconds, gain, speed = 1) {
@@ -24,29 +24,31 @@ export async function createSleepController(profile) {
     saved = {};
   }
   const markers = savedSleepMarkers(saved.markers);
-  const timer = new AdaptiveSleepTimer(saved.settings, saved.speech, markers);
-  let markerSignature = JSON.stringify(markers);
+  const timelineMarkers = savedTimelineMarkers(saved.timelineMarkers);
+  const timer = new AdaptiveSleepTimer(saved.settings, saved.speech, markers, timelineMarkers);
+  const markerState = () => JSON.stringify({ markers: timer.markers, timelineMarkers: timer.timelineMarkers });
+  let markerSignature = markerState();
   async function save() {
     try {
-      await writeFile(`${path}.pending`, JSON.stringify({ settings: timer.settings, speech: timer.speech, markers: timer.markers }), { mode: 0o600 });
+      await writeFile(`${path}.pending`, JSON.stringify({ settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }), { mode: 0o600 });
       await rename(`${path}.pending`, path);
     } catch {
       error = "Cannot save timer settings. Check free disk space and folder access, then save again. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем сохраните снова.";
       throw new Error(error);
     }
-    markerSignature = JSON.stringify(timer.markers);
+    markerSignature = markerState();
     error = "";
   }
   return {
     snapshot() { return { ...timer.snapshot(), error }; },
     async command(command, context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.command(command, context, now, wallDate);
-      if (command.type === "configure") await save();
+      if (command.type === "configure" || markerState() !== markerSignature) await save();
       return effects;
     },
     async tick(context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.tick(context, now, wallDate);
-      if (JSON.stringify(timer.markers) !== markerSignature) {
+      if (markerState() !== markerSignature) {
         try { await save(); }
         catch { error = "Cannot save the sleep position. Check free disk space and save the settings again. / Не удалось сохранить позицию сна. Проверьте свободное место и сохраните настройки снова."; }
       }

@@ -331,6 +331,8 @@ public final class NativeVideoActivity extends AppCompatActivity {
         else this.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    @Override public void onUserInteraction() { super.onUserInteraction(); PlaybackService.interfaceActivity(); }
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (this.audio != null && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !(this.getCurrentFocus() instanceof SeekBar) && !event.isAltPressed() && !event.isCtrlPressed() && !event.isMetaPressed()) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_SPACE) { this.service.command(new JSObject().put("type", "toggle")); return true; }

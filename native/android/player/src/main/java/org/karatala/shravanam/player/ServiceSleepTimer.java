@@ -25,6 +25,7 @@ final class ServiceSleepTimer {
     private final Function dispatch;
     private final Function recordHistory;
     private JSONObject state = new JSONObject();
+    private boolean updating;
     private final Runnable clock = this::tick;
 
     ServiceSleepTimer(android.content.Context service, Player player, Supplier<JSObject> playback) throws Exception {
@@ -47,7 +48,10 @@ final class ServiceSleepTimer {
         this.update(new JSObject().put("type", "init").put("saved", saved));
     }
 
+    boolean effectsActive() { return this.updating; }
+
     void tick() {
+        if (this.updating) return;
         try { this.update(new JSObject().put("type", "tick")); }
         catch (Exception failure) {
             this.handler.removeCallbacks(this.clock);
@@ -65,6 +69,12 @@ final class ServiceSleepTimer {
     }
 
     private void update(JSObject input) throws Exception {
+        boolean outer = this.updating;
+        this.updating = true;
+        try { this.apply(input); } finally { this.updating = outer; }
+    }
+
+    private void apply(JSObject input) throws Exception {
         input.put("context", this.playback.get()).put("elapsedMs", SystemClock.elapsedRealtime()).put("wallMs", System.currentTimeMillis());
         JSONObject result = new JSONObject(this.call(this.dispatch, input.toString()));
         this.state = result.getJSONObject("state");
@@ -110,6 +120,20 @@ final class ServiceSleepTimer {
             PlaybackDiagnostics.record("history.sample.failed", "Cannot update listening history", failure);
             return null;
         }
+    }
+
+    JSONArray bookmarks(String mediaId) {
+        JSONArray result = new JSONArray();
+        try {
+            JSONObject saved = new JSONObject(this.preferences.getString("state", "{}"));
+            JSONObject files = saved.optJSONObject("timelineMarkers");
+            JSONArray timeline = files == null ? null : files.optJSONArray(mediaId);
+            if (timeline != null) for (int idx = 0; idx < timeline.length(); idx++) {
+                JSONObject marker = timeline.getJSONObject(idx);
+                if ("bookmark".equals(marker.optString("kind"))) result.put(marker);
+            }
+        } catch (org.json.JSONException failure) { PlaybackDiagnostics.record("bookmark.read.failed", "Cannot read bookmarks", failure); }
+        return result;
     }
 
     JSONObject snapshot() {
