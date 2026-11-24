@@ -16,7 +16,9 @@ import java.util.stream.Collectors;
 import org.json.JSONArray;
 
 final class SleepAudio {
+    interface VoiceSelector { String choose(JSONArray voices, String requested, String language); }
     private final Context context;
+    private final VoiceSelector selectVoice;
     private AudioTrack signal;
     private TextToSpeech speech;
     private boolean speechReady, closed;
@@ -24,7 +26,7 @@ final class SleepAudio {
     JSONArray voices = new JSONArray();
     String error = "";
 
-    SleepAudio(Context context) { this.context = context.getApplicationContext(); }
+    SleepAudio(Context context, VoiceSelector selectVoice) { this.context = context.getApplicationContext(); this.selectVoice = selectVoice; }
 
     void startSignal(double seconds, float volume) throws IOException {
         this.stopSignal();
@@ -74,8 +76,15 @@ final class SleepAudio {
             .sorted(Comparator.comparing(Voice::getName)).collect(Collectors.toList());
     }
 
+    private JSONArray voiceList(List<Voice> installed) {
+        JSONArray result = new JSONArray();
+        for (Voice voice : installed) result.put(new JSObject().put("id", voice.getName()).put("name", voice.getName()).put("language", voice.getLocale().toLanguageTag()));
+        return result;
+    }
+
     void loadVoices() {
-        if (this.speechReady || this.speech != null) return;
+        if (this.speechReady) { this.voices = this.voiceList(this.offlineVoices()); return; }
+        if (this.speech != null) return;
         this.speech = new TextToSpeech(this.context, status -> new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
             if (this.closed) return;
             if (status != TextToSpeech.SUCCESS) {
@@ -86,26 +95,25 @@ final class SleepAudio {
                 return;
             }
             this.speechReady = true;
-            this.voices = new JSONArray();
-            for (Voice voice : this.offlineVoices()) this.voices.put(new JSObject().put("id", voice.getName()).put("name", voice.getName()).put("language", voice.getLocale().toLanguageTag()));
+            this.voices = this.voiceList(this.offlineVoices());
             Runnable pending = this.pendingSpeech;
             this.pendingSpeech = null;
             if (pending != null) pending.run();
         }));
     }
 
-    void speak(String voiceId, String text) {
+    void speak(String voiceId, String text, String language) {
         if (!this.speechReady) {
-            this.pendingSpeech = () -> this.speak(voiceId, text);
+            this.pendingSpeech = () -> this.speak(voiceId, text, language);
             this.loadVoices();
             return;
         }
         List<Voice> available = this.offlineVoices();
-        Voice selected = "system-default".equals(voiceId) ? this.speech.getDefaultVoice() : null;
-        if (selected == null || !available.contains(selected)) selected = available.stream().filter(voice -> voiceId.equals(voice.getName())).findFirst().orElse(null);
-        if (selected == null && "system-default".equals(voiceId) && !available.isEmpty()) selected = available.get(0);
+        this.voices = this.voiceList(available);
+        String chosen = this.selectVoice.choose(this.voices, voiceId, language);
+        Voice selected = available.stream().filter(voice -> voice.getName().equals(chosen)).findFirst().orElse(null);
         if (selected == null || this.speech.setVoice(selected) != TextToSpeech.SUCCESS || this.speech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "shravanam-clock") == TextToSpeech.ERROR)
-            this.error = "Cannot speak with this voice. Load system voices and select an installed offline voice. / Не удалось озвучить время. Загрузите список голосов и выберите установленный офлайн-голос.";
+            this.error = "Cannot speak with this voice. Install an offline voice for your language or English. / Не удалось озвучить время. Установите офлайн-голос своего языка или английского.";
     }
 
     void stopSpeech() {

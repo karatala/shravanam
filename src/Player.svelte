@@ -13,6 +13,7 @@
   import NativeLibraryTools from "./NativeLibraryTools.svelte";
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
   import type { LibraryCommand } from "./library";
+  import Icon from "./Icon.svelte";
   import SleepPanel from "./SleepPanel.svelte";
   import PlaybackTimeline from "./PlaybackTimeline.svelte";
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
@@ -303,14 +304,17 @@
 
 <section class="player" class:dragging aria-label={text("Player", "Плеер")}>
   <div class="source-row">
-    <button type="button" class="action" disabled={!ready} onclick={openFiles} onpointerup={releasePointerFocus}>{text("Open files", "Открыть файлы")}</button>
-    {#if android && playback.sourceBrowserSupported}<button type="button" class="action" disabled={!ready} onclick={openAndroidBrowser} onpointerup={releasePointerFocus}>{text("Browser", "Браузер")}</button>{/if}
+    <button type="button" class="action" data-icon-action aria-label={text("Open files", "Открыть файлы")} title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} onpointerup={releasePointerFocus}><Icon name="folderOpen" /></button>
+    {#if android && playback.sourceBrowserSupported}<button type="button" class="action" data-icon-action aria-label={text("Browser", "Браузер")} title={text("Browser", "Браузер")} disabled={!ready} onclick={openAndroidBrowser} onpointerup={releasePointerFocus}><Icon name="globe" /></button>{/if}
     {#if nativeDesktop || android}
       <form class="link-form" onsubmit={openLink}>
         <input type="url" aria-label={text("YouTube link", "Ссылка YouTube")} bind:value={link} required maxlength="2048" placeholder={text("YouTube link", "Ссылка YouTube")} />
-        <button type="submit" class="action" disabled={!ready || !youtubeAvailable || playback.loading || openingLink} onpointerup={releasePointerFocus}>{text("Open", "Открыть")}</button>
+        <button type="submit" class="action" data-icon-action aria-label={text("Open link", "Открыть ссылку")} title={text("Open link", "Открыть ссылку")} disabled={!ready || !youtubeAvailable || playback.loading || openingLink} onpointerup={releasePointerFocus}><Icon name="link" /></button>
       </form>
     {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
+    {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}
+      <select class="mode" aria-label={text("Playback mode", "Режим воспроизведения")} title={text("Video opens in the player window", "Видео открывается в окне плеера")} disabled={!ready || playback.loading} value={playback.audioOnly ? "audio" : "video"} onchange={event => command({ type: "audio-only", value: event.currentTarget.value === "audio" })}><option value="audio">{text("Listen", "Слушать")}</option><option value="video" disabled={android && current?.kind !== "video"}>{text("Watch", "Смотреть")}</option></select>
+    {/if}
   </div>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
@@ -325,14 +329,11 @@
   <div class="controls">
     {#if current}
       <div class="transport">
-        <button type="button" class="action" disabled={playback.loading} title={text("Seek backward", "Перемотка назад")} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} onpointerup={releasePointerFocus}>−{playback.backward} {text("s", "с")}</button>
-        <button type="button" class="action primary" disabled={playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}>{playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")}</button>
-        <button type="button" class="action" disabled={playback.loading} title={text("Seek forward", "Перемотка вперёд")} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} onpointerup={releasePointerFocus}>+{playback.forward} {text("s", "с")}</button>
+        <button type="button" class="action" disabled={playback.loading} aria-label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} title={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} onpointerup={releasePointerFocus}><Icon name="rewind" /><span class="interval-value">{playback.backward}</span></button>
+        <button type="button" class="action primary" data-icon-action aria-label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} title={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}><Icon name={playback.paused ? "play" : "pause"} size={26} /></button>
+        <button type="button" class="action" disabled={playback.loading} aria-label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} title={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} onpointerup={releasePointerFocus}><Icon name="forward" /><span class="interval-value">{playback.forward}</span></button>
       </div>
       <label class="speed">{text("Speed", "Скорость")}<select value={playback.speed} disabled={coupledTape} onchange={event => command({ type: "speed", value: Number(event.currentTarget.value) })}>{#each [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
-    {/if}
-    {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}
-      <select class="mode" aria-label={text("Playback mode", "Режим воспроизведения")} title={text("Video opens in the player window", "Видео открывается в окне плеера")} disabled={!ready || playback.loading} value={playback.audioOnly ? "audio" : "video"} onchange={event => command({ type: "audio-only", value: event.currentTarget.value === "audio" })}><option value="audio">{text("Listen", "Слушать")}</option><option value="video" disabled={android && current?.kind !== "video"}>{text("Watch", "Смотреть")}</option></select>
     {/if}
     {#if desktop}<button type="button" class="action background" title={text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея")} onclick={backgroundWindow} onpointerup={releasePointerFocus}>{text("Background", "В фон")}</button>{/if}
   </div>
@@ -353,18 +354,18 @@
 
 <section class="workspace" aria-label={text("Library and tools", "Библиотека и инструменты")}>
   <nav class="workspace-nav" aria-label={text("Workspace", "Разделы")}>
-    <button type="button" class:active={panel === "library"} aria-pressed={panel === "library"} onclick={() => panel = "library"} onpointerup={releasePointerFocus}>{text("Library", "Библиотека")}</button>
-    {#if android && playback.downloadsSupported}<button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}>{text("Downloads", "Загрузки")}</button>{/if}
+    <button type="button" class:active={panel === "library"} aria-pressed={panel === "library"} onclick={() => panel = "library"} onpointerup={releasePointerFocus}><Icon name="library" />{text("Library", "Библиотека")}</button>
+    {#if android && playback.downloadsSupported}<button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}><Icon name="download" />{text("Downloads", "Загрузки")}</button>{/if}
     {#if nativeDesktop}
-      <button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}>{text("Sources", "Источники")}</button>
+      <button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}><Icon name="globe" />{text("Sources", "Источники")}</button>
     {/if}
     {#if nativeDesktop || playback.sleep}
-      <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}>{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.remainingSeconds)}</span>{/if}</button>
+      <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.remainingSeconds)}</span>{/if}</button>
     {/if}
-    <button type="button" class:active={panel === "settings"} aria-pressed={panel === "settings"} onclick={() => panel = "settings"} onpointerup={releasePointerFocus}>{text("Settings", "Настройки")}</button>
+    <button type="button" class:active={panel === "settings"} aria-pressed={panel === "settings"} onclick={() => panel = "settings"} onpointerup={releasePointerFocus}><Icon name="settings" />{text("Settings", "Настройки")}</button>
   </nav>
 
-  <div class="workspace-panel" hidden={panel !== "library"}>
+  <div class="workspace-panel library-content" class:with-recents={playback.recent.length > 0 || (playback.recentLinks?.length ?? 0) > 0 || playback.items.length > 1} hidden={panel !== "library"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}
       <LibraryPanel library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     {/if}
@@ -401,20 +402,18 @@
     {#if playback.tapeRate !== undefined}
       <h3>{text("Audio correction", "Коррекция аудио")}</h3>
       <div class="intervals">
-        <label>{text("Cassette correction, %", "Коррекция кассеты, %")}<input type="number" required min={tapeCorrection.min} max={tapeCorrection.max} step="1" value={playback.tapeRate} disabled={!current || !ready || playback.loading} onchange={event => { if (current && event.currentTarget.reportValidity()) void command({ type: "tape-rate", id: current.id, value: Number(event.currentTarget.value) }); }} /></label>
-        <button type="button" class="action" disabled={!current || !ready || playback.loading || playback.tapeRate === tapeCorrection.neutral} onclick={() => { if (current) void command({ type: "tape-rate", id: current.id, value: tapeCorrection.neutral }); }} onpointerup={releasePointerFocus}>{text("Reset to 100%", "Сбросить на 100%")}</button>
+        <label title={text("Saved for this recording. Try 95% if it sounds too fast and high.", "Для этой записи. Попробуйте 95%, если она звучит слишком быстро и высоко.")}>{text("Cassette correction, %", "Коррекция кассеты, %")}<input type="number" required min={tapeCorrection.min} max={tapeCorrection.max} step="1" value={playback.tapeRate} disabled={!current || !ready || playback.loading} onchange={event => { if (current && event.currentTarget.reportValidity()) void command({ type: "tape-rate", id: current.id, value: Number(event.currentTarget.value) }); }} /></label>
+        <button type="button" class="action" disabled={!current || !ready || playback.loading || playback.tapeRate === tapeCorrection.neutral} onclick={() => { if (current) void command({ type: "tape-rate", id: current.id, value: tapeCorrection.neutral }); }} onpointerup={releasePointerFocus}><Icon name="refresh" />100%</button>
       </div>
-      <p class="hint">{text("Try 95% if the recording sounds too fast and high. Saved for this recording.", "Попробуйте 95%, если запись звучит слишком быстро и высоко. Значение сохраняется для этой записи.")}</p>
       {#if coupledTape}<p class="hint">{text("Cassette correction sets the playback speed on this player. Reset it to use the regular speed control.", "В этом плеере коррекция кассеты задаёт скорость. Сбросьте её, чтобы снова пользоваться обычной скоростью.")}</p>{/if}
     {/if}
     {#if nativeDesktop}
       <h3>{text("Player", "Плеер")}</h3>
       <form class="controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
-        <label class="path-field">mpv<input type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength="32768" placeholder={mpvExample} autocomplete="off" spellcheck="false" /></label>
-        <button type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} onpointerup={releasePointerFocus}>{text("Browse…", "Обзор…")}</button>
-        <button type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} onpointerup={releasePointerFocus}>{text("Apply", "Применить")}</button>
+        <label class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}>mpv<input type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength="32768" placeholder={mpvExample} autocomplete="off" spellcheck="false" /></label>
+        <button type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} onpointerup={releasePointerFocus}><Icon name="folderOpen" />{text("Browse", "Обзор")}</button>
+        <button type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} onpointerup={releasePointerFocus}><Icon name="check" />{text("Apply", "Применить")}</button>
       </form>
-      <p class="hint">{text("Empty path: automatic search. Restart the player to use a changed path.", "Пустой путь: автоматический поиск. Новый путь применяется после перезапуска плеера.")}</p>
     {/if}
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
     <div class="intervals">
@@ -434,49 +433,53 @@
 </section>
 
 <style>
-  .player, .workspace { padding: 12px; border-radius: 8px; background: #141414; }
+  .player, .workspace { padding: 8px; border-radius: 4px; background: var(--ui-surface); }
   .player.dragging { background: #322a18; }
-  .source-row, .link-form, .controls, .transport, .intervals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .source-row, .link-form, .controls, .transport, .intervals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .link-form { flex: 1; min-width: 200px; flex-wrap: nowrap; }
   .link-form input { width: 100%; }
-  .action { min-height: 30px; padding: 5px 10px; border-radius: 5px; background: #262626; font-size: 12px; }
-  .primary { color: #fec965; background: #332d20; min-width: 90px; }
+  .action { min-height: 30px; padding: 5px 10px; border-radius: 5px; background: var(--ui-control-surface); font-size: 12px; }
+  .primary { color: var(--ui-accent); background: var(--ui-selected-surface); min-width: 36px; width: 36px; height: 32px; padding: 2px; }
   .background { margin-left: auto; }
   button:disabled { opacity: 0.45; cursor: default; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #333; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  .track-heading { display: flex; align-items: start; gap: 12px; margin: 12px 0 8px; }
+  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+  .track-heading { display: flex; align-items: start; gap: 12px; margin: 6px 0; }
   h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.45; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   h2.empty { color: #888; font-size: 13px; }
   .backend { font-size: 11px; color: #888; padding-top: 3px; }
   video { display: block; width: 100%; max-height: 360px; margin: 8px 0; background: #000; }
   video.audio-only { display: none; }
-  label { display: flex; align-items: center; gap: 6px; color: #aaa; font-size: 12px; }
-  select, input[type="number"], input[type="url"], input[type="text"] { min-height: 30px; padding: 5px 8px; background: #242424; color: #eee; border: none; border-radius: 5px; font-size: 12px; }
+  label { display: flex; align-items: center; gap: 6px; color: var(--ui-text-muted); font-size: 12px; }
+  select, input[type="number"], input[type="url"], input[type="text"] { min-height: 30px; padding: 5px 8px; background: var(--ui-control-surface); color: #eee; border: none; border-radius: 5px; font-size: 12px; }
   input[type="url"], input[type="text"] { flex: 1; min-width: 0; }
   input[type="number"] { width: 64px; }
   .mode { margin-left: auto; }
 
-  .workspace { margin-top: 10px; }
+  .workspace { margin-top: 6px; }
   .workspace-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: -3px -3px 10px; }
-  .workspace-nav button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 10px; border-radius: 5px; background: transparent; color: #aaa; font-size: 12px; }
-  .workspace-nav button.active { background: #2b271f; color: #fec965; }
+  .workspace-nav button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 10px; border-radius: 5px; background: transparent; color: var(--ui-text-muted); font-size: 12px; }
+  .workspace-nav button.active { background: var(--ui-selected-surface); color: var(--ui-accent); }
   .badge { font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel { min-width: 0; }
+  .interval-value { font-size: 10px; font-variant-numeric: tabular-nums; }
+  .library-content.with-recents { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 26%); gap: 10px; }
+  .workspace-panel[hidden] { display: none; }
+  @media (max-width: 760px) { .library-content.with-recents { grid-template-columns: minmax(0, 1fr); } }
   .record-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
   .record-group { min-width: 0; }
-  h3 { margin: 14px 0 8px; font-size: 12px; font-weight: 500; color: #aaa; }
+  h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
   h3 span { color: #6f6f6f; margin-left: 4px; font-size: 11px; }
   .settings > h3:first-child { margin-top: 0; }
   .path-field { flex: 1; min-width: 180px; }
-  .shortcuts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: #aaa; }
+  .shortcuts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: var(--ui-text-muted); }
   .shortcuts span { display: inline-flex; align-items: center; gap: 6px; }
-  kbd { padding: 3px 5px; background: #242424; border-radius: 4px; font-family: inherit; font-size: 11px; color: #ccc; }
+  kbd { padding: 3px 5px; background: var(--ui-control-surface); border-radius: 4px; font-family: inherit; font-size: 11px; color: #ccc; }
   ul { max-height: 156px; overflow: auto; padding: 0; list-style: none; margin: 0; }
   .file { display: block; width: 100%; text-align: left; padding: 6px 8px; border-radius: 4px; background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-  .file[aria-current="true"] { background: #29251c; color: #fec965; }
+  .file[aria-current="true"] { background: #29251c; color: var(--ui-accent); }
   .error { margin: 8px 0 0; color: #ffb3a7; font-size: 12px; line-height: 1.45; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   .intake-hint { margin: 0; }
-  @media (max-width: 540px) { .player, .workspace { padding: 10px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .primary { min-width: 80px; } .speed { margin-left: auto; } .mode { margin-left: 0; } .workspace-nav { gap: 2px; } .workspace-nav button { padding: 5px 8px; } }
+  @media (max-width: 540px) { .player, .workspace { padding: 10px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .primary { min-width: 36px; } .speed { margin-left: auto; } .mode { margin-left: 0; } .workspace-nav { gap: 2px; } .workspace-nav button { padding: 5px 8px; } }
 </style>

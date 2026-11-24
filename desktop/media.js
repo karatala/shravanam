@@ -353,7 +353,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!validSleepCommand(command)) return Promise.reject(new Error("Use valid timer and voice settings, then save again. / Проверьте настройки таймера и голоса, затем сохраните снова."));
       return queue(async () => {
         sleepError = "";
-        if (command.type === "voices") { try { voices = await speech.voices(); } catch (error) { sleepError = error.message; } }
+        if (command.type === "voices") { try { voices = await speech.voices(true); } catch (error) { sleepError = error.message; } }
         else { try { await applySleepEffects(await sleep.command(command, sleepContext())); } catch (error) { sleepError = error.message.includes(" / ") ? error.message : "Cannot save timer settings. Check free space and folder access, then retry. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем повторите попытку."; } }
       });
     },

@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { validSleepSettings, validSpeechSettings } from "../src/sleep.ts";
+import { validSleepSettings, validSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
 
@@ -25,12 +25,13 @@ export async function createSleepController(profile) {
   }
   const markers = savedSleepMarkers(saved.markers);
   const timelineMarkers = savedTimelineMarkers(saved.timelineMarkers);
-  const timer = new AdaptiveSleepTimer(saved.settings, saved.speech, markers, timelineMarkers);
+  const preferences = savedSleepPreferences(saved);
+  const timer = new AdaptiveSleepTimer(preferences.settings, preferences.speech, markers, timelineMarkers);
   const markerState = () => JSON.stringify({ markers: timer.markers, timelineMarkers: timer.timelineMarkers });
   let markerSignature = markerState();
   async function save() {
     try {
-      await writeFile(`${path}.pending`, JSON.stringify({ settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }), { mode: 0o600 });
+      await writeFile(`${path}.pending`, JSON.stringify({ defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }), { mode: 0o600 });
       await rename(`${path}.pending`, path);
     } catch {
       error = "Cannot save timer settings. Check free disk space and folder access, then save again. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем сохраните снова.";
@@ -39,6 +40,7 @@ export async function createSleepController(profile) {
     markerSignature = markerState();
     error = "";
   }
+  if (!error && saved.defaultsVersion !== 1) { try { await save(); } catch { /* Keep the storage error visible in the timer state. */ } }
   return {
     snapshot() { return { ...timer.snapshot(), error }; },
     async command(command, context, now = performance.now(), wallDate = new Date()) {

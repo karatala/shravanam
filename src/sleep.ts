@@ -8,9 +8,34 @@ export type SleepTimelineMarker = { id: string; kind: "pause" | "rewind" | "sign
 export type SpeechVoice = { id: string; name: string; language: string };
 export type SleepState = { settings: SleepSettings; speech: SpeechSettings; phase: SleepPhase; remainingSeconds: number; repeatsDone: number; mediaId: string | null; marker: SleepMarker | null; timeline: SleepTimelineMarker[]; voices: SpeechVoice[]; error: string };
 export type SleepCommand = { type: "configure"; settings: SleepSettings; speech: SpeechSettings } | { type: "activity"; kind: SleepActivity; time?: number; from?: number; mediaId?: string } | { type: "start" | "stop" | "respond" | "voices" | "test-voice" };
-export type SleepEffect = { type: "signal-start"; seconds: number; gain: number } | { type: "signal-stop" | "pause" | "resume" | "speech-stop" } | { type: "volume"; value: number } | { type: "speech"; text: string; voice: string };
-export const defaultSleepSettings: SleepSettings = { firstMinutes: 15, repeatMinutes: 5, signalSeconds: 5, signalGain: 1 / 3, reductionPercent: 30, repeats: 2, responseMinutes: 3, debugCountdown: false, schedule: { enabled: false, start: "21:00", end: "06:00", days: [0, 1, 2, 3, 4, 5, 6] } };
-export const defaultSpeechSettings: SpeechSettings = { enabled: false, intervalMinutes: 30, voice: "Milena", phrase: "Сейчас {hour}:{minute}", hourFormat: 24, whilePaused: false, language: "ru", schedule: { enabled: true, start: "09:00", end: "22:00", days: [0, 1, 2, 3, 4, 5, 6] } };
+export type SleepEffect = { type: "signal-start"; seconds: number; gain: number } | { type: "signal-stop" | "pause" | "resume" | "speech-stop" } | { type: "volume"; value: number } | { type: "speech"; text: string; voice: string; language?: string };
+export const defaultSleepSettings: SleepSettings = { firstMinutes: 15, repeatMinutes: 5, signalSeconds: 5, signalGain: 1 / 3, reductionPercent: 30, repeats: 2, responseMinutes: 3, debugCountdown: true, schedule: { enabled: false, start: "21:00", end: "06:00", days: [0, 1, 2, 3, 4, 5, 6] } };
+export const defaultSpeechSettings: SpeechSettings = { enabled: false, intervalMinutes: 30, voice: "system-default", phrase: "{hour}:{minute}", hourFormat: 24, whilePaused: false, schedule: { enabled: true, start: "09:00", end: "22:00", days: [0, 1, 2, 3, 4, 5, 6] } };
+
+export function savedSleepPreferences(saved: { settings?: unknown; speech?: unknown; defaultsVersion?: number }) {
+  const settings = { ...defaultSleepSettings, ...(validSleepSettings(saved.settings) ? saved.settings : {}) };
+  const speech = { ...defaultSpeechSettings, ...(validSpeechSettings(saved.speech) ? saved.speech : {}) };
+  if (saved.defaultsVersion !== 1) {
+    settings.debugCountdown = true;
+    if (speech.voice === "Milena" || speech.voice === "system-default") {
+      speech.voice = "system-default";
+      delete speech.language;
+      if (speech.phrase === "Сейчас {hour}:{minute}") speech.phrase = defaultSpeechSettings.phrase;
+    }
+  }
+  return { settings, speech, defaultsVersion: 1 };
+}
+
+export function automaticSpeechVoice(voices: SpeechVoice[], requested: string, language?: string, systemLanguage = "en") {
+  if (requested !== "system-default") {
+    const selected = voices.find(voice => voice.id === requested);
+    if (selected) return selected;
+  }
+  const current = (language || systemLanguage).replace(/_/g, "-").toLowerCase();
+  const matches = (value: string) => voices.find(voice => voice.language.replace(/_/g, "-").toLowerCase() === value)
+    ?? voices.find(voice => voice.language.replace(/_/g, "-").toLowerCase().split("-")[0] === value.split("-")[0]);
+  return matches(current) ?? matches("en");
+}
 const finite = (value: unknown, minimum: number, maximum: number) => typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= maximum;
 export function validTimeWindow(value: unknown): value is TimeWindow {
   if (!value || typeof value !== "object") return false;

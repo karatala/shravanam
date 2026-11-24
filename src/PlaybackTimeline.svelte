@@ -53,18 +53,19 @@
 <style>
   .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; }
   .timeline > span { padding-top: 4px; }
-  .track { flex: 1; min-width: 30px; position: relative; padding-bottom: 15px; }
-  input { display: block; width: 100%; height: 20px; margin: 0; accent-color: #fec965; }
+  .track { flex: 1; min-width: 30px; position: relative; }
+  .track:has(.pins) { padding-bottom: 15px; }
+  input { display: block; width: 100%; height: 20px; margin: 0; accent-color: var(--ui-accent); }
   .pins { position: relative; margin: 0 7px; }
   .pins button { position: absolute; top: -1px; width: 14px; height: 17px; padding: 2px 5px; transform: translateX(-50%); background: transparent; border: none; cursor: pointer; color: #a3b7cb; }
   .pins button span { display: block; width: 4px; height: 10px; background: currentColor; border-radius: 2px; }
-  .pins .bookmark { color: #fec965; }
+  .pins .bookmark { color: var(--ui-accent); }
   .pins .signal { color: #a0c6a1; }
-  .pins .sleep { color: #b6a4dc; }
+  .pins .sleep { color: var(--ui-secondary); }
   .marker-tools, .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
   label { display: flex; align-items: center; gap: 5px; }
-  select, .resume button { min-height: 28px; padding: 4px 6px; background: #242424; color: #ddd; border: none; border-radius: 4px; font-size: 11px; max-width: 100%; }
+  select, .resume button { min-height: 28px; padding: 4px 6px; background: var(--ui-control-surface); color: var(--ui-text); border: none; border-radius: 4px; font-size: 11px; max-width: 100%; }
   .positions { flex: 1; min-width: 100px; }
   button:disabled, select:disabled { opacity: 0.5; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 </style>

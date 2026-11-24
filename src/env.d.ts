@@ -18,3 +18,4 @@ interface Window {
     sleepCommand: (command: import("./sleep").SleepCommand) => Promise<import("./playback").PlaybackState>;
   };
 }
+declare module "*.css";

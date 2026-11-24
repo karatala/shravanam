@@ -48,8 +48,8 @@ export class AdaptiveSleepTimer {
   private debugElapsed: number;
 
   constructor(settings = defaultSleepSettings, speech = defaultSpeechSettings, markers: Record<string, SleepMarker> = {}, timelineMarkers: Record<string, SleepTimelineMarker[]> = {}) {
-    this.settings = clone({ debugCountdown: false, ...settings });
-    this.speech = clone({ language: "ru", ...speech });
+    this.settings = clone({ debugCountdown: true, ...settings });
+    this.speech = clone(speech);
     this.markers = clone(markers);
     this.timelineMarkers = clone(timelineMarkers);
     this.markerSequence = Object.keys(timelineMarkers).reduce((total, key) => total + timelineMarkers[key].length, 0);
@@ -73,8 +73,8 @@ export class AdaptiveSleepTimer {
   }
   configure(settings: SleepSettings, speech: SpeechSettings) {
     if (!validSleepSettings(settings) || !validSpeechSettings(speech)) throw badSettings();
-    this.settings = clone({ debugCountdown: false, ...settings });
-    this.speech = clone({ language: "ru", ...speech });
+    this.settings = clone({ debugCountdown: true, ...settings });
+    this.speech = clone(speech);
     this.speechBucket = null;
   }
   private addMarker(kind: SleepTimelineMarker["kind"], context: SleepContext, createdAt: number, from?: number) {
@@ -130,7 +130,7 @@ export class AdaptiveSleepTimer {
     if (!validSleepCommand(command)) throw badSettings();
     switch (command.type) {
       case "configure": {
-        const changed = JSON.stringify(this.settings) !== JSON.stringify({ debugCountdown: false, ...command.settings });
+        const changed = JSON.stringify(this.settings) !== JSON.stringify({ debugCountdown: true, ...command.settings });
         this.configure(command.settings, command.speech);
         return changed ? this.activity({ type: "activity", kind: "button" }, context, now, wallDate) : [];
       }
@@ -138,7 +138,7 @@ export class AdaptiveSleepTimer {
       case "stop": this.scheduleStarted = scheduleKey(wallDate, this.settings.schedule); return this.stop(context);
       case "respond": return this.respond(context, now);
       case "activity": return this.activity(command, context, now, wallDate);
-      case "test-voice": return [{ type: "speech", text: spokenTime(wallDate, this.speech), voice: this.speech.voice }];
+      case "test-voice": return [{ type: "speech", text: spokenTime(wallDate, this.speech), voice: this.speech.voice, ...(this.speech.language ? { language: this.speech.language } : {}) }];
       case "voices": return [];
     }
   }
@@ -215,13 +215,13 @@ export class AdaptiveSleepTimer {
     if (!context.playing && wasPlaying && !this.speech.whilePaused) effects.push({ type: "speech-stop" });
     if (this.debugElapsed >= 60) {
       this.debugElapsed %= 60;
-      if (this.settings.debugCountdown && context.playing && context.available !== false && ["countdown", "repeat"].includes(this.phase)) effects.push({ type: "speech", text: String(Math.ceil(this.remainingSeconds / 60)), voice: this.speech.voice });
+      if (this.settings.debugCountdown && context.playing && context.available !== false && ["countdown", "repeat"].includes(this.phase)) effects.push({ type: "speech", text: String(Math.ceil(this.remainingSeconds / 60)), voice: this.speech.voice, ...(this.speech.language ? { language: this.speech.language } : {}) });
     }
     const minute = wallDate.getHours() * 60 + wallDate.getMinutes();
     const bucket = `${wallDate.getFullYear()}-${wallDate.getMonth()}-${wallDate.getDate()}-${minute}`;
     if (minute % this.speech.intervalMinutes === 0 && bucket !== this.speechBucket) {
       this.speechBucket = bucket;
-      if (this.speech.enabled && context.mediaId && context.available !== false && wallDate.getSeconds() < 2 && scheduleKey(wallDate, this.speech.schedule) && (context.playing || (this.speech.whilePaused && this.seenPlaying)) && !["signal", "paused", "expired"].includes(this.phase) && !effects.some(effect => effect.type === "pause" || effect.type === "speech")) effects.push({ type: "speech", text: spokenTime(wallDate, this.speech), voice: this.speech.voice });
+      if (this.speech.enabled && context.mediaId && context.available !== false && wallDate.getSeconds() < 2 && scheduleKey(wallDate, this.speech.schedule) && (context.playing || (this.speech.whilePaused && this.seenPlaying)) && !["signal", "paused", "expired"].includes(this.phase) && !effects.some(effect => effect.type === "pause" || effect.type === "speech")) effects.push({ type: "speech", text: spokenTime(wallDate, this.speech), voice: this.speech.voice, ...(this.speech.language ? { language: this.speech.language } : {}) });
     }
     return effects;
   }

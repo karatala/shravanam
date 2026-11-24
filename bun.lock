@@ -6,6 +6,7 @@
       "name": "shravanam",
       "dependencies": {
         "@capacitor/core": "8.6.0",
+        "@mdi/js": "7.4.47",
         "svelte": "5.57.1"
       },
       "devDependencies": {
@@ -255,6 +256,12 @@
         }
       },
       "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="
+    ],
+    "@mdi/js": [
+      "@mdi/js@7.4.47",
+      "",
+      {},
+      "sha512-KPnNOtm5i2pMabqZxpUz7iQf+mfrYZyKCZ8QNz85czgEt7cuHcGorWfdzUMWYA0SD+a6Hn4FmJ+YhzzzjkTZrQ=="
     ],
     "@sveltejs/acorn-typescript": [
       "@sveltejs/acorn-typescript@1.0.13",
@@ -819,6 +826,16 @@
       {},
       "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="
     ],
+    "magic-string": [
+      "magic-string@0.30.21",
+      "",
+      {
+        "dependencies": {
+          "@jridgewell/sourcemap-codec": "^1.5.5"
+        }
+      },
+      "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="
+    ],
     "minimatch": [
       "minimatch@10.2.6",
       "",
@@ -1171,16 +1188,6 @@
         }
       },
       "sha512-t2scM//ZuVbSY/T2w6FSBw1v9s2NEmh/g+sy1lqtosW5ylBV5AF4wFb1Ts9Kf3MbfPDUDJDZ9L436YT0SPTdvw=="
-    ],
-    "svelte/magic-string": [
-      "magic-string@0.30.21",
-      "",
-      {
-        "dependencies": {
-          "@jridgewell/sourcemap-codec": "^1.5.5"
-        }
-      },
-      "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="
     ],
     "tar": [
       "tar@7.5.22",

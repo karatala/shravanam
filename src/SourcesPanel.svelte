@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
@@ -61,60 +62,61 @@
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <div hidden={panel !== "downloads"}>
   <div class="actions">
-    <button type="button" disabled={!ready || busy} onclick={() => action({ type: "open-browser" })} onpointerup={releasePointerFocus}>{text("Find on YouTube", "Найти на YouTube")}</button>
-    {#if sources.browser.open}<button type="button" disabled={busy} onclick={() => action({ type: "close-browser" })} onpointerup={releasePointerFocus}>{text("Close source browser", "Закрыть браузер источников")}</button>{/if}
+    <button data-icon-action aria-label={text("Find on YouTube", "Найти на YouTube")} title={text("Find on YouTube", "Найти на YouTube")} type="button" disabled={!ready || busy} onclick={() => action({ type: "open-browser" })} onpointerup={releasePointerFocus}><Icon name="search" /></button>
+    {#if sources.browser.open}<button data-icon-action aria-label={text("Close source browser", "Закрыть браузер источников")} title={text("Close source browser", "Закрыть браузер источников")} type="button" disabled={busy} onclick={() => action({ type: "close-browser" })} onpointerup={releasePointerFocus}><Icon name="close" /></button>{/if}
   </div>
   <form onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly, quality }); }}>
     <label class="link">YouTube<input type="url" required maxlength="2048" bind:value={url} placeholder="https://www.youtube.com/watch?v=…" /></label>
     <select aria-label={text("Download format", "Формат загрузки")} bind:value={audioOnly}><option value={true}>{text("Audio", "Аудио")}</option><option value={false}>{text("Video", "Видео")}</option></select>
     {#if !audioOnly}<select aria-label={text("Maximum video quality", "Максимальное качество видео")} bind:value={quality}>{#each [480, 720, 1080] as height}<option value={height}>{text("Up to", "До")} {height}p</option>{/each}</select>{/if}
-    <button disabled={!ready || busy} onpointerup={releasePointerFocus}>{text("Download", "Скачать")}</button>
+    <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!ready || busy} onpointerup={releasePointerFocus}><Icon name="download" /></button>
   </form>
   {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
     <span class="download-name">{item.name}<small>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</small></span>
-    {#if item.status === "ready"}<button disabled={busy} onclick={() => action({ type: "open-download", id: item.id })} onpointerup={releasePointerFocus}>{text("Play offline", "Открыть без сети")}</button>
-    {:else if item.status === "downloading"}<button disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button>
-    {:else}<button disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} onpointerup={releasePointerFocus}>{text("Retry", "Повторить")}</button>{/if}
+    {#if item.status === "ready"}<button data-icon-action aria-label={text("Play offline", "Открыть без сети")} title={text("Play offline", "Открыть без сети")} disabled={busy} onclick={() => action({ type: "open-download", id: item.id })} onpointerup={releasePointerFocus}><Icon name="play" /></button>
+    {:else if item.status === "downloading"}<button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} onpointerup={releasePointerFocus}><Icon name="close" /></button>
+    {:else}<button data-icon-action aria-label={text("Retry", "Повторить")} title={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} onpointerup={releasePointerFocus}><Icon name="refresh" /></button>{/if}
     {#if item.error}<p class="error">{sourceErrorText(new Error(item.error))}</p>{/if}
   </li>{/each}</ul>{/if}
   </div>
   <div hidden={panel !== "scripts"}>
-    <p>{text("Scripts run in matching HTTPS pages. Supported: @match, @exclude-match, @run-at and @grant none. GM APIs and external @require are not supported. Saving or switching a script reloads the source page.", "Скрипты работают на подходящих HTTPS-страницах. Поддерживаются @match, @exclude-match, @run-at и @grant none. API GM и внешние @require пока не поддерживаются. Сохранение или переключение скрипта перезагружает страницу источника.")}</p>
-    <div class="actions"><button type="button" disabled={busy} onclick={() => scriptInput.click()} onpointerup={releasePointerFocus}>{text("Import .user.js", "Импорт .user.js")}</button><button type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptName = "cleanup.user.js"; }} onpointerup={releasePointerFocus}>{text("New script", "Новый скрипт")}</button></div>
+    <p class="capabilities">@match · @exclude-match · @run-at · @grant none</p>
+    <div class="actions"><button data-icon-action aria-label={text("Import .user.js", "Импорт .user.js")} title={text("Import .user.js", "Импорт .user.js")} type="button" disabled={busy} onclick={() => scriptInput.click()} onpointerup={releasePointerFocus}><Icon name="upload" /></button><button data-icon-action aria-label={text("New script", "Новый скрипт")} title={text("New script", "Новый скрипт")} type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptName = "cleanup.user.js"; }} onpointerup={releasePointerFocus}><Icon name="plus" /></button></div>
     <input type="file" hidden accept=".js,text/javascript,application/javascript" bind:this={scriptInput} onchange={() => void loadScript(scriptInput.files?.[0])} />
     <form class="editor" onsubmit={event => { event.preventDefault(); void action({ type: "import-script", id: scriptId, name: scriptName, source: scriptSource }); }}>
       <label>{text("Filename", "Имя файла")}<input required maxlength="256" pattern=".+\.js" bind:value={scriptName} /></label>
       <textarea aria-label={text("Site JavaScript", "JavaScript для сайтов")} spellcheck="false" maxlength={128 * 1024} bind:value={scriptSource}></textarea>
-      <button disabled={!ready || busy} onpointerup={releasePointerFocus}>{text("Save and enable", "Сохранить и включить")}</button>
+      <button data-icon-action aria-label={text("Save and enable", "Сохранить и включить")} title={text("Save and enable", "Сохранить и включить")} disabled={!ready || busy} onpointerup={releasePointerFocus}><Icon name="save" /></button>
     </form>
-    <ul>{#each sources.scripts as script (script.id)}<li><label><input type="checkbox" checked={script.enabled} disabled={busy} onchange={event => action({ type: "toggle-script", id: script.id, enabled: event.currentTarget.checked })} />{script.name}</label><span class="matches">{script.matches.join(", ")}</span><button disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} onpointerup={releasePointerFocus}>{text("Edit", "Изменить")}</button></li>{/each}</ul>
+    <ul>{#each sources.scripts as script (script.id)}<li><label><input type="checkbox" checked={script.enabled} disabled={busy} onchange={event => action({ type: "toggle-script", id: script.id, enabled: event.currentTarget.checked })} />{script.name}</label><span class="matches">{script.matches.join(", ")}</span><button data-icon-action aria-label={text("Edit", "Изменить")} title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} onpointerup={releasePointerFocus}><Icon name="edit" /></button></li>{/each}</ul>
   </div>
 </section>
 
 <style>
+  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   section { min-width: 0; }
   nav, form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  nav { margin-bottom: 12px; }
+  nav { margin-bottom: 6px; }
   form, .actions { margin-top: 8px; }
-  button { min-height: 30px; padding: 5px 9px; border-radius: 5px; background: #242424; font-size: 12px; }
-  nav button { background: transparent; color: #aaa; }
-  nav button.active { color: #fec965; background: #29251c; }
+  button { min-height: 28px; padding: 4px 7px; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
+  nav button { background: transparent; color: var(--ui-text-muted, #aaa); }
+  nav button.active { color: var(--ui-accent, #fec965); background: var(--ui-subtle-surface, #29251c); }
   button:disabled { opacity: 0.5; cursor: default; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #383838; }
+  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  input:not([type="checkbox"]), select, textarea { box-sizing: border-box; min-height: 30px; padding: 5px 7px; background: #242424; color: #eee; border: none; border-radius: 4px; font-size: 12px; min-width: 0; }
-  label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #aaa; min-width: 0; }
+  input:not([type="checkbox"]), select, textarea { box-sizing: border-box; min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; font-size: 12px; min-width: 0; }
+  label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
   .link { flex: 1; min-width: 180px; }
   .link input { flex: 1; min-width: 0; }
-  p, li { font-size: 12px; line-height: 1.45; color: #bbb; }
+  p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 7px 0; overflow-wrap: anywhere; }
   li > .error { width: 100%; margin: 0; }
   .download-name { flex: 1; min-width: 180px; color: #ddd; }
   small { display: block; font-size: 11px; color: #999; }
-  .matches { color: #aaa; overflow-wrap: anywhere; }
-  .editor { align-items: stretch; flex-direction: column; gap: 8px; }
+  .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
+  .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .editor label input { flex: 1; }
   textarea { width: 100%; min-height: 170px; resize: vertical; font-family: monospace; line-height: 1.45; }
   .editor button { align-self: start; }

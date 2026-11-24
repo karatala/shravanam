@@ -5,6 +5,7 @@ This document tracks implemented source and remaining work. ✅ marks completed 
 ## Current scope
 
 - ✅ First delivery targets: desktop and Android. Debug the shared interface in a desktop browser. Keep iOS and installed-PWA delivery for later stages.
+- ✅ Use a full-width compact interface with filled MDI action icons, accessible labels, shared local theme tokens and orange/purple app-logo accents. Keep timer controls in compact form rows and retain data-change confirmations.
 - ✅ Add shared VS Code tasks and a Rachana-style `node-terminal` launch using `bun run dev`. Open a browser manually and use its developer tools with development source maps. Runtime checks remain pending.
 - ✅ Add `Debug Desktop` / `Dev Desktop` using `bun run dev:desktop` for the native window, WebView DevTools, development source maps, and existing tray controls. Normalize built asset names and HTML URLs to forward slashes so Windows native startup can load its icon and other resources. Browser development does not create a tray.
 - [ ] Verify the Windows native development launch: startup icon/tray, DevTools source maps, playback and configured time jumps from the tray, Continue in background, tray Open, and Quit. Close an existing desktop host before F5.
@@ -294,7 +295,7 @@ Stage verification: import a timed note, edit it locally, reload metadata, and c
 - ✅ Retain source positions for each manual pause, pre-rewind point, sleep signal, actual sleep pause and bookmark. Display type filters and seek choices on the timeline, and offer first/latest unanswered-signal and actual-pause resume positions after a sleep cycle. Keep automatic event markers local; notification bookmarks also enter the portable library.
 - ✅ Observe native mpv activity from 250 ms samples while the host remains open. Keep internal timer changes and source/data transitions outside manual-activity recording.
 - ✅ On Android, route explicit session pause/seek/media actions to the shared policy, poll media volume every second in both directions and observe screen off/on/unlock. App Activities forward their user interaction. Coverage is limited to events exposed to the service and app, with screen transitions representing lock/wake actions.
-- ✅ Add optional debug countdown speech once per active minute with the selected installed voice. Keep it off by default and suppress it during signal/pause phases.
+- ✅ Enable debug countdown speech by default, once per active minute, and suppress it during signal/pause phases. Migrate old preferences once with `defaultsVersion: 1`; retain later user settings.
 
 ### [ ] Remaining timer adapters and checks
 
@@ -307,8 +308,8 @@ Verification: Bun tests cover the shared cycle, volume steps, activity reset wit
 
 ## [ ] Stage 6: spoken time
 
-- ✅ Add desktop configurable intervals, active days/time windows, system voice/language selection, phrase editing with `{hour}` and `{minute}`, 12/24-hour format, and voice testing. Default: disabled, 30-minute clock boundaries, daily 09:00-22:00, 24-hour format, Russian Milena voice, phrase `Сейчас {hour}:{minute}`.
-- ✅ Use installed offline system voices through the Bun host: macOS say, Windows System.Speech, or installed eSpeak on Linux. Do not download a voice automatically. A voice unavailable on the current device requires a new selection. Milena is present on the current macOS system; Windows/Linux runtime checks remain pending.
+- ✅ Add configurable intervals, active days/time windows, system voice/language selection, phrase editing with `{hour}` and `{minute}`, 12/24-hour format and voice testing. Clock announcements default to disabled, 30-minute clock boundaries, daily 09:00-22:00, 24-hour format and phrase `{hour}:{minute}`. Automatic voice selection uses the device language and English fallback.
+- ✅ Use installed offline system voices through macOS say, Windows System.Speech, installed eSpeak on Linux and Android TextToSpeech. Shared TypeScript chooses an installed explicit voice, a device-language match or English. Report an actionable error when those voices are unavailable. Real voice output still needs target-platform checks.
 - ✅ Follow local clock boundaries and skip missed announcements. Default to active playback only. An optional setting also permits speech during a manual pause after playback in the current session; restored-paused startup does not speak.
 - ✅ Suppress speech during the sleep signal and after the sleep timer pauses playback. Cancel pending speech on pause, file change, and shutdown; pending voice discovery cannot restart a cancelled announcement.
 - ✅ Android runs the shared speech schedule in the playback service and uses installed offline system voices for announcements and testing.

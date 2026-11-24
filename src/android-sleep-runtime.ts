@@ -1,15 +1,16 @@
 import { createListeningHistory } from "./listening-history";
 import { AdaptiveSleepTimer, savedSleepMarkers, savedTimelineMarkers, type SleepContext } from "./sleep-engine";
-import { defaultSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand } from "./sleep";
+import { automaticSpeechVoice, savedSleepPreferences, validSleepSettings, validSpeechSettings, type SleepCommand } from "./sleep";
 
 // Only this bundled entry point runs in the playback service interpreter.
 let timer: AdaptiveSleepTimer;
 function dispatch(input: string): string {
   const request = JSON.parse(input);
+  let canMigrate = true;
   if (request.type === "init") {
     const saved = request.saved || {};
-    const settings = validSleepSettings(saved.settings) ? saved.settings : undefined;
-    const speech = validSpeechSettings(saved.speech) ? saved.speech : { ...defaultSpeechSettings, voice: "system-default" };
+    canMigrate = (saved.settings === undefined && saved.speech === undefined) || (validSleepSettings(saved.settings) && validSpeechSettings(saved.speech));
+    const { settings, speech } = savedSleepPreferences(saved);
     timer = new AdaptiveSleepTimer(settings, speech, savedSleepMarkers(saved.markers ?? {}), savedTimelineMarkers(saved.timelineMarkers));
   }
   const context: SleepContext = request.context;
@@ -18,12 +19,16 @@ function dispatch(input: string): string {
   const oldMarker = context.mediaId ? timer.markers[context.mediaId] : null;
   const oldTimeline = context.mediaId ? timer.timelineMarkers[context.mediaId] : null;
   const effects = request.type === "command" ? timer.command(request.command as SleepCommand, context, now, date) : timer.tick(context, now, date);
-  const save = request.command?.type === "configure" || (context.mediaId && (oldMarker !== timer.markers[context.mediaId] || oldTimeline !== timer.timelineMarkers[context.mediaId]));
+  const save = (request.type === "init" && !request.keepSaved && canMigrate) || request.command?.type === "configure" || (context.mediaId && (oldMarker !== timer.markers[context.mediaId] || oldTimeline !== timer.timelineMarkers[context.mediaId]));
   const active = timer.phase === "paused" || (context.playing && timer.phase !== "idle" && timer.phase !== "expired");
   const clock = Boolean(context.mediaId && (active || (timer.settings.schedule.enabled && context.playing) || (timer.speech.enabled && (context.playing || timer.speech.whilePaused))));
-  return JSON.stringify({ state: timer.snapshot(), effects, clock, saved: save ? { settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers } : undefined });
+  return JSON.stringify({ state: timer.snapshot(), effects, clock, saved: save ? { defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers } : undefined });
 }
 const history = createListeningHistory("android");
 function recordHistory(input: string): string { return JSON.stringify(history.sample(JSON.parse(input))); }
 
-Object.assign(globalThis, { shravanamSleep: dispatch, shravanamHistory: recordHistory });
+function selectVoice(input: string): string {
+  const request = JSON.parse(input);
+  return JSON.stringify(automaticSpeechVoice(request.voices, request.voice, request.language, request.systemLanguage)?.id ?? null);
+}
+Object.assign(globalThis, { shravanamSleep: dispatch, shravanamHistory: recordHistory, shravanamVoice: selectVoice });

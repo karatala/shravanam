@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { Capacitor } from "@capacitor/core";
   import { canonical, DataError, MAX_BYTES } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
@@ -97,26 +98,25 @@
 <section class="library-tools" aria-label={text("Data and synchronization", "Данные и синхронизация")}>
   <nav class="view-nav" aria-label={text("Data tools", "Работа с данными")}><button type="button" aria-pressed={view === "backup"} onclick={() => { view = "backup"; }} onpointerup={releasePointerFocus}>{text("Backups", "Резервные копии")}</button><button type="button" aria-pressed={view === "sync"} onclick={() => { view = "sync"; }} onpointerup={releasePointerFocus}>WebDAV</button></nav>
   <div hidden={view !== "backup"}>
-  <p>{text("Export your library and playback positions. Media files, local file paths, website sessions, and passwords are excluded.", "Экспорт библиотеки и позиций воспроизведения. Медиафайлы, локальные пути, сеансы сайтов и пароли в архив не входят.")}</p>
+  <p class="scope">{text("Library and positions · media stays on this device", "Библиотека и позиции · медиа остаётся на устройстве")}</p>
   <div class="actions">
-    <button type="button" disabled={unavailable} onclick={() => action(exportArchive)} onpointerup={releasePointerFocus}>{text("Export data", "Экспорт данных")}</button>
-    <button type="button" disabled={unavailable} onclick={() => archiveInput.click()} onpointerup={releasePointerFocus}>{text("Import archive", "Импорт архива")}</button>
-    {#if libraryState.recovery}<button type="button" disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} onpointerup={releasePointerFocus}>{text("Previous local copy", "Предыдущая локальная копия")}</button>{/if}
+    <button data-icon-action aria-label={text("Export data", "Экспорт данных")} title={text("Export data", "Экспорт данных")} type="button" disabled={unavailable} onclick={() => action(exportArchive)} onpointerup={releasePointerFocus}><Icon name="download" /></button>
+    <button data-icon-action aria-label={text("Import archive", "Импорт архива")} title={text("Import archive", "Импорт архива")} type="button" disabled={unavailable} onclick={() => archiveInput.click()} onpointerup={releasePointerFocus}><Icon name="upload" /></button>
+    {#if libraryState.recovery}<button data-icon-action aria-label={text("Previous local copy", "Предыдущая локальная копия")} title={text("Previous local copy", "Предыдущая локальная копия")} type="button" disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} onpointerup={releasePointerFocus}><Icon name="history" /></button>{/if}
   </div>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]))} />
-  {#if libraryState.recovery}<p>{text("Local recovery copy", "Локальная копия для восстановления")}: {date(libraryState.recovery.createdAt)}</p>{/if}
+  {#if libraryState.recovery}<p>{text("Previous copy", "Предыдущая копия")}: {date(libraryState.recovery.createdAt)}</p>{/if}
   </div>
 
   <div hidden={view !== "sync"}>
-    <p>{text("Use the same existing WebDAV folder on each device to exchange library records and positions.", "Укажите одну существующую папку WebDAV на всех устройствах для обмена библиотекой и позициями.")}</p>
-    <p>{text("Data is not encrypted by the app on the server. The password stays in memory until restart and is excluded from archives.", "Приложение не шифрует данные на сервере. Пароль остаётся в памяти до перезапуска и не входит в архивы.")}</p>
+    <p class="scope">{text("Shared folder across devices · session password · unencrypted archives", "Общая папка для устройств · пароль на сеанс · архивы без шифрования")}</p>
     <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync); }}>
-      <label class="full">{text("WebDAV folder URL", "Адрес папки WebDAV")}<input type="url" required maxlength="8192" placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
+      <label class="full">{text("WebDAV folder", "Папка WebDAV")}<input type="url" required maxlength="8192" placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Username", "Имя пользователя")}<input maxlength="1024" autocomplete="username" bind:value={username} oninput={() => { settingsDirty = true; }} /></label>
-      <label>{text("Password for this session", "Пароль на время работы")}<input type="password" maxlength="4096" autocomplete="off" bind:value={password} /></label>
+      <label>{text("Session password", "Пароль на сеанс")}<input type="password" maxlength="4096" autocomplete="off" bind:value={password} /></label>
       <div class="actions full"><button disabled={unavailable} onpointerup={releasePointerFocus}>{libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить")}</button>
-        <button type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync)} onpointerup={releasePointerFocus}>{text("Review synchronization", "Проверить синхронизацию")}</button>
-        <button type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} onpointerup={releasePointerFocus}>{text("Disconnect", "Отключить")}</button>
+        <button data-icon-action aria-label={text("Review synchronization", "Проверить синхронизацию")} title={text("Review synchronization", "Проверить синхронизацию")} type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync)} onpointerup={releasePointerFocus}><Icon name="refresh" /></button>
+        <button data-icon-action aria-label={text("Disconnect", "Отключить")} title={text("Disconnect", "Отключить")} type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} onpointerup={releasePointerFocus}><Icon name="disconnect" /></button>
       </div>
     </form>
     <p role="status">{libraryState.webdav.connected ? text("Connected for this session", "Подключено на время работы") : text("Disconnected", "Отключено")}{libraryState.webdav.busy ? text(" · synchronizing", " · синхронизация") : ""}</p>
@@ -149,23 +149,25 @@
 </dialog>
 
 <style>
+  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   .library-tools { min-width: 0; }
-  .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-  .view-nav button { color: #aaa; background: transparent; }
-  .view-nav button[aria-pressed="true"] { color: #fec965; background: #2c271d; }
-  p, label { font-size: 12px; line-height: 1.45; color: #bbb; }
-  p { margin: 8px 0; }
+  .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .view-nav button { color: var(--ui-text-muted, #aaa); background: transparent; }
+  .view-nav button[aria-pressed="true"] { color: var(--ui-accent, #fec965); background: var(--ui-subtle-surface, #2c271d); }
+  p, label { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
+  p { margin: 5px 0; }
+  .scope { font-size: 11px; color: var(--ui-text-muted, #aaa); }
   label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   .checkbox { flex-direction: row; align-items: start; }
-  .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .full { grid-column: 1 / -1; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  button { min-height: 30px; padding: 5px 9px; background: #242424; border-radius: 5px; font-size: 12px; }
+  button { min-height: 28px; padding: 4px 7px; background: var(--ui-control-surface, #242424); border-radius: 4px; font-size: 12px; }
   button:disabled { opacity: 0.5; cursor: default; }
   button:focus-visible, input:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #383838; }
-  input:not([type="checkbox"]) { box-sizing: border-box; min-height: 30px; min-width: 0; padding: 5px 7px; background: #242424; color: #eee; border: none; border-radius: 4px; font-size: 12px; }
-  dialog { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; border: none; border-radius: 10px; padding: 16px; background: #171717; color: #eee; box-shadow: 0 12px 48px #0008; }
+  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
+  input:not([type="checkbox"]) { box-sizing: border-box; min-height: 28px; min-width: 0; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; font-size: 12px; }
+  dialog { width: min(520px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; border: none; border-radius: 10px; padding: 16px; background: #171717; color: var(--ui-text-bright, #eee); box-shadow: 0 12px 48px #0008; }
   dialog::backdrop { background: #0009; }
   h2 { margin: 0 0 10px; font-size: 16px; }
   .error { color: #ffb3a7; }

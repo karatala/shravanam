@@ -153,7 +153,7 @@ test("no media cannot start a timer and overnight schedules use the starting day
 test("speech follows selected clock boundaries and is silent after a sleep pause", () => {
   const speech = { ...structuredClone(defaultSpeechSettings), enabled: true, intervalMinutes: 15, whilePaused: true, schedule: { enabled: false, start: "00:00", end: "00:00", days: [0] } };
   const check = simulation({ ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech);
-  expect(check.step(1, new Date(2026, 10, 15, 21, 0))).toContainEqual({ type: "speech", text: "Сейчас 21:00", voice: "Milena" });
+  expect(check.step(1, new Date(2026, 10, 15, 21, 0))).toContainEqual({ type: "speech", text: "21:00", voice: "system-default" });
   expect(check.step(1, new Date(2026, 10, 15, 21, 0, 1)).some(effect => effect.type === "speech")).toBe(false);
   expect(check.step(1, new Date(2026, 10, 15, 21, 15, 5)).some(effect => effect.type === "speech")).toBe(false);
   check.start();
@@ -196,7 +196,7 @@ test("speech during pause requires playback in the current session and an availa
   check.context.playing = true;
   check.step(1, new Date(2026, 10, 15, 12, 1));
   check.context.playing = false;
-  expect(check.step(1, new Date(2026, 10, 15, 12, 30))).toContainEqual({ type: "speech", text: "Сейчас 12:30", voice: "Milena" });
+  expect(check.step(1, new Date(2026, 10, 15, 12, 30))).toContainEqual({ type: "speech", text: "12:30", voice: "system-default" });
   check.context.available = false;
   expect(check.step(1, new Date(2026, 10, 15, 13, 0)).some(effect => effect.type === "speech")).toBe(false);
 });
@@ -213,7 +213,7 @@ test("stopping speech during voice discovery cancels the pending announcement", 
     return child;
   };
   const service = createSpeechService({ platform: "darwin", spawn: launch });
-  const pending = service.speak({ text: "Сейчас 21:00", voice: "Milena" });
+  const pending = service.speak({ text: "21:00", voice: "system-default" });
   expect(launches).toHaveLength(1);
   service.stop();
   launches[0].child.stdout.emit("data", Buffer.from("Milena ru_RU # Example\n"));
@@ -221,4 +221,52 @@ test("stopping speech during voice discovery cancels the pending announcement", 
   await pending;
   expect(launches).toHaveLength(1);
   service.close();
+});
+
+test("automatic desktop speech selects the current language or English without a manual voice-list action", async () => {
+  for (const [language, expected] of [["ru-RU", "Russian"], ["de-DE", "English"]]) {
+    const launches = [];
+    const launch = (executable, args) => {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
+      child.stdin.end = () => queueMicrotask(() => {
+        if (args.includes("?")) child.stdout.emit("data", Buffer.from("English en_US # Example\nRussian ru_RU # Example\n"));
+        child.emit("exit", 0, null);
+      });
+      child.kill = () => child.emit("exit", null, "SIGTERM");
+      launches.push({ executable, args });
+      return child;
+    };
+    const service = createSpeechService({ platform: "darwin", spawn: launch, language });
+    await service.speak({ text: "2", voice: "system-default" });
+    expect(launches[1].args).toEqual(["-v", expected, "-f", "-"]);
+    service.close();
+  }
+});
+
+test("the explicit voice refresh reads newly installed voices instead of a cached list", async () => {
+  let calls = 0;
+  const launch = () => {
+    const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
+    const content = ++calls === 1 ? "English en_US # Example\n" : "English en_US # Example\nRussian ru_RU # Example\n";
+    child.stdin.end = () => queueMicrotask(() => { child.stdout.emit("data", Buffer.from(content)); child.emit("exit", 0, null); });
+    child.kill = () => child.emit("exit", null, "SIGTERM");
+    return child;
+  };
+  const service = createSpeechService({ platform: "darwin", spawn: launch });
+  expect(await service.voices()).toHaveLength(1);
+  expect(await service.voices()).toHaveLength(1);
+  expect(await service.voices(true)).toHaveLength(2);
+  expect(calls).toBe(2);
+  service.close();
+});
+
+test("default migration retains an unreadable settings file and keeps its error visible", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "sleep-damaged-"));
+  await writeFile(join(profile, "sleep.json"), "damaged");
+  const controller = await createSleepController(profile);
+  expect(controller.snapshot().error).toContain("Cannot read timer settings");
+  expect(await readFile(join(profile, "sleep.json"), "utf8")).toBe("damaged");
+  controller.close();
 });

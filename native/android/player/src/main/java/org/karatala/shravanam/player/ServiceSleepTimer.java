@@ -24,6 +24,7 @@ final class ServiceSleepTimer {
     private final ScriptableObject scope;
     private final Function dispatch;
     private final Function recordHistory;
+    private final Function selectVoice;
     private JSONObject state = new JSONObject();
     private boolean updating;
     private final Runnable clock = this::tick;
@@ -31,7 +32,7 @@ final class ServiceSleepTimer {
     ServiceSleepTimer(android.content.Context service, Player player, Supplier<JSObject> playback) throws Exception {
         this.player = player;
         this.playback = playback;
-        this.audio = new SleepAudio(service);
+        this.audio = new SleepAudio(service, this::chooseVoice);
         this.preferences = service.getSharedPreferences("shravanam.sleep", android.content.Context.MODE_PRIVATE);
         try (Context runtime = Context.enter(); InputStreamReader reader = new InputStreamReader(service.getResources().openRawResource(R.raw.shravanam_sleep), StandardCharsets.UTF_8)) {
             runtime.setOptimizationLevel(-1);
@@ -40,12 +41,15 @@ final class ServiceSleepTimer {
             ScriptableObject.putProperty(this.scope, "globalThis", this.scope);
             runtime.evaluateReader(this.scope, reader, "sleep.js", 1, null);
             this.recordHistory = (Function) ScriptableObject.getProperty(this.scope, "shravanamHistory");
+            this.selectVoice = (Function) ScriptableObject.getProperty(this.scope, "shravanamVoice");
             this.dispatch = (Function) ScriptableObject.getProperty(this.scope, "shravanamSleep");
         }
         JSONObject saved;
+        boolean unreadable = false;
         try { saved = new JSONObject(this.preferences.getString("state", "{}")); }
-        catch (org.json.JSONException failure) { saved = new JSONObject(); }
-        this.update(new JSObject().put("type", "init").put("saved", saved));
+        catch (org.json.JSONException failure) { saved = new JSONObject(); unreadable = true; }
+        this.update(new JSObject().put("type", "init").put("saved", saved).put("keepSaved", unreadable));
+        if (unreadable) this.audio.error = "Cannot read timer settings. Check the values and save them again. / Не удалось прочитать настройки таймера. Проверьте значения и сохраните их снова.";
     }
 
     boolean effectsActive() { return this.updating; }
@@ -98,7 +102,7 @@ final class ServiceSleepTimer {
                     }
                     break;
                 case "signal-stop": this.audio.stopSignal(); break;
-                case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text")); break;
+                case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text"), effect.optString("language", "")); break;
                 case "speech-stop": this.audio.stopSpeech(); break;
             }
         }
@@ -110,6 +114,14 @@ final class ServiceSleepTimer {
             runtime.setLanguageVersion(Context.VERSION_ES6);
             return Context.toString(entry.call(runtime, this.scope, this.scope, new Object[]{input}));
         }
+    }
+
+    private String chooseVoice(JSONArray voices, String requested, String language) {
+        try {
+            JSObject request = new JSObject().put("voices", voices).put("voice", requested).put("language", language).put("systemLanguage", java.util.Locale.getDefault().toLanguageTag());
+            Object selected = new org.json.JSONTokener(this.call(this.selectVoice, request.toString())).nextValue();
+            return selected instanceof String ? (String) selected : null;
+        } catch (Exception failure) { PlaybackDiagnostics.record("speech.voice.failed", "Cannot select an installed voice", failure); return null; }
     }
 
     JSONObject history(JSObject sample) {

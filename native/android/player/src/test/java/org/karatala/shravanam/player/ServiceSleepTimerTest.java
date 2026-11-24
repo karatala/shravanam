@@ -17,12 +17,41 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowSystemClock;
+import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
+import org.json.JSONArray;
 
 @OptIn(markerClass = UnstableApi.class)
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public final class ServiceSleepTimerTest {
+    @Test public void defaultMigrationRetainsUnreadablePreferences() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("shravanam.sleep", Context.MODE_PRIVATE).edit().putString("state", "damaged").commit();
+        JSObject source = new JSObject().put("mediaId", JSONObject.NULL).put("time", 0).put("volume", 100).put("playing", false);
+        ServiceSleepTimer timer = new ServiceSleepTimer(app, null, () -> source);
+        try {
+            assertEquals("damaged", app.getSharedPreferences("shravanam.sleep", Context.MODE_PRIVATE).getString("state", ""));
+            assertEquals(true, timer.snapshot().getString("error").contains("Cannot read timer settings"));
+        } finally { timer.close(); }
+    }
+    @Test public void countdownDefaultsMigrateOnceAndAutomaticVoiceUsesSharedLanguageSelection() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        JSObject source = new JSObject().put("mediaId", JSONObject.NULL).put("time", 0).put("volume", 100).put("playing", false);
+        ServiceSleepTimer timer = new ServiceSleepTimer(app, null, () -> source);
+        try {
+            assertEquals(true, timer.snapshot().getJSONObject("settings").getBoolean("debugCountdown"));
+            JSONArray voices = new JSONArray("[{\"id\":\"english\",\"name\":\"English\",\"language\":\"en-US\"},{\"id\":\"russian\",\"name\":\"Russian\",\"language\":\"ru-RU\"}]");
+            assertEquals("russian", ReflectionHelpers.callInstanceMethod(timer, "chooseVoice", ClassParameter.from(JSONArray.class, voices), ClassParameter.from(String.class, "system-default"), ClassParameter.from(String.class, "ru")));
+            assertEquals("english", ReflectionHelpers.callInstanceMethod(timer, "chooseVoice", ClassParameter.from(JSONArray.class, voices), ClassParameter.from(String.class, "system-default"), ClassParameter.from(String.class, "de")));
+            JSONObject settings = timer.snapshot().getJSONObject("settings").put("debugCountdown", false);
+            timer.command(new JSObject().put("type", "configure").put("settings", settings).put("speech", timer.snapshot().getJSONObject("speech")));
+        } finally { timer.close(); }
+        ServiceSleepTimer restored = new ServiceSleepTimer(app, null, () -> source);
+        try { assertEquals(false, restored.snapshot().getJSONObject("settings").getBoolean("debugCountdown")); }
+        finally { restored.close(); }
+    }
     @Test public void serviceRunsPackagedTypeScriptWithoutAnInterfaceAndRestoresSettings() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         JSObject source = new JSObject().put("mediaId", "book").put("time", 60).put("volume", 100).put("playing", true);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackState } from "./playback";
@@ -67,18 +68,18 @@
   <form onsubmit={event => { event.preventDefault(); void action({ type: "start", url: url.trim(), audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
     <label class="link">YouTube<input type="url" required maxlength="2048" bind:value={url} placeholder="https://youtu.be/…" autocomplete="off" /></label>
     <select aria-label={text("Download format", "Формат загрузки")} bind:value={mode}><option value="audio">{text("Audio", "Аудио")}</option><option value="480">{text("Video ≤480p", "Видео ≤480p")}</option><option value="720">{text("Video ≤720p", "Видео ≤720p")}</option><option value="1080">{text("Video ≤1080p", "Видео ≤1080p")}</option></select>
-    <button disabled={!loaded || pending || downloads.activeId !== null} onpointerup={releasePointerFocus}>{text("Download", "Скачать")}</button>
+    <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!loaded || pending || downloads.activeId !== null} onpointerup={releasePointerFocus}><Icon name="download" /></button>
   </form>
-  <p class="hint">{text("Downloads continue in the background. Online and offline copies share the saved position. Files stay in this app and are removed when it is uninstalled.", "Загрузка продолжается в фоне. Онлайн-ролик и офлайн-копии используют общую позицию. Файлы хранятся в приложении и удаляются при его удалении.")}</p>
+
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if loaded && !downloads.items.length}<p>{text("No downloads yet. Paste a YouTube link or open a video to use its link here.", "Загрузок пока нет. Вставьте ссылку YouTube или откройте ролик, чтобы использовать его ссылку здесь.")}</p>{/if}
+  {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   <ul>{#each downloads.items as item (item.id)}
     <li>
       <div class="entry"><span class="title">{item.title}</span><span class="format">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`}</span></div>
       <div class="actions"><span class="status" aria-live="polite">{status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
-        {#if item.status === "ready"}<span class="hint">{bytes(item.downloaded)}</span><button disabled={pending} onclick={() => open(item.id, true)} onpointerup={releasePointerFocus}>{text("Listen", "Слушать")}</button>{#if !item.audioOnly}<button disabled={pending} onclick={() => open(item.id, false)} onpointerup={releasePointerFocus}>{text("Watch", "Смотреть")}</button>{/if}
-        {:else if downloads.activeId === item.id}<button disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button>
-        {:else}<button disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} onpointerup={releasePointerFocus}>{text("Retry", "Повторить")}</button>{/if}
+        {#if item.status === "ready"}<span class="hint">{bytes(item.downloaded)}</span><button data-icon-action aria-label={text("Listen", "Слушать")} title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} onpointerup={releasePointerFocus}><Icon name="play" /></button>{#if !item.audioOnly}<button data-icon-action aria-label={text("Watch", "Смотреть")} title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} onpointerup={releasePointerFocus}><Icon name="watch" /></button>{/if}
+        {:else if downloads.activeId === item.id}<button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} onpointerup={releasePointerFocus}><Icon name="close" /></button>
+        {:else}<button data-icon-action aria-label={text("Retry", "Повторить")} title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} onpointerup={releasePointerFocus}><Icon name="refresh" /></button>{/if}
       </div>
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if item.error}<p class="error">{item.error === "missing" ? text("File is missing or changed. Retry to download it again.", "Файл недоступен или изменён. Нажмите «Повторить», чтобы скачать его снова.") : item.error === "storage" ? text("Cannot save the file. Check free storage and retry.", "Не удалось сохранить файл. Проверьте свободное место и повторите попытку.") : item.error === "background" ? text("Android could not start the transfer. Open the app and retry.", "Android не разрешил запустить загрузку. Откройте приложение и повторите попытку.") : text("Download failed. Check the connection, free storage, and video availability, then retry. Details are in Playback diagnostics.", "Загрузка не завершилась. Проверьте соединение, свободное место и доступность ролика, затем повторите попытку. Подробности есть в диагностике плеера.")}</p>{/if}
@@ -87,23 +88,24 @@
 </section>
 
 <style>
+  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   form, .entry, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #aaa; }
+  label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
   .link { flex: 1; min-width: 180px; }
   input { flex: 1; min-width: 0; }
-  input, select, button { box-sizing: border-box; min-height: 30px; padding: 5px 8px; border: none; border-radius: 5px; background: #242424; font-size: 12px; }
-  input, select { color: #eee; }
+  input, select, button { box-sizing: border-box; min-height: 28px; padding: 5px 8px; border: none; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
+  input, select { color: var(--ui-text-bright, #eee); }
   button:disabled { opacity: 0.5; cursor: default; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #383838; }
+  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
   input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
   ul { list-style: none; padding: 0; margin: 8px 0 0; }
-  li { margin-top: 8px; padding: 8px; border-radius: 5px; background: #1d1d1d; }
+  li { margin-top: 8px; padding: 8px; border-radius: 4px; background: #1d1d1d; }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-  .format, .status, p, small { font-size: 12px; line-height: 1.45; color: #bbb; }
+  .format, .status, p, small { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   .actions { margin-top: 6px; }
   .status { margin-right: auto; }
   p { margin: 8px 0; }
   .hint, small { color: #999; font-size: 11px; }
   .error { color: #efb0a8; }
-  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: #fec965; }
+  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent, #fec965); }
 </style>

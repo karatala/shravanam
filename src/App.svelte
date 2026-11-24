@@ -4,6 +4,7 @@
   import { releasePointerFocus } from "./pointer-input";
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
+  import Icon from "./Icon.svelte";
 
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -48,12 +49,13 @@
 </script>
 
 <header class="page-header" data-webview-drag-region={desktop ? "deep" : undefined}>
+  <img class="page-logo" src="./icons/icon-192.png" alt="" />
   <span class="page-title">Shravanam</span>
   {#if desktop}
     <div class="window-controls" data-webview-drag-region="false">
-      <button type="button" class="icon-button" aria-label={text("Minimize", "Свернуть")} title={text("Minimize", "Свернуть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.minimizeWindow()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v2H5z" /></svg></button>
-      <button type="button" class="icon-button" aria-label={text("Maximize or restore", "Развернуть или восстановить")} title={text("Maximize or restore", "Развернуть или восстановить")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.toggleMaximized()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5h14v14H5zm2 2v10h10V7z" /></svg></button>
-      <button type="button" class="icon-button" aria-label={text("Close", "Закрыть")} title={text("Close", "Закрыть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.requestWindowClose()}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 4 6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6-6-6z" /></svg></button>
+      <button type="button" class="icon-button" aria-label={text("Minimize", "Свернуть")} title={text("Minimize", "Свернуть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.minimizeWindow()}><Icon name="minimize" size={16} /></button>
+      <button type="button" class="icon-button" aria-label={text("Maximize or restore", "Развернуть или восстановить")} title={text("Maximize or restore", "Развернуть или восстановить")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.toggleMaximized()}><Icon name="maximize" size={16} /></button>
+      <button type="button" class="icon-button" aria-label={text("Close", "Закрыть")} title={text("Close", "Закрыть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.requestWindowClose()}><Icon name="close" size={16} /></button>
     </div>
   {/if}
 </header>
@@ -72,9 +74,9 @@
 <style>
   :global(body) { font-size: 13px; }
   :global(button), :global(input), :global(select), :global(textarea) { font: inherit; }
-  main { max-width: 1040px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-  .status { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-size: 11px; color: #777; }
+  main { width: 100%; margin: 0; padding: 6px max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+  .status { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 10px; color: var(--ui-text-muted); }
   .status span:first-child { color: #a3ad99; }
   .status span.offline { color: #d0ab73; }
-  @media (max-width: 540px) { main { padding: 10px max(10px, env(safe-area-inset-right)) 12px max(10px, env(safe-area-inset-left)); } }
+  @media (max-width: 540px) { main { padding: 4px max(4px, env(safe-area-inset-right)) 6px max(4px, env(safe-area-inset-left)); } }
 </style>

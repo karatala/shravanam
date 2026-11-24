@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { tick } from "svelte";
   import type { Library, LibraryRecord, Values } from "./data/model";
   import { primaryRecords, searchHistory, matchingFilePositions, type LibraryCommand } from "./library";
@@ -181,14 +182,14 @@
 
 <section aria-label={text("Library", "Библиотека")}>
   <nav class="view-nav" aria-label={text("Library tools", "Разделы библиотеки")}>
-    <button type="button" class="quickmark" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} onpointerup={releasePointerFocus}>{text("+ Bookmark here", "+ Закладка здесь")}</button>
-    <button type="button" aria-pressed={view === "bookmarks"} onclick={() => { view = "bookmarks"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("Bookmarks", "Закладки")} <span>{bookmarks.length}</span></button>
-    <button type="button" aria-pressed={view === "history"} onclick={() => { view = "history"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("History", "История")}</button>
-    <button type="button" aria-pressed={view === "chapters"} onclick={() => { view = "chapters"; }} onpointerup={releasePointerFocus}>{text("Chapters", "Главы")} <span>{chapters.length}</span></button>
-    <button type="button" aria-pressed={view === "playlists"} onclick={() => { view = "playlists"; }} onpointerup={releasePointerFocus}>{text("Playlists", "Плейлисты")} <span>{playlists.length}</span></button>
-    <button type="button" aria-pressed={view === "notes"} onclick={() => { view = "notes"; }} onpointerup={releasePointerFocus}>{text("Notes", "Заметки")} <span>{notes.length}</span></button>
-    <button type="button" aria-pressed={view === "subtitles"} onclick={() => { view = "subtitles"; }} onpointerup={releasePointerFocus}>{text("Subtitles", "Субтитры")} <span>{subtitles.length}</span></button>
-    <button type="button" aria-pressed={view === "positions"} onclick={() => { view = "positions"; void onrefresh?.(); }} onpointerup={releasePointerFocus}>{text("Positions", "Позиции")} <span>{positions.length + matchingPositions.length}</span></button>
+    <button data-icon-action aria-label={text("+ Bookmark here", "+ Закладка здесь")} title={text("+ Bookmark here", "+ Закладка здесь")} type="button" class="quickmark" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} onpointerup={releasePointerFocus}><Icon name="plus" /><Icon name="bookmark" /></button>
+    <button data-icon-action aria-label={text("Bookmarks", "Закладки")} title={text("Bookmarks", "Закладки")} type="button" aria-pressed={view === "bookmarks"} onclick={() => { view = "bookmarks"; void onrefresh?.(); }} onpointerup={releasePointerFocus}><Icon name="bookmark" /> {#if bookmarks.length}<span>{bookmarks.length}</span>{/if}</button>
+    <button data-icon-action aria-label={text("History", "История")} title={text("History", "История")} type="button" aria-pressed={view === "history"} onclick={() => { view = "history"; void onrefresh?.(); }} onpointerup={releasePointerFocus}><Icon name="history" /></button>
+    <button data-icon-action aria-label={text("Chapters", "Главы")} title={text("Chapters", "Главы")} type="button" aria-pressed={view === "chapters"} onclick={() => { view = "chapters"; }} onpointerup={releasePointerFocus}><Icon name="chapter" /> {#if chapters.length}<span>{chapters.length}</span>{/if}</button>
+    <button data-icon-action aria-label={text("Playlists", "Плейлисты")} title={text("Playlists", "Плейлисты")} type="button" aria-pressed={view === "playlists"} onclick={() => { view = "playlists"; }} onpointerup={releasePointerFocus}><Icon name="playlist" /> {#if playlists.length}<span>{playlists.length}</span>{/if}</button>
+    <button data-icon-action aria-label={text("Notes", "Заметки")} title={text("Notes", "Заметки")} type="button" aria-pressed={view === "notes"} onclick={() => { view = "notes"; }} onpointerup={releasePointerFocus}><Icon name="note" /> {#if notes.length}<span>{notes.length}</span>{/if}</button>
+    <button data-icon-action aria-label={text("Subtitles", "Субтитры")} title={text("Subtitles", "Субтитры")} type="button" aria-pressed={view === "subtitles"} onclick={() => { view = "subtitles"; }} onpointerup={releasePointerFocus}><Icon name="subtitles" /> {#if subtitles.length}<span>{subtitles.length}</span>{/if}</button>
+    <button data-icon-action aria-label={text("Positions", "Позиции")} title={text("Positions", "Позиции")} type="button" aria-pressed={view === "positions"} onclick={() => { view = "positions"; void onrefresh?.(); }} onpointerup={releasePointerFocus}><Icon name="clock" /> {#if positions.length + matchingPositions.length}<span>{positions.length + matchingPositions.length}</span>{/if}</button>
   </nav>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <div class="library-view" hidden={view !== "bookmarks"}>
@@ -204,73 +205,73 @@
   {#if youtube && (view === "chapters" || view === "subtitles")}
     <form onsubmit={event => { event.preventDefault(); void action(importYouTube); }}>
       <label>{text("Subtitle language", "Язык субтитров")}<input class="clock" placeholder="ru" maxlength="32" bind:value={youtubeLanguage} /></label>
-      <button disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} onpointerup={releasePointerFocus}>{text("Import chapters and subtitles from YouTube", "Загрузить главы и субтитры с YouTube")}</button>
+      <button disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} onpointerup={releasePointerFocus}><Icon name="download" /> YouTube</button>
     </form>
     {#if importNotice && importNotice.mediaId === currentMediaId}<p role="status">{importNotice.message}</p>{/if}
   {/if}
   <div class="library-view" hidden={view !== "positions"}>
     <ul>{#each positions as position (position.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} onpointerup={releasePointerFocus}>{formatTime(position.value.position)} · {new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")}{position.value.completed ? text(" · completed", " · завершено") : ""}</button></li>{/each}</ul>
     {#if matchingPositions.length}
-      <p>{text("Positions from files with the same name, size and modification time", "Позиции файлов с тем же именем, размером и временем изменения")}</p>
+      <p>{text("Matching file copies", "Копии того же файла")}</p>
       <ul>{#each matchingPositions as position (position.id)}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} onpointerup={releasePointerFocus}>{formatTime(position.value.position)} · {new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")}{position.value.completed ? text(" · completed", " · завершено") : ""}</button></li>{/each}</ul>
     {/if}
     {#if !positions.length && !matchingPositions.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
     <div class="actions">
-      <button disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} onpointerup={releasePointerFocus}>{text("Previous chapter", "Предыдущая глава")}</button>
-      <button disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} onpointerup={releasePointerFocus}>{text("Next chapter", "Следующая глава")}</button>
-      <button disabled={busy || !currentMediaId} onclick={newChapter} onpointerup={releasePointerFocus}>{text("New chapter here", "Новая глава здесь")}</button>
+      <button data-icon-action aria-label={text("Previous chapter", "Предыдущая глава")} title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} onpointerup={releasePointerFocus}><Icon name="back" /></button>
+      <button data-icon-action aria-label={text("Next chapter", "Следующая глава")} title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} onpointerup={releasePointerFocus}><Icon name="forward" /></button>
+      <button data-icon-action aria-label={text("New chapter here", "Новая глава здесь")} title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} onpointerup={releasePointerFocus}><Icon name="plus" /></button>
     </div>
     {#if currentMediaId && chapterEditorOpen}
       <form onsubmit={event => { event.preventDefault(); void action(saveChapter); }}>
         <label class="wide">{text("Title", "Название")}<input required maxlength="4096" bind:value={chapterTitle} oninput={() => { chapterTargetId ??= currentMediaId; }} /></label>
         <label>{text("Start", "Начало")}<input class="clock" required placeholder={formatTime(time)} bind:value={chapterStart} /></label>
         <label>{text("End", "Конец")}<input class="clock" required placeholder={formatTime(duration)} bind:value={chapterEnd} /></label>
-        <button disabled={busy || !chapterTitle.trim()} onpointerup={releasePointerFocus}>{chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")}</button>
-        <button type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button>
+        <button disabled={busy || !chapterTitle.trim()} data-icon-action aria-label={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} title={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} onpointerup={releasePointerFocus}><Icon name="save" /></button>
+        <button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} onpointerup={releasePointerFocus}><Icon name="close" /></button>
       </form>
       {#if chapterTargetId && chapterTargetId !== currentMediaId}<p>{text("Editing a chapter for", "Глава для")} {mediaName(chapterTargetId)}</p>{/if}
     {/if}
     <ol>{#each chapters as chapter (chapter.id)}<li class:current={time >= chapter.value.start && time < chapter.value.end}>
       <button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(chapter.value.start))} onpointerup={releasePointerFocus}>{formatTime(chapter.value.start)} · {chapter.value.title}</button>
-      <button disabled={busy} onclick={() => editChapter(chapter)} onpointerup={releasePointerFocus}>{text("Edit", "Изменить")}</button>
+      <button data-icon-action aria-label={text("Edit", "Изменить")} title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} onpointerup={releasePointerFocus}><Icon name="edit" /></button>
     </li>{/each}</ol>
   </div>
 
   <div class="library-view" hidden={view !== "playlists"}>
     <form onsubmit={event => { event.preventDefault(); void action(async () => { await oncommand({ type: "save", kind: "playlist", value: { title: playlistTitle.trim(), mediaIds: currentMediaId ? [currentMediaId] : [] } }); playlistTitle = ""; }); }}>
       <label class="wide">{text("New playlist", "Новый плейлист")}<input required maxlength="4096" bind:value={playlistTitle} /></label>
-      <button disabled={busy || !playlistTitle.trim()} onpointerup={releasePointerFocus}>{text("Create", "Создать")}</button>
+      <button data-icon-action aria-label={text("Create", "Создать")} title={text("Create", "Создать")} disabled={busy || !playlistTitle.trim()} onpointerup={releasePointerFocus}><Icon name="plus" /></button>
     </form>
     {#if playlists.length}
       <div class="actions"><select aria-label={text("Playlist", "Плейлист")} bind:value={playlistId}><option value="">{text("Select a playlist", "Выберите плейлист")}</option>{#each playlists as item (item.id)}<option value={item.id}>{item.value.title}</option>{/each}</select>
-        <button disabled={busy || !playlist || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => action(() => savePlaylist([...playlist!.value.mediaIds, currentMediaId!]))} onpointerup={releasePointerFocus}>{text("Add current item", "Добавить текущий файл")}</button>
+        <button data-icon-action aria-label={text("Add current item", "Добавить текущий файл")} title={text("Add current item", "Добавить текущий файл")} disabled={busy || !playlist || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => action(() => savePlaylist([...playlist!.value.mediaIds, currentMediaId!]))} onpointerup={releasePointerFocus}><Icon name="plus" /></button>
       </div>
     {/if}
     {#if playlist}<ol>{#each playlist.value.mediaIds as mediaId, idx}<li>
       <button class="entry" disabled={busy || loading} onclick={() => action(() => onplay(mediaId, playlist!.id))} onpointerup={releasePointerFocus}>{mediaName(mediaId)}</button>
-      <button aria-label={text("Move up", "Выше")} disabled={busy || idx === 0} onclick={() => action(() => movePlaylistItem(idx, -1))} onpointerup={releasePointerFocus}>↑</button>
-      <button aria-label={text("Move down", "Ниже")} disabled={busy || idx === playlist.value.mediaIds.length - 1} onclick={() => action(() => movePlaylistItem(idx, 1))} onpointerup={releasePointerFocus}>↓</button>
-      <button disabled={busy} onclick={() => action(() => savePlaylist(playlist!.value.mediaIds.filter((itemMediaId, itemIdx) => itemIdx !== idx)))} onpointerup={releasePointerFocus}>{text("Remove from playlist", "Убрать из плейлиста")}</button>
+      <button aria-label={text("Move up", "Выше")} disabled={busy || idx === 0} onclick={() => action(() => movePlaylistItem(idx, -1))} title={text("Move up", "Выше")} data-icon-action onpointerup={releasePointerFocus}><Icon name="arrowUp" /></button>
+      <button aria-label={text("Move down", "Ниже")} disabled={busy || idx === playlist.value.mediaIds.length - 1} onclick={() => action(() => movePlaylistItem(idx, 1))} title={text("Move down", "Ниже")} data-icon-action onpointerup={releasePointerFocus}><Icon name="arrowDown" /></button>
+      <button data-icon-action aria-label={text("Remove from playlist", "Убрать из плейлиста")} title={text("Remove from playlist", "Убрать из плейлиста")} disabled={busy} onclick={() => action(() => savePlaylist(playlist!.value.mediaIds.filter((itemMediaId, itemIdx) => itemIdx !== idx)))} onpointerup={releasePointerFocus}><Icon name="delete" /></button>
     </li>{/each}</ol>{/if}
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
     <label class="search">{text("Search all notes", "Поиск по всем заметкам")}<input type="search" bind:value={search} /></label>
-    <button disabled={busy || !currentMediaId} onclick={newNote} onpointerup={releasePointerFocus}>{text("New note here", "Новая заметка здесь")}</button>
+    <button data-icon-action aria-label={text("New note here", "Новая заметка здесь")} title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} onpointerup={releasePointerFocus}><Icon name="plus" /></button>
     {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveNote); }}>
       <label>{text("Note", "Заметка")}<textarea required maxlength="1000000" bind:value={noteText} oninput={() => { noteTargetId ??= currentMediaId; }}></textarea></label>
       <div class="actions"><label><input type="checkbox" bind:checked={noteTimed} />{text("At time", "На позиции")}</label>
         {#if noteTimed}<input class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} bind:value={noteTime} />{/if}
-        <button disabled={busy || !noteText.trim()} onpointerup={releasePointerFocus}>{noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")}</button>
-        <button type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button>
+        <button disabled={busy || !noteText.trim()} data-icon-action aria-label={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} onpointerup={releasePointerFocus}><Icon name="save" /></button>
+        <button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} onpointerup={releasePointerFocus}><Icon name="close" /></button>
       </div>
       {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
     </form>{/if}
     <ul>{#each notes as note (note.id)}<li>
       <button class="entry note" disabled={busy || loading} onclick={() => action(() => openNote(note))} onpointerup={releasePointerFocus}>{#if search}{mediaName(note.value.targetId)} · {/if}{note.value.time !== null ? `${formatTime(note.value.time)} · ` : ""}{note.value.text}</button>
-      <button disabled={busy} onclick={() => editNote(note)} onpointerup={releasePointerFocus}>{text("Edit", "Изменить")}</button>
+      <button data-icon-action aria-label={text("Edit", "Изменить")} title={text("Edit", "Изменить")} disabled={busy} onclick={() => editNote(note)} onpointerup={releasePointerFocus}><Icon name="edit" /></button>
     </li>{/each}</ul>
     {#if alternativeNotes.length}<button type="button" class="secondary" aria-pressed={showNoteVersions} onclick={() => { showNoteVersions = !showNoteVersions; }} onpointerup={releasePointerFocus}>{text("Other note versions", "Другие версии заметок")} · {alternativeNotes.length}</button><div hidden={!showNoteVersions}>
       <p>{text("All versions stay in the data archive. Edit and save a version to make it current.", "Все версии сохраняются в архиве данных. Измените и сохраните нужную версию, чтобы сделать её текущей.")}</p>
@@ -280,50 +281,51 @@
 
   <div class="library-view" hidden={view !== "subtitles"}>
     <div class="actions"><label>{text("Language", "Язык")}<input maxlength="128" placeholder="ru" bind:value={subtitleLanguage} /></label>
-      <button disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} onpointerup={releasePointerFocus}>{text("Import SRT / VTT", "Импорт SRT / VTT")}</button>
+      <button data-icon-action aria-label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import SRT / VTT", "Импорт SRT / VTT")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} onpointerup={releasePointerFocus}><Icon name="upload" /></button>
       <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput.files?.[0]))} />
     </div>
     {#if subtitle}
       <div class="actions"><select aria-label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
         {#each subtitles as item, idx (item.id)}<option value={item.id}>{item.value.language || text("Track", "Дорожка")} {idx + 1}{item.value.edited !== null ? text(" (edited)", " (изменена)") : ""}</option>{/each}
-      </select><button disabled={busy} onclick={editSubtitle} onpointerup={releasePointerFocus}>{text("Edit subtitles", "Изменить субтитры")}</button></div>
+      </select><button data-icon-action aria-label={text("Edit subtitles", "Изменить субтитры")} title={text("Edit subtitles", "Изменить субтитры")} disabled={busy} onclick={editSubtitle} onpointerup={releasePointerFocus}><Icon name="edit" /></button></div>
       {#if activeCues.length}<div class="active-cue" aria-label={text("Current subtitles", "Текущие субтитры")}>{#each activeCues as cue}<p>{cue.text}</p>{/each}</div>{/if}
       <nav class="view-nav secondary-nav" aria-label={text("Subtitle view", "Вид субтитров")}><button type="button" aria-pressed={subtitleView === "cues"} onclick={() => { subtitleView = "cues"; }} onpointerup={releasePointerFocus}>{text("Lines", "Строки")}</button><button type="button" aria-pressed={subtitleView === "original"} onclick={() => { subtitleView = "original"; }} onpointerup={releasePointerFocus}>{text("Original text", "Исходный текст")}</button></nav>
       <div hidden={subtitleView !== "cues"}><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue}<li><button class="entry" disabled={busy || loading} onclick={() => action(() => onseek(cue.start))} onpointerup={releasePointerFocus}>{formatTime(cue.start)} · {cue.text}</button></li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<button onclick={() => { cueLimit += 100; }} onpointerup={releasePointerFocus}>{text("Show 100 more", "Ещё 100 строк")}</button>{/if}</div>
       <div hidden={subtitleView !== "original"}><pre>{subtitle.value.original}</pre></div>
     {/if}
     {#if subtitleEditId}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveSubtitle); }}>
-      <label>{text("Edited SRT / VTT. The original is kept.", "Изменённый SRT / VTT. Исходный текст сохраняется.")}<textarea class="subtitle-editor" required maxlength="1000000" spellcheck="false" bind:value={subtitleSource}></textarea></label>
-      <div class="actions"><button disabled={busy} onpointerup={releasePointerFocus}>{text("Save subtitles", "Сохранить субтитры")}</button><button type="button" disabled={busy} onclick={() => { subtitleEditId = ""; }} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button></div>
+      <label>{text("SRT / VTT", "SRT / VTT")}<textarea class="subtitle-editor" required maxlength="1000000" spellcheck="false" bind:value={subtitleSource}></textarea></label>
+      <div class="actions"><button data-icon-action aria-label={text("Save subtitles", "Сохранить субтитры")} title={text("Save subtitles", "Сохранить субтитры")} disabled={busy} onpointerup={releasePointerFocus}><Icon name="save" /></button><button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { subtitleEditId = ""; }} onpointerup={releasePointerFocus}><Icon name="close" /></button></div>
     </form>{/if}
   </div>
-  {#if !currentMediaId}<p>{text("Open a file or YouTube video to add chapters, notes, and subtitles.", "Откройте файл или ролик YouTube, чтобы добавить главы, заметки и субтитры.")}</p>{/if}
+  {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
 
 <style>
+  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   section { min-width: 0; }
-  .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-  .view-nav button { color: #aaa; background: transparent; }
-  .view-nav .quickmark { color: #eee; background: #242424; }
-  .view-nav button[aria-pressed="true"] { color: #fec965; background: #2c271d; }
+  .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .view-nav button { color: var(--ui-text-muted, #aaa); background: transparent; }
+  .view-nav .quickmark { color: var(--ui-text-bright, #eee); background: var(--ui-control-surface, #242424); }
+  .view-nav button[aria-pressed="true"] { color: var(--ui-accent, #fec965); background: var(--ui-subtle-surface, #2c271d); }
   .view-nav span { margin-left: 4px; color: #777; font-variant-numeric: tabular-nums; }
   .secondary-nav { margin: 10px 0 6px; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
-  button { min-height: 30px; padding: 5px 9px; border-radius: 5px; background: #242424; font-size: 12px; }
+  button { min-height: 28px; padding: 4px 7px; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
   button:disabled { opacity: 0.5; cursor: default; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #383838; }
+  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  input:not([type="checkbox"]), select, textarea { box-sizing: border-box; min-height: 30px; padding: 5px 7px; background: #242424; color: #eee; border: none; border-radius: 4px; font-size: 12px; }
-  label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: #aaa; }
+  input:not([type="checkbox"]), select, textarea { box-sizing: border-box; min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; font-size: 12px; }
+  label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
   .wide { flex: 1; min-width: 180px; }
   .wide input { flex: 1; min-width: 0; }
   .clock { width: 84px; }
-  p, li { font-size: 12px; line-height: 1.45; color: #bbb; }
+  p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul, ol { padding: 0; margin: 8px 0 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   .entry { text-align: start; flex: 1; min-width: 120px; }
-  .current .entry { background: #40331c; color: #fec965; }
+  .current .entry { background: #40331c; color: var(--ui-accent, #fec965); }
   .editor { display: block; }
   .editor > label { display: block; }
   textarea { display: block; width: 100%; min-height: 72px; margin-top: 6px; resize: vertical; }
@@ -331,7 +333,7 @@
   .note, .active-cue, pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .search { margin: 8px 0; }
   .search input { flex: 1; min-width: 150px; }
-  .active-cue { margin-top: 8px; padding: 2px 8px; background: #202020; border-radius: 5px; }
+  .active-cue { margin-top: 8px; padding: 2px 8px; background: #202020; border-radius: 4px; }
   .cues { max-height: 300px; overflow: auto; }
   pre { max-height: 220px; overflow: auto; font-size: 12px; }
   .error { color: #ffb3a7; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
@@ -101,26 +102,27 @@
     <label>{text("Local backups", "Локальные копии")} <select disabled={blocked || working} value={stored.settings.backup} onchange={event => configure("backup", event.currentTarget.value)}>{#each backupMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
     <label>{text("Keep up to", "Хранить до")} <select disabled={blocked || working} value={stored.settings.count} onchange={event => configure("count", event.currentTarget.value)}>{#each backupCounts as count}<option value={count}>{count} {text("copies", "шт.")}</option>{/each}</select></label>
     <select aria-label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} onchange={event => configure("days", event.currentTarget.value)}>{#each backupDays as days}<option value={days}>{days} {text("days", "дн.")}</option>{/each}</select>
-    <button disabled={blocked || working} onclick={() => run(() => update({ type: "create" }))} onpointerup={releasePointerFocus}>{text("Back up now", "Создать копию")}</button>
+    <button disabled={blocked || working} data-icon-action aria-label={text("Back up now", "Создать копию")} title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} onpointerup={releasePointerFocus}><Icon name="save" /></button>
     {#if stored.backups.length}
       <select aria-label={text("Saved local versions", "Сохранённые версии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</select>
-      <button disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} onpointerup={releasePointerFocus}>{text("Review restore", "Проверить восстановление")}</button>
+      <button disabled={blocked || working} data-icon-action aria-label={text("Review restore", "Проверить восстановление")} title={text("Review restore", "Проверить восстановление")} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} onpointerup={releasePointerFocus}><Icon name="history" /></button>
     {/if}
   {:else}
     <label>{text("Automatic synchronization", "Автосинхронизация")} <select disabled={blocked || working} value={stored.settings.sync} onchange={event => configure("sync", event.currentTarget.value)}>{#each syncMinutes as minutes}<option value={minutes}>{intervalLabel(minutes)}</option>{/each}</select></label>
   {/if}
   </div>
-  {#if view === "backup"}<p>{text("Copies stay on this device, up to 48 MiB. Scheduled work resumes when the interface is open.", "Копии хранятся на устройстве, до 48 МиБ. Расписание возобновляется при открытии интерфейса.")}</p>
-  {:else if stored.settings.sync}<p>{text("Runs with the interface open, playback paused and WebDAV connected. Review conflicts manually.", "Работает при открытом интерфейсе, на паузе и с подключённым WebDAV. Конфликты проверяются вручную.")}</p>
+  {#if view === "backup"}<p>{text("On this device · up to 48 MiB · with the interface open", "На устройстве · до 48 МиБ · при открытом интерфейсе")}</p>
+  {:else if stored.settings.sync}<p>{text("With the interface open, on pause and connected", "При открытом интерфейсе, на паузе и с подключённым WebDAV")}</p>
   {/if}
   {#if view === "sync" && needsReview && webdav.preview?.autoConflicts}<p role="status">{text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».")}</p>{/if}
 {/if}
-{#if failure}<p role="alert">{failure} {#if !stored}<button disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)}>{text("Retry", "Повторить")}</button>{/if}</p>{/if}
+{#if failure}<p role="alert">{failure} {#if !stored}<button data-icon-action aria-label={text("Retry", "Повторить")} title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)}><Icon name="refresh" /></button>{/if}</p>{/if}
 
 <style>
-  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
-  label, p { font-size: 12px; color: #bbb; }
-  select, button { min-height: 30px; padding: 5px 7px; background: #242424; color: #eee; border: none; border-radius: 4px; }
+  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  label, p { font-size: 11px; color: var(--ui-text, #bbb); }
+  select, button { min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; }
   button:disabled, select:disabled { opacity: 0.5; }
   p[role="alert"] { color: #ffb3a7; }
 </style>

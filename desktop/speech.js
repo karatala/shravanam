@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { automaticSpeechVoice } from "../src/sleep.ts";
 
 const unavailable = () => new Error("Speech is unavailable. Install a system voice, then try again. / Озвучивание недоступно. Установите системный голос и повторите.");
 const windowsPrefix = "[Console]::InputEncoding = [Text.UTF8Encoding]::new(); [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); Add-Type -AssemblyName System.Speech; $speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new(); ";
@@ -57,18 +58,21 @@ export function createSpeechService(options = {}) {
     });
   }
   return {
-    voices() {
+    voices(refresh = false) {
       if (closed) return Promise.reject(unavailable());
+      if (refresh) voicesPromise = undefined;
       voicesPromise ??= listVoices().then(voices => voices.filter(voice => voice && typeof voice.id === "string" && voice.id.length <= 256 && typeof voice.name === "string" && typeof voice.language === "string").slice(0, 512)).catch(error => { voicesPromise = undefined; throw error; });
       return voicesPromise;
     },
-    async speak({ text, voice }) {
+    async speak({ text, voice, language }) {
       if (closed || typeof text !== "string" || !text.trim() || text.length > 512 || typeof voice !== "string") throw unavailable();
       stop();
       const requestGeneration = generation;
       const available = await this.voices();
       if (closed || generation !== requestGeneration) return;
-      if (!available.some(item => item.id === voice)) throw new Error("The selected voice is unavailable. Choose an installed system voice. / Выбранный голос недоступен. Выберите установленный системный голос.");
+      const selected = automaticSpeechVoice(available, voice, language, options.language ?? Intl.DateTimeFormat().resolvedOptions().locale);
+      if (!selected) throw new Error("No voice for the selected language or English is installed. Install a system voice and try again. / Нет установленного голоса выбранного языка или английского. Установите системный голос и повторите.");
+      voice = selected.id;
       if (platform === "darwin") await run("/usr/bin/say", ["-v", voice, "-f", "-"], text, true);
       else if (platform === "win32") await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${windowsPrefix} $request = [Console]::In.ReadToEnd() | ConvertFrom-Json; $speaker.SelectVoice($request.voice); $speaker.Speak($request.text); $speaker.Dispose()`], JSON.stringify({ text, voice }), true);
       else {

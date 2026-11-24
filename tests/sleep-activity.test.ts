@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { prepareSleepAssets } from "../scripts/prepare-sleep.js";
 import { AdaptiveSleepTimer, savedTimelineMarkers } from "../src/sleep-engine";
-import { defaultSleepSettings, defaultSpeechSettings, validSleepCommand, validSleepSettings, validSpeechSettings, type SleepEffect } from "../src/sleep";
+import { automaticSpeechVoice, defaultSleepSettings, defaultSpeechSettings, savedSleepPreferences, validSleepCommand, validSleepSettings, validSpeechSettings, type SleepEffect } from "../src/sleep";
 
 function timerFixture(settings = defaultSleepSettings) {
   const timer = new AdaptiveSleepTimer(settings);
@@ -93,12 +93,12 @@ test("countdown speech says the remaining number once per minute and stays silen
   const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 3, repeats: 0, debugCountdown: true });
   fixture.start();
   const first = fixture.advance(60).filter(effect => effect.type === "speech");
-  expect(first).toEqual([{ type: "speech", text: "2", voice: "Milena" }]);
+  expect(first).toEqual([{ type: "speech", text: "2", voice: "system-default" }]);
   fixture.context.playing = false;
   expect(fixture.advance(120).some(effect => effect.type === "speech")).toBe(false);
   fixture.context.playing = true;
   fixture.step();
-  expect(fixture.advance(60).filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: "1", voice: "Milena" }]);
+  expect(fixture.advance(60).filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: "1", voice: "system-default" }]);
   expect(fixture.advance(65).some(effect => effect.type === "speech")).toBe(false);
   expect(fixture.context.playing).toBe(false);
   expect(fixture.advance(60).some(effect => effect.type === "speech")).toBe(false);
@@ -110,11 +110,27 @@ test("older settings receive safe defaults and malformed activity or timeline va
   expect(validSleepSettings(legacySettings)).toBe(true);
   expect(validSpeechSettings(legacySpeech)).toBe(true);
   const timer = new AdaptiveSleepTimer(legacySettings, legacySpeech);
-  expect(timer.settings.debugCountdown).toBe(false);
-  expect(timer.speech.language).toBe("ru");
+  expect(timer.settings.debugCountdown).toBe(true);
+  expect(timer.speech.language).toBeUndefined();
   expect(validSleepCommand({ type: "activity", kind: "rewind", time: NaN })).toBe(false);
   expect(validSleepCommand({ type: "activity", kind: "unknown" })).toBe(false);
   expect(savedTimelineMarkers({ book: [{ id: "e-good-1", kind: "pause", time: -1, createdAt: 1 }] }).book).toEqual([]);
+});
+
+test("countdown debug migrates on once and later explicit disable survives reopening", () => {
+  const legacy = savedSleepPreferences({ settings: { ...defaultSleepSettings, debugCountdown: false }, speech: { ...defaultSpeechSettings, voice: "Milena", language: "ru" } });
+  expect(legacy.settings.debugCountdown).toBe(true);
+  expect(legacy.speech.voice).toBe("system-default");
+  expect(legacy.speech.language).toBeUndefined();
+  expect(savedSleepPreferences({ ...legacy, settings: { ...legacy.settings, debugCountdown: false } }).settings.debugCountdown).toBe(false);
+});
+
+test("automatic voice uses current language before English and respects a selected installed voice", () => {
+  const voices = [{ id: "english", name: "English", language: "en-US" }, { id: "russian", name: "Russian", language: "ru-RU" }];
+  expect(automaticSpeechVoice(voices, "system-default", undefined, "ru-FI")?.id).toBe("russian");
+  expect(automaticSpeechVoice(voices, "system-default", undefined, "de-DE")?.id).toBe("english");
+  expect(automaticSpeechVoice(voices, "english", "ru-RU")?.id).toBe("english");
+  expect(automaticSpeechVoice([], "system-default", "ru-RU")).toBeUndefined();
 });
 
 test("editing an active timer applies the latest delay immediately and preserves a manual pause", () => {

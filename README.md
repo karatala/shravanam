@@ -2,7 +2,7 @@
 
 Lightweight audiobook application base, adapted from the sibling Rachana project in `../Komprohit`.
 
-The current source contains a Svelte interface, Bun build and local server, a production PWA shell cache, and local-file playback. Default development uses the browser as controls for the Bun-owned mpv player; packaged desktop uses the same playback engine outside the system WebView. Standalone PWA mode uses a browser media player and an IndexedDB library with data export/import. Android has a Media3 playback service connected to Capacitor. iOS native playback, downloads, full library management, native library adapters, and desktop background controls remain future work. Browser data recovery and native platform behavior still need verification.
+Shravanam has a shared Svelte interface, Bun development server, desktop mpv playback and Android Media3 playback through Capacitor. Desktop and Android provide background playback, a sleep timer, YouTube downloads and shared library tools. Standalone PWA mode uses browser media playback and an IndexedDB library with export/import. iOS playback and remaining platform checks are tracked in `FEATURE_PLAN.md`.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ The current source contains a Svelte interface, Bun build and local server, a pr
 - Xcode Command Line Tools for the macOS document-opening launcher.
 - Android Studio and its SDK for Android; macOS and Xcode for iOS.
 
-Package versions and registry integrity values come from Rachana's lockfile. The lockfile contains only the selected dependency graph. There is no Vite or external component-library dependency. Current controls and pointer behavior are local. A separate `karatala-ui` library is deferred until shared needs from several projects are clear.
+Dependencies and integrity values are pinned in the lockfile. Current controls are local and use filled MDI paths through `src/Icon.svelte`. Shared `src/theme.css` tokens apply a warm dark theme with orange and purple from the app logo. The page uses the available width and compact form rows. A separate `karatala-ui` library remains planned.
 
 ## Commands
 
@@ -119,7 +119,7 @@ On Android the service checks media volume every second and observes screen off/
 
 Each recording retains pause positions, positions before rewinds, sleep signals, actual sleep pauses and bookmarks. The playback timeline shows these markers with a type filter and a position selector. When paused after a sleep cycle, it offers the first and latest unanswered signal and the actual pause as explicit resume choices. These signal positions are estimates of where listening may have stopped. Ordinary activity events stay in the device-local timer data; library bookmarks also travel with library exports and synchronization.
 
-Under **Spoken time**, load installed offline voices and tap **Test voice** to hear the selection. The optional countdown debug checkbox speaks the remaining minute count once per minute of active playback with the selected voice. It is off by default and stays silent during sleep signals and after the timer pause.
+Countdown debugging starts enabled and speaks the remaining minute count once per minute of active playback. Speech uses an installed voice for the device language, with English fallback. An explicit installed voice can be selected under **Spoken time** and heard with **Test voice**. Countdown speech stays silent during sleep signals and after the timer pause. Old timer preferences migrate once to these defaults; later settings are retained.
 
 Private SharedPreferences store speed, intervals, positions, and recent file descriptors. Progress saves every five seconds and on playback changes. Android file identity uses the content URI and reported size. Different providers may give the same file a different identity. The active list lives as long as the service; recents survive service restart. Opening the app revalidates the last source and prepares it paused at its saved position. If a file's grant expired, select it again through **Open files**. Completed items restart at zero.
 
