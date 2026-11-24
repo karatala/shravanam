@@ -72,14 +72,14 @@ export async function runDesktop(assets, { development = false } = {}) {
     const icon = await Bun.file(assets["/icons/icon-512.png"]).arrayBuffer();
     if (process.platform === "darwin") app.setDockIcon(Buffer.from(icon));
     else window.setWindowIcon(Buffer.from(icon));
-    const mediaReady = createMediaPlayer(profile);
+    let systemControls;
+    const mediaReady = createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() });
     const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, getApplication: async () => app }));
     void sourcesReady.catch(() => {});
     let closing = false;
     let content = null;
     let backgroundTimer;
     let tray;
-    let systemControls;
     const playbackSnapshot = media => ({ ...media.snapshot(), systemControls: systemControls?.snapshot() });
     function disposeContent() {
       const previous = content;
@@ -171,7 +171,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     };
     void mediaReady.then(media => {
       if (closing) return;
-      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), openWindow: focusWindow, shortcuts: desktopShortcuts });
+      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), openWindow: focusWindow, shortcuts: desktopShortcuts });
       return systemControls.ready();
     }).catch(error => console.error("Could not start system media controls", error));
     window.on("resize", () => {

@@ -7,11 +7,13 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.app.KeyguardManager;
+import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
 import android.os.CancellationSignal;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.view.KeyEvent;
+import android.view.Display;
 import java.time.Duration;
 import java.io.File;
 import java.nio.file.Files;
@@ -159,9 +161,15 @@ public final class SystemControlsTest {
 
     @Test public void systemSamplingRestartsForRingerVolumeAndLockChangesWithoutAnActivity() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
+        PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager keyguard = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        Display display = ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
+        Shadows.shadowOf(power).setIsInteractive(false);
+        Shadows.shadowOf(keyguard).setKeyguardLocked(true);
+        Shadows.shadowOf(display).setState(Display.STATE_OFF);
+        ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, false));
         this.audio.play();
-        ServiceSleepTimer timer = new ServiceSleepTimer(context, this.audio, () -> new JSObject().put("mediaId", this.audio.getCurrentMediaItem().mediaId)
-            .put("time", this.audio.getCurrentPosition() / 1000.0).put("playing", this.audio.isPlaying()).put("volume", this.audio.getVolume() * 100).put("available", true));
+        ServiceSleepTimer timer = new ServiceSleepTimer(context, this.audio, () -> ReflectionHelpers.callInstanceMethod(this.service, "sleepContext"));
         ReflectionHelpers.setField(this.service, "sleepTimer", timer);
         try {
             JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);
@@ -177,11 +185,52 @@ public final class SystemControlsTest {
             assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
             ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
             assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
-            Shadows.shadowOf((PowerManager) context.getSystemService(Context.POWER_SERVICE)).setIsInteractive(false);
-            Shadows.shadowOf((KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE)).setKeyguardLocked(true);
-            ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            Shadows.shadowOf(power).setIsInteractive(true);
+            Shadows.shadowOf(display).setState(Display.STATE_ON);
+            BroadcastReceiver receiver = ReflectionHelpers.getField(this.service, "screenActions");
+            receiver.onReceive(context, new Intent(Intent.ACTION_SCREEN_ON));
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            assertTrue(keyguard.isKeyguardLocked());
+            for (int idx = 0; idx < 70; idx++) { ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick(); }
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            assertEquals("lock", timer.snapshot().getString("waitingFor"));
+            Shadows.shadowOf(power).setIsInteractive(false);
+            Shadows.shadowOf(display).setState(Display.STATE_OFF);
+            receiver.onReceive(context, new Intent(Intent.ACTION_SCREEN_OFF));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            DisplayManager.DisplayListener listener = ReflectionHelpers.getField(this.service, "displayActions");
+            Shadows.shadowOf(display).setState(Display.STATE_DOZE);
+            listener.onDisplayChanged(Display.DEFAULT_DISPLAY);
             assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
             assertTrue(this.audio.getPlayWhenReady());
+        } finally { timer.close(); ReflectionHelpers.setField(this.service, "sleepTimer", null); }
+    }
+
+    @Test public void explicitPauseAndPlayRestartTheLockedDelayWithoutCountingThePause() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        Shadows.shadowOf((PowerManager) context.getSystemService(Context.POWER_SERVICE)).setIsInteractive(false);
+        Shadows.shadowOf((KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE)).setKeyguardLocked(true);
+        Shadows.shadowOf(((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY)).setState(Display.STATE_OFF);
+        ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        this.audio.play();
+        ServiceSleepTimer timer = new ServiceSleepTimer(context, this.audio, () -> ReflectionHelpers.callInstanceMethod(this.service, "sleepContext"));
+        ReflectionHelpers.setField(this.service, "sleepTimer", timer);
+        try {
+            JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);
+            timer.command(new JSObject().put("type", "configure").put("settings", settings).put("speech", timer.snapshot().getJSONObject("speech")));
+            timer.command(new JSObject().put("type", "start"));
+            for (int idx = 0; idx < 10; idx++) { ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick(); }
+            assertEquals(50, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            this.controls.pause();
+            for (int idx = 0; idx < 70; idx++) { ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick(); }
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            assertEquals("playback", timer.snapshot().getString("waitingFor"));
+            this.controls.play();
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
         } finally { timer.close(); ReflectionHelpers.setField(this.service, "sleepTimer", null); }
     }
 
@@ -230,7 +279,7 @@ public final class SystemControlsTest {
         this.audio.play();
         this.audio.setPosition(45000);
         ServiceSleepTimer timer = new ServiceSleepTimer(RuntimeEnvironment.getApplication(), this.audio, () -> new JSObject().put("mediaId", this.audio.getCurrentMediaItem().mediaId)
-            .put("time", this.audio.getCurrentPosition() / 1000.0).put("playing", this.audio.isPlaying()).put("volume", this.audio.getVolume() * 100).put("available", true));
+            .put("time", this.audio.getCurrentPosition() / 1000.0).put("playing", this.audio.isPlaying()).put("volume", this.audio.getVolume() * 100).put("available", true).put("screenLocked", true));
         ReflectionHelpers.setField(this.service, "sleepTimer", timer);
         try {
             JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);

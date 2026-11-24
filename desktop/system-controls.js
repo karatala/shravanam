@@ -41,9 +41,15 @@ export function systemActionCommand(action, state) {
   return null;
 }
 
-export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, shortcuts = [] }) {
-  const supported = process.platform === "win32";
+export function systemScreenLocked(message) {
+  if (typeof message?.sessionLocked !== "boolean" || typeof message?.displayOff !== "boolean") return undefined;
+  return message.sessionLocked && message.displayOff;
+}
+
+export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn } = {}) {
+  const supported = platform === "win32";
   let available = false;
+  let screenLocked;
   let disposed = false;
   let updating = false;
   let error = "";
@@ -62,6 +68,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     if (disposed || failed) return;
     failed = true;
     available = false;
+    screenLocked = undefined;
     clearInterval(timer);
     registered = registered.map(shortcut => ({ ...shortcut, registered: false }));
     error = "Cannot use Windows media controls. Restart Shravanam and try again. / Не удалось включить системное управление Windows. Перезапустите Shravanam и повторите попытку.";
@@ -102,6 +109,10 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       const conflicts = registered.filter(shortcut => !shortcut.registered).map(shortcut => shortcut.key).join(", ");
       if (conflicts) error = `Cannot register global shortcuts: ${conflicts}. Another app may use them. Close that app and restart Shravanam. / Не удалось включить глобальные сочетания: ${conflicts}. Возможно, их использует другое приложение. Закройте его и перезапустите Shravanam.`;
       finishReady(true);
+    } else if (message.type === "device") {
+      const previous = screenLocked;
+      screenLocked = systemScreenLocked(message);
+      if (message.activity === true || (previous !== undefined && previous !== screenLocked)) void Promise.resolve().then(onScreenActivity).catch(failure => console.warn("Cannot reset the timer after a screen change", failure));
     } else if (message.type === "action") void action(message);
     else if (message.type === "error") fail(message.error);
   }
@@ -109,7 +120,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   else {
     try {
       const bootstrap = "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))";
-      child = spawn("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      child = spawnProcess("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       child.stdin.on("error", failure => fail(failure));
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", chunk => {
@@ -132,6 +143,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   }
   return {
     ready: () => ready,
+    screenLocked: () => !disposed && available ? screenLocked : undefined,
     snapshot: () => ({ supported, available: !disposed && available, error, shortcuts: registered.map(shortcut => ({ ...shortcut })) }),
     async close() {
       if (disposed) return;

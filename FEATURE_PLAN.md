@@ -284,7 +284,7 @@ Stage verification: import a timed note, edit it locally, reload metadata, and c
 
 | State | Default action | Next event |
 | --- | --- | --- |
-| Initial delay | Count 15 minutes of actual playing time | A response resets the delay; completion starts the first signal |
+| Initial delay | Count 15 minutes of actual playback with the screen continuously off and locked | Wake/unlock or observed user activity restarts the full delay; completion starts the first signal |
 | First signal | Mix 5 seconds of brown noise at one third of the application level, with fades; keep media volume unchanged | Start a 5-minute playing-time delay |
 | Repeats | Play two further signals, each after its 5-minute delay; reduce current media volume by 30% at each repeat | A response resets the cycle; the last signal ends in pause |
 | Paused response window | Save the actual pause position and wait 3 minutes | Observed activity restarts the first delay while keeping playback paused; I am awake can resume; expiry requires explicit Play |
@@ -297,13 +297,15 @@ Stage verification: import a timed note, edit it locally, reload metadata, and c
 - ✅ Save valid timer and speech settings automatically. Start and activity resets use the latest values without an Apply step.
 - ✅ Retain per-recording pause/pre-rewind/check/sleep/bookmark positions. Show multi-select type filters and grouped position cards in a disclosure, quick naming and left-swipe removal of unnamed markers. Confirm batch removal and retain named entries. Keep pending actions bound to their recording and offer explicit first/latest-check and actual-pause resume choices. Automatic markers remain local; library bookmarks travel with archives/sync.
 - ✅ Observe native mpv activity from 250 ms samples while the host remains open. Keep internal timer changes and source/data transitions outside manual-activity recording.
-- ✅ Android's service independently samples music/ring/alarm/notification/call/system volume and interactive/keyguard state each second, including while another app is foreground. Screen events and app Activity input feed the same policy. Optional pauseWhileUnlocked starts off and holds countdown while unlocked. Arbitrary other-app touches/keys are not observed.
+- ✅ Require actual playback and explicit locked/off-screen state in the shared timer. Unknown state, an awake/unlocked screen, pause and buffering do not advance it. Show the waiting reason. Wake/unlock, explicit pause/play and observed volume/media/interface actions restart the full first delay; no optional lock-only setting remains.
+- ✅ Android's service independently samples music/ring/alarm/notification/call/system volume and interactive/keyguard state each second. Screen/display events reset even when the user only wakes the clock without unlocking. Arbitrary other-app touches and AOD taps with no state change are not observed.
 - ✅ Enabled-by-default countdown speech reports total remaining minutes to playback pause, including repeat delays and every remaining signal. Keep phase-local time separate, suppress speech during signals/pause, and preserve the one-time defaults migration and later user choices.
 
 ### [ ] Remaining timer adapters and checks
 
 - ✅ Run the same TypeScript timer in Bun and the Android playback service. The phone mixes faded brown noise and can report a signal failure without pausing the recording.
-- [ ] Verify the Android 3 min / 1 min / 2-repeat cycle, total spoken countdown and two-burst reset sound. Repeat with another app foreground, locked/unlocked, each volume stream and optional count-only-when-locked. Check naming/swiping/group removal, resume choices, service restart, online/local copies and interface reload. Add a standalone PWA timing/signal adapter.
+- [ ] Verify the Android 3 min / 1 min / 2-repeat cycle, total spoken countdown and two-burst reset sound. Repeat with another app foreground, continuously locked/off, screen wake without unlock, AOD transitions, each volume stream, pause/play, buffering and unknown lock state. Check naming/swiping/group removal, resume choices, service restart, online/local copies and interface reload. Add a standalone PWA timing/signal adapter.
+- [ ] Add macOS/Linux lock/display-state adapters. Platforms without a known lock signal hold the countdown; do not assume that a hidden interface means a locked device. Verify Windows lock/display notifications separately from protocol tests.
 - [ ] Verify actual Android notification Back/Forward/Bookmark layout, wired and Bluetooth single/double presses, headset Next mapping, volume changes in both directions and screen-lock transitions. Desktop volume observation covers the application/mpv level; other OS volume adapters remain pending.
 - [ ] Verify audible signal level/fades and user responses on each advertised desktop backend. The muted IINA check does not replace an audible check.
 
@@ -326,7 +328,7 @@ Open a local file or YouTube video and use Library's Read/Edit modes. Load descr
 
 Use Data, backups, and synchronization for a portable data-only archive, import preview, or recovery of the pre-import library. Imported local files need explicit access/relinking on the receiving device. Under WebDAV, enter an HTTPS folder, login, and password, inspect remote data, then apply the preview with the desired version priority. Sync is manual, retains conflicting variants, and excludes media files. The password lasts only for the running host session.
 
-Start the sleep timer explicitly or enable its optional day/time window. Use I am awake to reset the countdown and restore starting volume. The possible-sleep and actual-pause buttons seek to different saved positions. Spoken time is independently disabled until enabled and configured. On native desktop, Continue in background unloads the app interface; the tray opens it again, controls playback, or quits. The window Close action still quits.
+Start the sleep timer explicitly or enable its optional day/time window. It counts only while this application plays and a known system lock/display signal confirms an off, locked screen. Waking, unlocking or observed user activity resets the first delay; missing state holds the timer. Use I am awake to reset and restore starting volume. The possible-sleep and actual-pause buttons seek to different saved positions. Spoken time is independently disabled until enabled and configured. On native desktop, Continue in background unloads the app interface; the tray opens it again, controls playback, or quits. The window Close action still quits.
 
 ## Technical reference points
 

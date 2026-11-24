@@ -58,7 +58,7 @@ public final class ServiceSleepTimerTest {
     }
     @Test public void serviceRunsPackagedTypeScriptWithoutAnInterfaceAndRestoresSettings() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
-        JSObject source = new JSObject().put("mediaId", "book").put("time", 60).put("volume", 100).put("playing", true);
+        JSObject source = new JSObject().put("mediaId", "book").put("time", 60).put("volume", 100).put("playing", true).put("screenLocked", true);
         ServiceSleepTimer timer = new ServiceSleepTimer(app, null, () -> source);
         try {
             JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);

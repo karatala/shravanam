@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.AudioManager;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +22,7 @@ import android.os.CancellationSignal;
 import android.os.PowerManager;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.Display;
 import android.widget.Toast;
 import androidx.annotation.OptIn;
 import androidx.core.content.ContextCompat;
@@ -59,6 +61,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -121,7 +124,15 @@ public final class PlaybackService extends MediaSessionService {
     private String systemVolumes;
     private Boolean systemInteractive;
     private Boolean systemKeyguard;
-    private boolean systemScreenUnlocked;
+    private Integer systemDisplayState;
+    private Boolean systemScreenLocked;
+    private final DisplayManager.DisplayListener displayActions = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) { this.onDisplayChanged(id); }
+        @Override public void onDisplayRemoved(int id) { this.onDisplayChanged(id); }
+        @Override public void onDisplayChanged(int id) {
+            if (id == Display.DEFAULT_DISPLAY) PlaybackService.this.sampleSystemActivity(true);
+        }
+    };
     private Runnable headsetSingle;
     private long interactionAt;
     private final BroadcastReceiver screenActions = new BroadcastReceiver() {
@@ -224,6 +235,7 @@ public final class PlaybackService extends MediaSessionService {
             @Override public void onForegroundServiceStartNotAllowedException() { PlaybackService.this.resumePlayRequested = true; PlaybackService.this.failResumption("play", null); }
         });
         this.updateButtons();
+        this.sampleSystemActivity(false);
         try { this.sleepTimer = new ServiceSleepTimer(this, this.player, this::sleepContext); }
         catch (Exception failure) { PlaybackDiagnostics.record("sleep.init.failed", "Cannot load the packaged timer", failure); }
         // Also cancel pending autoplay before the first file/URL has reached ExoPlayer.
@@ -268,6 +280,8 @@ public final class PlaybackService extends MediaSessionService {
         screens.addAction(Intent.ACTION_SCREEN_OFF);
         screens.addAction(Intent.ACTION_USER_PRESENT);
         ContextCompat.registerReceiver(this, this.screenActions, screens, ContextCompat.RECEIVER_NOT_EXPORTED);
+        DisplayManager displays = (DisplayManager) this.getSystemService(Context.DISPLAY_SERVICE);
+        if (displays != null) displays.registerDisplayListener(this.displayActions, this.handler);
         this.handler.post(this.volumePoll);
     }
 
@@ -967,15 +981,20 @@ public final class PlaybackService extends MediaSessionService {
         AudioManager audio = (AudioManager) this.getSystemService(Context.AUDIO_SERVICE);
         PowerManager power = (PowerManager) this.getSystemService(Context.POWER_SERVICE);
         KeyguardManager keyguard = (KeyguardManager) this.getSystemService(Context.KEYGUARD_SERVICE);
-        String volumes = audio.getStreamVolume(AudioManager.STREAM_MUSIC) + ":" + audio.getStreamVolume(AudioManager.STREAM_RING) + ":" + audio.getStreamVolume(AudioManager.STREAM_ALARM) + ":" + audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) + ":" + audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) + ":" + audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
-        boolean interactive = power.isInteractive();
-        boolean locked = keyguard.isKeyguardLocked();
-        boolean volumeChanged = this.systemVolumes != null && !volumes.equals(this.systemVolumes);
-        boolean screenChanged = this.systemInteractive != null && (interactive != this.systemInteractive || locked != this.systemKeyguard);
+        DisplayManager displays = (DisplayManager) this.getSystemService(Context.DISPLAY_SERVICE);
+        Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        String volumes = audio == null ? null : audio.getStreamVolume(AudioManager.STREAM_MUSIC) + ":" + audio.getStreamVolume(AudioManager.STREAM_RING) + ":" + audio.getStreamVolume(AudioManager.STREAM_ALARM) + ":" + audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) + ":" + audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) + ":" + audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
+        Boolean interactive = power == null ? null : power.isInteractive();
+        Boolean locked = keyguard == null ? null : keyguard.isKeyguardLocked();
+        Integer displayState = display == null ? null : display.getState();
+        boolean volumeChanged = this.systemVolumes != null && volumes != null && !volumes.equals(this.systemVolumes);
+        boolean screenChanged = this.systemInteractive != null && (!Objects.equals(interactive, this.systemInteractive) || !Objects.equals(locked, this.systemKeyguard) || !Objects.equals(displayState, this.systemDisplayState));
         this.systemVolumes = volumes;
         this.systemInteractive = interactive;
         this.systemKeyguard = locked;
-        this.systemScreenUnlocked = interactive && !locked;
+        this.systemDisplayState = displayState;
+        boolean displayAsleep = displayState != null && (displayState == Display.STATE_OFF || displayState == Display.STATE_DOZE || displayState == Display.STATE_DOZE_SUSPEND);
+        this.systemScreenLocked = interactive == null || locked == null || displayState == null || displayState == Display.STATE_UNKNOWN ? null : !interactive && locked && displayAsleep;
         if (volumeChanged) this.userActivity("volume");
         if (reportScreen && screenChanged) this.userActivity("screen");
     }
@@ -990,7 +1009,7 @@ public final class PlaybackService extends MediaSessionService {
         try {
             this.sleepTimer.command(activity);
             String kind = activity.optString("kind");
-            if ("volume".equals(kind) || "screen".equals(kind)) PlaybackDiagnostics.record("sleep.activity", "kind=" + kind + " phase=" + this.sleepTimer.snapshot().optString("phase") + " unlocked=" + this.systemScreenUnlocked);
+            if ("volume".equals(kind) || "screen".equals(kind)) PlaybackDiagnostics.record("sleep.activity", "kind=" + kind + " phase=" + this.sleepTimer.snapshot().optString("phase") + " locked=" + this.systemScreenLocked + " display=" + this.systemDisplayState);
         }
         catch (Exception failure) { PlaybackDiagnostics.record("sleep.activity.failed", "Cannot update the sleep timer", failure); }
     }
@@ -1025,9 +1044,11 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private JSObject sleepContext() {
-        return new JSObject().put("mediaId", this.current == null ? JSONObject.NULL : this.current.id)
+        JSObject context = new JSObject().put("mediaId", this.current == null ? JSONObject.NULL : this.current.id)
             .put("time", Math.max(0, this.player.getCurrentPosition()) / 1000.0).put("playing", this.player.isPlaying())
-            .put("volume", this.player.getVolume() * 100).put("screenUnlocked", this.systemScreenUnlocked).put("available", !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
+            .put("volume", this.player.getVolume() * 100).put("available", !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
+        if (this.systemScreenLocked != null) context.put("screenLocked", this.systemScreenLocked);
+        return context;
     }
 
     void sleepCommand(JSObject command) throws Exception {
@@ -1178,6 +1199,8 @@ public final class PlaybackService extends MediaSessionService {
         this.youtubeWorker.shutdownNow();
         this.unregisterReceiver(this.noisy);
         this.unregisterReceiver(this.screenActions);
+        DisplayManager displays = (DisplayManager) this.getSystemService(Context.DISPLAY_SERVICE);
+        if (displays != null) displays.unregisterDisplayListener(this.displayActions);
         this.controls.release();
         this.session.release();
         super.onDestroy();

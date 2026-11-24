@@ -105,7 +105,7 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8")).autoAudio).toBe(true);
   const runtime = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);
-  const context = { mediaId: "book", time: 0, playing: true, volume: 100 };
+  const context = { mediaId: "book", time: 0, playing: true, volume: 100, screenLocked: true };
   const step = (type, command, seconds) => JSON.parse(runtime.shravanamSleep(JSON.stringify({ type, command, context, elapsedMs: seconds * 1000, wallMs: 1000000 + seconds * 1000 })));
   const defaults = step("init", null, 0).state;
   step("command", { type: "configure", settings: { ...defaults.settings, firstMinutes: 3, repeatMinutes: 1, repeats: 2 }, speech: defaults.speech }, 0);

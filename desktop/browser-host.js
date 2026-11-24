@@ -15,11 +15,11 @@ import { execFile } from "node:child_process";
 export function createBrowserHost(origin) {
   const token = randomBytes(32).toString("hex");
   const profile = desktopProfile("Shravanam-dev");
-  const mediaReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createMediaPlayer(profile));
+  let systemControls;
+  const mediaReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() }));
   let mediaInstance;
   let application;
   let sourcesInstance;
-  let systemControls;
   const playbackSnapshot = media => ({ ...media.snapshot(), systemControls: systemControls?.snapshot() });
   const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, async getApplication() {
     if (!application) { const { Application } = await import("@webviewjs/webview"); application = new Application(); application.run(); }
@@ -29,7 +29,7 @@ export function createBrowserHost(origin) {
   void mediaReady.then(media => {
     mediaInstance = media;
     if (closing) return;
-    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), shortcuts: desktopShortcuts, openWindow: () => new Promise((resolve, reject) => execFile("rundll32.exe", ["url.dll,FileProtocolHandler", origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
+    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), shortcuts: desktopShortcuts, openWindow: () => new Promise((resolve, reject) => execFile("rundll32.exe", ["url.dll,FileProtocolHandler", origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
     void systemControls.ready().catch(error => console.error("Could not start system media controls", error));
     return media.restoreLast();
   }).catch(error => console.error("Cannot restore local player", error));

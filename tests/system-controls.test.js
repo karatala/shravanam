@@ -1,7 +1,49 @@
 import { expect, test } from "bun:test";
-import { systemActionCommand, systemShortcut } from "../desktop/system-controls.js";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { createSystemControls, systemActionCommand, systemScreenLocked, systemShortcut } from "../desktop/system-controls.js";
 
 const state = { currentId: "book", loading: false, paused: false, time: 25, duration: 60, backward: 17, forward: 43 };
+
+test("screen eligibility requires known locked session and powered-off display", () => {
+  expect(systemScreenLocked({ sessionLocked: true, displayOff: true })).toBe(true);
+  expect(systemScreenLocked({ sessionLocked: true, displayOff: false })).toBe(false);
+  expect(systemScreenLocked({ sessionLocked: false, displayOff: true })).toBe(false);
+  expect(systemScreenLocked({ sessionLocked: false, displayOff: false })).toBe(false);
+  for (const message of [undefined, {}, { sessionLocked: true }, { displayOff: true }, { sessionLocked: true, displayOff: null }, { sessionLocked: "true", displayOff: true }]) expect(systemScreenLocked(message)).toBeUndefined();
+});
+
+test("helper device messages reset on display wake and clear stale eligibility on disconnect", async () => {
+  const helper = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
+  helper.kill = () => { helper.exitCode = 0; helper.emit("exit", 0); return true; };
+  let activities = 0;
+  const controls = createSystemControls({
+    getPlaybackState: () => ({ ...state, items: [] }),
+    command: () => {},
+    onScreenActivity: () => { activities++; },
+  }, { platform: "win32", spawnProcess: () => helper });
+  const receive = message => helper.stdout.write(JSON.stringify(message) + "\n");
+  try {
+    expect(controls.screenLocked()).toBeUndefined();
+    receive({ type: "device", sessionLocked: true, displayOff: true, activity: false });
+    expect(controls.screenLocked()).toBeUndefined();
+    receive({ type: "ready" });
+    receive({ type: "configured", shortcuts: [] });
+    expect(await controls.ready()).toBe(true);
+    expect(controls.screenLocked()).toBe(true);
+    receive({ type: "device", sessionLocked: true, displayOff: false, activity: true });
+    await Promise.resolve();
+    expect(controls.screenLocked()).toBe(false);
+    expect(activities).toBe(1);
+    receive({ type: "device", sessionLocked: true, displayOff: true, activity: true });
+    await Promise.resolve();
+    expect(controls.screenLocked()).toBe(true);
+    expect(activities).toBe(2);
+    helper.exitCode = 0;
+    helper.emit("exit", 0);
+    expect(controls.screenLocked()).toBeUndefined();
+  } finally { controls.terminate(); }
+});
 
 test("system media Play, Pause, and Stop use idempotent commands", () => {
   expect(systemActionCommand("play", state)).toEqual({ type: "pause", value: false });

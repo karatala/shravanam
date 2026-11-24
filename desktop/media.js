@@ -124,7 +124,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!closing && generation === videoGeneration && currentId === mediaId && !player.audioOnly) { console.error("Could not enable video", error.code ?? error.name); videoError = { code: "video" }; }
     }).finally(() => { if (generation === videoGeneration) { videoLoading = false; videoAbort = null; } });
   }
-  const sleepContext = () => ({ mediaId: library.binding(currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(currentId && player.loaded && !player.state.loading && !resolving), playing: Boolean(currentId && player.loaded && !player.state.paused && !player.state.loading && !resolving), volume: player.state.volume ?? 100 });
+  const sleepContext = () => ({ mediaId: library.binding(currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(currentId && player.loaded && !player.state.loading && !resolving), playing: Boolean(currentId && player.loaded && !player.state.paused && !player.state.loading && !resolving), volume: player.state.volume ?? 100, screenLocked: dependencies.screenLocked?.() });
   function rememberSleepSample() {
     const context = sleepContext();
     sleepSample = context.available && !player.ended ? { ...context, now: performance.now(), speed: player.state.speed } : null;

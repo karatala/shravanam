@@ -17,7 +17,37 @@ using Windows.Media.Playback;
 public sealed class ShravanamSystemControls : Form {
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr RegisterPowerSettingNotification(IntPtr window, ref Guid setting, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterPowerSettingNotification(IntPtr handle);
+    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr window, uint flags);
+    [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSUnRegisterSessionNotification(IntPtr window);
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int informationClass, out IntPtr buffer, out int bytes);
+    [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr buffer);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct SessionInformationLevel1 {
+        public uint SessionId;
+        public int SessionState;
+        public int SessionFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 33)] public string WinStationName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string UserName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 18)] public string DomainName;
+        public long LogonTime;
+        public long ConnectTime;
+        public long DisconnectTime;
+        public long LastInputTime;
+        public long CurrentTime;
+        public uint IncomingBytes;
+        public uint OutgoingBytes;
+        public uint IncomingFrames;
+        public uint OutgoingFrames;
+        public uint IncomingCompressedBytes;
+        public uint OutgoingCompressedBytes;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct SessionInformation {
+        public uint Level;
+        public SessionInformationLevel1 Data;
+    }
+    private static readonly Guid sessionDisplayStatus = new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5");
     private static readonly object outputLock = new object();
     private readonly JavaScriptSerializer serializer = new JavaScriptSerializer();
     private readonly Dictionary<int, string> shortcuts = new Dictionary<int, string>();
@@ -25,6 +55,10 @@ public sealed class ShravanamSystemControls : Form {
     private readonly SystemMediaTransportControls controls;
     private string lastTitle = null;
     private bool disposing = false;
+    private bool? sessionLocked = null;
+    private bool? displayOff = null;
+    private bool sessionNotificationsRegistered = false;
+    private IntPtr displayNotification = IntPtr.Zero;
 
     private static void Emit(object message) {
         lock (outputLock) { Console.WriteLine(new JavaScriptSerializer().Serialize(message)); Console.Out.Flush(); }
@@ -51,6 +85,11 @@ public sealed class ShravanamSystemControls : Form {
         this.controls.ButtonPressed += (sender, args) => Emit(new { type = "action", action = args.Button.ToString().ToLowerInvariant() });
         this.controls.PlaybackPositionChangeRequested += (sender, args) => Emit(new { type = "action", action = "seek", position = args.RequestedPlaybackPosition.TotalSeconds });
         this.controls.PlaybackRateChangeRequested += (sender, args) => Emit(new { type = "action", action = "speed", value = args.RequestedPlaybackRate });
+        this.sessionNotificationsRegistered = WTSRegisterSessionNotification(windowHandle, 0);
+        Guid displaySetting = sessionDisplayStatus;
+        this.displayNotification = RegisterPowerSettingNotification(windowHandle, ref displaySetting, 0);
+        this.sessionLocked = ReadSessionLocked();
+        this.PublishDevice(false);
         this.FormClosed += (sender, args) => this.Release();
         var inputThread = new Thread(this.ReadInput);
         inputThread.IsBackground = true;
@@ -59,6 +98,31 @@ public sealed class ShravanamSystemControls : Form {
     }
 
     protected override void SetVisibleCore(bool value) { base.SetVisibleCore(false); }
+
+    private static bool? ReadSessionLocked() {
+        IntPtr buffer = IntPtr.Zero;
+        try {
+            int bytes;
+            if (!WTSQuerySessionInformation(IntPtr.Zero, -1, 25, out buffer, out bytes) || buffer == IntPtr.Zero || bytes < Marshal.SizeOf(typeof(SessionInformation))) return null;
+            var information = (SessionInformation)Marshal.PtrToStructure(buffer, typeof(SessionInformation));
+            if (information.Level != 1) return null;
+            if (information.Data.SessionFlags == 0) return true;
+            if (information.Data.SessionFlags == 1) return false;
+            return null;
+        } catch (Exception) { return null; }
+        finally { if (buffer != IntPtr.Zero) WTSFreeMemory(buffer); }
+    }
+
+    private void PublishDevice(bool activity) {
+        Emit(new { type = "device", sessionLocked = this.sessionLocked, displayOff = this.displayOff, activity = activity });
+    }
+
+    private void RefreshSessionLocked() {
+        bool? current = ReadSessionLocked();
+        if (current == this.sessionLocked) return;
+        this.sessionLocked = current;
+        this.PublishDevice(true);
+    }
 
     private void ReadInput() {
         try {
@@ -88,6 +152,7 @@ public sealed class ShravanamSystemControls : Form {
             if (type == "quit") { this.Close(); return; }
             if (type == "configure") { this.Configure(input); return; }
             if (type != "state") return;
+            this.RefreshSessionLocked();
             bool available = input.ContainsKey("available") && Convert.ToBoolean(input["available"]);
             this.controls.IsEnabled = available;
             if (!available) {
@@ -141,6 +206,28 @@ public sealed class ShravanamSystemControls : Form {
     }
 
     protected override void WndProc(ref Message message) {
+        if (!this.disposing && message.Msg == 0x02B1) {
+            int change = message.WParam.ToInt32();
+            if (change == 7 || change == 8) {
+                this.sessionLocked = change == 7;
+                this.PublishDevice(true);
+            } else this.RefreshSessionLocked();
+        }
+        if (!this.disposing && message.Msg == 0x0218 && message.WParam.ToInt32() == 0x8013 && message.LParam != IntPtr.Zero) {
+            Guid setting = (Guid)Marshal.PtrToStructure(message.LParam, typeof(Guid));
+            if (setting == sessionDisplayStatus) {
+                // POWERBROADCAST_SETTING is a GUID, a DWORD length, then its DWORD value.
+                int length = Marshal.ReadInt32(message.LParam, 16);
+                int displayState = length >= 4 ? Marshal.ReadInt32(message.LParam, 20) : -1;
+                bool? current = displayState == 0 ? true : displayState == 1 || displayState == 2 ? (bool?)false : null;
+                if (current != this.displayOff) {
+                    this.displayOff = current;
+                    this.PublishDevice(true);
+                }
+                message.Result = new IntPtr(1);
+                return;
+            }
+        }
         if (message.Msg == 0x0312) {
             string action;
             if (this.shortcuts.TryGetValue(message.WParam.ToInt32(), out action)) Emit(new { type = "action", action = action });
@@ -152,6 +239,8 @@ public sealed class ShravanamSystemControls : Form {
     private void Release() {
         if (this.disposing) return;
         this.disposing = true;
+        if (this.sessionNotificationsRegistered) WTSUnRegisterSessionNotification(this.Handle);
+        if (this.displayNotification != IntPtr.Zero) UnregisterPowerSettingNotification(this.displayNotification);
         foreach (int id in this.shortcuts.Keys) UnregisterHotKey(this.Handle, id);
         this.shortcuts.Clear();
         this.controls.IsEnabled = false;

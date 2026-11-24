@@ -24,7 +24,7 @@
   const voices = $derived(sleepState.voices.filter(voice => !language || voice.language.split("-")[0] === language));
   const days = [1, 2, 3, 4, 5, 6, 0];
   const dayNames = russian ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const phase = $derived(({ idle: text("Off", "Выключен"), countdown: text("First delay", "До первого сигнала"), signal: text("Signal", "Сигнал"), repeat: text("Next signal", "До следующего сигнала"), paused: text("Waiting", "Ожидание"), expired: text("Paused", "Пауза") })[sleepState.phase]);
+  const phase = $derived(sleepState.waitingFor ? ({ lock: text("Waiting for screen off", "Ждёт выключения экрана"), playback: text("Waiting for playback", "Ждёт воспроизведения"), "screen-state": text("Lock state unavailable", "Блокировка не определена") })[sleepState.waitingFor] : ({ idle: text("Off", "Выключен"), countdown: text("First delay", "До первого сигнала"), signal: text("Signal", "Сигнал"), repeat: text("Next signal", "До следующего сигнала"), paused: text("Waiting", "Ожидание"), expired: text("Paused", "Пауза") })[sleepState.phase]);
   $effect(() => {
     if (!dirty && !saving) {
       const config = JSON.parse(configKey);
@@ -100,7 +100,6 @@
       </div>
       <div class="option-row">
         <label class="checkbox" title={text("Say minutes remaining once per minute", "Говорить оставшиеся минуты раз в минуту")}><input type="checkbox" bind:checked={settings.debugCountdown} /><Icon name="volume" />{text("Minute debug", "Отсчёт вслух")}</label>
-        {#if sleepState.screenStateSupported}<label class="checkbox" title={text("Hold the delay while the screen is unlocked, including other apps", "Не отсчитывать задержку с разблокированным экраном, в том числе в других приложениях")}><input type="checkbox" bind:checked={settings.pauseWhileUnlocked} />{text("Count only when locked", "Считать только при блокировке")}</label>{/if}
         <label class="checkbox"><input type="checkbox" bind:checked={settings.schedule.enabled} />{text("Scheduled", "По времени")}</label>
         {#if settings.schedule.enabled}
           <label class="time-field">{text("From", "С")}<input type="time" required bind:value={settings.schedule.start} /></label>

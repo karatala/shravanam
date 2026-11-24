@@ -8,7 +8,7 @@ import { automaticSpeechVoice, defaultSleepSettings, defaultSpeechSettings, save
 
 function timerFixture(settings = defaultSleepSettings) {
   const timer = new AdaptiveSleepTimer(settings);
-  const context = { mediaId: "book-one", time: 100, playing: true, volume: 100 };
+  const context = { mediaId: "book-one", time: 100, playing: true, available: true, volume: 100, screenLocked: true as boolean | undefined };
   let now = 0;
   const apply = (effects: SleepEffect[]) => {
     for (const effect of effects) {
@@ -133,22 +133,85 @@ test("timer resets use two short noise bursts and coalesce duplicate input witho
   expect(fixture.context.playing).toBe(false);
 });
 
-test("counting only while locked holds an unlocked phone without repeated signals and starts a full delay after locking", () => {
-  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 1, pauseWhileUnlocked: true });
-  const context = fixture.context as typeof fixture.context & { screenUnlocked: boolean };
-  context.screenUnlocked = false;
+test("only a known continuously locked screen counts, and waking restarts the complete delay", () => {
+  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 1, repeats: 0 });
+  fixture.context.screenLocked = undefined;
   fixture.start();
+  expect(fixture.timer.snapshot().waitingFor).toBe("screen-state");
+  expect(fixture.advance(120).some(effect => ["reset-signal", "speech", "signal-start", "pause"].includes(effect.type))).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  fixture.context.screenLocked = false;
+  fixture.step(300);
+  expect(fixture.timer.snapshot().waitingFor).toBe("lock");
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  fixture.context.screenLocked = true;
+  fixture.step(300);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.timer.snapshot().waitingFor).toBeUndefined();
   fixture.advance(20);
-  context.screenUnlocked = true;
+  expect(fixture.timer.remainingSeconds).toBe(40);
+  fixture.context.screenLocked = false;
   expect(fixture.step().filter(effect => effect.type === "reset-signal")).toHaveLength(1);
   expect(fixture.timer.remainingSeconds).toBe(60);
-  expect(fixture.advance(120).some(effect => effect.type === "reset-signal" || effect.type === "speech" || effect.type === "pause")).toBe(false);
+  expect(fixture.advance(120).some(effect => ["reset-signal", "speech", "signal-start", "pause"].includes(effect.type))).toBe(false);
+  fixture.context.screenLocked = true;
+  fixture.step(300);
   expect(fixture.timer.remainingSeconds).toBe(60);
-  context.screenUnlocked = false;
+  fixture.advance(10);
+  expect(fixture.timer.remainingSeconds).toBe(50);
+  fixture.context.screenLocked = undefined;
+  fixture.step();
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.timer.snapshot().waitingFor).toBe("screen-state");
+});
+
+test("buffering freezes elapsed time, and explicit pause and resume each restart without autoplay", () => {
+  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 1, repeats: 0 });
+  fixture.start(); fixture.advance(20);
+  fixture.context.available = false;
+  expect(fixture.step(300).some(effect => effect.type === "pause")).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(40);
+  expect(fixture.timer.snapshot().waitingFor).toBe("playback");
+  fixture.context.available = true;
+  fixture.step(300);
+  expect(fixture.timer.remainingSeconds).toBe(40);
+  fixture.advance(5);
+  expect(fixture.timer.remainingSeconds).toBe(35);
+  fixture.context.playing = false;
+  expect(fixture.activity("pause").some(effect => effect.type === "resume")).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.advance(300).some(effect => effect.type === "pause" || effect.type === "speech")).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  fixture.activity("button");
+  fixture.context.playing = true;
   fixture.step();
   expect(fixture.timer.remainingSeconds).toBe(60);
   fixture.advance(10);
   expect(fixture.timer.remainingSeconds).toBe(50);
+});
+
+test("waking during a sleep signal cancels it and leaves the timer waiting for a fresh lock", () => {
+  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 1, repeats: 0 });
+  fixture.start(); fixture.advance(61);
+  expect(fixture.timer.phase).toBe("signal");
+  fixture.context.screenLocked = false;
+  const effects = fixture.step();
+  expect(effects).toContainEqual({ type: "signal-stop" });
+  expect(effects.some(effect => effect.type === "pause")).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.timer.snapshot().waitingFor).toBe("lock");
+  expect(fixture.advance(120).some(effect => effect.type === "signal-start" || effect.type === "pause")).toBe(false);
+});
+
+test("old optional screen settings cannot disable the mandatory locked-screen rule", () => {
+  const legacy = JSON.parse(JSON.stringify({ ...defaultSleepSettings, firstMinutes: 1, pauseWhileUnlocked: false }));
+  const preferences = savedSleepPreferences({ settings: legacy, speech: defaultSpeechSettings, defaultsVersion: 1 });
+  expect(Object.hasOwn(preferences.settings, "pauseWhileUnlocked")).toBe(false);
+  const fixture = timerFixture(preferences.settings);
+  fixture.context.screenLocked = false;
+  fixture.start(); fixture.advance(120);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.timer.snapshot().waitingFor).toBe("lock");
 });
 
 test("marker names persist and batch removal protects named markers and other recordings", () => {
@@ -216,7 +279,7 @@ test("the packaged service script persists activity markers and reads them after
   const script = await readFile(join(directory, "shravanam_sleep.js"), "utf8");
   const runtime: { shravanamSleep?: (input: string) => string } = {};
   runInNewContext(script, runtime);
-  const context = { mediaId: "book", time: 150, playing: false, volume: 100 };
+  const context = { mediaId: "book", time: 150, playing: false, volume: 100, screenLocked: true };
   const send = (request: object) => JSON.parse(runtime.shravanamSleep!(JSON.stringify({ ...request, context, elapsedMs: 0, wallMs: 1700000000000 })));
   send({ type: "init" });
   const result = send({ type: "command", command: { type: "activity", kind: "rewind", time: 120, from: 150 } });

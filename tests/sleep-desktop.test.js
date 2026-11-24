@@ -21,7 +21,7 @@ async function fixture(check) {
     }
     async close() {}
   }
-  const media = await createMediaPlayer(profile, { Player });
+  const media = await createMediaPlayer(profile, { Player, screenLocked: () => true });
   try {
     await media.openPaths([path]);
     await media.sleepCommand({ type: "configure", settings: { ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech: defaultSpeechSettings });

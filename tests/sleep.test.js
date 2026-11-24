@@ -11,7 +11,7 @@ const mpvBinary = Bun.which(process.platform === "win32" ? "mpv.exe" : "mpv");
 
 function simulation(settings = defaultSleepSettings, speech = defaultSpeechSettings) {
   const timer = new AdaptiveSleepTimer(settings, speech);
-  const context = { mediaId: "media-one", time: 0, playing: true, volume: 100 };
+  const context = { mediaId: "media-one", time: 0, playing: true, volume: 100, screenLocked: true };
   let now = 0;
   const effects = [];
   function apply(incoming) {
@@ -176,7 +176,7 @@ test("timer settings and sleep markers survive restart without starting playback
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "sleep-test-"));
   const controller = await createSleepController(profile);
-  const context = { mediaId: "media-one", time: 0, playing: true, volume: 100 };
+  const context = { mediaId: "media-one", time: 0, playing: true, volume: 100, screenLocked: true };
   await controller.command({ type: "configure", settings: { ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech: defaultSpeechSettings }, context);
   await controller.command({ type: "start" }, context, 0);
   for (let idx = 1; idx <= 65; idx++) { context.time = idx; await controller.tick(context, idx * 1000); }
