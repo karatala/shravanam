@@ -52,7 +52,16 @@
       "args": ["run", "build"],
       "options": { "cwd": "${workspaceFolder}" },
       "problemMatcher": [],
-      "group": { "kind": "build", "isDefault": true }
+      "group": { "kind": "build" }
+    },
+    {
+      "label": "Deploy to Android via USB",
+      "type": "process",
+      "command": "bun",
+      "args": ["run", "android:deploy", "--alongside"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "group": { "kind": "build" }
     },
     {
       "label": "Preview",

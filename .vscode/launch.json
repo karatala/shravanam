@@ -28,13 +28,6 @@
       "request": "launch",
       "command": "bun run dev:android",
       "cwd": "${workspaceFolder}"
-    },
-    {
-      "name": "Deploy to Android via USB",
-      "type": "node-terminal",
-      "request": "launch",
-      "command": "bun run android:deploy --alongside",
-      "cwd": "${workspaceFolder}"
     }
   ]
 }
