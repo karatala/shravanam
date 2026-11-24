@@ -39,6 +39,8 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private boolean choosing;
     private final ArrayDeque<ImportBatch> incoming = new ArrayDeque<>();
 
+    public static void interfaceActivity() { PlaybackService.interfaceActivity(); }
+
     private static final class ImportBatch {
         final List<Uri> uris;
         final PluginCall call;

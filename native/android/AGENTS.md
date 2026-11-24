@@ -18,7 +18,7 @@
 - `SharedYouTubeIntent.java` extracts a supported link and its timestamp from explicit share/view requests. Queue playback until connected. Preserve pending intake across activity recreation and consume it once.
 - `YouTubeLibraryMetadata.java` runs bounded chapter and selected-language caption extraction separately from playback. Return only selected metadata and subtitle text to the portable parser.
 - `LibraryPlugin.java` owns version-checked private library files, Android document export, SHA-256 and bounded HTTPS WebDAV transport. The service supplies local progress and listening spans. Portable records and merge rules live in TypeScript.
-- `MainActivity.java` registers the local plugins and selects the debug interface origin before Capacitor creates its bridge.
+- `MainActivity.java` registers the local plugins and selects the debug interface origin before Capacitor creates its bridge. Route its activity input through `ShravanamPlayerPlugin.interfaceActivity()`; keep Media3 service types inside the player module so the app does not need its implementation dependencies on the compile classpath.
 - `DevelopmentServer.java` owns the debug-only native Server button, settings dialog, and device-local server preference. `DevelopmentServerUrl.java` validates local HTTP origins on port 3001 without DNS lookup.
 - `PlaybackDiagnostics.java` owns the debug-only native report, clipboard action, and sanitized Logcat output. `DiagnosticLog.java` owns process-memory history, redaction, and report limits.
 - `scripts/prepare-android.js` copies this source into the ignored Android project and generates media type/correction resources, metadata extraction options, bundled sleep/history code and a brown-noise sample.
@@ -65,6 +65,8 @@
 ## Work Guidance
 
 ## Verification
+
+- Verify app-to-player bridge changes with `:app:compileDebugJavaWithJavac` after applying the overlay. Compiling only the player module cannot detect missing implementation types in the app's classpath.
 
 - `ServiceSleepTimerTest` exercises the packaged script, settings restoration and history bridge in Robolectric. `SharedYouTubeIntentTest` covers incoming links and activity recreation. Verify actual sharing, locked-screen signals, voice output and data exchange on a phone.
 

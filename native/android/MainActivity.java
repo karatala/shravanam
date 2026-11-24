@@ -25,6 +25,6 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onUserInteraction() {
         super.onUserInteraction();
-        org.karatala.shravanam.player.PlaybackService.interfaceActivity();
+        ShravanamPlayerPlugin.interfaceActivity();
     }
 }
