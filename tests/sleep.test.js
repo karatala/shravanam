@@ -121,6 +121,11 @@ test("a three-minute timer with two one-minute repeats stays playing until the t
     expect(await player.request(["get_property", "pause"])).toBe(false);
     expect(await player.request(["get_property", "path"])).toBe(fixture);
     expect(player.loaded).toBe(true);
+    const beforeReset = await player.request(["get_property", "time-pos"]);
+    await player.request(["af", "add", sleepSignalFilter(0.12, 0, 1, 0.12)]);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(await player.request(["get_property", "time-pos"])).toBeGreaterThan(beforeReset + 0.25);
+    await player.request(["af", "remove", "@shravanam-sleep"]);
   } finally { await player.close(); }
 });
 

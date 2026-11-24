@@ -102,6 +102,10 @@ final class ServiceSleepTimer {
                     }
                     break;
                 case "signal-stop": this.audio.stopSignal(); break;
+                case "reset-signal":
+                    try { this.audio.startResetSignal(effect.getDouble("seconds"), effect.getDouble("gapSeconds"), (float) effect.getDouble("gain")); }
+                    catch (Exception failure) { PlaybackDiagnostics.record("sleep.reset.signal.failed", "The timer reset, but its short sound could not play", failure); }
+                    break;
                 case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text"), effect.optString("language", "")); break;
                 case "speech-stop": this.audio.stopSpeech(); break;
             }
@@ -149,7 +153,7 @@ final class ServiceSleepTimer {
     }
 
     JSONObject snapshot() {
-        try { this.state.put("voices", this.audio.voices).put("error", this.audio.error); }
+        try { this.state.put("voices", this.audio.voices).put("error", this.audio.error).put("screenStateSupported", true); }
         catch (org.json.JSONException failure) { throw new IllegalStateException(failure); }
         return this.state;
     }

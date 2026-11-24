@@ -78,7 +78,7 @@
       <button type="button" class:active={panel === "timer"} aria-pressed={panel === "timer"} onclick={() => panel = "timer"} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Timer", "Таймер")}</button>
       <button type="button" class:active={panel === "speech"} aria-pressed={panel === "speech"} onclick={() => panel = "speech"} onpointerup={releasePointerFocus}><Icon name="clock" />{text("Time", "Время")}</button>
     </nav>
-    <span class="phase" aria-live="polite">{phase}{!["idle", "expired"].includes(sleepState.phase) ? ` · ${formatTime(sleepState.remainingSeconds)}` : ""}</span>
+    <span class="phase" aria-live="polite">{phase}{!["idle", "expired"].includes(sleepState.phase) ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : ""}</span>
     <div class="actions">
       <button type="button" class="icon-button start" title={text("Start or restart timer", "Включить или перезапустить таймер")} aria-label={text("Start or restart timer", "Включить или перезапустить таймер")} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: "start" }, true)} onpointerup={releasePointerFocus}><Icon name="play" /></button>
       <button type="button" class="icon-button" title={text("Stop timer", "Выключить таймер")} aria-label={text("Stop timer", "Выключить таймер")} disabled={busy || sleepState.phase === "idle"} onclick={() => action({ type: "stop" })} onpointerup={releasePointerFocus}><Icon name="stop" /></button>
@@ -100,6 +100,7 @@
       </div>
       <div class="option-row">
         <label class="checkbox" title={text("Say minutes remaining once per minute", "Говорить оставшиеся минуты раз в минуту")}><input type="checkbox" bind:checked={settings.debugCountdown} /><Icon name="volume" />{text("Minute debug", "Отсчёт вслух")}</label>
+        {#if sleepState.screenStateSupported}<label class="checkbox" title={text("Hold the delay while the screen is unlocked, including other apps", "Не отсчитывать задержку с разблокированным экраном, в том числе в других приложениях")}><input type="checkbox" bind:checked={settings.pauseWhileUnlocked} />{text("Count only when locked", "Считать только при блокировке")}</label>{/if}
         <label class="checkbox"><input type="checkbox" bind:checked={settings.schedule.enabled} />{text("Scheduled", "По времени")}</label>
         {#if settings.schedule.enabled}
           <label class="time-field">{text("From", "С")}<input type="time" required bind:value={settings.schedule.start} /></label>

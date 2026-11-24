@@ -2,7 +2,7 @@ import { validateLibrary, type Library, type LibraryRecord, type Values } from "
 import { validSubtitleLanguage } from "./youtube-library";
 
 export type EditableKind = "note" | "chapter" | "playlist" | "text" | "bookmark";
-export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string };
+export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
 
 export function primaryRecords(library: Library): LibraryRecord[] {
   const seen = new Set<string>();
@@ -13,6 +13,7 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const command = input as LibraryCommand;
   const validId = (value: unknown) => typeof value === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value);
+  if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
   if (command.type !== "save" || !["note", "chapter", "playlist", "text", "bookmark"].includes(command.kind)) return false;
@@ -24,9 +25,32 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
     while (references.includes(nextId)) nextId = `edited-record-${++counter}`;
     const record = { id: command.id ?? nextId, kind: command.kind, updatedAt: 0, value: command.value } as LibraryRecord;
     const records = [record, ...[...new Set(references)].map(mediaId => ({ id: mediaId, kind: "media", updatedAt: 0, value: { title: "", mediaType: "audio", file: null, sourceId: null } }))];
+    if (command.kind === "note" && command.value.fragment) records.push({ id: command.value.fragment.textId, kind: "text", updatedAt: 0, value: { targetId: command.value.targetId, role: "subtitle", language: "", original: "", edited: null, cues: [] } } as LibraryRecord);
     validateLibrary({ schemaVersion: 1, records });
     return true;
   } catch { return false; }
+}
+
+export function removeUnnamedBookmarks(library: Library, ids: string[]): Library {
+  const selected = new Set(ids.filter(id => {
+    const variants = library.records.filter(record => record.id === id);
+    return variants.length && variants.every(record => record.kind === "bookmark" && !record.value.label.trim());
+  }));
+  return { ...library, records: library.records.filter(record => !selected.has(record.id)) };
+}
+
+export function groupedHistory(library: Library, query: string) {
+  const groups = new Map<string, { mediaId: string; title: string; listenedSeconds: number; sessions: ReturnType<typeof searchHistory> }>();
+  const seen = new Set<string>();
+  for (const item of searchHistory(library, query)) {
+    const signature = `${item.mediaId}:${item.startedAt}:${item.endedAt}:${item.from}:${item.to}`;
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    let group = groups.get(item.mediaId);
+    if (!group) { group = { mediaId: item.mediaId, title: item.title, listenedSeconds: 0, sessions: [] }; groups.set(item.mediaId, group); }
+    group.sessions.push(item); group.listenedSeconds += Math.max(0, (item.endedAt - item.startedAt) / 1000);
+  }
+  return [...groups.values()];
 }
 
 export function searchHistory(library: Library, query: string) {

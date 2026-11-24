@@ -89,19 +89,82 @@ test("expired sleep resets after activity and delayed activity from another reco
   expect(fixture.timer.snapshot()).toEqual(before);
 });
 
-test("countdown speech says the remaining number once per minute and stays silent while manually or automatically paused", () => {
+test("countdown speech follows total minute boundaries and stays silent while manually or automatically paused", () => {
   const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 3, repeats: 0, debugCountdown: true });
   fixture.start();
-  const first = fixture.advance(60).filter(effect => effect.type === "speech");
-  expect(first).toEqual([{ type: "speech", text: "2", voice: "system-default" }]);
+  const first = fixture.advance(5).filter(effect => effect.type === "speech");
+  expect(first).toEqual([{ type: "speech", text: "3", voice: "system-default" }]);
+  expect(fixture.advance(60).filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: "2", voice: "system-default" }]);
   fixture.context.playing = false;
   expect(fixture.advance(120).some(effect => effect.type === "speech")).toBe(false);
   fixture.context.playing = true;
   fixture.step();
   expect(fixture.advance(60).filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: "1", voice: "system-default" }]);
-  expect(fixture.advance(65).some(effect => effect.type === "speech")).toBe(false);
+  expect(fixture.advance(60).some(effect => effect.type === "speech")).toBe(false);
   expect(fixture.context.playing).toBe(false);
   expect(fixture.advance(60).some(effect => effect.type === "speech")).toBe(false);
+});
+
+test("spoken countdown includes every remaining repeat and signal and says one a full minute before the actual pause", () => {
+  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 3, repeatMinutes: 1, repeats: 2 });
+  fixture.start();
+  expect(fixture.timer.snapshot().totalRemainingSeconds).toBe(315);
+  expect(fixture.advance(14).some(effect => effect.type === "speech")).toBe(false);
+  expect(fixture.step().filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: "5", voice: "system-default" }]);
+  for (const minutes of [4, 3, 2, 1]) expect(fixture.advance(60).filter(effect => effect.type === "speech")).toEqual([{ type: "speech", text: String(minutes), voice: "system-default" }]);
+  expect(fixture.timer.snapshot().totalRemainingSeconds).toBe(60);
+  fixture.advance(59);
+  expect(fixture.context.playing).toBe(true);
+  fixture.step();
+  expect(fixture.context.playing).toBe(false);
+  expect(fixture.timer.snapshot().totalRemainingSeconds).toBe(0);
+});
+
+test("timer resets use two short noise bursts and coalesce duplicate input without delaying the reset", () => {
+  const fixture = timerFixture();
+  expect(fixture.start()).toContainEqual({ type: "reset-signal", seconds: 0.12, gapSeconds: 0.12, gain: defaultSleepSettings.signalGain });
+  expect(fixture.activity("button").some(effect => effect.type === "reset-signal")).toBe(false);
+  fixture.step();
+  expect(fixture.activity("button")).toContainEqual({ type: "reset-signal", seconds: 0.12, gapSeconds: 0.12, gain: defaultSleepSettings.signalGain });
+  expect(fixture.timer.remainingSeconds).toBe(defaultSleepSettings.firstMinutes * 60);
+  fixture.context.playing = false;
+  fixture.step();
+  expect(fixture.activity("pause").some(effect => effect.type === "reset-signal")).toBe(true);
+  expect(fixture.context.playing).toBe(false);
+});
+
+test("counting only while locked holds an unlocked phone without repeated signals and starts a full delay after locking", () => {
+  const fixture = timerFixture({ ...defaultSleepSettings, firstMinutes: 1, pauseWhileUnlocked: true });
+  const context = fixture.context as typeof fixture.context & { screenUnlocked: boolean };
+  context.screenUnlocked = false;
+  fixture.start();
+  fixture.advance(20);
+  context.screenUnlocked = true;
+  expect(fixture.step().filter(effect => effect.type === "reset-signal")).toHaveLength(1);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  expect(fixture.advance(120).some(effect => effect.type === "reset-signal" || effect.type === "speech" || effect.type === "pause")).toBe(false);
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  context.screenUnlocked = false;
+  fixture.step();
+  expect(fixture.timer.remainingSeconds).toBe(60);
+  fixture.advance(10);
+  expect(fixture.timer.remainingSeconds).toBe(50);
+});
+
+test("marker names persist and batch removal protects named markers and other recordings", () => {
+  const fixture = timerFixture();
+  fixture.start();
+  fixture.activity("pause");
+  fixture.context.time = 200;
+  fixture.activity("rewind", 250);
+  const [pause, rewind] = fixture.timer.snapshot().timeline;
+  fixture.timer.command({ type: "marker-name", mediaId: fixture.context.mediaId, id: pause.id, label: "  Important  " }, fixture.context, 0, new Date());
+  fixture.timer.command({ type: "markers-delete", mediaId: "other", ids: [rewind.id] }, fixture.context, 0, new Date());
+  expect(fixture.timer.snapshot().timeline).toHaveLength(2);
+  fixture.timer.command({ type: "markers-delete", mediaId: fixture.context.mediaId, ids: [pause.id, rewind.id] }, fixture.context, 0, new Date());
+  expect(savedTimelineMarkers(fixture.timer.timelineMarkers)[fixture.context.mediaId]).toMatchObject([{ id: pause.id, label: "Important" }]);
+  expect(validSleepCommand({ type: "marker-name", mediaId: "book", id: pause.id, label: "a".repeat(161) })).toBe(false);
+  expect(validSleepCommand({ type: "markers-delete", mediaId: "book", ids: [] })).toBe(false);
 });
 
 test("older settings receive safe defaults and malformed activity or timeline values are rejected", () => {

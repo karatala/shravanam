@@ -135,7 +135,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
         android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
         Object timerToken = new Object();
         Thread worker = new Thread(() -> {
-            try { call.resolve(YouTubeLibraryMetadata.read(context, call.getString("url"), call.getString("language"), processId)); }
+            try { call.resolve(YouTubeLibraryMetadata.read(context, call.getString("url"), call.getString("language"), processId, Boolean.TRUE.equals(call.getBoolean("comments", false)), call.getInt("limit", 50))); }
             catch (Exception | LinkageError failure) { call.reject("Cannot import YouTube chapters and subtitles. Check the language and connection, then retry. / Не удалось импортировать главы и субтитры YouTube. Проверьте язык и соединение, затем повторите."); }
             finally { handler.removeCallbacksAndMessages(timerToken); this.readingMetadata.set(false); }
         }, "shravanam-youtube-text");
@@ -150,8 +150,14 @@ public final class ShravanamPlayerPlugin extends Plugin {
 
     @PluginMethod
     public void getDownloads(PluginCall call) {
-        try { call.resolve(OfflineDownloads.get(this.getContext()).snapshot()); }
+        try { call.resolve(this.downloadsSnapshot(OfflineDownloads.get(this.getContext()))); }
         catch (java.io.IOException failure) { PlaybackDiagnostics.record("offline.index.failed", "Cannot read offline library", failure); call.reject("Cannot read offline downloads. Check free storage and reopen the app.", "download-storage"); }
+    }
+
+    private JSObject downloadsSnapshot(OfflineDownloads store) {
+        String playing = PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload();
+        MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
+        return store.snapshot().put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.youtube() ? current.id : org.json.JSONObject.NULL);
     }
 
     @PluginMethod
@@ -176,6 +182,19 @@ public final class ShravanamPlayerPlugin extends Plugin {
                 OfflineDownloads store = OfflineDownloads.get(this.getContext());
                 String type = command.getString("type", "");
                 if (type.equals("cancel")) DownloadService.cancel(this.getContext(), command.getString("id", ""));
+                else if (type.equals("favorite") || type.equals("auto-audio")) {
+                    if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid download setting");
+                    if (type.equals("favorite")) store.favorite(command.getString("id", ""), command.getBool("value"));
+                    else store.autoAudio(command.getBool("value"));
+                }
+                else if (type.equals("remove")) {
+                    org.json.JSONArray requested = command.getJSONArray("ids");
+                    if (requested.length() < 1 || requested.length() > 100) throw new IllegalArgumentException("Select one to 100 downloads");
+                    ArrayList<String> ids = new ArrayList<>();
+                    for (int idx = 0; idx < requested.length(); idx++) ids.add(requested.getString(idx));
+                    MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
+                    store.remove(ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.youtube() ? current.id : "");
+                }
                 else if (type.equals("start") || type.equals("retry")) {
                     boolean audioOnly = true;
                     int quality = 720;
@@ -188,7 +207,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
                     }
                     DownloadService.enqueue(this.getContext(), command.getString("url", ""), audioOnly, quality, type.equals("retry") ? command.getString("id", "") : null);
                 } else throw new IllegalArgumentException("Unknown download command");
-                call.resolve(store.snapshot());
+                call.resolve(this.downloadsSnapshot(store));
             } catch (Exception failure) {
                 PlaybackDiagnostics.record("download.command.failed", "Native download request failed", failure);
                 call.reject("Cannot complete the download request.", failure instanceof DownloadService.StartFailure ? "download-background" : failure instanceof java.io.IOException ? "download-storage" : failure instanceof IllegalStateException ? "download-busy" : "download-request");
@@ -217,10 +236,33 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void interfaceReady(PluginCall call) {
+        this.getActivity().runOnUiThread(() -> { DevelopmentServer.interfaceReady((com.getcapacitor.BridgeActivity) this.getActivity()); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void showDevelopmentServer(PluginCall call) {
+        this.getActivity().runOnUiThread(() -> { DevelopmentServer.showSettings((com.getcapacitor.BridgeActivity) this.getActivity()); call.resolve(); });
+    }
+
+    private void cacheOpenedAudio(PlaybackService service, JSObject command) {
+        try {
+            OfflineDownloads store = OfflineDownloads.get(this.getContext());
+            if (!store.autoAudio() || DownloadService.busy() || !store.snapshot().isNull("activeId")) return;
+            String url = service.audioCacheSource(command);
+            if (url.isEmpty()) return;
+            YouTubeSource source = YouTubeSource.parse(url);
+            if (store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
+            DownloadService.enqueue(this.getContext(), source.url, true, 720, null);
+        } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Audio cache was not started; playback stays available", failure); }
+    }
+
+    @PluginMethod
     public void playbackCommand(PluginCall call) {
         this.run(call, service -> {
             JSObject command = call.getObject("command");
             service.command(command);
+            this.cacheOpenedAudio(service, command);
             NativeVideoActivity.present(this.getActivity(), service, command);
             call.resolve(service.snapshot());
         });

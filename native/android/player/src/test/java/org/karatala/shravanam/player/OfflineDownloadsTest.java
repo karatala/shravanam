@@ -121,4 +121,43 @@ public final class OfflineDownloadsTest {
         assertNotNull(store.exact(job.id));
         assertTrue(retained.isFile());
     }
+
+    @Test public void favoritesAndAudioCacheChoiceSurviveRestart() throws Exception {
+        File root = this.files.newFolder();
+        OfflineDownloads store = new OfflineDownloads(root, true);
+        OfflineDownloads.Job job = store.start(URL, true, 720, null);
+        this.complete(store, job);
+        store.favorite(job.id, true);
+        store.autoAudio(false);
+        OfflineDownloads restarted = new OfflineDownloads(root, true);
+        assertTrue(restarted.job(job.id).favorite);
+        assertTrue(restarted.snapshot().getJSONArray("items").getJSONObject(0).getBoolean("favorite"));
+        assertFalse(restarted.autoAudio());
+        assertEquals(0, restarted.remove(java.util.Collections.singletonList(job.id), ""));
+        assertNotNull(restarted.exact(job.id));
+    }
+
+    @Test public void removalFreesOnlySelectedOwnedFilesAndProtectsOpenedAndActiveCopies() throws Exception {
+        File root = this.files.newFolder();
+        OfflineDownloads store = new OfflineDownloads(root);
+        OfflineDownloads.Job audio = store.start(URL, true, 720, null);
+        File audioFile = this.complete(store, audio);
+        OfflineDownloads.Job video = store.start(URL, false, 720, null);
+        File videoFile = this.complete(store, video);
+        OfflineDownloads.Job running = store.start(URL, false, 1080, null);
+        File partial = new File(store.directory(running.id), "media.mp4.part");
+        Files.write(partial.toPath(), new byte[] { 1, 2 });
+        assertEquals(0, store.remove(java.util.Arrays.asList(audio.id, running.id), audio.id));
+        assertTrue(audioFile.isFile());
+        assertTrue(partial.isFile());
+        assertThrows(IllegalArgumentException.class, () -> store.remove(java.util.Arrays.asList(video.id, "../outside"), ""));
+        assertTrue(videoFile.isFile());
+        assertEquals(0, store.remove(java.util.Collections.singletonList(video.id), audio.id, YouTubeSource.parse(URL).id));
+        assertEquals(1, store.remove(java.util.Collections.singletonList(video.id), audio.id));
+        assertFalse(videoFile.exists());
+        assertFalse(new File(root, video.id).exists());
+        assertNull(store.job(video.id));
+        assertNotNull(store.exact(audio.id));
+        assertNull(new OfflineDownloads(root).job(video.id));
+    }
 }

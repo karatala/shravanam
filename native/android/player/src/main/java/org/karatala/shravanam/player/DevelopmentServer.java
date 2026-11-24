@@ -7,7 +7,9 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -18,10 +20,12 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.CapConfig;
+import com.getcapacitor.WebViewListener;
 
 public final class DevelopmentServer {
     private static final String PREFERENCES = "shravanam-development";
     private static final String SERVER_URL = "server-url";
+    private static final String BUTTON_TAG = "shravanam-development-server";
 
     private DevelopmentServer() {}
 
@@ -46,6 +50,7 @@ public final class DevelopmentServer {
         if (!enabled(activity) || activity.getBridge() == null) return;
         ViewGroup content = activity.findViewById(android.R.id.content);
         Button button = new Button(activity);
+        button.setTag(BUTTON_TAG);
         button.setText(text(activity, "Server", "Сервер"));
         button.setContentDescription(text(activity, "Development server settings", "Настройки сервера разработки"));
         button.setAllCaps(false);
@@ -74,9 +79,20 @@ public final class DevelopmentServer {
         });
         ViewCompat.requestApplyInsets(button);
         button.setOnClickListener(view -> { button.clearFocus(); showSettings(activity); });
+        activity.getBridge().addWebViewListener(new WebViewListener() {
+            @Override public void onPageStarted(WebView view) { button.setVisibility(View.VISIBLE); }
+            @Override public void onReceivedError(WebView view) { button.setVisibility(View.VISIBLE); }
+            @Override public void onReceivedHttpError(WebView view) { button.setVisibility(View.VISIBLE); }
+        });
     }
 
-    private static void showSettings(BridgeActivity activity) {
+    public static void interfaceReady(BridgeActivity activity) {
+        if (!enabled(activity)) return;
+        View button = activity.findViewById(android.R.id.content).findViewWithTag(BUTTON_TAG);
+        if (button != null) button.setVisibility(View.GONE);
+    }
+
+    public static void showSettings(BridgeActivity activity) {
         if (!enabled(activity) || activity.isFinishing()) return;
         String currentUrl = activity.getBridge().getServerUrl();
         LinearLayout content = new LinearLayout(activity);

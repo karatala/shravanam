@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { metadataOptions, validSubtitleLanguage } from "../src/youtube-library.ts";
+import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } from "../src/youtube-library.ts";
 
 export function youtubeSource(input) {
   try {
@@ -74,25 +74,29 @@ export function resolveYouTube(source, audioOnly, signal) { return resolveStream
 
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
 
-export async function extractLibraryMetadata(url, language, signal) {
+export async function extractLibraryMetadata(url, language, signal, request = {}) {
   const source = youtubeSource(url);
   if (!validSubtitleLanguage(language)) throw new Error("Enter a subtitle language such as ru or en. / Укажите язык субтитров, например ru или en.");
   const executable = await findDownloader();
   const directory = await mkdtemp(join(tmpdir(), "shravanam-subs-"));
   try {
-    const options = [...metadataOptions.flags, ...Object.entries(metadataOptions.values).flat(), ...installedRuntimeArguments(), "--sub-langs", language, "-P", directory, "--", source.url];
-    const metadata = await new Promise((resolve, reject) => execFile(executable, options, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024, windowsHide: true }, (error, output) => {
-      if (error) reject(new Error("Cannot get YouTube chapters and subtitles. Check the connection and update yt-dlp, then retry. / Не удалось получить главы и субтитры YouTube. Проверьте соединение и обновите yt-dlp, затем повторите."));
+    const values = { ...metadataOptions.values, ...(request.comments ? { "--print": metadataOptions.comments.print } : {}) };
+    const comments = request.comments ? [...metadataOptions.comments.flags, "--extractor-args", commentExtractorArguments(request.limit ?? 50)] : [];
+    const options = [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, "--sub-langs", language, "-P", directory, "--", source.url];
+    const metadata = await new Promise((resolve, reject) => execFile(executable, options, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, output) => {
+      if (error) reject(new Error("Cannot load YouTube text. Check the connection and update yt-dlp, then retry. / Не удалось загрузить текст YouTube. Проверьте соединение и обновите yt-dlp, затем повторите."));
       else resolve(output);
     }));
     const result = JSON.parse(metadata);
+    if (result.id !== source.videoId) throw new Error("Unexpected YouTube source");
+    if (request.comments) return { videoId: result.id, chapters: [], subtitles: null, comments: Array.isArray(result.comments) ? result.comments.slice(0, request.limit ?? 50) : [] };
     const path = join(directory, `track.${language}.vtt`);
     let subtitles = null;
     try {
       if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed 1 MB. Try another language or import a shorter subtitle file. / Субтитры превышают 1 МБ. Попробуйте другой язык или импортируйте файл меньшего размера.");
       subtitles = await readFile(path, "utf8");
     } catch (error) { if (error.code !== "ENOENT") throw error; }
-    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, subtitles };
+    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 

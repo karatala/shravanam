@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSettings, validateLibrary } from "../src/data/model.ts";
 import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { importYouTubeRecords } from "../src/youtube-library.ts";
+import { removeUnnamedBookmarks } from "../src/library.ts";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -162,6 +163,14 @@ export async function createLibraryStore(profile) {
       });
     },
     put: (kind, value, id) => transaction(draft => putRecord(draft, kind, value, id)),
+    removeBookmarks(ids) {
+      return transaction(draft => {
+        const next = removeUnnamedBookmarks(draft.library, ids);
+        if (next.records.length === draft.library.records.length) return;
+        draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
+        draft.library = next;
+      });
+    },
     importYouTube(mediaId, payload, language, generation) {
       return transaction(draft => {
         if (generation !== draft.identity.generation) throw new DataError("changed");

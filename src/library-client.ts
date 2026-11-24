@@ -2,13 +2,15 @@ import { Capacitor } from "@capacitor/core";
 import { DataError, MAX_BYTES, type Library } from "./data/model";
 import { validLibraryCommand, type LibraryCommand } from "./library";
 import { validMaintenance, type MaintenanceCommand } from "./data/library-maintenance";
+import { commentLimits } from "./youtube-library";
 
-export type LibraryRequest = { type: "state" | "export" | "import" | "restore" | "sync-preview" | "sync-apply" | "sync-disconnect"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "sync-configure"; url: string; username: string; password: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive" | "sync-apply-idle"; token: string };
+export type LibraryRequest = { type: "state" | "export" | "import" | "restore" | "sync-preview" | "sync-apply" | "sync-disconnect"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "sync-configure"; url: string; username: string; password: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive" | "sync-apply-idle"; token: string } | { type: "youtube-comments"; mediaId: string; limit: number };
 export type NativeLibraryState = { library: Library; mediaId: string | null; recovery: { createdAt: number; library: Library } | null; playlistId: string | null; webdav: { url: string; username: string; lastSync: number | null; connected: boolean; busy: boolean; preview: { added: number; conflicts: number; autoConflicts: number; duplicates: number; devices: number; token: string } | null } };
 export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const request = input as LibraryRequest;
   const fields = (...allowed: string[]) => Object.keys(request).every(key => ["type", ...allowed].includes(key));
+  if (request.type === "youtube-comments") return fields("mediaId", "limit") && /^[a-z][a-z0-9_-]{0,95}$/.test(request.mediaId) && (commentLimits as readonly number[]).includes(request.limit);
   if (request.type === "maintenance") return fields("command") && validMaintenance(request.command);
   if (request.type === "restore-archive" || request.type === "sync-apply-idle") return fields("token") && typeof request.token === "string" && /^[a-f0-9]{64}$/.test(request.token);
   if (request.type === "preview-import") return fields("archive") && typeof request.archive === "string" && new TextEncoder().encode(request.archive).length <= MAX_BYTES;

@@ -23,6 +23,7 @@ final class OfflineDownloads {
     private final AtomicFile index;
     private final LinkedHashMap<String, Job> jobs = new LinkedHashMap<>();
     private String active = "";
+    private boolean autoAudio;
 
     static final class Copy {
         final String id;
@@ -50,6 +51,7 @@ final class OfflineDownloads {
         int percent;
         int part;
         String format = "";
+        boolean favorite;
         Job(YouTubeSource source, boolean audioOnly, int quality) {
             this.source = source;
             this.audioOnly = audioOnly;
@@ -59,17 +61,25 @@ final class OfflineDownloads {
         }
         JSObject snapshot() {
             return new JSObject().put("id", this.id).put("sourceId", this.source.id).put("url", this.source.url).put("title", this.title).put("audioOnly", this.audioOnly).put("quality", this.quality)
-                .put("status", this.status).put("error", this.error).put("percent", this.percent).put("downloaded", this.bytes).put("total", this.total).put("speed", this.speed).put("eta", this.eta).put("part", this.part);
+                .put("status", this.status).put("error", this.error).put("percent", this.percent).put("downloaded", this.bytes).put("total", this.total).put("speed", this.speed).put("eta", this.eta).put("part", this.part).put("favorite", this.favorite);
         }
     }
 
     static synchronized OfflineDownloads get(Context context) throws IOException {
-        if (instance == null) instance = new OfflineDownloads(new File(context.getApplicationContext().getNoBackupFilesDir(), "youtube-downloads"));
+        if (instance == null) {
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(context.getResources().openRawResource(R.raw.shravanam_download_policy), StandardCharsets.UTF_8))) {
+                boolean autoAudio = new JSONObject(reader.readLine()).getBoolean("autoAudio");
+                instance = new OfflineDownloads(new File(context.getApplicationContext().getNoBackupFilesDir(), "youtube-downloads"), autoAudio);
+            } catch (org.json.JSONException failure) { throw new IOException("Cannot read download defaults", failure); }
+        }
         return instance;
     }
 
-    OfflineDownloads(File root) throws IOException {
+    OfflineDownloads(File root) throws IOException { this(root, true); }
+
+    OfflineDownloads(File root, boolean autoAudio) throws IOException {
         this.root = root.getCanonicalFile();
+        this.autoAudio = autoAudio;
         if (!this.root.isDirectory() && !this.root.mkdirs()) throw new IOException("Cannot create offline storage");
         this.index = new AtomicFile(new File(this.root, "index.json"));
         try {
@@ -77,6 +87,7 @@ final class OfflineDownloads {
             if (data.length > 2 * 1024 * 1024) throw new IOException("Download index is too large");
             JSONObject saved = new JSONObject(new String(data, StandardCharsets.UTF_8));
             if (saved.getInt("version") != 1) throw new IOException("Unsupported download index");
+            this.autoAudio = saved.optBoolean("autoAudio", autoAudio);
             JSONArray entries = saved.getJSONArray("items");
             for (int idx = 0; idx < entries.length(); idx++) {
                 JSONObject value = entries.getJSONObject(idx);
@@ -85,6 +96,7 @@ final class OfflineDownloads {
                 job.title = value.getString("title");
                 job.filename = value.getString("filename");
                 job.bytes = Math.max(0, value.optLong("bytes"));
+                job.favorite = value.optBoolean("favorite", false);
                 job.status = value.getString("status");
                 if (!Arrays.asList("ready", "cancelled", "interrupted", "failed").contains(job.status)) job.status = "interrupted";
                 job.error = value.optString("error", job.status.equals("failed") ? "download" : "");
@@ -100,8 +112,8 @@ final class OfflineDownloads {
     private void save() throws IOException {
         JSONArray entries = new JSONArray();
         for (Job job : this.jobs.values()) entries.put(new JSObject().put("id", job.id).put("url", job.source.url).put("title", job.title).put("audioOnly", job.audioOnly).put("quality", job.quality)
-            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes));
-        byte[] data = new JSObject().put("version", 1).put("items", entries).toString().getBytes(StandardCharsets.UTF_8);
+            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes).put("favorite", job.favorite));
+        byte[] data = new JSObject().put("version", 1).put("autoAudio", this.autoAudio).put("items", entries).toString().getBytes(StandardCharsets.UTF_8);
         if (data.length > 2 * 1024 * 1024) throw new IOException("Download index is full");
         FileOutputStream output = this.index.startWrite();
         try { output.write(data); this.index.finishWrite(output); }
@@ -142,6 +154,57 @@ final class OfflineDownloads {
 
     synchronized boolean running(String id) { return this.active.equals(id); }
 
+    synchronized boolean autoAudio() { return this.autoAudio; }
+
+    synchronized void autoAudio(boolean enabled) throws IOException {
+        boolean previous = this.autoAudio;
+        this.autoAudio = enabled;
+        try { this.save(); }
+        catch (IOException failure) { this.autoAudio = previous; throw failure; }
+    }
+
+    synchronized void favorite(String id, boolean favorite) throws IOException {
+        Job job = this.jobs.get(id);
+        if (job == null) throw new IllegalArgumentException("This download is not in the list");
+        boolean previous = job.favorite;
+        job.favorite = favorite;
+        try { this.save(); }
+        catch (IOException failure) { job.favorite = previous; throw failure; }
+    }
+
+    private void removalFiles(File directory, File file, List<File> files, int depth) throws IOException {
+        File checked = file.getCanonicalFile();
+        if (depth > 32 || files.size() >= 10000 || !checked.equals(file.getAbsoluteFile()) || (!checked.equals(directory) && !checked.getPath().startsWith(directory.getPath() + File.separator))) throw new IOException("Invalid offline file location");
+        if (checked.isDirectory()) {
+            File[] children = checked.listFiles();
+            if (children == null) throw new IOException("Cannot read offline directory");
+            for (File child : children) this.removalFiles(directory, child, files, depth + 1);
+        }
+        files.add(checked);
+    }
+
+    synchronized int remove(List<String> ids, String playingId) throws IOException { return this.remove(ids, playingId, ""); }
+
+    synchronized int remove(List<String> ids, String playingId, String playingSourceId) throws IOException {
+        if (ids.isEmpty() || ids.size() > 100 || new java.util.LinkedHashSet<>(ids).size() != ids.size()) throw new IllegalArgumentException("Select one to 100 downloads");
+        for (String id : ids) if (id == null || !id.matches("[A-Za-z0-9_-]{11}-(audio|video-(480|720|1080))")) throw new IllegalArgumentException("Invalid download identity");
+        int removed = 0;
+        for (String id : ids) {
+            Job job = this.jobs.get(id);
+            if (job == null || job.favorite || id.equals(playingId) || job.source.id.equals(playingSourceId) || this.running(id) || Arrays.asList("downloading", "finishing", "cancelling").contains(job.status)) continue;
+            File directory = this.directory(id);
+            List<File> files = new ArrayList<>();
+            this.removalFiles(directory, directory, files, 0);
+            this.jobs.remove(id);
+            try { this.save(); }
+            catch (IOException failure) { this.jobs.put(id, job); throw failure; }
+            try { for (File file : files) if (file.exists() && !file.delete()) throw new IOException("Cannot remove offline media"); }
+            catch (IOException failure) { job.status = "failed"; job.error = "storage"; job.filename = ""; this.jobs.put(id, job); this.save(); throw failure; }
+            removed++;
+        }
+        return removed;
+    }
+
     synchronized void quarantine(String id, File file) throws IOException {
         File owned = DownloadProtocol.ownedFile(this.directory(id), file.getPath());
         if (!owned.exists()) return;
@@ -161,6 +224,7 @@ final class OfflineDownloads {
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
         copy.title = saved.title; copy.status = saved.status; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
+        copy.favorite = saved.favorite;
         return copy;
     }
 
@@ -232,6 +296,6 @@ final class OfflineDownloads {
             if (job.status.equals("ready") && this.copy(job) == null) { job.status = "failed"; job.error = "missing"; }
             items.put(job.snapshot());
         }
-        return new JSObject().put("items", items).put("activeId", this.active.isEmpty() ? JSONObject.NULL : this.active);
+        return new JSObject().put("items", items).put("activeId", this.active.isEmpty() ? JSONObject.NULL : this.active).put("autoAudio", this.autoAudio).put("managementSupported", true);
     }
 }

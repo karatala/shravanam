@@ -11,6 +11,22 @@ async function profile() {
 const online = { key: "source-a", title: "Shared video", url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", kind: "video" };
 const local = { key: "file-a", name: "Book.mp3", kind: "audio", file: { name: "Book.mp3", size: 512, lastModified: 1000 } };
 
+test("removing unnamed bookmarks preserves named entries and keeps a recoverable library snapshot", async () => {
+  const directory = await profile();
+  const library = await createLibraryStore(directory);
+  const { mediaId } = await library.bindLocal(local);
+  const unnamed = await library.put("bookmark", { mediaId, time: 10, label: "" });
+  const named = await library.put("bookmark", { mediaId, time: 20, label: "Keep this" });
+  await library.removeBookmarks([unnamed.id, named.id]);
+  expect(library.snapshot().records.some(record => record.id === unnamed.id)).toBe(false);
+  expect(library.snapshot().records.some(record => record.id === named.id)).toBe(true);
+  expect(library.recovery().library.records.some(record => record.id === unnamed.id)).toBe(true);
+  const reopened = await createLibraryStore(directory);
+  expect(reopened.snapshot().records.some(record => record.id === unnamed.id)).toBe(false);
+  await reopened.restorePrevious(canonical(reopened.recovery()));
+  expect(reopened.snapshot().records.some(record => record.id === unnamed.id)).toBe(true);
+});
+
 test("native migration retains originals, shares online/offline identity, and excludes access paths from archives", async () => {
   const directory = await profile();
   const mediaPath = join(directory, "download.mp3");

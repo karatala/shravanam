@@ -5,10 +5,10 @@ import type { YouTubeLibraryMetadata } from "./youtube-library";
 export type AndroidDownload = {
   id: string; sourceId: string; url: string; title: string; audioOnly: boolean; quality: number;
   status: "downloading" | "finishing" | "cancelling" | "cancelled" | "interrupted" | "ready" | "failed";
-  error: string; percent: number; downloaded: number; total: number; speed: number; eta: number; part: number;
+  error: string; percent: number; downloaded: number; total: number; speed: number; eta: number; part: number; favorite?: boolean;
 };
-export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null };
-export type AndroidDownloadCommand = { type: "start"; url: string; audioOnly: boolean; quality: number } | { type: "cancel" | "retry"; id: string };
+export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null; autoAudio?: boolean; playingId?: string | null; playingSourceId?: string | null; managementSupported?: boolean };
+export type AndroidDownloadCommand = import("./offline-downloads").DownloadCommand;
 
 interface AndroidPlayerPlugin {
   libraryFacts(): Promise<import("./android-data").PlaybackFacts>;
@@ -21,7 +21,9 @@ interface AndroidPlayerPlugin {
   playbackCommand(options: { command: PlaybackCommand }): Promise<PlaybackState>;
   openBrowser(options: { url?: string }): Promise<void>;
   showDiagnostics(): Promise<void>;
-  youtubeLibraryMetadata(options: { url: string; language: string }): Promise<YouTubeLibraryMetadata>;
+  interfaceReady(): Promise<void>;
+  showDevelopmentServer(): Promise<void>;
+  youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
   openDownload(options: { id: string; audioOnly: boolean }): Promise<PlaybackState>;

@@ -65,7 +65,7 @@
   const current = $derived(playback.items.find(item => item.id === playback.currentId));
   const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : playback.libraryMediaId ?? null);
   const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
-  const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, createdAt: record.updatedAt }) as SleepTimelineMarker));
+  const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
   const errorText = $derived.by(() => {
     const failure = interfaceError ?? playback.error ?? playback.videoError;
     if (!failure) return "";
@@ -158,6 +158,22 @@
   }
   async function sleepCommand(action: SleepCommand) {
     await updatePlayback(() => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action));
+  }
+  async function nameMarkers(markers: SleepTimelineMarker[], label: string) {
+    const mediaId = currentSleep?.mediaId;
+    if (!mediaId) return;
+    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId && markers.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
+    for (const marker of markers.filter(marker => !marker.id.startsWith("library-"))) await sleepCommand({ type: "marker-name", mediaId, id: marker.id, label });
+    for (const record of portable) if (record.kind === "bookmark") await libraryCommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } });
+  }
+  async function deleteMarkers(markers: SleepTimelineMarker[]) {
+    const mediaId = currentSleep?.mediaId;
+    if (!mediaId) return;
+    const unnamed = markers.filter(marker => !marker.label?.trim());
+    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId && !record.value.label.trim() && unnamed.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
+    const ids = unnamed.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
+    for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
+    for (let offset = 0; offset < portable.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: portable.slice(offset, offset + 500).map(record => record.id) });
   }
   async function resumeAt(time: number) {
     await command({ type: "seek", time });
@@ -324,20 +340,17 @@
     {#if playback.backend}<span class="backend">{playback.backend === "iina" ? "IINA" : "mpv"}</span>{/if}
   </div>
   {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={current?.kind !== "video"} playsinline preload="metadata"><track kind="captions" /></video>{/if}
-  {#if current}
-    <PlaybackTimeline time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} />
-  {/if}
   <div class="controls">
-    {#if current}
       <div class="transport">
-        <button type="button" class="action" disabled={playback.loading} aria-label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} title={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} onpointerup={releasePointerFocus}><Icon name="rewind" /><span class="interval-value">{playback.backward}</span></button>
-        <button type="button" class="action primary" data-icon-action aria-label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} title={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}><Icon name={playback.paused ? "play" : "pause"} size={26} /></button>
-        <button type="button" class="action" disabled={playback.loading} aria-label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} title={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} onpointerup={releasePointerFocus}><Icon name="forward" /><span class="interval-value">{playback.forward}</span></button>
+        <button type="button" class="action" disabled={!current || playback.loading} aria-label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} title={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} onpointerup={releasePointerFocus}><Icon name="rewind" /><span class="interval-value">{playback.backward}</span></button>
+        <button type="button" class="action primary" data-icon-action aria-label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} title={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}><Icon name={playback.paused ? "play" : "pause"} size={26} /></button>
+        <button type="button" class="action" disabled={!current || playback.loading} aria-label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} title={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} onpointerup={releasePointerFocus}><Icon name="forward" /><span class="interval-value">{playback.forward}</span></button>
       </div>
-      <label class="speed">{text("Speed", "Скорость")}<select value={playback.speed} disabled={coupledTape} onchange={event => command({ type: "speed", value: Number(event.currentTarget.value) })}>{#each [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
-    {/if}
+      <label class="speed">{text("Speed", "Скорость")}<select value={playback.speed} disabled={!current || coupledTape} onchange={event => command({ type: "speed", value: Number(event.currentTarget.value) })}>{#each [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3] as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
     {#if desktop}<button type="button" class="action background" title={text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея")} onclick={backgroundWindow} onpointerup={releasePointerFocus}>{text("Background", "В фон")}</button>{/if}
   </div>
+  {#key current?.id}<PlaybackTimeline time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={currentSleep ? nameMarkers : undefined} ondelete={currentSleep ? deleteMarkers : undefined} />{/key}
+  <div class="player-status">
   {#if dragging}<p class="hint" role="status">{text("Drop files here", "Отпустите файлы здесь")}</p>{/if}
   {#if playback.loading || openingLink}<p class="hint" role="status">{text("Opening media…", "Открытие медиа…")}</p>{/if}
   {#if android && ready && !youtubeAvailable}<p class="hint">{text("Install a new Android APK to open YouTube links. Reloading the interface does not update the native player.", "Для открытия ссылок YouTube установите новый Android APK. Перезагрузка интерфейса не обновляет нативный плеер.")}</p>{/if}
@@ -351,6 +364,7 @@
   {#if diagnosticsError}<p class="error" role="alert">{diagnosticsError}</p>{/if}
   {#if backgroundError}<p class="error" role="alert">{backgroundError}</p>{/if}
   {#if androidBrowserError}<p class="error" role="alert">{androidBrowserError}</p>{/if}
+  </div>
 </section>
 
 <section class="workspace" aria-label={text("Library and tools", "Библиотека и инструменты")}>
@@ -361,7 +375,7 @@
       <button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}><Icon name="globe" />{text("Sources", "Источники")}</button>
     {/if}
     {#if nativeDesktop || playback.sleep}
-      <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.remainingSeconds)}</span>{/if}</button>
+      <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.totalRemainingSeconds ?? playback.sleep.remainingSeconds)}</span>{/if}</button>
     {/if}
     <button type="button" class:active={panel === "settings"} aria-pressed={panel === "settings"} onclick={() => panel = "settings"} onpointerup={releasePointerFocus}><Icon name="settings" />{text("Settings", "Настройки")}</button>
   </nav>
@@ -400,6 +414,7 @@
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "sources"}><AndroidDownloads {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "sources"} onplay={state => { playback = state; interfaceError = null; }} /></div>{/if}
   <div class="workspace-panel settings" hidden={panel !== "settings"}>
     {#if android && playback.diagnosticsSupported}<button type="button" class="action" onclick={openDiagnostics} onpointerup={releasePointerFocus}>{text("Playback diagnostics", "Диагностика плеера")}</button>{/if}
+    {#if android && playback.diagnosticsSupported}<button type="button" class="action" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} onpointerup={releasePointerFocus}><Icon name="settings" />{text("Server", "Сервер")}</button>{/if}
     {#if playback.tapeRate !== undefined}
       <h3>{text("Audio correction", "Коррекция аудио")}</h3>
       <div class="intervals">
@@ -435,8 +450,12 @@
 
 <style>
   .player, .workspace { padding: 8px; border-radius: 4px; background: var(--ui-surface); }
+  .player { position: sticky; top: env(safe-area-inset-top); z-index: 10; max-height: min(55dvh, 440px); overflow: auto; overscroll-behavior: contain; }
+  .player-status { height: 20px; overflow: auto; }
+  .player-status :is(.hint, .error) { margin: 0; }
   .player.dragging { background: #322a18; }
   .source-row, .link-form, .controls, .transport, .intervals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .controls { position: sticky; top: 0; z-index: 3; min-height: 32px; padding: 2px 0; background: var(--ui-surface); }
   .link-form { flex: 1; min-width: 200px; flex-wrap: nowrap; }
   .link-form input { width: 100%; }
   .action { min-height: 30px; padding: 5px 10px; border-radius: 5px; background: var(--ui-control-surface); font-size: 12px; }
@@ -446,7 +465,7 @@
   button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover); }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
   .track-heading { display: flex; align-items: start; gap: 12px; margin: 6px 0; }
-  h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.45; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  h2 { flex: 1; min-width: 0; min-height: 2.9em; margin: 0; font-size: 14px; line-height: 1.45; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   h2.empty { color: #888; font-size: 13px; }
   .backend { font-size: 11px; color: #888; padding-top: 3px; }
   video { display: block; width: 100%; max-height: 360px; margin: 8px 0; background: #000; }

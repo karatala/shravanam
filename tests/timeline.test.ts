@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { combineTimeline, resumeMarkers } from "../src/timeline";
+import { combineTimeline, groupTimelinePositions, resumeMarkers } from "../src/timeline";
 import { collectPlayback, newAndroidRecords } from "../src/data/android-records";
 import { defaultSettings } from "../src/data/model";
 import type { SleepTimelineMarker } from "../src/sleep";
@@ -15,6 +15,16 @@ test("resume suggestions include the start, latest unanswered signal and stop of
   const events = [mark("old-signal", "signal", 32, 50), mark("first", "signal", 10, 100), mark("last", "signal", 25, 200), mark("stop", "sleep", 40, 300)];
   expect(resumeMarkers(events, { mediaId: "book", time: 10, pausedAt: 40 }).map(item => item.time)).toEqual([10, 25, 40]);
   expect(resumeMarkers(events, { mediaId: "book", time: 10, pausedAt: null })).toEqual([]);
+});
+
+test("position cards group repeated events while retaining their IDs and protected bookmark names", () => {
+  const repeated = [mark("pause-1", "pause", 30, 100), mark("pause-2", "pause", 30, 200), mark("rewind", "rewind", 30, 300)];
+  const groups = groupTimelinePositions(repeated);
+  expect(groups).toHaveLength(2);
+  expect(groups.find(group => group.marker.kind === "pause")!.entries.map(entry => entry.id)).toEqual(["pause-1", "pause-2"]);
+  const combined = combineTimeline([mark("native", "bookmark", 10)], [mark("unnamed", "bookmark", 10), { ...mark("library", "bookmark", 10), label: "Important" }]);
+  expect(combined).toHaveLength(1);
+  expect(combined[0].label).toBe("Important");
 });
 test("notification bookmarks project once into the portable Android library while the service keeps its event", async () => {
   const store = newAndroidRecords();

@@ -13,7 +13,16 @@ export function combineTimeline(events: SleepTimelineMarker[], bookmarks: SleepT
     return true;
   });
   const eventTimes = new Set(events.filter(mark => mark.kind === "bookmark").map(mark => Math.round(mark.time * 1000)));
-  return marks.filter(mark => !bookmarks.includes(mark) || !eventTimes.has(Math.round(mark.time * 1000))).sort((first, second) => first.time - second.time || first.createdAt - second.createdAt);
+  return marks.filter(mark => !bookmarks.includes(mark) || !eventTimes.has(Math.round(mark.time * 1000))).map(mark => mark.kind === "bookmark" ? { ...mark, label: mark.label || bookmarks.find(item => Math.abs(item.time - mark.time) < 0.1 && item.label?.trim())?.label } : mark).sort((first, second) => first.time - second.time || first.createdAt - second.createdAt);
+}
+export function groupTimelinePositions(marks: SleepTimelineMarker[]) {
+  const groups = new Map<string, { marker: SleepTimelineMarker; entries: SleepTimelineMarker[] }>();
+  for (const marker of marks) {
+    const key = `${marker.kind}:${Math.round(marker.time * 10)}:${marker.label?.trim() ?? ""}`;
+    const group = groups.get(key);
+    if (group) group.entries.push(marker); else groups.set(key, { marker, entries: [marker] });
+  }
+  return [...groups.values()].sort((first, second) => second.marker.createdAt - first.marker.createdAt);
 }
 export function resumeMarkers(events: SleepTimelineMarker[], marker?: SleepMarker | null) {
   if (!marker || marker.pausedAt === null) return [];

@@ -29,7 +29,21 @@ final class SleepAudio {
     SleepAudio(Context context, VoiceSelector selectVoice) { this.context = context.getApplicationContext(); this.selectVoice = selectVoice; }
 
     void startSignal(double seconds, float volume) throws IOException {
-        this.stopSignal();
+        this.playSignal(this.signalData(seconds), volume);
+    }
+
+    void startResetSignal(double seconds, double gapSeconds, float volume) throws IOException {
+        this.playSignal(resetSignalData(this.signalData(seconds), (int) Math.round(gapSeconds * 8000) * 2), volume);
+    }
+
+    static byte[] resetSignalData(byte[] burst, int gapBytes) {
+        byte[] result = new byte[burst.length * 2 + Math.max(0, gapBytes)];
+        System.arraycopy(burst, 0, result, 0, burst.length);
+        System.arraycopy(burst, 0, result, burst.length + Math.max(0, gapBytes), burst.length);
+        return result;
+    }
+
+    private byte[] signalData(double seconds) throws IOException {
         final int rate = 8000;
         int count = Math.max(1, Math.min(30 * rate, (int) Math.round(seconds * rate)));
         byte[] bytes = new byte[count * 2];
@@ -41,6 +55,12 @@ final class SleepAudio {
             scaleSample(bytes, idx, idx / (double) fade);
             scaleSample(bytes, count - 1 - idx, idx / (double) fade);
         }
+        return bytes;
+    }
+
+    private void playSignal(byte[] bytes, float volume) throws IOException {
+        this.stopSignal();
+        final int rate = 8000;
         AudioFormat format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
         this.signal = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(format).setBufferSizeInBytes(Math.max(bytes.length, AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT))).setTransferMode(AudioTrack.MODE_STATIC).build();

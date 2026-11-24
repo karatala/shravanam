@@ -102,6 +102,7 @@ test("standard Android preparation includes runtime server settings and the debu
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8")).autoAudio).toBe(true);
   const runtime = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);
   const context = { mediaId: "book", time: 0, playing: true, volume: 100 };

@@ -5,7 +5,7 @@ import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata } from "./youtube.js";
-import { youtubeLibraryUrl } from "../src/youtube-library.ts";
+import { youtubeLibraryUrl, youtubeCommentPreview } from "../src/youtube-library.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { createWebDav } from "./webdav.js";
@@ -148,8 +148,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     for (const effect of effects) {
       if (effect.type === "speech-stop") speech.stop();
       else if (effect.type === "speech") void speech.speak(effect).catch(error => { sleepError = error.message; });
-      else if (effect.type === "signal-start" && player.loaded) {
-        try { await player.request(["af", "add", sleepSignalFilter(effect.seconds, effect.gain, player.state.speed)]); }
+      else if ((effect.type === "signal-start" || (effect.type === "reset-signal" && !player.state.paused)) && player.loaded) {
+        try {
+          try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* A previous short signal may already be absent. */ }
+          await player.request(["af", "add", sleepSignalFilter(effect.seconds, effect.gain, player.state.speed, effect.type === "reset-signal" ? effect.gapSeconds : 0)]);
+        }
         catch { sleepError = "Cannot play the sleep signal. Update mpv or IINA, or disable the timer. / Не удалось воспроизвести сигнал сна. Обновите mpv или IINA либо выключите таймер."; await applySleepEffects(await sleep.command({ type: "stop" }, sleepContext())); }
       } else if (effect.type === "signal-stop" && player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } }
       else if (effect.type === "volume" && player.loaded) { await player.request(["set_property", "volume", effect.value]); player.state.volume = effect.value; }
@@ -358,6 +361,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       });
     },
     libraryRequest(request) {
+      if (request.type === "youtube-comments") {
+        const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
+        const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
+        return extract(url, "en", resolverAbort.signal, { comments: true, limit: request.limit }).then(payload => {
+          if (closing || youtubeLibraryUrl(library.snapshot(), request.mediaId) !== url) throw new DataError("changed");
+          return youtubeCommentPreview(payload, request.limit);
+        });
+      }
       if (request.type === "command" && request.command?.type === "import-youtube" && validLibraryCommand(request.command)) {
         const { mediaId, language } = request.command;
         const generation = library.generation();
@@ -413,10 +424,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         else if (request.type === "command" && validLibraryCommand(request.command)) {
           const command = request.command;
           if (command.type === "save") {
+            const existingBookmark = command.kind === "bookmark" && command.id && library.snapshot().records.some(record => record.id === command.id && record.kind === "bookmark");
             await library.put(command.kind, command.value, command.id);
-            if (command.kind === "bookmark" && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
+            if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
             else await sleepActivity("button");
           }
+          else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
           else {
             const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
             if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");

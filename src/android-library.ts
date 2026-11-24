@@ -4,8 +4,9 @@ import { canonical, DataError, validateLibrary, type Library, type LibraryRecord
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
 import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { webDavSession, type DavSettings } from "./data/webdav";
-import { importYouTubeRecords, youtubeLibraryUrl } from "./youtube-library";
+import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview } from "./youtube-library";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
+import { removeUnnamedBookmarks } from "./library";
 
 let store: AndroidRecords;
 let facts: PlaybackFacts;
@@ -88,6 +89,12 @@ async function dispatch(request: LibraryRequest) {
   switch (request.type) {
     case "state": break;
     case "export": return { archive: await encodeArchive(store.library) };
+    case "youtube-comments": {
+      const url = youtubeLibraryUrl(store.library, request.mediaId);
+      const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: "en", comments: true, limit: request.limit });
+      if (youtubeLibraryUrl(store.library, request.mediaId) !== url) throw new DataError("changed");
+      return youtubeCommentPreview(payload, request.limit);
+    }
     case "preview-import": {
       const archive = await decodeArchive(request.archive);
       const { added, conflicts, duplicates } = mergeLibraries(store.library, archive.payload);
@@ -129,6 +136,13 @@ async function dispatch(request: LibraryRequest) {
         const id = command.id ?? "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
         putPrimary(store.library, { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);
         await persist();
+      } else if (command.type === "remove-bookmarks") {
+        const next = removeUnnamedBookmarks(store.library, command.ids);
+        if (next.records.length !== store.library.records.length) {
+          store.previous = { createdAt: Date.now(), library: structuredClone(store.library) };
+          store.library = next;
+          await persist();
+        }
       } else if (command.type === "import-youtube") {
         const url = youtubeLibraryUrl(store.library, command.mediaId);
         const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: command.language });

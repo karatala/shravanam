@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
+import { youtubeCommentRecord } from "../src/youtube-library.ts";
 
 async function fixture(check, dependencies = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -21,6 +22,36 @@ async function fixture(check, dependencies = {}) {
   try { await check({ profile, paths, media, engine }); }
   finally { await media.close(); }
 }
+
+test("comment browsing does not save text until selection and retains the public source link", async () => {
+  const videoId = "jNQXAC9IVRw", url = `https://www.youtube.com/watch?v=${videoId}`;
+  await fixture(async ({ media, paths }) => {
+    await media.openDownloaded(paths[0], url, true, "Comments source");
+    const mediaId = media.snapshot().libraryMediaId;
+    const preview = await media.libraryRequest({ type: "youtube-comments", mediaId, limit: 50 });
+    let state = await media.libraryRequest({ type: "state" });
+    expect(state.library.records.filter(record => record.kind === "text" && record.value.role === "comment")).toHaveLength(0);
+    const selected = youtubeCommentRecord(mediaId, preview.comments[0], state.library);
+    state = await media.libraryRequest({ type: "command", command: { type: "save", id: selected.id, kind: "text", value: selected.value } });
+    expect(state.library.records.filter(record => record.kind === "text" && record.value.role === "comment")).toHaveLength(1);
+    expect(state.library.records.find(record => record.id === selected.id).value.original).toContain(`${url}&lc=comment-a`);
+    expect(youtubeCommentRecord(mediaId, preview.comments[0], state.library)).toBeNull();
+  }, { extractLibraryMetadata: async (source, language, signal, options) => {
+    expect(source).toBe(url); expect(options).toEqual({ comments: true, limit: 50 });
+    return { videoId, chapters: [], subtitles: null, comments: [{ id: "comment-a", author: "Author", text: "Keep only this" }, { id: "comment-b", author: "Other", text: "Not selected" }] };
+  } });
+});
+
+test("renaming a bookmark does not create another automatic bookmark marker", () => fixture(async ({ media, paths }) => {
+  await media.openPaths([paths[0]]);
+  const mediaId = media.snapshot().libraryMediaId;
+  let state = await media.libraryRequest({ type: "command", command: { type: "save", kind: "bookmark", value: { mediaId, time: 20, label: "" } } });
+  const bookmark = state.library.records.find(record => record.kind === "bookmark");
+  const count = media.snapshot().sleep.timeline.filter(marker => marker.kind === "bookmark").length;
+  state = await media.libraryRequest({ type: "command", command: { type: "save", kind: "bookmark", id: bookmark.id, value: { ...bookmark.value, label: "Named place" } } });
+  expect(media.snapshot().sleep.timeline.filter(marker => marker.kind === "bookmark")).toHaveLength(count);
+  expect(state.library.records.find(record => record.id === bookmark.id).value.label).toBe("Named place");
+}));
 
 test("a pending YouTube library import does not block playback or attach subtitles to a newer selection", async () => {
   const videoId = "jNQXAC9IVRw";

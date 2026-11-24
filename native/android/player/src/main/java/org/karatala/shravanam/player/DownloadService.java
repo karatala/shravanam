@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeUnit;
 import kotlin.Unit;
 
-// Manual foreground transfers only. Playback has its own service, player, and notification.
+// Foreground transfers only. Playback has its own service, player, and notification.
 @OptIn(markerClass = UnstableApi.class)
 public final class DownloadService extends Service {
     private static final String CANCEL = "org.karatala.shravanam.CANCEL_DOWNLOAD";

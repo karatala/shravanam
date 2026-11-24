@@ -1,6 +1,7 @@
 package org.karatala.shravanam.player;
 
 import android.app.PendingIntent;
+import android.app.KeyguardManager;
 import android.annotation.SuppressLint;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -17,6 +18,7 @@ import android.os.Looper;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.PowerManager;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.widget.Toast;
@@ -116,19 +118,23 @@ public final class PlaybackService extends MediaSessionService {
     private CancellationSignal pendingRead;
     private boolean startupRestored;
     private boolean automaticAction;
-    private int systemVolume = -1;
+    private String systemVolumes;
+    private Boolean systemInteractive;
+    private Boolean systemKeyguard;
+    private boolean systemScreenUnlocked;
     private Runnable headsetSingle;
     private long interactionAt;
     private final BroadcastReceiver screenActions = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { PlaybackService.this.userActivity("screen"); }
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!Intent.ACTION_SCREEN_ON.equals(intent.getAction()) && !Intent.ACTION_SCREEN_OFF.equals(intent.getAction()) && !Intent.ACTION_USER_PRESENT.equals(intent.getAction())) return;
+            PlaybackService.this.sampleSystemActivity(false);
+            PlaybackService.this.userActivity("screen");
+        }
     };
     private final Runnable volumePoll = new Runnable() {
         @Override public void run() {
             if (PlaybackService.this.destroyed) return;
-            AudioManager manager = (AudioManager) PlaybackService.this.getSystemService(Context.AUDIO_SERVICE);
-            int volume = manager.getStreamVolume(AudioManager.STREAM_MUSIC);
-            if (PlaybackService.this.systemVolume >= 0 && volume != PlaybackService.this.systemVolume) PlaybackService.this.userActivity("volume");
-            PlaybackService.this.systemVolume = volume;
+            PlaybackService.this.sampleSystemActivity(true);
             PlaybackService.this.handler.postDelayed(this, 1000);
         }
     };
@@ -462,10 +468,7 @@ public final class PlaybackService extends MediaSessionService {
             if (seekCommand == COMMAND_SEEK_BACK || seekCommand == COMMAND_SEEK_TO_PREVIOUS || seekCommand == COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) PlaybackService.this.seekBy(-PlaybackService.this.backward * 1000L);
             else if (seekCommand == COMMAND_SEEK_TO_NEXT || seekCommand == COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) PlaybackService.this.seekBy(-PlaybackService.this.backward * 1000L);
             else if (seekCommand == COMMAND_SEEK_FORWARD) PlaybackService.this.seekBy(PlaybackService.this.forward * 1000L);
-            else {
-                PlaybackService.this.userSeek(positionMs);
-                return super.handleSeek(mediaItemIndex, positionMs, seekCommand);
-            }
+            else PlaybackService.this.seekTo(positionMs);
             return Futures.immediateVoidFuture();
         }
 
@@ -588,6 +591,12 @@ public final class PlaybackService extends MediaSessionService {
         long duration = this.player.getDuration();
         long target = Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds);
         this.userSeek(target);
+        if (this.current.youtube() && this.offlineDownload.isEmpty() && !this.resolvingYouTube) {
+            try {
+                OfflineDownloads.Copy copy = OfflineDownloads.get(this).ready(this.current.id, false, null);
+                if (copy != null) { this.openYouTube(this.current.uri.toString(), this.player.getPlayWhenReady(), target, copy.id); return; }
+            } catch (java.io.IOException failure) { PlaybackDiagnostics.record("audio.offline.seek.failed", "Cannot open the local audio copy; keeping the active source", failure); }
+        }
         this.player.seekTo(target);
         this.saveProgress();
     }
@@ -601,6 +610,17 @@ public final class PlaybackService extends MediaSessionService {
     Player sessionPlayer() { return this.controls; }
     MediaFile currentMedia() { return this.current; }
     String offlineDownload() { return this.offlineDownload; }
+    String audioCacheSource(JSObject command) {
+        if (this.videoRequested) return "";
+        String type = command.optString("type");
+        if ("open-youtube".equals(type)) return YouTubeSource.parse(command.optString("url")).url;
+        if (!"recent".equals(type) && !"select".equals(type)) return "";
+        String id = command.optString("id");
+        MediaFile source = this.files.get(id);
+        if (source == null) for (MediaFile file : this.recentLinks) if (id.equals(file.id)) { source = file; break; }
+        if (source == null) for (MediaFile file : this.recent) if (id.equals(file.id)) { source = file; break; }
+        return source != null && source.youtube() ? YouTubeSource.parse(source.uri.toString()).url : "";
+    }
     boolean openingMedia() { return this.openingFile || this.resolvingYouTube; }
     boolean failed() { return this.error != null; }
     boolean wantsVideo() { return this.videoRequested; }
@@ -943,6 +963,23 @@ public final class PlaybackService extends MediaSessionService {
 
     void userActivity(String kind) { this.userActivity(new JSObject().put("type", "activity").put("kind", kind)); }
 
+    private void sampleSystemActivity(boolean reportScreen) {
+        AudioManager audio = (AudioManager) this.getSystemService(Context.AUDIO_SERVICE);
+        PowerManager power = (PowerManager) this.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager keyguard = (KeyguardManager) this.getSystemService(Context.KEYGUARD_SERVICE);
+        String volumes = audio.getStreamVolume(AudioManager.STREAM_MUSIC) + ":" + audio.getStreamVolume(AudioManager.STREAM_RING) + ":" + audio.getStreamVolume(AudioManager.STREAM_ALARM) + ":" + audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) + ":" + audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) + ":" + audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
+        boolean interactive = power.isInteractive();
+        boolean locked = keyguard.isKeyguardLocked();
+        boolean volumeChanged = this.systemVolumes != null && !volumes.equals(this.systemVolumes);
+        boolean screenChanged = this.systemInteractive != null && (interactive != this.systemInteractive || locked != this.systemKeyguard);
+        this.systemVolumes = volumes;
+        this.systemInteractive = interactive;
+        this.systemKeyguard = locked;
+        this.systemScreenUnlocked = interactive && !locked;
+        if (volumeChanged) this.userActivity("volume");
+        if (reportScreen && screenChanged) this.userActivity("screen");
+    }
+
     private void userSeek(long position) {
         long from = Math.max(0, this.player.getCurrentPosition());
         this.userActivity(new JSObject().put("type", "activity").put("kind", position < from ? "rewind" : "seek").put("time", Math.max(0, position) / 1000.0).put("from", from / 1000.0));
@@ -950,7 +987,11 @@ public final class PlaybackService extends MediaSessionService {
 
     private void userActivity(JSObject activity) {
         if (this.destroyed || this.automaticAction || this.changingMedia || this.sleepTimer == null || this.sleepTimer.effectsActive()) return;
-        try { this.sleepTimer.command(activity); }
+        try {
+            this.sleepTimer.command(activity);
+            String kind = activity.optString("kind");
+            if ("volume".equals(kind) || "screen".equals(kind)) PlaybackDiagnostics.record("sleep.activity", "kind=" + kind + " phase=" + this.sleepTimer.snapshot().optString("phase") + " unlocked=" + this.systemScreenUnlocked);
+        }
         catch (Exception failure) { PlaybackDiagnostics.record("sleep.activity.failed", "Cannot update the sleep timer", failure); }
     }
 
@@ -986,7 +1027,7 @@ public final class PlaybackService extends MediaSessionService {
     private JSObject sleepContext() {
         return new JSObject().put("mediaId", this.current == null ? JSONObject.NULL : this.current.id)
             .put("time", Math.max(0, this.player.getCurrentPosition()) / 1000.0).put("playing", this.player.isPlaying())
-            .put("volume", this.player.getVolume() * 100).put("available", !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
+            .put("volume", this.player.getVolume() * 100).put("screenUnlocked", this.systemScreenUnlocked).put("available", !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
     }
 
     void sleepCommand(JSObject command) throws Exception {

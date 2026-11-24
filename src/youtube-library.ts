@@ -1,12 +1,46 @@
 import { DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { parseSubtitles } from "./timed-text";
 
-export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null };
+export type YouTubeComment = { id: string; author: string; text: string; url: string };
+export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; description?: string; comments?: unknown[] };
+export const commentLimits = [50, 100, 200] as const;
 // Only the working directory and an exact, validated subtitle language vary by request.
 export const metadataOptions = {
   flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--no-simulate"],
-  values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration})j", "-o": "track.%(ext)s" }
+  values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
+  comments: { flags: ["--write-comments", "--no-write-info-json", "--no-write-subs", "--no-write-auto-subs"], print: "%(.{id,comments})j", limits: commentLimits, arguments: "comment_sort=top;max_comments={limit},{limit},0,0,1" }
 };
+export function commentExtractorArguments(limit: number, client?: string) {
+  if (!(commentLimits as readonly number[]).includes(limit)) throw new DataError("format");
+  return `youtube:${client ? `player_client=${client};` : ""}${metadataOptions.comments.arguments.replaceAll("{limit}", String(limit))}`;
+}
+export function youtubeCommentPreview(payload: YouTubeLibraryMetadata, limit = 50): { videoId: string; comments: YouTubeComment[] } {
+  if (!payload || !/^[\w-]{11}$/.test(payload.videoId) || !Array.isArray(payload.comments ?? []) || !(commentLimits as readonly number[]).includes(limit)) throw new DataError("format");
+  const seen = new Set<string>();
+  const comments: YouTubeComment[] = [];
+  let chars = 0;
+  for (const item of payload.comments ?? []) {
+    if (!item || typeof item !== "object" || !("text" in item) || typeof item.text !== "string") continue;
+    const text = item.text.trim().slice(0, 10000), author = "author" in item && typeof item.author === "string" ? item.author.slice(0, 256) : "";
+    const id = "id" in item && typeof item.id === "string" && /^[\w.-]{1,256}$/.test(item.id) ? item.id : `${author}\n${text}`;
+    const signature = `${author}\n${text}`;
+    if (!text || seen.has(id) || seen.has(signature)) continue;
+    seen.add(id); seen.add(signature); chars += text.length;
+    if (chars > 1000000 || comments.length >= limit) break;
+    comments.push({ id, author, text, url: `https://www.youtube.com/watch?v=${payload.videoId}${id === signature ? "" : `&lc=${encodeURIComponent(id)}`}` });
+  }
+  return { videoId: payload.videoId, comments };
+}
+export function youtubeCommentRecord(mediaId: string, comment: YouTubeComment, library: Library): LibraryRecord | null {
+  const url = youtubeLibraryUrl(library, mediaId);
+  if (!comment.url.startsWith(`${url}&lc=`) && comment.url !== url) throw new DataError("reference");
+  let hash = 2166136261, second = 5381;
+  for (const char of `${url}\0${comment.id}`) { hash = Math.imul(hash ^ char.charCodeAt(0), 16777619); second = Math.imul(second, 33) ^ char.charCodeAt(0); }
+  const id = `yt-comment-${(hash >>> 0).toString(36)}-${(second >>> 0).toString(36)}`;
+  if (library.records.some(record => record.id === id)) return null;
+  const original = `${comment.author ? `${comment.author}\n` : ""}${comment.text}\n\n${comment.url}`;
+  return { id, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "comment", language: "", original, edited: null, cues: [] } };
+}
 export const validSubtitleLanguage = (value: unknown): value is string => typeof value === "string" && value.toLowerCase() !== "all" && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(value);
 
 export function youtubeLibraryUrl(library: Library, mediaId: string): string {
@@ -17,7 +51,7 @@ export function youtubeLibraryUrl(library: Library, mediaId: string): string {
 }
 
 export function importYouTubeRecords(library: Library, mediaId: string, payload: YouTubeLibraryMetadata, language: string): LibraryRecord[] {
-  if (!validSubtitleLanguage(language) || !payload || !Array.isArray(payload.chapters) || (payload.subtitles !== null && typeof payload.subtitles !== "string")) throw new DataError("format");
+  if (!validSubtitleLanguage(language) || !payload || !Array.isArray(payload.chapters) || (payload.subtitles !== null && typeof payload.subtitles !== "string") || (payload.description !== undefined && typeof payload.description !== "string")) throw new DataError("format");
   const url = youtubeLibraryUrl(library, mediaId);
   if (url !== `https://www.youtube.com/watch?v=${payload.videoId}`) throw new DataError("reference");
   if (payload.chapters.length > 2000) throw new DataError("size");
@@ -43,7 +77,9 @@ export function importYouTubeRecords(library: Library, mediaId: string, payload:
     const cues = parseSubtitles(payload.subtitles);
     updates.push({ id: subtitleId, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "subtitle", language, original: payload.subtitles, edited: null, cues } });
   }
-  if (!chapters.length && payload.subtitles === null) throw new Error("No chapters or subtitles in this language were found. Try another subtitle language. / У ролика нет глав и субтитров на выбранном языке. Попробуйте другой язык субтитров.");
+  const descriptionId = `${prefix}-description`;
+  if (typeof payload.description === "string" && payload.description.trim() && !existing.has(descriptionId)) updates.push({ id: descriptionId, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "description", language: "", original: payload.description.slice(0, 1000000), edited: null, cues: [] } });
+  if (!chapters.length && payload.subtitles === null && !payload.description?.trim()) throw new Error("No description, chapters or subtitles were found. Try another subtitle language. / Описание, главы и субтитры не найдены. Попробуйте другой язык субтитров.");
   validateLibrary({ schemaVersion: 1, records: [...library.records, ...updates] });
   return updates;
 }

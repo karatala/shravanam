@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { importYouTubeRecords, youtubeLibraryUrl } from "../src/youtube-library";
-import { matchingFilePositions, searchHistory, validLibraryCommand } from "../src/library";
+import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, youtubeCommentRecord, commentExtractorArguments } from "../src/youtube-library";
+import { groupedHistory, matchingFilePositions, removeUnnamedBookmarks, searchHistory, validLibraryCommand } from "../src/library";
+import { validLibraryRequest } from "../src/library-client";
 import { createListeningHistory } from "../src/listening-history";
 import { validateLibrary } from "../src/data/model";
 
@@ -24,11 +25,62 @@ test("YouTube import targets canonical source, preserves original and never over
   track.value.edited = "Edited copy";
   expect(importYouTubeRecords(local, "recording", { ...metadata, subtitles: subtitles.replace("Проверка", "Правка") }, "ru")).toEqual([]);
   expect(() => importYouTubeRecords(local, "recording", { ...metadata, videoId: "12345678901" }, "ru")).toThrow();
-  expect(() => importYouTubeRecords(local, "recording", { videoId, chapters: [], subtitles: null }, "en")).toThrow(/No chapters/);
+  expect(() => importYouTubeRecords(local, "recording", { videoId, chapters: [], subtitles: null }, "en")).toThrow(/No description/);
   expect(validLibraryCommand({ type: "import-youtube", mediaId: "recording", language: "en-US" })).toBe(true);
   for (const language of ["all", "../en", "en.*", "en,ru", "--all-subs"]) {
     expect(validLibraryCommand({ type: "import-youtube", mediaId: "recording", language })).toBe(false);
   }
+});
+
+test("description imports once and retains edited text while comments stay outside an ordinary metadata import", () => {
+  const payload = { videoId, chapters: [], subtitles: null, description: "Original description", comments: [{ id: "c1", text: "Not selected" }] };
+  const [description] = importYouTubeRecords(library, "recording", payload, "ru");
+  expect(description).toMatchObject({ kind: "text", value: { role: "description", targetId: "recording", original: "Original description", edited: null } });
+  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, { ...description, value: { ...description.value, edited: "My correction" } }] });
+  expect(importYouTubeRecords(saved, "recording", { ...payload, description: "Changed upstream" }, "ru")).toEqual([]);
+  expect(saved.records.some(record => record.kind === "text" && record.value.role === "comment")).toBe(false);
+});
+
+test("comment preview is bounded and deduplicated, and selected comments have stable source-linked record IDs", () => {
+  const comment = { id: "UgxA.123", author: "Author", text: "Useful text", ignored: "https://signed.example.invalid/token" };
+  const preview = youtubeCommentPreview({ videoId, chapters: [], subtitles: null, comments: [comment, comment, { ...comment, id: "other-id" }, ...Array.from({ length: 70 }, (entry, idx) => ({ id: `id-${idx}`, text: `Comment ${idx}` }))] }, 50);
+  expect(preview.comments).toHaveLength(50);
+  expect(preview.comments[0]).toEqual({ id: comment.id, author: "Author", text: "Useful text", url: `${url}&lc=UgxA.123` });
+  expect(JSON.stringify(preview)).not.toContain("signed.example");
+  const record = youtubeCommentRecord("recording", preview.comments[0], library)!;
+  expect(record).toMatchObject({ kind: "text", value: { role: "comment", targetId: "recording", original: `Author\nUseful text\n\n${url}&lc=UgxA.123` } });
+  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, record] });
+  expect(youtubeCommentRecord("recording", preview.comments[0], saved)).toBeNull();
+  expect(commentExtractorArguments(50, "visionos")).toBe("youtube:player_client=visionos;comment_sort=top;max_comments=50,50,0,0,1");
+  expect(validLibraryRequest({ type: "youtube-comments", mediaId: "recording", limit: 200 })).toBe(true);
+  expect(validLibraryRequest({ type: "youtube-comments", mediaId: "recording", limit: 100000 })).toBe(false);
+  expect(() => commentExtractorArguments(100000)).toThrow();
+});
+
+test("quoted subtitle notes retain the text reference and exact source span", () => {
+  const [track] = importYouTubeRecords(library, "recording", { videoId, chapters: [], subtitles }, "ru");
+  const value = { targetId: "recording", text: "My comment", time: 1, fragment: { textId: track.id, start: 1, end: 3, quote: "Проверка" } };
+  expect(validLibraryCommand({ type: "save", kind: "note", value })).toBe(true);
+  const note = { id: "quoted-note", kind: "note", updatedAt: 1, value };
+  expect(validateLibrary({ schemaVersion: 1, records: [...library.records, track, note] }).records).toContainEqual(note);
+  expect(() => validateLibrary({ schemaVersion: 1, records: [...library.records, note] })).toThrow();
+  expect(validLibraryCommand({ type: "save", kind: "note", value: { ...value, fragment: { ...value.fragment, end: 0 } } })).toBe(false);
+});
+
+test("history groups by recording and removes identical spans while unnamed bookmark removal protects named variants", () => {
+  const span = { mediaId: "recording", startedAt: 1000, endedAt: 61000, from: 0, to: 60 };
+  const records = [...library.records, { id: "history-a", kind: "history", updatedAt: 1, value: span }, { id: "history-copy", kind: "history", updatedAt: 1, value: span },
+    { id: "unnamed", kind: "bookmark", updatedAt: 1, value: { mediaId: "recording", time: 1, label: "" } },
+    { id: "protected", kind: "bookmark", updatedAt: 1, value: { mediaId: "recording", time: 2, label: "" } },
+    { id: "protected", kind: "bookmark", updatedAt: 2, value: { mediaId: "recording", time: 2, label: "Important" } }];
+  const saved = validateLibrary({ schemaVersion: 1, records });
+  const [group] = groupedHistory(saved, "кассета");
+  expect(group.sessions).toHaveLength(1); expect(group.listenedSeconds).toBe(60);
+  expect(validLibraryCommand({ type: "remove-bookmarks", ids: ["unnamed", "protected"] })).toBe(true);
+  const next = removeUnnamedBookmarks(saved, ["unnamed", "protected", "recording"]);
+  expect(next.records.some(record => record.id === "unnamed")).toBe(false);
+  expect(next.records.filter(record => record.id === "protected")).toHaveLength(2);
+  expect(next.records.some(record => record.id === "recording")).toBe(true);
 });
 
 test("matching position suggestions require exactly the same file metadata and keep local IDs separate", () => {

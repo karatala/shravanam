@@ -3,6 +3,7 @@ package org.karatala.shravanam.player;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertArrayEquals;
 
 import android.content.Context;
 import androidx.annotation.OptIn;
@@ -26,6 +27,9 @@ import org.json.JSONArray;
 @Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public final class ServiceSleepTimerTest {
+    @Test public void resetNoiseHasTwoShortBurstsSeparatedBySilence() {
+        assertArrayEquals(new byte[] { 1, 2, 3, 4, 0, 0, 1, 2, 3, 4 }, SleepAudio.resetSignalData(new byte[] { 1, 2, 3, 4 }, 2));
+    }
     @Test public void defaultMigrationRetainsUnreadablePreferences() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         app.getSharedPreferences("shravanam.sleep", Context.MODE_PRIVATE).edit().putString("state", "damaged").commit();

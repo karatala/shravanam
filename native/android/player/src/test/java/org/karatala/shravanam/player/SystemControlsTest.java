@@ -6,9 +6,11 @@ import static org.junit.Assert.assertTrue;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.app.KeyguardManager;
 import android.media.AudioManager;
 import android.os.CancellationSignal;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.view.KeyEvent;
 import java.time.Duration;
 import java.io.File;
@@ -121,6 +123,66 @@ public final class SystemControlsTest {
         assertEquals(sourceId, this.audio.getCurrentMediaItem().mediaId);
         assertEquals("file", this.audio.getCurrentMediaItem().localConfiguration.uri.getScheme());
         assertEquals(57000, this.audio.getCurrentPosition());
+    }
+
+    @Test public void sessionSeekSwitchesAnOnlineSourceToItsReadyCopyWithoutChangingPositionOrPlayIntent() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        OfflineDownloads downloads = OfflineDownloads.get(context);
+        String url = "https://youtu.be/dQw4w9WgXcQ";
+        OfflineDownloads.Job job = downloads.start(url, true, 720, null);
+        File file = new File(downloads.directory(job.id), "media.m4a");
+        Files.write(file.toPath(), new byte[] { 1, 2, 3 });
+        downloads.finish(job.id, "ready", "", file);
+        MediaFile source = MediaFile.youtube(YouTubeSource.parse(url), "Online recording");
+        ReflectionHelpers.setField(this.service, "current", source);
+        this.controls.release();
+        MediaItem item = new MediaItem.Builder().setMediaId(source.id).setUri("https://media.invalid/audio").build();
+        SimpleBasePlayer.MediaItemData data = new SimpleBasePlayer.MediaItemData.Builder(source.id).setMediaItem(item).setDurationUs(120000000).setIsSeekable(true).build();
+        this.audio = new FakePlayer(Player.STATE_READY, false, ImmutableList.of(data), 1, 0);
+        ReflectionHelpers.setField(this.service, "player", this.audio);
+        Constructor<?> constructor = Class.forName(PlaybackService.class.getName() + "$SessionPlayer").getDeclaredConstructor(PlaybackService.class);
+        constructor.setAccessible(true);
+        this.controls = (Player) constructor.newInstance(this.service);
+        ReflectionHelpers.setField(this.service, "controls", this.controls);
+        this.audio.play();
+        this.audio.setPosition(60000);
+        ReflectionHelpers.callInstanceMethod(this.controls, "refresh");
+        this.controls.seekTo(43000);
+        ((Future<?>) ReflectionHelpers.getField(this.service, "youtubeTask")).get(5, TimeUnit.SECONDS);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(this.service.snapshot().getBool("offline"));
+        assertEquals(source.id, this.audio.getCurrentMediaItem().mediaId);
+        assertEquals("file", this.audio.getCurrentMediaItem().localConfiguration.uri.getScheme());
+        assertEquals(43000, this.audio.getCurrentPosition());
+        assertTrue(this.audio.getPlayWhenReady());
+    }
+
+    @Test public void systemSamplingRestartsForRingerVolumeAndLockChangesWithoutAnActivity() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        this.audio.play();
+        ServiceSleepTimer timer = new ServiceSleepTimer(context, this.audio, () -> new JSObject().put("mediaId", this.audio.getCurrentMediaItem().mediaId)
+            .put("time", this.audio.getCurrentPosition() / 1000.0).put("playing", this.audio.isPlaying()).put("volume", this.audio.getVolume() * 100).put("available", true));
+        ReflectionHelpers.setField(this.service, "sleepTimer", timer);
+        try {
+            JSONObject settings = timer.snapshot().getJSONObject("settings").put("firstMinutes", 1);
+            timer.command(new JSObject().put("type", "configure").put("settings", settings).put("speech", timer.snapshot().getJSONObject("speech")));
+            timer.command(new JSObject().put("type", "start"));
+            assertTrue(timer.snapshot().getBoolean("screenStateSupported"));
+            ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            AudioManager manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            manager.setStreamVolume(AudioManager.STREAM_RING, manager.getStreamVolume(AudioManager.STREAM_RING) == 0 ? 1 : 0, 0);
+            ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)); timer.tick();
+            assertEquals(59, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            Shadows.shadowOf((PowerManager) context.getSystemService(Context.POWER_SERVICE)).setIsInteractive(false);
+            Shadows.shadowOf((KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE)).setKeyguardLocked(true);
+            ReflectionHelpers.callInstanceMethod(this.service, "sampleSystemActivity", ReflectionHelpers.ClassParameter.from(boolean.class, true));
+            assertEquals(60, timer.snapshot().getDouble("remainingSeconds"), 0.01);
+            assertTrue(this.audio.getPlayWhenReady());
+        } finally { timer.close(); ReflectionHelpers.setField(this.service, "sleepTimer", null); }
     }
 
     @Test public void headsetPreviousAndNextRewindWhileExplicitForwardUsesItsInterval() {

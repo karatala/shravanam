@@ -1,11 +1,12 @@
 export type FileIdentity = { name: string; size: number; lastModified: number };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
+export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
   media: { title: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site" };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
-  note: { targetId: string; text: string; time: number | null };
+  note: { targetId: string; text: string; time: number | null; fragment?: TextFragment };
   bookmark: { mediaId: string; time: number; label: string };
   text: { targetId: string; role: "description" | "comment" | "subtitle" | "transcript"; language: string; original: string; edited: string | null; cues: { start: number; end: number; text: string }[] };
   chapter: { mediaId: string; start: number; end: number; title: string };
@@ -27,10 +28,11 @@ export const canonical = (value: unknown): string => {
   return JSON.stringify(value);
 };
 function assert(condition: unknown, code: DataError["code"] = "format"): asserts condition { if (!condition) throw new DataError(code); }
-function object(value: unknown, keys: string): asserts value is Record<string, unknown> {
+function object(value: unknown, keys: string, optional = ""): asserts value is Record<string, unknown> {
   assert(value !== null && typeof value === "object" && !Array.isArray(value));
   const expected = keys.split(" ");
-  assert(Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key)));
+  const allowed = [...expected, ...(optional ? optional.split(" ") : [])];
+  assert(Object.keys(value).every(key => allowed.includes(key)) && expected.every(key => Object.hasOwn(value, key)));
 }
 const string = (value: unknown, max = 1000000): value is string => typeof value === "string" && value.length <= max;
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
@@ -82,8 +84,12 @@ export function validateLibrary(input: unknown): Library {
         assert(number(value.startedAt) && Number.isSafeInteger(value.startedAt) && number(value.endedAt) && Number.isSafeInteger(value.endedAt) && value.endedAt >= value.startedAt && number(value.from) && number(value.to));
         break;
       case "note":
-        object(value, "targetId text time"); reference(value.targetId, ["media", "source"]);
+        object(value, "targetId text time", "fragment"); reference(value.targetId, ["media", "source"]);
         assert(string(value.text) && (value.time === null || number(value.time)));
+        if (value.fragment !== undefined) {
+          object(value.fragment, "textId start end quote"); reference(value.fragment.textId, ["text"]);
+          assert(number(value.fragment.start) && number(value.fragment.end) && value.fragment.end >= value.fragment.start && string(value.fragment.quote, 50000));
+        }
         break;
       case "bookmark":
         object(value, "mediaId time label"); reference(value.mediaId, ["media"]);
