@@ -1,5 +1,5 @@
 <script lang="ts" generics="Value extends string">
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   let { label, value, options, allLabel, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string }[]; allLabel: string; onchange: (value: Value[]) => void } = $props();
 </script>
 

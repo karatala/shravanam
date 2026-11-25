@@ -4,7 +4,7 @@
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
   import { formatTime, initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import { DataError } from "./data/model";
   import LibraryTools from "./LibraryTools.svelte";
   import { droppedBrowserFiles, pickBrowserFiles, type BrowserMediaFile } from "./browser-files";

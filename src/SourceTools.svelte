@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand } from "./sources";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let address = $state("");

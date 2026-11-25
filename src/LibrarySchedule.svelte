@@ -5,7 +5,7 @@
   import { Capacitor } from "@capacitor/core";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, syncMinutes, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
 
   let { view, blocked, playing, webdav, onbusy, onrefresh, onrestore }: {
     view: string; blocked: boolean; playing: boolean; webdav: NativeLibraryState["webdav"];

@@ -21,6 +21,7 @@
     "open:ios": "bunx --no-install cap open ios"
   },
   "dependencies": {
+    "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
     "@capacitor/core": "8.6.0",
     "@mdi/js": "7.4.47",
     "svelte": "5.57.1"

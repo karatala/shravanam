@@ -4,7 +4,7 @@
   import SegmentedControl from "./SegmentedControl.svelte";
   import { defaultSleepSettings, defaultSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
   import { formatTime } from "./playback";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   let { state: sleepState, oncommand, onseek }: { state: SleepState; oncommand: (command: SleepCommand) => Promise<unknown>; onseek?: (time: number) => void } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;

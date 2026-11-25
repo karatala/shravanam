@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";

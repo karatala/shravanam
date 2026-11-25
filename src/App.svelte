@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
   import Icon from "./Icon.svelte";

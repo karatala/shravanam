@@ -3,7 +3,7 @@
   import { Capacitor } from "@capacitor/core";
   import { canonical, DataError, MAX_BYTES } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import LibrarySchedule from "./LibrarySchedule.svelte";
 
   let { state: libraryState, playing, onrefresh }: { state: NativeLibraryState; playing: boolean; onrefresh: () => Promise<void> } = $props();

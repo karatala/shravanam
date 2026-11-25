@@ -3,7 +3,7 @@
   import { browserLibrary } from "./data/browser-store";
   import { decodeArchive, encodeArchive, mergeLibraries, type Archive } from "./data/archive";
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
 
   let { enabled, beforeExport, beforeChange, afterChange }: { enabled: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void> } = $props();
   const russian = document.documentElement.lang === "ru";

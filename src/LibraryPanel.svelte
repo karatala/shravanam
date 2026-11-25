@@ -7,7 +7,7 @@
   import { validSubtitleLanguage, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
   import { formatTime } from "./playback";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
 
   let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh }: {

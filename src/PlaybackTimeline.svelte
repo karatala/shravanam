@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime } from "./playback";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import { combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
   import Icon from "./Icon.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";

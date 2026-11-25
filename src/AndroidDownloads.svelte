@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackState } from "./playback";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
 
   let { link, sourceUrl, active, onplay }: { link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();

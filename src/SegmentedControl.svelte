@@ -1,7 +1,7 @@
 <script lang="ts" generics="Value extends string | number | boolean">
   import type { ComponentProps } from "svelte";
   import Icon from "./Icon.svelte";
-  import { releasePointerFocus } from "./pointer-input";
+  import { releasePointerFocus } from "@karatala/dom-input";
   let { label, value, options, disabled = false, onchange }: {
     label: string; value: Value;
     options: readonly { value: Value; label: string; title?: string; icon?: ComponentProps<typeof Icon>["name"]; disabled?: boolean }[];

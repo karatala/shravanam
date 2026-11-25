@@ -140,3 +140,10 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - `native/AGENTS.md`: desktop OS integration and the Android native playback source hierarchy.
 - `scripts/AGENTS.md`: Bun builds, local server, desktop packaging, and mobile preparation.
 - `public/AGENTS.md`: PWA manifest, worker template, and runtime assets.
+
+## Shared DOM input
+
+- M01 uses @karatala/dom-input from vendor/shared, pinned to upstream commit 794f09654804f3e098d70337179db665561f42a6. The application manifest and lockfile own its local package dependency.
+- All thirteen pointer-focus consumers and main.ts import the package. The application still owns event timing, hover installation and disposal. Playback and keyboard commands are unchanged.
+- The old src/pointer-input.ts is archived in .deleted/m01-local-input/pointer-input.ts.bak. Shared implementation, provenance and portable tests belong to karatala-ts.
+- Consumer type validation passed with zero errors and warnings. Actual touch/pen, native WebView and device focus checks remain pending.
