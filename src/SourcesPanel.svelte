@@ -20,8 +20,7 @@
   let busy = $state(false);
   let failure = $state("");
   let url = $state("");
-  let audioOnly = $state(true);
-  let quality = $state(720);
+  let mode = $state("audio");
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
   let scriptId = $state<string | undefined>();
@@ -66,11 +65,11 @@
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <div hidden={view !== "downloads"}>
-  <form onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly, quality }); }}>
-    <label class="link">YouTube<UiTextInput type="url" required maxlength={2048} bind:value={url} placeholder="https://www.youtube.com/watch?v=…" /></label>
-    <SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
-    {#if !audioOnly}<SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} />{/if}
+  <form class="download-form" onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
+    <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} /></div>
+    <div class="download-options"><SegmentedControl label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `≤${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
     <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["download"]} />
+    </div>
   </form>
   {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
     <RecordingCover src={recordingCover(library, {url: item.url, title: item.name})} video={!item.audioOnly} />
@@ -100,8 +99,10 @@
   form, .actions { margin-top: 4px; }
 
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
-  .link { flex: 1 1 100%; min-width: 0; }
-  .link :global(input) { flex: 1; min-width: 0; }
+  .download-form { margin-top: 0; }
+  .link { display: flex; flex: 1 1 100%; min-width: 0; }
+  .link :global(input) { flex: 1; min-width: 0; width: 100%; }
+  .download-options { display: flex; flex: 1 1 100%; justify-content: space-between; align-items: center; gap: 6px; }
   p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }

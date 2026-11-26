@@ -67,14 +67,13 @@
     <UiButton label={(text("Go", "Перейти"))} data-icon-action title={text("Go", "Перейти")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["search"]} />
   </form>
   <div class="actions">
+    <SegmentedControl label={text("Playback and download format", "Формат воспроизведения и загрузки")} value={audioOnly} disabled={busy} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
     <div class="play-actions">
-    <UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: true })} text={text("Listen", "Слушать")} path={iconPaths["volume"]} />
-    <UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: false })} text={text("Watch", "Смотреть")} path={iconPaths["watch"]} />
+    <UiButton label={audioOnly ? text("Play audio", "Слушать аудио") : text("Play video", "Смотреть видео")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly })} variant="icon" path={iconPaths.play} />
     </div>
     <div class="download-actions">
-    <SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} disabled={busy} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
-    <div class="quality" class:inactive={audioOnly} aria-hidden={audioOnly}><SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} disabled={audioOnly || busy} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} /></div>
-    <UiButton label={text("Download", "Скачать")} text={text("Download", "Скачать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} path={iconPaths.download} />
+    <div class="quality" class:inactive={audioOnly} aria-hidden={audioOnly} inert={audioOnly}><SegmentedControl label={text("Download video quality", "Качество скачиваемого видео")} value={quality} disabled={audioOnly || busy} options={[480, 720, 1080].map(height => ({ value: height, label: String(height), title: text(`Download video up to ${height}p`, `Скачать видео до ${height}p`) }))} onchange={value => quality = value} /></div>
+    <UiButton label={audioOnly ? text("Download audio", "Скачать аудио") : text("Download video", "Скачать видео")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths.download} />
     </div>
   </div>
   {#if failure}<p role="alert" title={failure}>{failure}</p>{:else}<p role="status">{busy ? busyText : notice}</p>{/if}
@@ -84,7 +83,7 @@
   .source-toolbar { box-sizing: border-box; padding: 4px 8px; height: 80px; background: var(--ui-surface); overflow: hidden; }
   form, .actions { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
   .play-actions, .download-actions { display: flex; align-items: center; gap: 6px; }
-  .download-actions { margin-left: 12px; }
+  .download-actions { margin-left: auto; }
   .quality.inactive { visibility: hidden; }
 
   form :global(.ui-text-input) { flex: 1; min-width: 0; }

@@ -13,7 +13,7 @@
 </section>
 
 <style>
-  .editor-timeline { margin: 4px 0 8px; padding: 4px 0; }
+  .editor-timeline { margin: 0; }
   .position { display: flex; gap: 6px; align-items: start; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
   .position > span { padding-top: 5px; }
   .track { flex: 1; min-width: 0; }

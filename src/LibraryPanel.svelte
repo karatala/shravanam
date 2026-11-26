@@ -25,8 +25,10 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0 }: {
     active?: boolean;
+    bottomOffset?: number;
+    headingHeight?: number;
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -53,6 +55,10 @@
   let failure = $state("");
   let view = $state("description");
   const editing = $derived(mode === "edit");
+  const editableView = $derived(!["history", "positions", "playlists"].includes(view));
+  let timelineHeight = $state(0);
+  let toolbarHeight = $state(0);
+  let subtitleToolsHeight = $state(0);
   let textDraft = $state("");
   let textEditId = $state<string | undefined>();
   let textTargetId = $state<string | null>(null);
@@ -467,20 +473,20 @@
 <svelte:window onkeydown={historyShortcut} />
 <svelte:document onvisibilitychange={flushHidden} />
 
-<section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")}>
-  <div class="reader-toolbar">
-    <div class="section-tabs"><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
+<section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "subtitles" ? subtitleToolsHeight + 8 : 0}px`}>
+  <div class="reader-toolbar" bind:clientHeight={toolbarHeight}>
+    <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
-    </UiSegmentedGroup></div></div><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span></div>
-    <div class="editor-actions"><UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
-    <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup>
-    <div class="draft-actions"><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
-    <span class="save-status" role="status"><UiButton label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : autosaveState.pending ? text("Saving", "Сохранение") : text("Saved automatically", "Сохранено автоматически")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : autosaveState.pending ? "clock" : "check"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span></div>
-    {#if youtube && view !== "subtitles"}<div class="material-refresh" class:inactive={!["metadata", "description", "chapters", "subtitles"].includes(view)} inert={!["metadata", "description", "chapters", "subtitles"].includes(view)} aria-hidden={!["metadata", "description", "chapters", "subtitles"].includes(view)}>
-      <UiSelect label={text("Material language", "Язык материалов")} value={youtubeLanguage} onchange={event => youtubeLanguage = event.currentTarget.value}>{#each subtitleLanguages as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
-      <UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage)} onclick={() => action(importYouTube)} />
-    </div>{/if}
+    </UiSegmentedGroup></div></div></div>
+    <div class="editor-actions">
+      <div class="mode-actions" class:inactive={!editableView} inert={!editableView} aria-hidden={!editableView}><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup></div>
+      <div class="draft-actions" class:inactive={!editableView || !editing} inert={!editableView || !editing} aria-hidden={!editableView || !editing}><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
+      <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
+      <span class="toolbar-spacer"></span>
+      <div class="material-refresh" class:inactive={!youtube || !["metadata", "description", "chapters"].includes(view)} inert={!youtube || !["metadata", "description", "chapters"].includes(view)} aria-hidden={!youtube || !["metadata", "description", "chapters"].includes(view)}><UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} /></div>
+    </div>
   </div>
+  <div class="view-tools" hidden={view !== "bookmarks"}><UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} /></div>
   <div class="view-tools" hidden={view !== "notes"}>
     <UiTextInput aria-label={text("Search all notes", "Поиск по всем заметкам")} placeholder={text("Search notes", "Поиск заметок")} type="search" bind:value={search} />
     <UiButton label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
@@ -527,7 +533,7 @@
     {/if}
   </div>
   <div class="view-tools" hidden={view !== "subtitles"}>
-    <div class="subtitle-toolbar">
+    <div class="subtitle-toolbar" bind:clientHeight={subtitleToolsHeight}>
       {#if editing && subtitleEditId}      <div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
 {/if}
       {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
@@ -553,7 +559,6 @@
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   {#if autosaveState.error}<p class="error" role="alert" title={timedTextError(autosaveState.error, russian)}>{autosaveError}</p>{/if}
-  {#if currentMediaId}<EditorTimeline {time} duration={timelineDuration} {points} disabled={busy || loading} {russian} {onseek} />{/if}
   <div class="library-view" hidden={view !== "metadata"}>
     {#if currentMedia}<div class="metadata-layout">
       <div class="cover-editor">{#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} variant="text" filled={false} style="width:100%;height:auto" disabled={busy} onclick={() => coverInput?.click()}>{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name="upload" />{/if}</UiButton>{:else if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
@@ -648,6 +653,10 @@
     </article>{/each}</div>
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No comments loaded", "Комментарии не загружены")}</p>{/if}
   </div>
+  {#if currentMediaId}
+    <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
+    <div class="timeline-dock" bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline {time} duration={timelineDuration} {points} disabled={busy || loading} {russian} {onseek} /></div>
+  {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
 
@@ -655,12 +664,15 @@
   .history-heading { display: inline-flex; vertical-align: top; align-items: start; gap: 8px; max-width: calc(100% - 20px); }
   .history-heading > span { min-width: 0; overflow-wrap: anywhere; }
   section { min-width: 0; }
-  .draft-actions, .editor-actions { display: flex; align-items: center; gap: 3px; }
+  .draft-actions, .editor-actions, .mode-actions { display: flex; align-items: center; gap: 3px; }
+  .editor-actions { width: 100%; min-height: 28px; gap: 8px; }
+  .toolbar-spacer { flex: 1; }
+  .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 16px)); padding: 2px 0; background: var(--ui-surface); }
   .inactive { visibility: hidden; }
-  .section-icons { width: max-content; }
+  .section-icons { width: max-content; margin-left: auto; }
   .view-tools > .subtitle-toolbar { width: 100%; margin: 0; }
   .view-tools .track-choice { flex: 1 1 110px; min-width: 80px; max-width: 220px; }
-  .tab-strip { width: max-content; min-width: 0; overflow-x: auto; }
+  .tab-strip { flex: 1; min-width: 0; overflow-x: auto; }
   .view-caption { flex: 0 0 7ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ui-accent); }
   .save-status { color: var(--ui-text-muted); display: flex; align-items: center; }
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
@@ -668,7 +680,7 @@
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
   .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
-  .section-tabs { display: flex; align-items: center; gap: 6px; flex-basis: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .section-tabs { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
   .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
   .track-choice { min-width: 130px; max-width: 260px; flex: 0 1 220px; }
   .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }
@@ -682,9 +694,9 @@
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(180px, calc(100dvh - 380px), 800px); }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(180px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px), 1000px); }
   .editor .actions { margin: 0; }
-  .reader-scroll, article.recording-text { max-height: calc(100dvh - 270px); min-height: 160px; overflow: auto; }
+  .reader-scroll, article.recording-text { max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
   .cover-editor { display: grid; justify-items: start; gap: 6px; }
   .cover-editor img { max-width: 100%; max-height: 280px; object-fit: contain; }
@@ -716,5 +728,5 @@
   .error { color: #ffb3a7; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
-  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .material-refresh { margin-left: 0; } }
+  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } }
 </style>

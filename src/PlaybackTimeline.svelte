@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { iconPaths, type IconName } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -9,6 +10,7 @@
   import { formatTime } from "./playback";
   import { combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
   import SegmentedFilter from "./SegmentedFilter.svelte";
+  import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
   let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, onseek, onresume, onname, ondelete }: {
     time: number; duration: number; loading: boolean; paused: boolean;
@@ -22,15 +24,20 @@
   const markerIcons: Record<SleepTimelineMarker["kind"], IconName> = { pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", bookmark: "bookmark" };
   let drafts = $state<Record<string, string>>({});
   let checked = $state<string[]>([]);
+  let selecting = $state(false);
   let pendingDelete = $state<SleepTimelineMarker[]>([]);
   let busy = $state(false);
   let failure = $state("");
+  let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
+  const autosave = new EditorAutosave(state => { autosaveState = state; });
+  export async function flushNames() { await autosave.finish(); if (autosaveState.error) throw autosaveState.error; }
+  onDestroy(() => { void autosave.finish(); });
   let swipe: { id: string; x: number; y: number } | null = null;
   let swiped = false;
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(marks));
-  const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !nameChanged(group.marker)).flatMap(group => group.entries).filter(mark => !checked.length || checked.includes(mark.id)));
+  const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
   const resumes = $derived(resumeMarkers(allMarks, sleepMarker));
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
   async function change(action: () => Promise<void>) {
@@ -39,16 +46,15 @@
     catch { failure = text("Cannot save markers. Try again.", "Не удалось сохранить маркеры. Повторите."); }
     finally { busy = false; }
   }
-  function nameChanged(marker: SleepTimelineMarker) { return drafts[marker.id] !== undefined && drafts[marker.id] !== (marker.label ?? ""); }
-  function cancelName(marker: SleepTimelineMarker) { delete drafts[marker.id]; }
-  function saveName(entries: SleepTimelineMarker[]) {
-    if (!onname || busy) return;
-    const marker = entries[0], draft = drafts[marker.id] ?? marker.label ?? "", label = draft.trim();
-    if (label === (marker.label ?? "")) { delete drafts[marker.id]; return; }
-    void change(async () => {
-      await onname!(entries, label);
+  function hasNameDraft(marker: SleepTimelineMarker) { return drafts[marker.id] !== undefined; }
+  function updateName(entries: SleepTimelineMarker[], draft: string) {
+    if (!onname) return;
+    const marker = entries[0], save = onname;
+    drafts[marker.id] = draft;
+    checked = checked.filter(id => !entries.some(entry => entry.id === id));
+    autosave.schedule(marker.id, async () => {
+      await save(entries, draft.trim());
       if (drafts[marker.id] === draft) delete drafts[marker.id];
-      checked = checked.filter(id => !entries.some(entry => entry.id === id));
     });
   }
   function remove(entries: SleepTimelineMarker[]) {
@@ -58,7 +64,7 @@
   function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
     swiped = false; swipe = null;
     const control = event.target instanceof Element ? event.target.closest("input, label, button") : null;
-    if (!ondelete || marker.label?.trim() || nameChanged(marker) || busy || control && !control.classList.contains("marker-position")) return;
+    if (!ondelete || selecting || marker.label?.trim() || hasNameDraft(marker) || busy || control && !control.classList.contains("marker-position")) return;
     swipe = { id: marker.id, x: event.clientX, y: event.clientY };
   }
   function swipeEnd(event: PointerEvent, entries: SleepTimelineMarker[]) {
@@ -69,6 +75,8 @@
     if (swipe && event.clientX - swipe.x < -12 && Math.abs(event.clientY - swipe.y) < 35 && event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
   }
 </script>
+
+<svelte:document onvisibilitychange={() => { if (document.hidden) void autosave.finish(); }} />
 
 <div data-ui-owner="PlaybackTimeline" class="timeline">
   <span>{formatTime(time)}</span>
@@ -90,8 +98,9 @@
     <span>{text("Continue after sleep", "Продолжить после сна")}</span>
     {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
   </div>{/if}
-  {#if allMarks.length}<div class="marker-tools"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} />
-    {#if ondelete}<div class="removal"><UiButton label={text(`Remove unnamed markers: ${removable.length}`, `Удалить безымянные маркеры: ${removable.length}`)} type="button" disabled={busy || !removable.length} onclick={() => pendingDelete = removable} variant="icon" path={iconPaths["delete"]} /><span>{removable.length}</span></div>{/if}
+  {#if allMarks.length}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+    <div class="marker-filter"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
+    <div class="removal">{#if ondelete && removable.length}<UiButton label={text(`Remove selected markers: ${removable.length}`, `Удалить выбранные маркеры: ${removable.length}`)} type="button" disabled={busy} onclick={() => pendingDelete = removable} variant="icon" path={iconPaths["delete"]} />{/if}</div>
   </div>{/if}
   {#if pendingDelete.length}
     <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
@@ -104,23 +113,21 @@
     </ModalDialog>
   {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  {#if autosaveState.error}<div class="save-error" role="alert"><span>{text("Cannot save marker names. Retry.", "Не удалось сохранить названия маркеров. Повторите.")}</span><UiButton label={text("Retry saving names", "Повторить сохранение названий")} variant="icon" path={iconPaths.refresh} onclick={() => { void autosave.retry(); }} /></div>{/if}
   <div class="marker-groups">{#each markerKinds.filter(kind => filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
-          <form class="card-heading" onsubmit={event => { event.preventDefault(); saveName(group.entries); }}>
-            {#if ondelete}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || !!marker.label?.trim() || nameChanged(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
+          <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+            {#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || !!marker.label?.trim() || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
             <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
             {#if onname}
-              <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => drafts[marker.id] = event.currentTarget.value} disabled={busy} /></div>
+              <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
             {:else if marker.label}<span class="marker-name">{marker.label}</span>{/if}
-            <div class="marker-actions">{#if onname}
-              <UiButton label={text("Save name", "Сохранить название")} type="submit" variant="icon" path={iconPaths.save} disabled={busy || !nameChanged(marker)} />
-              <UiButton label={text("Cancel name edit", "Отменить название")} type="button" variant="icon" path={iconPaths.undo} disabled={busy || !nameChanged(marker)} onclick={() => cancelName(marker)} />
-            {/if}
+            <div class="marker-actions">
             {#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}
-            {#if ondelete}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy || !!marker.label?.trim() || nameChanged(marker)} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}</div>
+            {#if ondelete && !marker.label?.trim()}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy || !!marker.label?.trim() || hasNameDraft(marker)} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}</div>
           </form>
         </article>
       {/each}
@@ -136,18 +143,21 @@
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
 
-  .marker-tools, .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
+  .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
+  .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; margin: 5px 0; }
+  .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+  .selection-slot, .removal { display: flex; align-items: center; justify-content: center; }
 
   .marker-list { min-width: 0; }
   .marker-groups { display: flex; flex-direction: column; gap: 6px; }
   .cards { display: grid; gap: 4px; }
   article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
-  .card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 0; }
+  .card-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-  .removal { margin-left: auto; display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
-  .name-field { flex: 1; min-width: min(80px, 100%); }
-  .marker-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  .name-field { flex: 1; min-width: 0; }
+  .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
   small, .empty { color: var(--ui-text-muted); font-size: 10px; }
   .empty { margin: 5px 0; }
   .error { color: #ffb3a7; font-size: 11px; }
+  .save-error { display: flex; align-items: center; gap: 4px; color: #ffb3a7; font-size: 11px; }
 </style>

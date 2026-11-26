@@ -383,4 +383,4 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Select installed yt-dlp for desktop YouTube and downloads, and packaged youtubedl-android with FFmpeg for recorded Android YouTube audio/video and manual offline copies. PWA acquisition and arbitrary-site media support remain pending.
 - [ ] Finish desktop target checks and Android device playback checks. Verify real desktop-to-phone WebDAV exchange, timer signals, speech, link sharing, history and metadata import on the target devices.
 
-- [ ] Check editor autosave, Undo/Redo and failed-write recovery on a real Android device, including app/background changes.
+- [ ] Check editor autosave, Undo/Redo and failed-write recovery on a real Android device, including app/background changes, bottom timeline clearance, selection mode and marker-name saving before a source switch.
