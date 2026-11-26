@@ -74,6 +74,7 @@
   let savingMpvPath = $state(false);
   let panel = $state("player");
   let settingsPage = $state("notifications");
+  let savedView = $state("materials");
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let readerMode = $state<"read" | "edit">("edit");
@@ -455,8 +456,9 @@
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
   <div class="workspace-panel" hidden={panel !== "saved"}>
-    {#if savedLibrary}<SavedItems library={savedLibrary} currentMediaId={currentLibraryId} {russian} onopen={openSaved} onread={readSaved} />{/if}
-    <div class="record-groups">
+    <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }]} onchange={value => savedView = value} /></div>
+    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems library={savedLibrary} currentMediaId={currentLibraryId} {russian} onopen={openSaved} onread={readSaved} />{/if}</div>
+    <div class="record-groups" hidden={savedView !== "recent"}>
       {#if playback.items.length > 1}
         <section class="record-group" aria-label={text("Current files", "Открытые файлы")}>
           <h3>{text("Current files", "Открытые файлы")} <span>{playback.items.length}</span></h3>
@@ -571,6 +573,7 @@
   .record-title { color: var(--ui-text-muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   .settings-nav { width: max-content; max-width: 100%; margin-bottom: 8px; overflow-x: auto; }
   .source-panel { margin-top: 6px; }
+  .saved-nav { width: max-content; max-width: 100%; margin-bottom: 6px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
   .bottom-nav { position: fixed; z-index: 25; bottom: max(4px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); max-width: calc(100% - 12px); overflow-x: auto; padding: 4px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0005; }
@@ -584,6 +587,7 @@
   .interval-value { font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel[hidden] { display: none; }
   .record-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+  .record-groups[hidden] { display: none; }
   .record-group { min-width: 0; }
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
   h3 span { color: #6f6f6f; margin-left: 4px; font-size: 11px; }
