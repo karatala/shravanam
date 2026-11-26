@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { DraftHistory } from "./draft-history";
+  import EditorTimeline from "./EditorTimeline.svelte";
+  import { editorPoints, type EditorPoint } from "./editor-timeline";
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
 
@@ -20,7 +23,8 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read") }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true }: {
+    active?: boolean;
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -35,6 +39,9 @@
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
+  const editorFormId = $props.id();
+  const histories = new Map<string, DraftHistory>();
+  let historyVersion = $state(0);
   let busy = $state(false);
   let failure = $state("");
   let view = $state("description");
@@ -258,14 +265,59 @@
     subtitleEditId = subtitle.id; subtitleTargetId = subtitle.value.targetId;
     subtitleSource = draft?.text ?? subtitle.value.edited ?? subtitle.value.original; subtitleLanguage = draft?.language ?? subtitle.value.language;
   }
+
+  const draftKey = $derived(editing && currentMediaId ? view === "description" && textTargetId ? currentMediaId + ":description" : view === "subtitles" && subtitleEditId ? currentMediaId + ":" + subtitleEditId : "" : "");
+  const canUndo = $derived.by(() => { historyVersion; return !!histories.get(draftKey)?.canUndo; });
+  const canRedo = $derived.by(() => { historyVersion; return !!histories.get(draftKey)?.canRedo; });
+  const points = $derived(editorPoints(library, currentMediaId, subtitle?.id));
+  const timelineDuration = $derived(duration || positions.find(position => position.value.duration > 0)?.value.duration || 0);
+  function updateDraft(value: string) {
+    if (!draftKey) return;
+    let history = histories.get(draftKey);
+    if (!history) {
+      history = new DraftHistory(view === "description" ? textDraft : subtitleSource);
+      histories.set(draftKey, history);
+      if (histories.size > 12) histories.delete(histories.keys().next().value!);
+    }
+    history.record(value); historyVersion++;
+    if (view === "description") textDraft = value; else subtitleSource = value;
+  }
+  function moveHistory(redo: boolean) {
+    const history = histories.get(draftKey);
+    if (!history || busy) return;
+    const value = redo ? history.redo() : history.undo(); historyVersion++;
+    if (view === "description") textDraft = value; else subtitleSource = value;
+  }
+  function cancelDraft() {
+    histories.delete(draftKey); historyVersion++;
+    if (view === "description") {
+      if (currentMediaId) delete descriptionDrafts[currentMediaId];
+      textDraft = description?.value.edited ?? description?.value.original ?? ""; textTargetId = null;
+    } else { delete subtitleDrafts[subtitleEditId]; subtitleEditId = ""; }
+    mode = "read";
+  }
+  function historyShortcut(event: KeyboardEvent) {
+    if (!active || !draftKey || busy || event.altKey || !(event.ctrlKey || event.metaKey) || document.querySelector('[role="dialog"]')) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [contenteditable="true"]') && !event.target.closest('[data-draft-editor]')) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault(); event.stopPropagation(); moveHistory(key === "y" || event.shiftKey);
+  }
+  function selectPoint(point: EditorPoint) {
+    if (point.kind === "subtitle") { subtitleId = point.recordId; selectView("subtitles"); }
+    else selectView(point.kind === "chapter" ? "chapters" : point.kind === "note" ? "notes" : "bookmarks");
+    void action(() => onseek(point.time));
+  }
+
   async function saveSubtitle() {
+    const savedHistoryKey = draftKey;
     const record = records.find(record => record.id === subtitleEditId && record.kind === "text");
     if (!record || record.kind !== "text" || record.value.targetId !== subtitleTargetId) return;
     const source = subtitleSource, language = subtitleLanguage;
     const value: Values["text"] = { ...record.value, language, edited: source, cues: parseSubtitles(source) };
     await oncommand({ type: "save", kind: "text", id: record.id, value });
     if (subtitleDrafts[record.id]?.text === source && subtitleDrafts[record.id]?.language === language) delete subtitleDrafts[record.id];
-    if (subtitleEditId === record.id && subtitleSource === source && subtitleLanguage === language) { subtitleEditId = ""; mode = "read"; }
+    if (subtitleEditId === record.id && subtitleSource === source && subtitleLanguage === language) { histories.delete(savedHistoryKey); historyVersion++; subtitleEditId = ""; mode = "read"; }
   }
   function prepareDescription(mediaId: string, currentDescription = description) {
     if (descriptionOwner === mediaId && textTargetId) {
@@ -291,13 +343,14 @@
     if (editing) setEditing(true);
   }
   async function saveDescription() {
+    const savedHistoryKey = draftKey;
     if (!textTargetId) return;
     const owner = descriptionOwner, targetId = textTargetId, draft = textDraft;
     const original = records.find(record => record.id === textEditId);
     const value: Values["text"] = original?.kind === "text" ? { ...original.value, edited: draft } : { targetId, role: "description", language: "", original: "", edited: draft, cues: [] };
     await oncommand({ type: "save", kind: "text", id: textEditId, value });
     if (owner && descriptionDrafts[owner]?.text === draft) delete descriptionDrafts[owner];
-    if (descriptionOwner === owner && textTargetId === targetId && textDraft === draft) { textTargetId = null; mode = "read"; }
+    if (descriptionOwner === owner && textTargetId === targetId && textDraft === draft) { histories.delete(savedHistoryKey); historyVersion++; textTargetId = null; mode = "read"; }
   }
   async function saveTitle() {
     if (!currentMedia) return;
@@ -352,6 +405,8 @@
   function selectedCueText() { return subtitle ? [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]?.text ?? "").filter(Boolean).join("\n") : ""; }
 </script>
 
+<svelte:window onkeydown={historyShortcut} />
+
 <section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")}>
   <div class="reader-toolbar">
     <div class="section-tabs"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
@@ -359,6 +414,7 @@
     </UiSegmentedGroup></div>
     <UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
     <SegmentedControl label={text("Recording mode", "Режим записи")} value={editing} options={[{ value: false, label: text("Read", "Читать") }, { value: true, label: text("Edit", "Править"), icon: "edit" }]} onchange={setEditing} />
+    {#if draftKey}<div class="draft-actions"><UiButton label={text("Save edits", "Сохранить правки")} title={text("Save edits", "Сохранить правки")} path={iconPaths.save} variant="icon" type="submit" form={editorFormId + (view === "description" ? "-description" : "-subtitle")} disabled={busy} /><UiButton label={text("Cancel edits", "Отменить правки")} path={iconPaths.close} variant="icon" disabled={busy} onclick={cancelDraft} /><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>{/if}
     {#if youtube && ["metadata", "description", "chapters", "subtitles"].includes(view)}<div class="material-refresh">
       <UiSelect label={text("Material language", "Язык материалов")} value={youtubeLanguage} onchange={event => youtubeLanguage = event.currentTarget.value}>{#each subtitleLanguages as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
       <UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage)} onclick={() => action(importYouTube)} />
@@ -366,6 +422,7 @@
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  {#if currentMediaId}<EditorTimeline {time} duration={timelineDuration} {points} disabled={busy || loading} {russian} {onseek} onselect={selectPoint} />{/if}
   <div class="library-view" hidden={view !== "metadata"}>
     {#if currentMedia}<div class="metadata-layout">
       <div class="cover-editor">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
@@ -379,9 +436,8 @@
     </div>{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if editing && textTargetId}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveDescription); }}>
-      <UiTextArea class="document-editor" aria-label={text("Description", "Описание")} maxlength={1000000} bind:value={textDraft} />
-      <div class="actions"><UiButton label={(text("Save description", "Сохранить описание"))} disabled={busy} title={text("Save description", "Сохранить описание")} type="submit" path={iconPaths.save} text={text("Save", "Сохранить")} /></div>
+    {#if editing && textTargetId}<form id={editorFormId + "-description"} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void action(saveDescription); }}>
+      <UiTextArea class="document-editor" aria-label={text("Description", "Описание")} maxlength={1000000} value={textDraft} oninput={event => updateDraft(event.currentTarget.value)} />
       {#if textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId)}</span>{/if}
     </form>{:else if description}<article class="recording-text">{description.value.edited ?? description.value.original}</article>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
@@ -489,12 +545,10 @@
         {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
       {/if}
     </div>
-    {#if editing && subtitleEditId}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveSubtitle); }}>
+    {#if editing && subtitleEditId}<form id={editorFormId + "-subtitle"} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void action(saveSubtitle); }}>
       <div class="subtitle-toolbar subtitle-editor-toolbar"><div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} bind:value={subtitleLanguage}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
-        <UiButton label={text("Save subtitles", "Сохранить субтитры")} disabled={busy} type="submit" path={iconPaths.save} text={text("Save", "Сохранить")} />
-        <UiButton label={text("Cancel subtitle edits", "Отменить правки субтитров")} type="button" disabled={busy} onclick={() => { delete subtitleDrafts[subtitleEditId]; subtitleEditId = ""; mode = "read"; }} variant="icon" path={iconPaths.close} />
       </div>
-      <UiTextArea class="document-editor" aria-label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} required maxlength={1000000} spellcheck="false" bind:value={subtitleSource} />
+      <UiTextArea class="document-editor" aria-label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} required maxlength={1000000} spellcheck="false" value={subtitleSource} oninput={event => updateDraft(event.currentTarget.value)} />
     </form>
     {:else if subtitle}
       {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={time >= cue.start && time < cue.end}>
@@ -531,6 +585,8 @@
   .history-heading { display: inline-flex; vertical-align: top; align-items: start; gap: 8px; max-width: calc(100% - 20px); }
   .history-heading > span { min-width: 0; overflow-wrap: anywhere; }
   section { min-width: 0; }
+  .draft-actions { display: flex; gap: 3px; }
+  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
   .section-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
   .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
@@ -548,9 +604,9 @@
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
   .editor > label { display: block; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(240px, calc(100dvh - 270px), 900px); }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(180px, calc(100dvh - 380px), 800px); }
   .editor .actions, .editor .subtitle-toolbar { margin: 0; }
-  .subtitle-editor-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .subtitle-editor-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .subtitle-editor-toolbar .track-choice { min-width: 0; max-width: none; }
   .reader-scroll, article.recording-text { max-height: calc(100dvh - 270px); min-height: 160px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }

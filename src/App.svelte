@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
   import { provideSharedUiHost } from "./ui-host";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
@@ -14,6 +15,7 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
   const bunHost = Boolean(window.shravanamBunHost);
+  $effect(() => { document.documentElement.style.zoom = window.shravanamSourceTools ? "1" : String($uiScale / 100); });
   const native = desktop || bunHost || Capacitor.isNativePlatform();
   let offlineStatus = $state(bunHost ? text("Local player controls. Keep the application terminal running.", "Управление локальным плеером. Оставьте терминал приложения запущенным.") : native ? text("Application is stored on this device", "Приложение хранится на этом устройстве") : text("Preparing application for offline use…", "Подготовка приложения к работе без сети…"));
   let online = $state(navigator.onLine);
