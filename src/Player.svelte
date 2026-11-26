@@ -337,7 +337,7 @@
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !playback.currentId) return;
       if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="menu"]')) return;
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="slider"], [role="textbox"]'))) return;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="slider"], [role="textbox"], .ui-segmented-control'))) return;
       if (!["Space", "ArrowLeft", "ArrowRight"].includes(event.code)) return;
       event.preventDefault();
       event.stopPropagation();

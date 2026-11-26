@@ -1,4 +1,4 @@
-:root {
+:root, :root[data-ui-theme="dark"] {
   --app-nav-height: 60px;
   --ui-accent: #f1a432;
   --ui-accent-fill: #b66a14;
@@ -13,6 +13,17 @@
   --ui-selected-surface: #3b2e1a;
   --ui-secondary: #b095d5;
   --ui-canvas: #151515;
+  --ui-field-surface: var(--ui-control-surface);
+  --ui-segment-surface: var(--ui-control-surface);
+  --ui-segment-hover: var(--ui-control-hover);
+  --ui-segment-active: var(--ui-accent-fill);
+  --ui-segment-active-hover: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 12%);
+  --ui-control-text: var(--ui-text);
+  --ui-control-hover-text: var(--ui-text-bright);
+  --ui-accent-fill-hover: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 12%);
+  --ui-menu-surface: var(--ui-subtle-surface);
+  --ui-tab-button-height: 26px;
+  --ui-glow-strength: 0;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   color: var(--ui-text);
   background: var(--ui-canvas);

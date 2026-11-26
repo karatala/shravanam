@@ -1,9 +1,7 @@
 <script lang="ts">
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
-  import { mdiStar } from "@mdi/js";
-  import { mdiPlay, mdiPause, mdiStop, mdiRefresh, mdiVolumeHigh, mdiRewind, mdiFastForward, mdiBookmark, mdiFolderOpen, mdiLink, mdiCog, mdiWeatherNight, mdiClock, mdiCheck, mdiMicrophone, mdiWeb, mdiDownload, mdiClose, mdiMagnify, mdiBookshelf, mdiUpload, mdiPencil, mdiPlus, mdiDelete, mdiArrowUp, mdiArrowDown, mdiContentSave, mdiContentCopy, mdiArrowLeft, mdiHistory, mdiBookOpenPageVariant, mdiPlaylistMusic, mdiNoteText, mdiSubtitles, mdiVideo, mdiCodeBraces, mdiLinkOff, mdiOpenInNew, mdiWindowMinimize, mdiWindowMaximize, mdiViewDashboard } from "@mdi/js";
-  const paths = { star: mdiStar, play: mdiPlay, pause: mdiPause, stop: mdiStop, refresh: mdiRefresh, volume: mdiVolumeHigh, rewind: mdiRewind, forward: mdiFastForward, bookmark: mdiBookmark, folderOpen: mdiFolderOpen, link: mdiLink, settings: mdiCog, moon: mdiWeatherNight, clock: mdiClock, check: mdiCheck, microphone: mdiMicrophone, globe: mdiWeb, download: mdiDownload, close: mdiClose, search: mdiMagnify, library: mdiBookshelf, upload: mdiUpload, edit: mdiPencil, plus: mdiPlus, delete: mdiDelete, arrowUp: mdiArrowUp, arrowDown: mdiArrowDown, save: mdiContentSave, copy: mdiContentCopy, back: mdiArrowLeft, history: mdiHistory, chapter: mdiBookOpenPageVariant, playlist: mdiPlaylistMusic, note: mdiNoteText, subtitles: mdiSubtitles, watch: mdiVideo, code: mdiCodeBraces, disconnect: mdiLinkOff, external: mdiOpenInNew, minimize: mdiWindowMinimize, maximize: mdiWindowMaximize, dashboard: mdiViewDashboard };
-  let { name, size = 20 }: { name: keyof typeof paths; size?: number } = $props();
+  import { iconPaths, type IconName } from "./icon-paths";
+  let { name, size = 20 }: { name: IconName; size?: number } = $props();
 </script>
-<UiIcon path={paths[name]} {size} class="shravanam-icon" />
+<UiIcon path={iconPaths[name]} {size} class="shravanam-icon" />
 <style>:global(svg.shravanam-icon) { display: block; flex: 0 0 auto; pointer-events: none; }</style>

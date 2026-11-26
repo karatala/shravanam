@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import UiTooltip from "@karatala/ui-rachana/UiTooltip.svelte";
   import { Capacitor } from "@capacitor/core";
   import { releasePointerFocus } from "@karatala/dom-input";
   import Player from "./Player.svelte";
@@ -67,6 +68,8 @@
   <Player connectionStatus={bunHost ? text("Local player", "Локальный плеер") : offlineStatus} {online} />
 </main>
 {/if}
+
+<UiTooltip delayMs={500} />
 
 <style>
   :global(body) { font-size: 13px; }
