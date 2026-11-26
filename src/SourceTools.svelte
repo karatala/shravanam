@@ -9,7 +9,7 @@
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let address = $state("");
-  let title = $state("");
+  const playable = $derived.by(() => { try { const url = new URL(address); return url.protocol === "https:" && ((["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname) && ((url.pathname === "/watch" && !!url.searchParams.get("v")) || url.pathname.startsWith("/shorts/") || url.pathname.startsWith("/live/"))) || url.hostname === "youtu.be" && url.pathname.length > 1); } catch { return false; } });
   let editing = $state(false);
   let busy = $state(false);
   let ready = $state(false);
@@ -29,7 +29,7 @@
       const bridge = sourceBridge();
       if (!bridge || polling || document.hidden) return;
       polling = true;
-      try { const state = await bridge.getState(); if (active) { ready = true; title = state.browser.title; if (!editing) address = state.browser.url; } }
+      try { const state = await bridge.getState(); if (active) { ready = true; if (!editing) address = state.browser.url; } }
       catch (error) { if (active) failure = sourceErrorText(error); }
       finally { polling = false; }
     };
@@ -48,20 +48,21 @@
     <UiButton label={(text("Go", "Перейти"))} data-icon-action title={text("Go", "Перейти")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["search"]} />
   </form>
   <div class="actions">
-    <UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: true })} variant="icon" path={iconPaths["play"]} />
-    <UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: false })} variant="icon" path={iconPaths["watch"]} />
-    <SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
+    <UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: true })} text={text("Listen", "Слушать")} path={iconPaths["volume"]} />
+    <UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: false })} text={text("Watch", "Смотреть")} path={iconPaths["watch"]} />
+    <span class="download-label">{text("Download", "Загрузка")}</span><SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
     {#if !audioOnly}<SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} />{/if}
-    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths["download"]} />
-    <span title={title}>{title}</span>
+    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths["download"]} />
   </div>
   {#if failure}<p role="alert">{failure}</p>{/if}
 </div>
 
 <style>
-  .source-toolbar { box-sizing: border-box; padding: 44px 12px 8px; height: 160px; background: #141414; overflow: auto; }
-  form, .actions { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .source-toolbar { box-sizing: border-box; padding: 4px 8px; height: 80px; background: var(--ui-surface); overflow: hidden; }
+  form, .actions { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 
+  .download-label { margin-left: 12px; }
+  form :global(.ui-text-input) { flex: 1; min-width: 0; }
   span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text-muted, #aaa); font-size: 13px; }
   p { margin: 0; color: var(--ui-text, #bbb); font-size: 12px; }
   p[role="alert"] { color: #ffb3a7; }

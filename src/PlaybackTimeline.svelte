@@ -93,8 +93,7 @@
   </div>
   <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
 </div>
-<details data-ui-owner="PlaybackTimeline" class="marker-list">
-  <summary>{text("Positions and markers", "Позиции и маркеры")} · {groups.length}{#if paused && resumes.length}<span class="sleep-hint"> · {text("Resume after sleep", "Продолжить после сна")}</span>{/if}</summary>
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length}>
   {#if paused && resumes.length}<div class="resume" role="group" aria-label={text("Resume after sleep", "Продолжить после сна")}>
     <span>{text("Continue after sleep", "Продолжить после сна")}</span>
     {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
@@ -132,7 +131,7 @@
     </div></section>{/if}
   {/each}</div>
   {#if !groups.length}<p class="empty">{text("No markers", "Маркеров нет")}</p>{/if}
-</details>
+</section>
 
 <style>
   .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
@@ -143,10 +142,7 @@
 
   .marker-tools, .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
 
-  summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
-  summary { color: var(--ui-text-muted); font-size: 11px; min-height: 22px; cursor: pointer; }
-  .marker-list[open] { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
-  .sleep-hint { color: var(--ui-secondary); }
+  .marker-list { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
   .marker-groups { display: flex; flex-direction: column; gap: 6px; }
   .cards { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
   article { box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }

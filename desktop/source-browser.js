@@ -32,7 +32,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   }
   function createPage() {
     const selected = browser;
-    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: 160, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - 160), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => { try { const target = new URL(url); return target.protocol === "https:" && !target.username && !target.password; } catch { return false; } }, newWindowHandler: () => false });
+    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: 112, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - 112), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => { try { const target = new URL(url); return target.protocol === "https:" && !target.username && !target.password; } catch { return false; } }, newWindowHandler: () => false });
     selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = title.slice(0, 300); });
   }
   async function openBrowser() {
@@ -49,14 +49,14 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         window.on("resize", () => {
           if (browser?.window !== window) return;
           const size = window.getInnerSize(true);
-          browser.toolbar.setBounds({ x: 0, y: 0, width: size.width, height: 160 });
-          browser.page.setBounds({ x: 0, y: 160, width: size.width, height: Math.max(1, size.height - 160) });
+          browser.toolbar.setBounds({ x: 0, y: 0, width: size.width, height: 112 });
+          browser.page.setBounds({ x: 0, y: 112, width: size.width, height: Math.max(1, size.height - 112) });
         });
         window.on("close", event => { event.preventDefault(); setImmediate(disposeBrowser); });
       }
       const window = sourceWindow;
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
-      const toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: 160, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
+      const toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: 112, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
       browser = { window, context, toolbar, page: null, title: "YouTube" };
       try {
         toolbar.expose("shravanamSources", bridge);

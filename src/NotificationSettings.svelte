@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
@@ -45,7 +46,7 @@
 </script>
 
 <section aria-label={text("Sound and speech notifications", "Звуки и озвучивание")}>
-  <div class="heading"><h3>{text("Notifications", "Оповещения")}</h3><span role="status">{saving ? text("Saving…", "Сохранение…") : ""}</span></div>
+  <div class="heading"><h3>{text("Notifications", "Оповещения")}</h3><UiHelp label={text("Notification help", "Справка об оповещениях")} sections={[{ title: text("Phrase variables", "Переменные фразы"), text: text("{minutes}: total minutes until pause. {hour}:{minute}: current time.", "{minutes}: всего минут до остановки. {hour}:{minute}: текущее время.") }]} /><span role="status">{saving ? text("Saving…", "Сохранение…") : ""}</span></div>
   {#if sleepState.notificationSettingsSupported !== true}
     <p class="muted">{text("Update the application to configure event sounds and speech.", "Обновите приложение, чтобы настроить звуки и озвучивание событий.")}</p>
   {:else}
@@ -62,14 +63,13 @@
           </tr>
         {/each}</tbody>
       </table>
-      <p class="muted tokens">{text("{minutes}: total minutes left · {hour}:{minute}: current time", "{minutes}: всего минут до остановки · {hour}:{minute}: текущее время")}</p>
     </form>
   {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 </section>
 
 <style>
-  section { min-width: 0; max-width: 56rem; }
+  section { min-width: 0; width: 100%; }
   .heading { display: flex; align-items: center; gap: 8px; min-height: 28px; }
   h3 { margin: 0; font-size: 13px; }
   .heading span, .muted { color: var(--ui-text-muted); font-size: 11px; }
@@ -80,11 +80,11 @@
   th, td { padding: 3px 4px; vertical-align: middle; }
   thead th { color: var(--ui-text-muted); font-size: 11px; font-weight: 400; }
   tbody th { font-size: 12px; font-weight: 400; }
-  tbody tr:nth-child(odd) { background: var(--ui-subtle-surface); }
+
   .sound { white-space: nowrap; }
   .speech { text-align: center; }
-  .phrase-field { min-width: 0; max-width: 30rem; }
-  .tokens { margin: 6px 0 0; }
+  .phrase-field { min-width: 0; width: 100%; }
+
   .error { color: var(--ui-error-text); font-size: 12px; margin: 6px 0; }
   @media (max-width: 620px) {
     table, tbody { display: block; }

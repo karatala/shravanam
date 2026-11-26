@@ -1,17 +1,17 @@
 :root, :root[data-ui-theme="dark"] {
   --app-nav-height: 40px;
-  --ui-accent: #f1a432;
-  --ui-accent-fill: #b66a14;
+  --ui-accent: #c4abe8;
+  --ui-accent-fill: #8461af;
   --ui-primary-fill: var(--ui-accent-fill);
-  --ui-on-accent: #17120a;
+  --ui-on-accent: #160f20;
   --ui-text: #e6e1d8;
   --ui-text-bright: #fff6e6;
   --ui-text-muted: #aaa69d;
   --ui-surface: #1e1e1e;
   --ui-subtle-surface: #242321;
   --ui-control-surface: #2b2926;
-  --ui-control-hover: #39342c;
-  --ui-selected-surface: #3b2e1a;
+  --ui-control-hover: #393240;
+  --ui-selected-surface: #342a40;
   --ui-secondary: #b095d5;
   --ui-canvas: #151515;
   --ui-field-surface: var(--ui-control-surface);

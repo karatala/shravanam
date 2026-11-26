@@ -14,6 +14,7 @@
 - `mpv.js` owns the separate mpv or IINA process, private IPC, audio/video mode, and application-owned mpv configuration.
 - `system-controls.js` owns the Windows SMTC/helper lifecycle, state publication, global shortcuts and observed lock/display state for both desktop hosts. The helper source is bundled from `native/windows/system-controls.ps1`. It stays alive independently of WebView disposal and sends commands/state to the same Bun playback owner.
 - `youtube.js` validates and canonicalizes individual YouTube links, finds installed yt-dlp, and resolves HTTPS streams without media downloads. It owns extraction limits and stream/header validation. Metadata extraction also retrieves a bounded public YouTube cover without redirects, with a 15-second limit. Keep cover failure optional, current-language/English subtitle fallback explicit, edited text intact and comment retrieval manual.
+- The source-browser toolbar is 112 logical pixels including the 32-pixel window header. Keep its address row, playback actions and download choices separate, with no redundant top padding or title. Match child-view origin and resize bounds. Disable handoff/download actions on non-video pages.
 - `source-browser.js` owns the separate website window and its trusted local toolbar. `source-scripts.js` owns local userscript validation, persistence, and page preload. `downloads.js` owns manual yt-dlp jobs, partial files, the download index, and offline opening by saved ID.
 
 ## Local Contracts
