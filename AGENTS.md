@@ -96,7 +96,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - Shravanam is a lightweight audiobook listener. Use the sibling Rachana project in `../Komprohit` as the source for platform patterns, not its notation engine or music assets.
 - Use Bun for builds and local serving. Do not add Vite. Keep Svelte 5, Bun with WebviewJS for desktop, and Capacitor for iOS and Android.
 - Keep portable behavior, validation, and defaults in shared TypeScript. Write platform-specific code for OS APIs, media engines, and work that must run without the interface. Keep those adapters small. If a native service needs shared constants while the interface is closed, derive them from the TypeScript source during preparation.
-- Keep UI controls local for now. Follow Rachana's compact control layout with filled MDI paths through `src/Icon.svelte` and shared `src/theme.css` tokens. Use the full available width, a warm dark surface and orange/purple accents from the Shravanam logo. Keep playback/speed controls above the timeline in the sticky player, reserve changing status space, and omit the loaded page's logo header. Use short visible labels, segmented choices and multi-select filters. A future separate `karatala-ui` library will draw from several projects.
+- Use the pinned karatala/karatala-ts packages for compatible shared UI. src/Icon.svelte retains the named filled MDI catalog and delegates SVG rendering to @karatala/ui-rachana/UiIcon.svelte. Keep the existing native radio/checkbox segments until their distinct contract is transferred. Preserve src/theme.css tokens, full available width, warm dark surfaces and orange/purple accents. Keep playback/speed controls above the timeline, reserve changing status space and omit the loaded page logo header. Keep labels short and use the approved focused controls for new features.
 - Use `org.karatala.shravanam` as the initial native application ID. Keep native profiles, ports, cache names, and future hosting separate from Rachana.
 - The current source includes the application shell and local-file playback: browser media playback, desktop mpv through private IPC, and an Android Media3 service behind a local Capacitor plugin. `TODOS.md` preserves the user's feature text. `FEATURE_PLAN.md` separates implemented source from pending native checks and future features.
 - Speak Russian with the user. Keep repository guidance in simple English.
@@ -144,7 +144,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 
 ## Shared DOM input
 
-- M01 uses @karatala/dom-input from vendor/shared, pinned to upstream commit 794f09654804f3e098d70337179db665561f42a6. The application manifest and lockfile own its local package dependency.
+- M01 uses @karatala/dom-input from vendor/shared, pinned by the vendor/shared Git entry. The application manifest and lockfile own its local package dependency.
 - All thirteen pointer-focus consumers and main.ts import the package. The application still owns event timing, hover installation and disposal. Playback and keyboard commands are unchanged.
 - The old src/pointer-input.ts is archived in .deleted/m01-local-input/pointer-input.ts.bak. Shared implementation, provenance and portable tests belong to karatala-ts.
 - Consumer type validation passed with zero errors and warnings. Actual touch/pen, native WebView and device focus checks remain pending.
