@@ -4,7 +4,8 @@ interface Window {
   shravanamOfflineEnabled?: boolean;
   shravanamSourceTools?: boolean;
   shravanamSources?: import("./sources").SourceBridge;
-  showStartupError: () => void;
+  showStartupError: (error?: unknown) => void;
+  completeStartup: () => void;
   shravanamDesktop?: {
     minimizeWindow: () => Promise<null>;
     toggleMaximized: () => Promise<null>;

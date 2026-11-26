@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { compile } from "svelte/compiler";
+import { startupMarkup } from "@karatala/ui-bootstrap";
+import { startupBrand, startupMessages } from "../src/startup-config.ts";
 
 export async function buildWeb(development = false, directory = development ? "tmp/web" : "dist") {
   const outputDirectory = resolve(directory);
@@ -38,7 +40,12 @@ export async function buildWeb(development = false, directory = development ? "t
   const entry = result.outputs.find(output => output.kind === "entry-point");
   if (!entry) throw new Error("Cannot find the application entry. Check src/main.ts and run the command again.");
   const styles = result.outputs.filter(output => output.path.endsWith(".css")).map(output => `<link rel="stylesheet" href="./${output.path.slice(outputDirectory.length + 1).replaceAll("\\", "/")}">`).join("");
-  const html = (await readFile("index.html", "utf8")).replace("<!-- APP_STYLES -->", styles).replace("__APP_ENTRY__", `./${entry.path.slice(outputDirectory.length + 1).replaceAll("\\", "/")}`).replace("__OFFLINE_ENABLED__", JSON.stringify(!development));
+  const startupResult = await Bun.build({ entrypoints: ["src/startup.ts"], target: "browser", conditions: ["browser"], format: "iife", minify: true });
+  if (!startupResult.success) throw new AggregateError(startupResult.logs, "Cannot prepare the startup screen. Fix the source errors above and run the command again.");
+  const startupScript = (await startupResult.outputs[0].text()).replaceAll("</script", "<\\/script");
+  const startupStyles = await readFile(new URL(import.meta.resolve("@karatala/ui-bootstrap/styles.css")), "utf8");
+  const startupHtml = startupMarkup({ ...startupBrand, labels: startupMessages.en.labels });
+  const html = (await readFile("index.html", "utf8")).replace("<!-- APP_STYLES -->", () => styles).replace("<!-- STARTUP_STYLES -->", () => `<style>${startupStyles}</style>`).replace("<!-- STARTUP_UI -->", () => startupHtml).replace("/* STARTUP_SCRIPT */", () => startupScript).replace("__APP_ENTRY__", `./${entry.path.slice(outputDirectory.length + 1).replaceAll("\\", "/")}`).replace("__OFFLINE_ENABLED__", JSON.stringify(!development));
   await writeFile(resolve(outputDirectory, "index.html"), html);
   files.push("index.html");
   if (!development) {

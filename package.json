@@ -21,6 +21,7 @@
     "open:ios": "bunx --no-install cap open ios"
   },
   "dependencies": {
+    "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
     "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@capacitor/core": "8.6.0",

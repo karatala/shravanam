@@ -9,5 +9,4 @@ document.documentElement.dataset.uiTheme = "dark";
 installHoverInput(window);
 mount(App, { target: document.getElementById("app")! });
 await tick();
-document.getElementById("startup")?.remove();
-document.getElementById("startup-header")?.remove();
+window.completeStartup();
