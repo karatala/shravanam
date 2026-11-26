@@ -10,7 +10,7 @@
   import { releasePointerFocus } from "@karatala/dom-input";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null }: {
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -20,6 +20,7 @@
     onseek: (time: number) => Promise<unknown> | void;
     onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown> | void;
     onrefresh?: () => Promise<unknown> | void;
+    focusedRecordId?: string | null;
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -90,6 +91,22 @@
   const comments = $derived(commentMediaId === currentMediaId && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
   let previousSubtitle = "";
   $effect(() => { const id = subtitle?.id ?? ""; if (id !== previousSubtitle) { selectedCues = []; previousSubtitle = id; } });
+  let previousFocus = "";
+  $effect(() => {
+    const key = `${currentMediaId ?? ""}:${focusedRecordId ?? ""}`;
+    if (!focusedRecordId) { previousFocus = ""; return; }
+    if (key === previousFocus) return;
+    const record = records.find(item => item.id === focusedRecordId);
+    if (!record) return;
+    previousFocus = key;
+    if (record.kind === "text") {
+      view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
+      if (record.value.role === "subtitle") subtitleId = record.id;
+    } else if (record.kind === "note") view = "notes";
+    else if (record.kind === "bookmark") view = "bookmarks";
+    else if (record.kind === "chapter") view = "chapters";
+    else if (record.kind === "playlist") { view = "playlists"; playlistId = record.id; }
+  });
   const mediaName = (mediaId: string) => {
     const record = records.find(item => item.id === mediaId);
     return record?.kind === "media" || record?.kind === "source" ? record.value.title : mediaId;
@@ -289,7 +306,7 @@
   {#if youtube && ["description", "chapters", "subtitles"].includes(view)}
     <form onsubmit={event => { event.preventDefault(); void action(importYouTube); }}>
       <label>{text("Subtitle language", "Язык субтитров")}<input class="clock" placeholder="ru" maxlength="32" bind:value={youtubeLanguage} /></label>
-      <button disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} onpointerup={releasePointerFocus}><Icon name="download" />{text("Load text", "Загрузить текст")}</button>
+      <button disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} onpointerup={releasePointerFocus}><Icon name="refresh" />{text("Retry materials", "Повторить загрузку")}</button>
     </form>
     {#if importNotice && importNotice.mediaId === currentMediaId}<p role="status">{importNotice.message}</p>{/if}
   {/if}

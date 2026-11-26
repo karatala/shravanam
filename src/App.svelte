@@ -64,21 +64,14 @@
   <SourceTools />
 {:else}
 <main>
-  <Player />
-  <div class="status" role="status" title={offlineStatus}>
-    <span class:offline={!online}>{online ? text("Online", "В сети") : text("Offline", "Нет сети")}</span>
-    <span>{bunHost ? text("Local player", "Локальный плеер") : offlineStatus}</span>
-  </div>
+  <Player connectionStatus={bunHost ? text("Local player", "Локальный плеер") : offlineStatus} {online} />
 </main>
 {/if}
 
 <style>
   :global(body) { font-size: 13px; }
   :global(button), :global(input), :global(select), :global(textarea) { font: inherit; }
-  main { width: 100%; margin: 0; padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+  main { width: 100%; margin: 0; padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) calc(var(--app-nav-height) + env(safe-area-inset-bottom) + 70px) max(6px, env(safe-area-inset-left)); }
   .window-drag-space { flex: 1; }
-  .status { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 10px; color: var(--ui-text-muted); }
-  .status span:first-child { color: #a3ad99; }
-  .status span.offline { color: #d0ab73; }
-  @media (max-width: 540px) { main { padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); } }
+  @media (max-width: 540px) { main { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); } }
 </style>

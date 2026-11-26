@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } from "../src/youtube-library.ts";
+import { validImageDataUrl } from "../src/data/model.ts";
 
 export function youtubeSource(input) {
   try {
@@ -74,6 +75,32 @@ export function resolveYouTube(source, audioOnly, signal) { return resolveStream
 
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
 
+export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch) {
+  if (!/^[\w-]{11}$/.test(videoId)) return null;
+  const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+  let reader;
+  try {
+    const response = await fetchImage(metadataOptions.artwork.urlTemplate.replace("{id}", videoId), { signal: abort, redirect: "error" });
+    if (!response.body) return null;
+    reader = response.body.getReader();
+    if (!response.ok || Number(response.headers.get("content-length")) > metadataOptions.artwork.maxBytes) return null;
+    const type = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!["image/jpeg", "image/png", "image/webp"].includes(type)) return null;
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > metadataOptions.artwork.maxBytes) return null;
+      chunks.push(value);
+    }
+    const dataUrl = `data:${type};base64,${Buffer.concat(chunks).toString("base64")}`;
+    return validImageDataUrl(dataUrl) ? dataUrl : null;
+  } catch { return null; }
+  finally { if (reader) await reader.cancel().catch(() => {}); }
+}
+
 export async function extractLibraryMetadata(url, language, signal, request = {}) {
   const source = youtubeSource(url);
   if (!validSubtitleLanguage(language)) throw new Error("Enter a subtitle language such as ru or en. / Укажите язык субтитров, например ru или en.");
@@ -82,7 +109,7 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
   try {
     const values = { ...metadataOptions.values, ...(request.comments ? { "--print": metadataOptions.comments.print } : {}) };
     const comments = request.comments ? [...metadataOptions.comments.flags, "--extractor-args", commentExtractorArguments(request.limit ?? 50)] : [];
-    const options = [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, "--sub-langs", language, "-P", directory, "--", source.url];
+    const options = [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, "--sub-langs", language.toLowerCase() === "en" ? language : `${language},en`, "-P", directory, "--", source.url];
     const metadata = await new Promise((resolve, reject) => execFile(executable, options, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, output) => {
       if (error) reject(new Error("Cannot load YouTube text. Check the connection and update yt-dlp, then retry. / Не удалось загрузить текст YouTube. Проверьте соединение и обновите yt-dlp, затем повторите."));
       else resolve(output);
@@ -90,13 +117,17 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
     const result = JSON.parse(metadata);
     if (result.id !== source.videoId) throw new Error("Unexpected YouTube source");
     if (request.comments) return { videoId: result.id, chapters: [], subtitles: null, comments: Array.isArray(result.comments) ? result.comments.slice(0, request.limit ?? 50) : [] };
-    const path = join(directory, `track.${language}.vtt`);
     let subtitles = null;
-    try {
-      if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed 1 MB. Try another language or import a shorter subtitle file. / Субтитры превышают 1 МБ. Попробуйте другой язык или импортируйте файл меньшего размера.");
-      subtitles = await readFile(path, "utf8");
-    } catch (error) { if (error.code !== "ENOENT") throw error; }
-    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles };
+    let subtitleLanguage = language;
+    for (const candidate of [...new Set([language, "en"])]) {
+      const path = join(directory, `track.${candidate}.vtt`);
+      try {
+        if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed 1 MB. Try another language or import a shorter subtitle file. / Субтитры превышают 1 МБ. Попробуйте другой язык или импортируйте файл меньшего размера.");
+        subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    const thumbnail = await fetchYouTubeCover(source.videoId, signal);
+    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 

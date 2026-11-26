@@ -93,7 +93,7 @@ final class ServiceSleepTimer {
                 case "resume": this.player.play(); break;
                 case "volume": this.player.setVolume((float) (effect.getDouble("value") / 100)); break;
                 case "signal-start":
-                    try { this.audio.startSignal(effect.getDouble("seconds"), this.player.getVolume() * (float) effect.getDouble("gain")); }
+                    try { this.audio.startSignal(effect.getDouble("seconds"), this.player.getVolume() * (float) effect.getDouble("gain"), effect.optString("sound", "brown")); }
                     catch (Exception failure) {
                         this.update(new JSObject().put("type", "command").put("command", new JSObject().put("type", "stop")));
                         this.audio.error = "Cannot play the sleep signal. Check the audio output and start the timer again. / Не удалось проиграть сигнал таймера. Проверьте вывод звука и снова включите таймер.";
@@ -103,10 +103,14 @@ final class ServiceSleepTimer {
                     break;
                 case "signal-stop": this.audio.stopSignal(); break;
                 case "reset-signal":
-                    try { this.audio.startResetSignal(effect.getDouble("seconds"), effect.getDouble("gapSeconds"), (float) effect.getDouble("gain")); }
+                    try { this.audio.startResetSignal(effect.getDouble("seconds"), effect.getDouble("gapSeconds"), (float) effect.getDouble("gain"), effect.optString("sound", "brown")); }
                     catch (Exception failure) { PlaybackDiagnostics.record("sleep.reset.signal.failed", "The timer reset, but its short sound could not play", failure); }
                     break;
                 case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text"), effect.optString("language", "")); break;
+                case "notification-sound":
+                    try { this.audio.startSignal(effect.getDouble("seconds"), (float) effect.getDouble("gain"), effect.getString("sound")); }
+                    catch (Exception failure) { PlaybackDiagnostics.record("notification.sound.failed", "Cannot play the notification sound", failure); }
+                    break;
                 case "speech-stop": this.audio.stopSpeech(); break;
             }
         }

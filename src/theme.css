@@ -1,4 +1,5 @@
 :root {
+  --app-nav-height: 60px;
   --ui-accent: #f1a432;
   --ui-accent-fill: #b66a14;
   --ui-on-accent: #17120a;

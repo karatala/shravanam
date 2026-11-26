@@ -5,7 +5,8 @@
   import { createBrowserPlayer } from "./browser-player";
   import { formatTime, initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { releasePointerFocus } from "@karatala/dom-input";
-  import { DataError } from "./data/model";
+  import { DataError, type Library } from "./data/model";
+  import { browserLibrary } from "./data/browser-store";
   import LibraryTools from "./LibraryTools.svelte";
   import { droppedBrowserFiles, pickBrowserFiles, type BrowserMediaFile } from "./browser-files";
   import { BunPlayerError, createBunPlayer } from "./bun-player";
@@ -20,6 +21,12 @@
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
   import SourcesPanel from "./SourcesPanel.svelte";
   import AndroidDownloads from "./AndroidDownloads.svelte";
+  import SavedItems from "./SavedItems.svelte";
+  import SavedReader from "./SavedReader.svelte";
+  import NotificationSettings from "./NotificationSettings.svelte";
+  import { shouldAutoLoadYouTubeMaterials } from "./youtube-library";
+
+  let { connectionStatus = "", online = true }: { connectionStatus?: string; online?: boolean } = $props();
 
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -56,16 +63,39 @@
   let backgroundError = $state("");
   let mpvPath = $state("");
   let savingMpvPath = $state(false);
-  let panel = $state("library");
+  let panel = $state("player");
+  let settingsPage = $state("notifications");
+  let browserSaved = $state.raw<Library | null>(null);
+  let readerMediaId = $state<string | null>(null);
+  let focusedRecordId = $state<string | null>(null);
+  let materialsLoading = $state(false);
+  let materialsError = $state("");
+  let materialsTarget = $state<string | null>(null);
+  let materialRequest = 0;
+  const materialAttempts = new Set<string>();
   const savedMpvPath = $derived(playback.mpvPath ?? "");
   const mpvExample = navigator.platform.startsWith("Win") ? "C:\\Players\\mpv\\mpv.exe" : "/usr/local/bin/mpv";
   const playerPathFailure = $derived(["missing-player", "player-path", "player-settings"].includes((interfaceError ?? playback.error)?.code ?? ""));
   $effect(() => { mpvPath = savedMpvPath; });
-  $effect(() => { if (playerPathFailure) panel = "settings"; });
+  $effect(() => { if (playerPathFailure) { panel = "settings"; settingsPage = "player"; } });
   const current = $derived(playback.items.find(item => item.id === playback.currentId));
-  const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : playback.libraryMediaId ?? null);
+  const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : nativeDesktop ? playback.libraryMediaId ?? null : playback.currentId);
+  const savedLibrary = $derived(nativeLibrary?.library ?? browserSaved);
+  const readerTargetId = $derived(readerMediaId ?? currentLibraryId);
+  const readerTitle = $derived(savedLibrary?.records.find(record => record.kind === "media" && record.id === readerMediaId));
+  const cover = $derived(nativeLibrary?.library.records.find(record => record.kind === "image" && record.value.targetId === currentLibraryId && record.value.role === "cover"));
   const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
+  $effect(() => {
+    const mediaId = currentLibraryId;
+    const library = nativeLibrary?.library;
+    const language = russian ? "ru" : "en";
+    if (!nativePlayer || !library || !mediaId || playback.loading || !shouldAutoLoadYouTubeMaterials(library, mediaId, language)) return;
+    const key = `${mediaId}:${language}`;
+    if (materialAttempts.has(key)) return;
+    materialAttempts.add(key);
+    void loadMaterials(mediaId, language);
+  });
   const errorText = $derived.by(() => {
     const failure = interfaceError ?? playback.error ?? playback.videoError;
     if (!failure) return "";
@@ -147,6 +177,7 @@
     }
   }
   async function refreshLibrary() {
+    if (!nativePlayer) { browserSaved = await (await browserLibrary()).snapshot(); return; }
     if (!nativeDesktop && !(android && playback.librarySupported)) return;
     const target = android ? playback.currentId : playback.libraryMediaId;
     try {
@@ -155,6 +186,29 @@
       nativeLibrary = state; shownLibraryTarget = target; libraryError = "";
     }
     catch (error) { libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); }
+  }
+  function navigate(next: string) {
+    panel = next;
+    if (next === "player") { readerMediaId = null; focusedRecordId = null; }
+    if (next === "saved") void refreshLibrary().catch(browserFailure);
+  }
+  async function openSaved(mediaId: string, time?: number) {
+    if (nativePlayer) await libraryCommand({ type: "play", mediaId, ...(time === undefined ? {} : { time }) });
+    else {
+      await command({ type: playback.items.some(item => item.id === mediaId) ? "select" : "recent", id: mediaId });
+      if (playback.currentId === mediaId && time !== undefined) await command({ type: "seek", time });
+    }
+    navigate("player");
+  }
+  function readSaved(mediaId: string, recordId?: string) { readerMediaId = mediaId; focusedRecordId = recordId ?? null; }
+  async function loadMaterials(mediaId: string, language: string) {
+    const request = ++materialRequest;
+    materialsTarget = mediaId;
+    materialsLoading = true;
+    materialsError = "";
+    try { await requestLibrary({ type: "command", command: { type: "import-youtube", mediaId, language } }); await refreshLibrary(); }
+    catch { if (request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot load subtitles and cover. Retry in the recording tools.", "Не удалось загрузить субтитры и обложку. Повторите в материалах записи."); }
+    finally { if (request === materialRequest) materialsLoading = false; }
   }
   async function sleepCommand(action: SleepCommand) {
     await updatePlayback(() => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action));
@@ -319,7 +373,7 @@
   });
 </script>
 
-<section class="player" class:dragging aria-label={text("Player", "Плеер")}>
+<section class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
   <div class="source-row">
     <button type="button" class="action" data-icon-action aria-label={text("Open files", "Открыть файлы")} title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} onpointerup={releasePointerFocus}><Icon name="folderOpen" /></button>
     {#if android && playback.sourceBrowserSupported}<button type="button" class="action" data-icon-action aria-label={text("Browser", "Браузер")} title={text("Browser", "Браузер")} disabled={!ready} onclick={openAndroidBrowser} onpointerup={releasePointerFocus}><Icon name="globe" /></button>{/if}
@@ -336,6 +390,7 @@
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
   <div class="track-heading">
+    {#if current}<div class="cover">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name={current.kind === "video" ? "watch" : "volume"} />{/if}</div>{/if}
     <h2 class:empty={!current} title={current?.name}>{current?.name ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2>
     {#if playback.backend}<span class="backend">{playback.backend === "iina" ? "IINA" : "mpv"}</span>{/if}
   </div>
@@ -364,26 +419,23 @@
   {#if diagnosticsError}<p class="error" role="alert">{diagnosticsError}</p>{/if}
   {#if backgroundError}<p class="error" role="alert">{backgroundError}</p>{/if}
   {#if androidBrowserError}<p class="error" role="alert">{androidBrowserError}</p>{/if}
+  {#if materialsTarget === currentLibraryId}{#if materialsLoading}<p class="hint" role="status">{text("Loading subtitles and cover…", "Загрузка субтитров и обложки…")}</p>{:else if materialsError}<p class="hint" role="status">{materialsError}</p>{/if}{/if}
   </div>
 </section>
 
 <section class="workspace" aria-label={text("Library and tools", "Библиотека и инструменты")}>
-  <nav class="workspace-nav" aria-label={text("Workspace", "Разделы")}>
-    <button type="button" class:active={panel === "library"} aria-pressed={panel === "library"} onclick={() => panel = "library"} onpointerup={releasePointerFocus}><Icon name="library" />{text("Library", "Библиотека")}</button>
-    {#if android && playback.downloadsSupported}<button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}><Icon name="download" />{text("Downloads", "Загрузки")}</button>{/if}
-    {#if nativeDesktop}
-      <button type="button" class:active={panel === "sources"} aria-pressed={panel === "sources"} onclick={() => panel = "sources"} onpointerup={releasePointerFocus}><Icon name="globe" />{text("Sources", "Источники")}</button>
+  {#if panel !== "player"}<h1>{panel === "saved" ? text("Saved", "Сохранённое") : panel === "sources" ? text("Downloads", "Загрузки") : text("Settings", "Настройки")}</h1>{/if}
+  <div class="workspace-panel reader-content" hidden={panel !== "player" && !(panel === "saved" && readerMediaId)}>
+    {#if panel === "saved" && readerMediaId}<div class="reader-heading"><button type="button" class="action" onclick={() => { readerMediaId = null; focusedRecordId = null; }} onpointerup={releasePointerFocus}><Icon name="back" />{text("All saved", "Всё сохранённое")}</button><strong>{readerTitle?.kind === "media" ? readerTitle.value.title : ""}</strong></div>{/if}
+    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
+      <LibraryPanel library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+    </div>
+    {:else if !nativePlayer && savedLibrary && readerMediaId}<SavedReader library={savedLibrary} currentMediaId={readerMediaId} {focusedRecordId} {russian} onseek={time => openSaved(readerMediaId!, time)} />
     {/if}
-    {#if nativeDesktop || playback.sleep}
-      <button type="button" class:active={panel === "sleep"} aria-pressed={panel === "sleep"} onclick={() => panel = "sleep"} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Sleep", "Сон")}{#if playback.sleep && !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.totalRemainingSeconds ?? playback.sleep.remainingSeconds)}</span>{/if}</button>
-    {/if}
-    <button type="button" class:active={panel === "settings"} aria-pressed={panel === "settings"} onclick={() => panel = "settings"} onpointerup={releasePointerFocus}><Icon name="settings" />{text("Settings", "Настройки")}</button>
-  </nav>
-
-  <div class="workspace-panel library-content" class:with-recents={playback.recent.length > 0 || (playback.recentLinks?.length ?? 0) > 0 || playback.items.length > 1} hidden={panel !== "library"}>
-    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}
-      <LibraryPanel library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => command({ type: "seek", time })} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
-    {/if}
+    {#if panel === "player" && playback.sleep}<div class="sleep-shortcut"><button type="button" class="action" onclick={() => { settingsPage = "sleep"; navigate("settings"); }} onpointerup={releasePointerFocus}><Icon name="moon" />{text("Sleep", "Сон")}{#if !["idle", "expired"].includes(playback.sleep.phase)}<span class="badge">{formatTime(playback.sleep.totalRemainingSeconds ?? playback.sleep.remainingSeconds)}</span>{/if}</button><button type="button" class="action" disabled={!current} onclick={() => sleepCommand({ type: ["idle", "expired"].includes(playback.sleep!.phase) ? "start" : "stop" })} onpointerup={releasePointerFocus}>{["idle", "expired"].includes(playback.sleep.phase) ? text("Start timer", "Включить таймер") : text("Stop timer", "Выключить таймер")}</button></div>{/if}
+  </div>
+  <div class="workspace-panel" hidden={panel !== "saved" || Boolean(readerMediaId)}>
+    {#if savedLibrary}<SavedItems library={savedLibrary} currentMediaId={currentLibraryId} {russian} onopen={openSaved} onread={readSaved} />{/if}
     <div class="record-groups">
       {#if playback.items.length > 1}
         <section class="record-group" aria-label={text("Current files", "Открытые файлы")}>
@@ -408,11 +460,12 @@
   {#if nativeDesktop}
     <div class="workspace-panel" hidden={panel !== "sources"}><SourcesPanel /></div>
   {/if}
-  {#if playback.sleep}
-    <div class="workspace-panel" hidden={panel !== "sleep"}><SleepPanel state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} /></div>
-  {/if}
-  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "sources"}><AndroidDownloads {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "sources"} onplay={state => { playback = state; interfaceError = null; }} /></div>{/if}
+  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "sources"}><AndroidDownloads {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "sources"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   <div class="workspace-panel settings" hidden={panel !== "settings"}>
+    <div class="settings-nav"><SegmentedControl label={text("Settings section", "Раздел настроек")} value={settingsPage} options={[{ value: "notifications", label: text("Alerts", "Оповещения"), icon: "volume" }, { value: "sleep", label: text("Sleep", "Сон"), icon: "moon" }, { value: "player", label: text("Player", "Плеер"), icon: "play" }, { value: "data", label: text("Data", "Данные"), icon: "library" }]} onchange={value => settingsPage = value} /></div>
+    <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div hidden={settingsPage !== "sleep"}>{#if playback.sleep}<SleepPanel state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div hidden={settingsPage !== "player"}>
     {#if android && playback.diagnosticsSupported}<button type="button" class="action" onclick={openDiagnostics} onpointerup={releasePointerFocus}>{text("Playback diagnostics", "Диагностика плеера")}</button>{/if}
     {#if android && playback.diagnosticsSupported}<button type="button" class="action" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} onpointerup={releasePointerFocus}><Icon name="settings" />{text("Server", "Сервер")}</button>{/if}
     {#if playback.tapeRate !== undefined}
@@ -442,11 +495,23 @@
       <div class="shortcuts">{#each playback.systemControls.shortcuts as shortcut}<span><kbd>{shortcut.key}</kbd>{({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") } as Record<string, string>)[shortcut.action]}{playback.systemControls.available && !shortcut.registered ? text(" · occupied", " · занято") : ""}</span>{/each}</div>
       {#if playback.systemControls.error}<p class="error" role="alert">{playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error}</p>{/if}
     {/if}
+    </div>
+    <div hidden={settingsPage !== "data"}>
+    <p class="hint">{online ? text("Online", "В сети") : text("Offline", "Нет сети")} · {connectionStatus}</p>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
+    </div>
   </div>
   {#if libraryError}<p class="error" role="alert">{libraryError}</p>{/if}
 </section>
+
+{#if panel !== "player" && current}<div class="mini-player"><button type="button" class="mini-title" onclick={() => navigate("player")} onpointerup={releasePointerFocus}>{current.name}<small>{formatTime(playback.time)}</small></button><button type="button" class="action" data-icon-action aria-label={text("Back", "Назад")} disabled={playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} onpointerup={releasePointerFocus}><Icon name="rewind" /></button><button type="button" class="action primary" data-icon-action aria-label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading} onclick={() => command({ type: "toggle" })} onpointerup={releasePointerFocus}><Icon name={playback.paused ? "play" : "pause"} /></button></div>{/if}
+<nav class="bottom-nav" aria-label={text("Pages", "Страницы")}>
+  <button type="button" class:active={panel === "player"} aria-current={panel === "player" ? "page" : undefined} onclick={() => navigate("player")} onpointerup={releasePointerFocus}><Icon name="play" /><span>{text("Player", "Плеер")}</span></button>
+  <button type="button" class:active={panel === "saved"} aria-current={panel === "saved" ? "page" : undefined} onclick={() => navigate("saved")} onpointerup={releasePointerFocus}><Icon name="library" /><span>{text("Saved", "Сохранённое")}</span></button>
+  {#if nativeDesktop || (android && playback.downloadsSupported)}<button type="button" class:active={panel === "sources"} aria-current={panel === "sources" ? "page" : undefined} onclick={() => navigate("sources")} onpointerup={releasePointerFocus}><Icon name="download" /><span>{text("Downloads", "Загрузки")}</span></button>{/if}
+  <button type="button" class:active={panel === "settings"} aria-current={panel === "settings" ? "page" : undefined} onclick={() => navigate("settings")} onpointerup={releasePointerFocus}><Icon name="settings" /><span>{text("Settings", "Настройки")}</span></button>
+</nav>
 
 <style>
   .player, .workspace { padding: 8px; border-radius: 4px; background: var(--ui-surface); }
@@ -465,6 +530,8 @@
   button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover); }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
   .track-heading { display: flex; align-items: start; gap: 12px; margin: 6px 0; }
+  .cover { width: 80px; height: 45px; flex: 0 0 auto; display: grid; place-items: center; color: var(--ui-secondary); background: var(--ui-subtle-surface); border-radius: 4px; overflow: hidden; }
+  .cover img { width: 100%; height: 100%; object-fit: cover; }
   h2 { flex: 1; min-width: 0; min-height: 2.9em; margin: 0; font-size: 14px; line-height: 1.45; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   h2.empty { color: #888; font-size: 13px; }
   .backend { font-size: 11px; color: #888; padding-top: 3px; }
@@ -477,20 +544,24 @@
   .mode { margin-left: auto; }
 
   .workspace { margin-top: 6px; }
-  .workspace-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: -3px -3px 10px; }
-  .workspace-nav button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 5px 10px; border-radius: 5px; background: transparent; color: var(--ui-text-muted); font-size: 12px; }
-  .workspace-nav button.active { background: var(--ui-selected-surface); color: var(--ui-accent); }
+  h1 { margin: 2px 0 12px; font-size: 18px; font-weight: 550; color: var(--ui-text-bright); }
+  .settings-nav { margin-bottom: 12px; overflow-x: auto; }
+  .reader-heading, .sleep-shortcut { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+  .reader-heading strong { font-size: 13px; font-weight: 500; }
+  .bottom-nav { position: fixed; z-index: 25; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 4px; min-height: calc(var(--app-nav-height) + env(safe-area-inset-bottom)); padding: 4px max(6px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); background: var(--ui-subtle-surface); box-shadow: 0 -4px 18px #0004; }
+  .bottom-nav button { flex: 1; max-width: 200px; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 5px 4px; background: transparent; color: var(--ui-text-muted); border-radius: 6px; font-size: 10px; }
+  .bottom-nav button.active { color: var(--ui-accent); background: var(--ui-selected-surface); }
+  .mini-player { position: fixed; z-index: 24; bottom: calc(var(--app-nav-height) + env(safe-area-inset-bottom)); left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--ui-surface); border-radius: 6px 6px 0 0; box-shadow: 0 -4px 18px #0003; }
+  .mini-title { flex: 1; min-width: 0; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0; text-align: left; background: transparent; font-size: 12px; }
+  .mini-title small { display: block; margin-top: 3px; font-size: 10px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
   .badge { font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel { min-width: 0; }
   .interval-value { font-size: 10px; font-variant-numeric: tabular-nums; }
-  .library-content.with-recents { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 26%); gap: 10px; }
   .workspace-panel[hidden] { display: none; }
-  @media (max-width: 760px) { .library-content.with-recents { grid-template-columns: minmax(0, 1fr); } }
   .record-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
   .record-group { min-width: 0; }
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
   h3 span { color: #6f6f6f; margin-left: 4px; font-size: 11px; }
-  .settings > h3:first-child { margin-top: 0; }
   .path-field { flex: 1; min-width: 180px; }
   .shortcuts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: var(--ui-text-muted); }
   .shortcuts span { display: inline-flex; align-items: center; gap: 6px; }
@@ -501,5 +572,5 @@
   .error { margin: 8px 0 0; color: #ffb3a7; font-size: 12px; line-height: 1.45; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   .intake-hint { margin: 0; }
-  @media (max-width: 540px) { .player, .workspace { padding: 10px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .primary { min-width: 36px; } .speed { margin-left: auto; } .mode { margin-left: 0; } .workspace-nav { gap: 2px; } .workspace-nav button { padding: 5px 8px; } }
+  @media (max-width: 540px) { .player, .workspace { padding: 8px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .primary { min-width: 36px; } .speed { margin-left: auto; } .mode { margin-left: 0; } }
 </style>

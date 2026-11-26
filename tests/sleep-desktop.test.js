@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
@@ -11,6 +12,14 @@ async function fixture(check) {
   const path = join(profile, "book.wav");
   await writeFile(path, "fixture");
   let engine;
+  const alerts = [];
+  function spawnSound() {
+    const child = new EventEmitter();
+    child.stdin = new EventEmitter();
+    child.stdin.end = input => { alerts.push(Buffer.from(input, "base64")); setImmediate(() => child.emit("exit", 0)); };
+    child.kill = () => child.emit("exit", null, "SIGTERM");
+    return child;
+  }
   class Player {
     constructor() { engine = this; this.state = { time: 0, duration: 900, paused: true, speed: 1, loading: false, volume: 80 }; this.loaded = false; this.audioOnly = true; this.ended = false; }
     async load(path, speed, time, autoplay) { this.loaded = true; Object.assign(this.state, { speed, time, paused: !autoplay }); }
@@ -21,12 +30,12 @@ async function fixture(check) {
     }
     async close() {}
   }
-  const media = await createMediaPlayer(profile, { Player, screenLocked: () => true });
+  const media = await createMediaPlayer(profile, { Player, screenLocked: () => true, notificationAudio: { platform: "win32", spawn: spawnSound } });
   try {
     await media.openPaths([path]);
     await media.sleepCommand({ type: "configure", settings: { ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech: defaultSpeechSettings });
     await media.sleepCommand({ type: "start" });
-    await check({ media, engine, profile });
+    await check({ media, engine, profile, alerts });
   } finally { await media.close(); }
 }
 
@@ -73,4 +82,21 @@ test("direct mpv controls are detected from native samples and reset the timer f
   await until(() => media.snapshot().sleep.remainingSeconds < 59.6);
   engine.state.volume = 85;
   await until(() => media.snapshot().sleep.remainingSeconds > 59.8);
+}));
+
+test("pause and starting a paused timer play two reset bursts without changing source position or play state", () => fixture(async ({ media, engine, alerts }) => {
+  await new Promise(done => setTimeout(done, 800));
+  const position = engine.state.time;
+  await media.command({ type: "pause", value: true });
+  await until(() => alerts.length === 1);
+  expect(alerts[0].readUInt32LE(40)).toBe(5760);
+  expect(alerts[0].subarray(1964, 3884).every(value => value === 0)).toBe(true);
+  expect(engine.state.paused).toBe(true);
+  expect(engine.state.time).toBe(position);
+  await new Promise(done => setTimeout(done, 800));
+  await media.sleepCommand({ type: "start" });
+  await until(() => alerts.length === 2);
+  expect(alerts[1].readUInt32LE(40)).toBe(5760);
+  expect(engine.state.paused).toBe(true);
+  expect(engine.state.time).toBe(position);
 }));

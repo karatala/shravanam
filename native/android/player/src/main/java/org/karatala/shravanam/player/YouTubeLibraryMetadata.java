@@ -1,6 +1,7 @@
 package org.karatala.shravanam.player;
 
 import android.content.Context;
+import android.util.Base64;
 import com.getcapacitor.JSObject;
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
@@ -11,6 +12,8 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Iterator;
 import java.util.UUID;
 import org.json.JSONArray;
@@ -30,6 +33,31 @@ final class YouTubeLibraryMetadata {
     }
 
     static JSObject read(Context context, String url, String language, String processId) throws Exception { return read(context, url, language, processId, false, 50); }
+
+    private static Object cover(String videoId, JSONObject policy) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(policy.getString("urlTemplate").replace("{id}", videoId)).openConnection();
+            connection.setConnectTimeout(15000); connection.setReadTimeout(15000); connection.setInstanceFollowRedirects(false);
+            int limit = policy.getInt("maxBytes");
+            if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > limit) return JSONObject.NULL;
+            String type = connection.getContentType();
+            if (type == null) return JSONObject.NULL;
+            type = type.split(";")[0].trim().toLowerCase(java.util.Locale.ROOT);
+            if (!"image/jpeg".equals(type) && !"image/png".equals(type) && !"image/webp".equals(type)) return JSONObject.NULL;
+            try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int count;
+                long deadline = android.os.SystemClock.elapsedRealtime() + 15000;
+                while ((count = input.read(buffer)) != -1) {
+                    if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > deadline || output.size() + count > limit) return JSONObject.NULL;
+                    output.write(buffer, 0, count);
+                }
+                return "data:" + type + ";base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+            }
+        } catch (Exception failure) { return JSONObject.NULL; }
+        finally { if (connection != null) connection.disconnect(); }
+    }
 
     static JSObject read(Context context, String url, String language, String processId, boolean comments, int limit) throws Exception {
         YouTubeSource source = YouTubeSource.parse(url);
@@ -53,6 +81,8 @@ final class YouTubeLibraryMetadata {
             JSONObject info = new JSONObject(metadata);
             if (!source.videoId.equals(info.getString("id"))) throw new IOException("Unexpected source");
             File track = new File(directory, "track." + language + ".vtt");
+            String subtitleLanguage = language;
+            if (!track.isFile() && !"en".equalsIgnoreCase(language)) { track = new File(directory, "track.en.vtt"); subtitleLanguage = "en"; }
             JSObject result = new JSObject();
             result.put("videoId", source.videoId);
             if (comments) {
@@ -83,6 +113,10 @@ final class YouTubeLibraryMetadata {
             String description = info.optString("description", "");
             result.put("description", description.substring(0, Math.min(description.length(), 1000000)));
             result.put("subtitles", track.isFile() ? boundedText(new FileInputStream(track), 1000000) : JSONObject.NULL);
+            result.put("subtitleLanguage", subtitleLanguage);
+            Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"));
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            result.put("thumbnail", thumbnail);
             return result;
         } finally {
             File[] files = directory.listFiles();
@@ -108,7 +142,7 @@ final class YouTubeLibraryMetadata {
             for (int idx = 0; idx < commentFlags.length(); idx++) request.addOption(commentFlags.getString(idx));
             request.addOption("--extractor-args", "youtube:player_client=" + client + ";" + policy.getString("arguments").replace("{limit}", String.valueOf(limit)));
         }
-        request.addOption("--sub-langs", language).addOption("-P", directory.getAbsolutePath());
+        request.addOption("--sub-langs", "en".equalsIgnoreCase(language) ? language : language + ",en").addOption("-P", directory.getAbsolutePath());
         return YoutubeDL.INSTANCE.execute(request, processId).getOut();
     }
 }

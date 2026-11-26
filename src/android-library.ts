@@ -1,6 +1,6 @@
 import { androidPlayer } from "./android-player";
 import { androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
-import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
+import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
 import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { webDavSession, type DavSettings } from "./data/webdav";
@@ -133,9 +133,16 @@ async function dispatch(request: LibraryRequest) {
     case "command": {
       const command = request.command;
       if (command.type === "save") {
+        const existingBookmark = command.kind === "bookmark" && command.id && store.library.records.some(record => record.kind === "bookmark" && record.id === command.id);
         const id = command.id ?? "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
         putPrimary(store.library, { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);
         await persist();
+        if (command.kind === "bookmark" && !existingBookmark && facts.currentId && store.bindings[facts.currentId]?.mediaId === command.value.mediaId) {
+          try {
+            const player = await androidPlayer.getPlaybackState();
+            if (player.sleep?.notificationSettingsSupported) await androidPlayer.sleepCommand({ command: { type: "activity", kind: "bookmark", mediaId: facts.currentId, time: command.value.time, recordMarker: false } });
+          } catch (failure) { console.warn("Bookmark saved, but its notification could not play", failure); }
+        }
       } else if (command.type === "remove-bookmarks") {
         const next = removeUnnamedBookmarks(store.library, command.ids);
         if (next.records.length !== store.library.records.length) {
@@ -146,6 +153,7 @@ async function dispatch(request: LibraryRequest) {
       } else if (command.type === "import-youtube") {
         const url = youtubeLibraryUrl(store.library, command.mediaId);
         const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: command.language });
+        if (!validImageDataUrl(payload.thumbnail)) payload.thumbnail = null;
         await load();
         store.library.records.push(...importYouTubeRecords(store.library, command.mediaId, payload, command.language));
         await persist();

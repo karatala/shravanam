@@ -29,11 +29,19 @@ final class SleepAudio {
     SleepAudio(Context context, VoiceSelector selectVoice) { this.context = context.getApplicationContext(); this.selectVoice = selectVoice; }
 
     void startSignal(double seconds, float volume) throws IOException {
-        this.playSignal(this.signalData(seconds), volume);
+        this.startSignal(seconds, volume, "brown");
+    }
+
+    void startSignal(double seconds, float volume, String sound) throws IOException {
+        this.playSignal(this.signalData(seconds, sound), volume);
     }
 
     void startResetSignal(double seconds, double gapSeconds, float volume) throws IOException {
-        this.playSignal(resetSignalData(this.signalData(seconds), (int) Math.round(gapSeconds * 8000) * 2), volume);
+        this.startResetSignal(seconds, gapSeconds, volume, "brown");
+    }
+
+    void startResetSignal(double seconds, double gapSeconds, float volume, String sound) throws IOException {
+        this.playSignal(resetSignalData(this.signalData(seconds, sound), (int) Math.round(gapSeconds * 8000) * 2), volume);
     }
 
     static byte[] resetSignalData(byte[] burst, int gapBytes) {
@@ -43,11 +51,12 @@ final class SleepAudio {
         return result;
     }
 
-    private byte[] signalData(double seconds) throws IOException {
+    private byte[] signalData(double seconds, String sound) throws IOException {
         final int rate = 8000;
         int count = Math.max(1, Math.min(30 * rate, (int) Math.round(seconds * rate)));
         byte[] bytes = new byte[count * 2];
-        try (DataInputStream input = new DataInputStream(this.context.getResources().openRawResource(R.raw.shravanam_sleep_noise))) {
+        int resource = "tone".equals(sound) ? R.raw.shravanam_sleep_tone : "white".equals(sound) ? R.raw.shravanam_sleep_white : R.raw.shravanam_sleep_noise;
+        try (DataInputStream input = new DataInputStream(this.context.getResources().openRawResource(resource))) {
             input.readFully(bytes);
         }
         int fade = Math.min(count / 2, rate / 5);

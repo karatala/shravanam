@@ -47,7 +47,7 @@
   }
   async function save() {
     clearTimeout(saveTimer);
-    const draftSettings = $state.snapshot(settings), draftSpeech = $state.snapshot(speech);
+    const draftSettings = { ...$state.snapshot(settings), notifications: sleepState.settings.notifications }, draftSpeech = { ...$state.snapshot(speech), enabled: sleepState.speech.enabled, phrase: sleepState.speech.phrase };
     if (!validSleepSettings(draftSettings) || !validSpeechSettings(draftSpeech)) throw new Error(text("Enter valid timer values, then try again.", "Укажите допустимые значения таймера и повторите."));
     const currentRevision = revision;
     saving = true;
@@ -99,7 +99,6 @@
         <label title={text("Response window after timer pauses", "Ожидание ответа после паузы таймера")}>{text("Wait, min", "Ожидание, мин")}<input type="number" min="0" max="30" step="1" required bind:value={settings.responseMinutes} /></label>
       </div>
       <div class="option-row">
-        <label class="checkbox" title={text("Say minutes remaining once per minute", "Говорить оставшиеся минуты раз в минуту")}><input type="checkbox" bind:checked={settings.debugCountdown} /><Icon name="volume" />{text("Minute debug", "Отсчёт вслух")}</label>
         <label class="checkbox"><input type="checkbox" bind:checked={settings.schedule.enabled} />{text("Scheduled", "По времени")}</label>
         {#if settings.schedule.enabled}
           <label class="time-field">{text("From", "С")}<input type="time" required bind:value={settings.schedule.start} /></label>
@@ -109,10 +108,8 @@
       </div>
     {:else}
       <div class="voice-row">
-        <label class="checkbox"><input type="checkbox" bind:checked={speech.enabled} />{text("Speak time", "Озвучивать время")}</label>
         <label class="interval-field">{text("Every, min", "Каждые, мин")}<input type="number" min="1" max="120" step="1" required bind:value={speech.intervalMinutes} /></label>
         <SegmentedControl label={text("Time format", "Формат времени")} value={speech.hourFormat} options={[{ value: 24, label: text("24 h", "24 ч") }, { value: 12, label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value; edited(); }} />
-        <label class="phrase-field">{text("Phrase", "Фраза")}<input title={text("Use {hour} and {minute}", "Используйте {hour} и {minute}")} required maxlength="256" bind:value={speech.phrase} /></label>
       </div>
       <div class="voice-row">
         <button type="button" class="icon-button" title={text("Refresh voices", "Обновить список голосов")} aria-label={text("Refresh voices", "Обновить список голосов")} disabled={busy} onclick={() => action({ type: "voices" })} onpointerup={releasePointerFocus}><Icon name="refresh" /></button>
@@ -152,8 +149,8 @@
   .option-row { margin-top: 8px; }
   .voice-row { margin-bottom: 6px; }
   .voice-row > label { display: flex; align-items: center; gap: 6px; }
-  .phrase-field, .voice-field { flex: 1 1 200px; min-width: 0; }
-  .phrase-field input, .voice-field select { width: 100%; min-width: 0; }
+  .voice-field { flex: 1 1 200px; min-width: 0; }
+  .voice-field select { width: 100%; min-width: 0; }
   .interval-field input { width: 54px; }
   label { font-size: 11px; color: var(--ui-text-muted, #aaa); }
   input:not([type="checkbox"]):not([type="range"]), select { box-sizing: border-box; min-height: 28px; padding: 4px 6px; background: var(--ui-control-surface, #242424); color: var(--ui-control-text, #ddd); border: none; border-radius: 4px; font: inherit; font-size: 12px; }
@@ -175,5 +172,5 @@
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
   .resume-row button { font-size: 11px; min-height: 26px; }
   .error { margin: 6px 0; color: var(--ui-error-text, #ffb3a7); font-size: 12px; }
-  @media (max-width: 480px) { .phase { order: 3; flex-basis: 100%; } .timer-fields > label { max-width: none; } .voice-row .checkbox { flex-basis: 100%; } }
+  @media (max-width: 480px) { .phase { order: 3; flex-basis: 100%; } .timer-fields > label { max-width: none; } }
 </style>

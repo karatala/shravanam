@@ -9,6 +9,8 @@ export type Values = {
   note: { targetId: string; text: string; time: number | null; fragment?: TextFragment };
   bookmark: { mediaId: string; time: number; label: string };
   text: { targetId: string; role: "description" | "comment" | "subtitle" | "transcript"; language: string; original: string; edited: string | null; cues: { start: number; end: number; text: string }[] };
+  image: { targetId: string; role: "cover"; dataUrl: string };
+  "youtube-materials": { mediaId: string; language: string };
   chapter: { mediaId: string; start: number; end: number; title: string };
   playlist: { title: string; mediaIds: string[] };
   settings: PlaybackSettings;
@@ -18,6 +20,18 @@ export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; up
 export type Library = { schemaVersion: 1; records: LibraryRecord[] };
 export const MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_RECORDS = 20000;
+export const MAX_IMAGE_BYTES = 256 * 1024;
+export function validImageDataUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32) return false;
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match || match[2].length % 4 !== 0) return false;
+  const bytes = match[2].length / 4 * 3 - (match[2].endsWith("==") ? 2 : match[2].endsWith("=") ? 1 : 0);
+  if (bytes > MAX_IMAGE_BYTES) return false;
+  try {
+    const header = atob(match[2].slice(0, 16));
+    return match[1] === "jpeg" ? header.startsWith("\xff\xd8\xff") : match[1] === "png" ? header.startsWith("\x89PNG\r\n\x1a\n") : header.startsWith("RIFF") && header.slice(8, 12) === "WEBP";
+  } catch { return false; }
+}
 export const defaultSettings: PlaybackSettings = { speed: 1, backward: 15, forward: 30 };
 export class DataError extends Error {
   constructor(public code: "format" | "version" | "size" | "integrity" | "reference" | "identity" | "changed" | "storage") { super(code); }
@@ -99,6 +113,14 @@ export function validateLibrary(input: unknown): Library {
         object(value, "targetId role language original edited cues"); reference(value.targetId, ["media", "source"]);
         assert(string(value.role, 16) && ["description", "comment", "subtitle", "transcript"].includes(value.role) && string(value.language, 128) && string(value.original) && (value.edited === null || string(value.edited)) && Array.isArray(value.cues) && value.cues.length <= 100000);
         for (const cue of value.cues) { object(cue, "start end text"); assert(number(cue.start) && number(cue.end) && cue.end >= cue.start && string(cue.text)); }
+        break;
+      case "image":
+        object(value, "targetId role dataUrl"); reference(value.targetId, ["media", "source"]);
+        assert(value.role === "cover" && validImageDataUrl(value.dataUrl));
+        break;
+      case "youtube-materials":
+        object(value, "mediaId language"); reference(value.mediaId, ["media"]);
+        assert(typeof value.language === "string" && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(value.language));
         break;
       case "chapter":
         object(value, "mediaId start end title"); reference(value.mediaId, ["media"]);

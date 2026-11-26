@@ -19,9 +19,9 @@ function dispatch(input: string): string {
   const oldMarker = context.mediaId ? timer.markers[context.mediaId] : null;
   const oldTimeline = context.mediaId ? timer.timelineMarkers[context.mediaId] : null;
   const effects = request.type === "command" ? timer.command(request.command as SleepCommand, context, now, date) : timer.tick(context, now, date);
-  const save = (request.type === "init" && !request.keepSaved && canMigrate) || request.command?.type === "configure" || (context.mediaId && (oldMarker !== timer.markers[context.mediaId] || oldTimeline !== timer.timelineMarkers[context.mediaId]));
+  const save = (request.type === "init" && !request.keepSaved && canMigrate) || request.command?.type === "configure" || request.command?.type === "notifications" || (context.mediaId && (oldMarker !== timer.markers[context.mediaId] || oldTimeline !== timer.timelineMarkers[context.mediaId]));
   const active = timer.phase === "paused" || (context.playing && timer.phase !== "idle" && timer.phase !== "expired");
-  const clock = Boolean(context.mediaId && (active || (timer.settings.schedule.enabled && context.playing) || (timer.speech.enabled && (context.playing || timer.speech.whilePaused))));
+  const clock = Boolean(context.mediaId && (active || (timer.settings.schedule.enabled && context.playing) || (timer.clockNotificationsEnabled() && (context.playing || timer.speech.whilePaused))));
   return JSON.stringify({ state: timer.snapshot(), effects, clock, saved: save ? { defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers } : undefined });
 }
 const history = createListeningHistory("android");

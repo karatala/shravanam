@@ -12,6 +12,7 @@ import { createWebDav } from "./webdav.js";
 import { primaryRecords, validLibraryCommand } from "../src/library.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
+import { createNotificationAudio } from "./notification-audio.js";
 import { createSpeechService } from "./speech.js";
 import { validSleepCommand } from "../src/sleep.ts";
 import { DataError } from "../src/data/model.ts";
@@ -78,6 +79,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const webdav = await createWebDav(profile, library, dependencies.fetch);
   const sleep = await createSleepController(profile);
   const speech = createSpeechService(dependencies.speech);
+  const notificationAudio = createNotificationAudio(profile, dependencies.notificationAudio);
   let voices = [];
   let sleepError = "";
   let sleepSample = null;
@@ -148,13 +150,15 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     for (const effect of effects) {
       if (effect.type === "speech-stop") speech.stop();
       else if (effect.type === "speech") void speech.speak(effect).catch(error => { sleepError = error.message; });
+      else if (effect.type === "notification-sound") void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
+      else if (effect.type === "reset-signal" && (effect.independent || player.state.paused || !player.loaded)) void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
       else if ((effect.type === "signal-start" || (effect.type === "reset-signal" && !player.state.paused)) && player.loaded) {
         try {
           try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* A previous short signal may already be absent. */ }
-          await player.request(["af", "add", sleepSignalFilter(effect.seconds, effect.gain, player.state.speed, effect.type === "reset-signal" ? effect.gapSeconds : 0)]);
+          await player.request(["af", "add", sleepSignalFilter(effect.seconds, effect.gain, player.state.speed, effect.type === "reset-signal" ? effect.gapSeconds : 0, effect.sound)]);
         }
         catch { sleepError = "Cannot play the sleep signal. Update mpv or IINA, or disable the timer. / Не удалось воспроизвести сигнал сна. Обновите mpv или IINA либо выключите таймер."; await applySleepEffects(await sleep.command({ type: "stop" }, sleepContext())); }
-      } else if (effect.type === "signal-stop" && player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } }
+      } else if (effect.type === "signal-stop") { notificationAudio.stop(); if (player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } } }
       else if (effect.type === "volume" && player.loaded) { await player.request(["set_property", "volume", effect.value]); player.state.volume = effect.value; }
       else if ((effect.type === "pause" || effect.type === "resume") && player.loaded) { await player.request(["set_property", "pause", effect.type === "pause"]); player.state.paused = effect.type === "pause"; await saveSettings(); }
     }
@@ -523,7 +527,6 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             if (!paused && player.state.duration && player.state.time >= player.state.duration) { await player.request(["seek", 0, "absolute+exact"]); player.state.time = 0; }
             await player.request(["set_property", "pause", paused]);
             player.state.paused = paused;
-            if (paused) speech.stop();
             await saveSettings();
           }
         }
@@ -551,7 +554,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "speed" || command.type === "tape-rate") {
           const sleepState = sleep.snapshot();
-          if (player.loaded && sleepState.phase === "signal") { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, player.state.speed)]); }
+          if (player.loaded && sleepState.phase === "signal" && (sleepState.settings.notifications?.signal.sound ?? true)) { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, player.state.speed, 0, sleepState.settings.notifications?.signal.soundId)]); }
           await saveSettings();
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }
@@ -571,11 +574,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       clearInterval(interval);
       clearInterval(queueInterval);
       speech.close();
+      notificationAudio.close();
       sleep.close();
       await serial;
       await saveSettings();
       await player.close();
     },
-    terminate() { resolverAbort.abort(); cancelVideo(); speech.close(); player.process?.kill(); },
+    terminate() { resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

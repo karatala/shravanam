@@ -316,15 +316,23 @@ Verification: Bun tests cover the shared cycle, volume steps, activity reset wit
 - ✅ Add configurable intervals, active days/time windows, system voice/language selection, phrase editing with `{hour}` and `{minute}`, 12/24-hour format and voice testing. Clock announcements default to disabled, 30-minute clock boundaries, daily 09:00-22:00, 24-hour format and phrase `{hour}:{minute}`. Automatic voice selection uses the device language and English fallback.
 - ✅ Use installed offline system voices through macOS say, Windows System.Speech, installed eSpeak on Linux and Android TextToSpeech. Shared TypeScript chooses an installed explicit voice, a device-language match or English. Report an actionable error when those voices are unavailable. Real voice output still needs target-platform checks.
 - ✅ Follow local clock boundaries and skip missed announcements. Default to active playback only. An optional setting also permits speech during a manual pause after playback in the current session; restored-paused startup does not speak.
-- ✅ Suppress speech during the sleep signal and after the sleep timer pauses playback. Cancel pending speech on pause, file change, and shutdown; pending voice discovery cannot restart a cancelled announcement.
+- ✅ Suppress scheduled clock/countdown speech during the sleep signal and after the sleep timer pauses playback. Configured signal, pause and auto-pause event speech is separate. Cancel pending speech on pause, file change, and shutdown; pending voice discovery cannot restart a cancelled announcement.
 - ✅ Android runs the shared speech schedule in the playback service and uses installed offline system voices for announcements and testing.
 - [ ] Verify real Android speech with the screen locked and timer interruptions. Add standalone PWA speech support.
 
 Verification: Bun tests cover clock-boundary deduplication, skipped announcements, selected days, day boundaries, 12-hour formatting, startup pause, unavailable/loading player state, sleep overlap, and cancellation while voice discovery is pending. Real voice output and desktop background checks remain separate.
 
+## [ ] Page navigation and event alerts
+
+- ✅ Add bottom Player, Saved, Downloads and Settings pages with mounted views and compact transport outside Player. Keep reading saved texts separate from explicit playback.
+- ✅ Add recording-grouped saved materials with search, multi-select type filters, bounded previews and a read-only standalone PWA reader.
+- ✅ Add a shared TypeScript sound/TTS event table for reset, sleep signal, auto pause, remaining minutes, clock, bookmark, pause and rewind. Keep independent switches, brown/white/tone choices, text templates and persistent device-local settings.
+- ✅ Automatically retrieve YouTube description, chapters, current-language/English subtitles and a bounded offline cover. Preserve edits and successful per-language attempts; keep comments manual and media playback independent.
+- [ ] Verify new sound choices, TTS events, automatic subtitle/cover import, airplane-mode reading and page switching with ongoing playback on an updated Android APK.
+
 ## Desktop use
 
-Open a local file or YouTube video and use Library's Read/Edit modes. Load description/chapters/captions on request, save selected comment texts, edit bookmark descriptions and create notes from selected subtitle cues. Original text remains separate from local edits. History groups spans under each recording. Playlist playback enables next-item advancement at EOF; chapter navigation stays separate from configured time jumps.
+Open a local file or YouTube video and use Library's Read/Edit modes. Automatically load available description, chapters, current-language/English captions and an offline cover when a YouTube recording opens; retry manually when needed, save selected comment texts, edit bookmark descriptions and create notes from selected subtitle cues. Original text remains separate from local edits. History groups spans under each recording. Playlist playback enables next-item advancement at EOF; chapter navigation stays separate from configured time jumps.
 
 Use Data, backups, and synchronization for a portable data-only archive, import preview, or recovery of the pre-import library. Imported local files need explicit access/relinking on the receiving device. Under WebDAV, enter an HTTPS folder, login, and password, inspect remote data, then apply the preview with the desired version priority. Sync is manual, retains conflicting variants, and excludes media files. The password lasts only for the running host session.
 

@@ -4,12 +4,13 @@ import { validSleepSettings, validSpeechSettings, savedSleepPreferences } from "
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
 
-export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0) {
+export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, sound = "brown") {
   const duration = Math.min(30, Math.max(0.1, seconds)) * Math.min(3, Math.max(0.25, speed));
   const amplitude = Math.min(1, Math.max(0, gain));
   const fade = Math.min(0.2 * speed, duration / 2);
   const repeated = gapSeconds > 0 ? `,asplit=2[first][second];[second]adelay=${Math.round((seconds + gapSeconds) * Math.min(3, Math.max(0.25, speed)) * 1000)}:all=1[delayed];[first][delayed]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0` : "";
-  const graph = `anoisesrc=color=brown:amplitude=${amplitude}:duration=${duration}:sample_rate=48000,afade=t=in:d=${fade},afade=t=out:st=${duration - fade}:d=${fade}${repeated}[noise];[in][noise]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[out]`;
+  const source = sound === "tone" ? `sine=frequency=440:duration=${duration}:sample_rate=48000,volume=${amplitude * 0.28}` : `anoisesrc=color=${sound === "white" ? "white" : "brown"}:amplitude=${amplitude * (sound === "white" ? 0.25 : 1)}:duration=${duration}:sample_rate=48000`;
+  const graph = `${source},afade=t=in:d=${fade},afade=t=out:st=${duration - fade}:d=${fade}${repeated}[noise];[in][noise]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[out]`;
   return `@shravanam-sleep:lavfi=graph=%${Buffer.byteLength(graph)}%${graph}`;
 }
 
@@ -46,7 +47,7 @@ export async function createSleepController(profile) {
     snapshot() { return { ...timer.snapshot(), error }; },
     async command(command, context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.command(command, context, now, wallDate);
-      if (command.type === "configure" || markerState() !== markerSignature) await save();
+      if (command.type === "configure" || command.type === "notifications" || markerState() !== markerSignature) await save();
       return effects;
     },
     async tick(context, now = performance.now(), wallDate = new Date()) {

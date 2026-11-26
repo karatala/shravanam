@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
@@ -12,6 +13,14 @@ const address = "https://fixture.test/dav/books/";
 const collection = "/dav/books/shravanam-v1/";
 const password = "test-session-password";
 const source = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+
+function silentSoundProcess() {
+  const child = new EventEmitter();
+  child.stdin = new EventEmitter();
+  child.stdin.end = () => setImmediate(() => child.emit("exit", 0));
+  child.kill = () => child.emit("exit", null, "SIGTERM");
+  return child;
+}
 
 function streamed(text, headers = {}, status = 200) {
   const bytes = new TextEncoder().encode(text);
@@ -68,7 +77,7 @@ async function withDav(check) {
       async setAudioOnly(value) { this.audioOnly = value; }
       async close() {}
     }
-    const media = await createMediaPlayer(profile, { Player, fetch: fetcher });
+    const media = await createMediaPlayer(profile, { Player, fetch: fetcher, screenLocked: () => true, notificationAudio: { platform: "win32", spawn: silentSoundProcess } });
     clients.push(media);
     await media.libraryRequest({ type: "sync-configure", url: address, username: "listener", password });
     return { media, engine, path, profile };

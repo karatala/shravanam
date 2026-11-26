@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
-import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, youtubeCommentRecord, commentExtractorArguments } from "../src/youtube-library";
+import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, youtubeCommentRecord, commentExtractorArguments, shouldAutoLoadYouTubeMaterials, youtubeCover } from "../src/youtube-library";
 import { groupedHistory, matchingFilePositions, removeUnnamedBookmarks, searchHistory, validLibraryCommand } from "../src/library";
 import { validLibraryRequest } from "../src/library-client";
 import { createListeningHistory } from "../src/listening-history";
-import { validateLibrary } from "../src/data/model";
+import { validateLibrary, validImageDataUrl, MAX_IMAGE_BYTES } from "../src/data/model";
+import { fetchYouTubeCover } from "../desktop/youtube.js";
+import { encodeArchive, decodeArchive } from "../src/data/archive";
 
 const videoId = "jNQXAC9IVRw";
 const url = `https://www.youtube.com/watch?v=${videoId}`;
@@ -16,7 +18,7 @@ test("YouTube import targets canonical source, preserves original and never over
   const metadata = { videoId, duration: 30, chapters: [{ title: "One", start_time: 0 }, { title: "Two", start_time: 10 }], subtitles };
   expect(youtubeLibraryUrl(library, "recording")).toBe(url);
   const imported = importYouTubeRecords(library, "recording", metadata, "ru");
-  expect(imported.map(record => record.kind)).toEqual(["chapter", "chapter", "text"]);
+  expect(imported.map(record => record.kind)).toEqual(["chapter", "chapter", "text", "youtube-materials"]);
   expect(imported[0].value).toMatchObject({ mediaId: "recording", start: 0, end: 10 });
   expect(imported[1].value).toMatchObject({ start: 10, end: 30 });
   expect(imported[2].value).toMatchObject({ original: subtitles, edited: null, cues: [{ start: 1, end: 3, text: "Проверка" }] });
@@ -25,7 +27,7 @@ test("YouTube import targets canonical source, preserves original and never over
   track.value.edited = "Edited copy";
   expect(importYouTubeRecords(local, "recording", { ...metadata, subtitles: subtitles.replace("Проверка", "Правка") }, "ru")).toEqual([]);
   expect(() => importYouTubeRecords(local, "recording", { ...metadata, videoId: "12345678901" }, "ru")).toThrow();
-  expect(() => importYouTubeRecords(local, "recording", { videoId, chapters: [], subtitles: null }, "en")).toThrow(/No description/);
+  expect(importYouTubeRecords(local, "recording", { videoId, chapters: [], subtitles: null }, "en")).toMatchObject([{ kind: "youtube-materials", value: { mediaId: "recording", language: "en" } }]);
   expect(validLibraryCommand({ type: "import-youtube", mediaId: "recording", language: "en-US" })).toBe(true);
   for (const language of ["all", "../en", "en.*", "en,ru", "--all-subs"]) {
     expect(validLibraryCommand({ type: "import-youtube", mediaId: "recording", language })).toBe(false);
@@ -34,9 +36,9 @@ test("YouTube import targets canonical source, preserves original and never over
 
 test("description imports once and retains edited text while comments stay outside an ordinary metadata import", () => {
   const payload = { videoId, chapters: [], subtitles: null, description: "Original description", comments: [{ id: "c1", text: "Not selected" }] };
-  const [description] = importYouTubeRecords(library, "recording", payload, "ru");
+  const [description, status] = importYouTubeRecords(library, "recording", payload, "ru");
   expect(description).toMatchObject({ kind: "text", value: { role: "description", targetId: "recording", original: "Original description", edited: null } });
-  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, { ...description, value: { ...description.value, edited: "My correction" } }] });
+  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, { ...description, value: { ...description.value, edited: "My correction" } }, status] });
   expect(importYouTubeRecords(saved, "recording", { ...payload, description: "Changed upstream" }, "ru")).toEqual([]);
   expect(saved.records.some(record => record.kind === "text" && record.value.role === "comment")).toBe(false);
 });
@@ -110,4 +112,62 @@ test("history counts actual playback, splits at seek/pause, and finds recordings
   const combined = validateLibrary({ schemaVersion: 1, records: [...library.records, ...[first, second].map(entry => ({ ...entry, kind: "history", updatedAt: entry.value.endedAt }))] });
   expect(searchHistory(combined, "КАСС старая").map(entry => entry.from)).toEqual([1000, 20]);
   expect(searchHistory(combined, "missing")).toEqual([]);
+});
+
+const cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/B9sAAAAASUVORK5CYII=";
+test("automatic material attempts survive export, remember unavailable languages and keep one offline cover", async () => {
+  expect(shouldAutoLoadYouTubeMaterials(library, "recording", "ru")).toBe(true);
+  expect(shouldAutoLoadYouTubeMaterials(library, "source", "ru")).toBe(false);
+  const imported = importYouTubeRecords(library, "recording", { videoId, chapters: [], subtitles: null, thumbnail: cover }, "ru");
+  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, ...imported] });
+  expect(shouldAutoLoadYouTubeMaterials(saved, "recording", "RU")).toBe(false);
+  expect(shouldAutoLoadYouTubeMaterials(saved, "recording", "en")).toBe(true);
+  expect(youtubeCover(saved, "recording")).toBe(cover);
+  expect(importYouTubeRecords(saved, "recording", { videoId, chapters: [], subtitles: null, thumbnail: cover }, "ru")).toEqual([]);
+  const archive = await decodeArchive(await encodeArchive(saved));
+  expect(youtubeCover(archive.payload, "recording")).toBe(cover);
+  expect(shouldAutoLoadYouTubeMaterials(archive.payload, "recording", "ru")).toBe(false);
+  expect(saved.records.some(record => record.kind === "text" && record.value.role === "comment")).toBe(false);
+});
+
+test("offline covers reject scripts, invalid bytes, oversize data and missing references", () => {
+  expect(validImageDataUrl(cover)).toBe(true);
+  for (const dataUrl of ["https://example.com/cover.png", "data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64,SGVsbG8=", cover + "=", "data:image/png;base64," + "A".repeat(MAX_IMAGE_BYTES * 2)]) {
+    expect(validImageDataUrl(dataUrl)).toBe(false);
+    expect(() => importYouTubeRecords(library, "recording", { videoId, chapters: [], subtitles: null, thumbnail: dataUrl }, "ru")).toThrow();
+  }
+  expect(() => validateLibrary({ schemaVersion: 1, records: [...library.records, { id: "cover", kind: "image", updatedAt: 1, value: { targetId: "missing", role: "cover", dataUrl: cover } }] })).toThrow();
+});
+
+test("cover retrieval reads only a bounded public image and treats failures as optional", async () => {
+  const bytes = Buffer.from(cover.split(",")[1], "base64");
+  let requested = "";
+  expect(await fetchYouTubeCover(videoId, undefined, async input => { requested = String(input); return new Response(bytes, { headers: { "content-type": "image/png" } }); })).toBe(cover);
+  expect(requested).toBe(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+  expect(await fetchYouTubeCover(videoId, undefined, async () => new Response("html", { headers: { "content-type": "text/html" } }))).toBeNull();
+  expect(await fetchYouTubeCover(videoId, undefined, async () => new Response(new Uint8Array(MAX_IMAGE_BYTES + 1), { headers: { "content-type": "image/png" } }))).toBeNull();
+  expect(await fetchYouTubeCover(videoId, undefined, async () => { throw new Error("offline"); })).toBeNull();
+  expect(await fetchYouTubeCover("../escape", undefined, async () => { throw new Error("must not fetch"); })).toBeNull();
+});
+
+test("an English fallback keeps its true track language and still completes the requested-language attempt", () => {
+  const imported = importYouTubeRecords(library, "recording", { videoId, chapters: [], subtitles, subtitleLanguage: "en" }, "ru");
+  const track = imported.find(record => record.kind === "text");
+  expect(track).toMatchObject({ kind: "text", value: { role: "subtitle", language: "en", original: subtitles } });
+  const saved = validateLibrary({ schemaVersion: 1, records: [...library.records, ...imported] });
+  expect(shouldAutoLoadYouTubeMaterials(saved, "recording", "ru")).toBe(false);
+  expect(importYouTubeRecords(saved, "recording", { videoId, chapters: [], subtitles, subtitleLanguage: "en" }, "en").filter(record => record.kind === "text")).toEqual([]);
+});
+
+test("a chunked oversized cover is cancelled before it can become portable data", async () => {
+  let cancelled = false;
+  let chunks = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) { chunks++; controller.enqueue(new Uint8Array(65536)); },
+    cancel() { cancelled = true; }
+  });
+  const thumbnail = await fetchYouTubeCover(videoId, undefined, async () => new Response(stream, { headers: { "content-type": "image/png" } }));
+  expect(thumbnail).toBeNull();
+  expect(cancelled).toBe(true);
+  expect(chunks).toBeLessThanOrEqual(6);
 });

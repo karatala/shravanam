@@ -1,6 +1,6 @@
 # Library archive v1
 
-The implemented archive is a UTF-8 JSON file. It contains library data only. Media bytes, local file paths, Android URI grants, credentials, website sessions, download indexes, userscripts, device-local timer/voice settings, and derived indexes are not part of this format. User text and public source links remain user data; this is not a text-redaction format. Archives are unencrypted. Browser, desktop and Android export this format from their own stores.
+The implemented archive is a UTF-8 JSON file. It contains library data and bounded cover images. Audio/video bytes, local file paths, Android URI grants, credentials, website sessions, download indexes, userscripts, device-local timer/voice settings, and derived indexes are not part of this format. User text and public source links remain user data; this is not a text-redaction format. Archives are unencrypted. Browser, desktop and Android export this format from their own stores.
 
 ## Envelope
 
@@ -32,6 +32,8 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment` | Media or source; a fragment references a text record |
 | `bookmark` | `mediaId`, `time`, `label` | Media |
 | `text` | `targetId`, `role` (description/comment/subtitle/transcript), `language`, `original`, `edited` (text or null), `cues` | Media or source; each cue has start/end/text |
+| `image` | `targetId`, `role` (`cover`), `dataUrl` | Media or source; bounded inline JPEG/PNG/WebP |
+| `youtube-materials` | `mediaId`, `language` | Media; successful metadata attempt for the requested language |
 | `chapter` | `mediaId`, `start`, `end`, `title` | Media |
 | `playlist` | `title`, ordered `mediaIds` | Media |
 | `settings` | `speed`, `backward`, `forward` | None |
@@ -39,6 +41,10 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 Playback and cue positions are nonnegative seconds, including fractional values. History dates use integer Unix milliseconds. Settings keep the player's speed bounds of 0.25 to 3 and seek intervals of 1 to 600 seconds. Original retrieved text and its local edited copy remain separate. Desktop and Android record listening spans, create bookmarks and import available chapters and selected-language captions from YouTube. Imported text and local edits use the same records as manual SRT/VTT import.
 
 A note's optional `fragment` has exactly `textId`, `start`, `end` and `quote`. It retains the selected subtitle span and up to 50,000 quote characters, even after the current subtitle text is edited. The referenced text record must remain in the library. YouTube descriptions and manually selected comments use existing text records. A saved comment retains its author and public comment/source URL in its original text. Unsaved comment previews are not exported or synchronized.
+
+A cover image uses a `data:image/jpeg;base64,...`, `data:image/png;base64,...` or `data:image/webp;base64,...` value with a matching file signature and at most 256 KiB decoded bytes. Remote image URLs, SVG and other formats are rejected. Cover images stay available offline and count toward the total 16 MiB archive limit; they do not change the envelope's `mediaIncluded: false`, which excludes audio/video files.
+
+Automatic YouTube material retrieval stores one `youtube-materials` marker per canonical recording and requested language after a successful import, even when that language had no available subtitles. The marker prevents repeated automatic requests; manual retry can still add missing material. Failure does not create a successful marker. Captions can fall back to English and retain `language: "en"` on their text record while the marker retains the requested language. Stable source-derived IDs prevent repeated imports from duplicating covers, captions, descriptions or markers. Existing original text, local edits and chapters remain intact. Comments are retrieved and saved only through the user's separate actions.
 
 ## Merge and recovery
 

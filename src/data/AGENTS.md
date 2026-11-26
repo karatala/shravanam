@@ -8,6 +8,7 @@
 
 - `model.ts` defines and validates versioned records and references. Imported variants with the same logical ID are preserved; array order selects the current version.
 - Notes can retain a subtitle `fragment` with a referenced text ID, source start/end and the selected quote. Keep the original text record when a note refers to it. Description, saved YouTube comments and subtitles use existing text roles with separate original/edited copies.
+- `image` records keep bounded offline cover data linked to a media/source ID. `youtube-materials` records keep a successful metadata-attempt marker per media ID and requested subtitle language, including when no subtitles were available.
 - `archive.ts` owns bounded JSON archives, canonical SHA-256 integrity checks, and non-destructive merge previews.
 - `browser-store.ts` owns IndexedDB transactions, legacy browser migration, local file bindings, recent-file handles, and one recoverable pre-import snapshot.
 - `../../desktop/library-store.js` owns desktop `library.json`, stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`. `webdav.ts` owns the shared snapshot protocol. Desktop and Android supply transport and storage.
@@ -17,10 +18,12 @@
 
 ## Local Contracts
 
-- Archives contain data only, without media bytes, file-system paths, permission grants, credentials, website sessions, download indexes, userscripts, device-local timer/voice settings, or search caches. SHA-256 detects damage; it does not authenticate or encrypt an archive.
+- Archives contain library data and bounded cover images, without audio/video bytes, file-system paths, permission grants, credentials, website sessions, download indexes, userscripts, device-local timer/voice settings, or search caches. SHA-256 detects damage; it does not authenticate or encrypt an archive.
 - Reject unsupported versions, unknown fields, invalid references, and oversized input before changing storage. Do not silently discard unfamiliar data.
 - A repeated import must not duplicate identical records. Keep conflicting variants; using an archive version changes priority, not retention.
 - YouTube comment previews are bounded to 50/100/200 top-level comments, deduplicated and kept in memory. Save only explicitly selected comments, with stable IDs, author and public comment/source URL. Repeated selection must not duplicate an existing saved comment or replace its edits.
+- Cover `dataUrl` values accept only base64 JPEG, PNG or WebP with the matching file signature and at most 256 KiB decoded bytes. They count toward the normal 16 MiB archive limit. External image URLs and SVG are not cover records.
+- Automatic YouTube material imports use the canonical source and one successful marker per requested language. Keep the real subtitle language when English is used as a fallback. Retry remains explicit; acquisition failures do not create a successful marker. Repeated imports add missing records without replacing existing original/edited text or chapters.
 - Local removal of unnamed bookmarks protects every named variant and keeps the previous library in the recovery slot. It does not create cross-device deletion tombstones; synchronization can restore older remote bookmarks until that separate protocol is implemented.
 - Save the previous library in the same transaction as import/restore. A failed transaction must keep the current library and recovery snapshot intact.
 - Keep import previews as plain data, outside deep reactive proxies, so IndexedDB can clone their records.
@@ -39,5 +42,6 @@
 ## Verification
 
 - `bun test tests/library-store.test.js tests/webdav.test.js tests/media-library.test.js tests/media-library-review.test.js` checks desktop data migration, archive privacy, conflicts, recovery, per-device progress, manual synchronization, and playback snapshot boundaries.
+- `bun test tests/youtube-library.test.ts` checks cover bounds/signatures, offline archive round trips, language-attempt markers, English fallback identity, duplicate prevention and retained local text edits.
 
 ## Child DOX Index

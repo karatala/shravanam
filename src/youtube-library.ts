@@ -1,11 +1,12 @@
-import { DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
+import { DataError, MAX_IMAGE_BYTES, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { parseSubtitles } from "./timed-text";
 
 export type YouTubeComment = { id: string; author: string; text: string; url: string };
-export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; description?: string; comments?: unknown[] };
+export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; subtitleLanguage?: string; description?: string; comments?: unknown[]; thumbnail?: string | null };
 export const commentLimits = [50, 100, 200] as const;
 // Only the working directory and an exact, validated subtitle language vary by request.
 export const metadataOptions = {
+  artwork: { maxBytes: MAX_IMAGE_BYTES, urlTemplate: "https://i.ytimg.com/vi/{id}/mqdefault.jpg" },
   flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--no-simulate"],
   values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
   comments: { flags: ["--write-comments", "--no-write-info-json", "--no-write-subs", "--no-write-auto-subs"], print: "%(.{id,comments})j", limits: commentLimits, arguments: "comment_sort=top;max_comments={limit},{limit},0,0,1" }
@@ -50,11 +51,24 @@ export function youtubeLibraryUrl(library: Library, mediaId: string): string {
   return source.value.url;
 }
 
+export function shouldAutoLoadYouTubeMaterials(library: Library, mediaId: string, language: string) {
+  if (!validSubtitleLanguage(language)) return false;
+  try { youtubeLibraryUrl(library, mediaId); } catch { return false; }
+  return !library.records.some(record => record.kind === "youtube-materials" && record.value.mediaId === mediaId && record.value.language.toLowerCase() === language.toLowerCase());
+}
+
+export function youtubeCover(library: Library, mediaId: string | null) {
+  return library.records.find((record): record is Extract<LibraryRecord, { kind: "image" }> => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover")?.value.dataUrl;
+}
+
 export function importYouTubeRecords(library: Library, mediaId: string, payload: YouTubeLibraryMetadata, language: string): LibraryRecord[] {
   if (!validSubtitleLanguage(language) || !payload || !Array.isArray(payload.chapters) || (payload.subtitles !== null && typeof payload.subtitles !== "string") || (payload.description !== undefined && typeof payload.description !== "string")) throw new DataError("format");
   const url = youtubeLibraryUrl(library, mediaId);
   if (url !== `https://www.youtube.com/watch?v=${payload.videoId}`) throw new DataError("reference");
   if (payload.chapters.length > 2000) throw new DataError("size");
+  if (payload.thumbnail !== undefined && payload.thumbnail !== null && !validImageDataUrl(payload.thumbnail)) throw new DataError("format");
+  const subtitleLanguage = payload.subtitleLanguage ?? language;
+  if (!validSubtitleLanguage(subtitleLanguage)) throw new DataError("format");
   // YouTube IDs are case-sensitive; portable library IDs contain only lowercase ASCII.
   const prefix = "yt-" + Array.from(payload.videoId, value => value.charCodeAt(0).toString(16)).join("");
   const existing = new Set(library.records.map(record => record.id));
@@ -72,14 +86,17 @@ export function importYouTubeRecords(library: Library, mediaId: string, payload:
     starts.add(millis);
     updates.push({ id, kind: "chapter", updatedAt: 0, value: { mediaId, start: chapter.start_time, end: Math.max(chapter.start_time, end), title: (typeof chapter.title === "string" && chapter.title.trim().slice(0, 4096)) || String(index + 1) } });
   }
-  const subtitleId = `${prefix}-sub-${language.toLowerCase()}`;
+  const subtitleId = `${prefix}-sub-${subtitleLanguage.toLowerCase()}`;
   if (payload.subtitles !== null && !existing.has(subtitleId)) {
     const cues = parseSubtitles(payload.subtitles);
-    updates.push({ id: subtitleId, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "subtitle", language, original: payload.subtitles, edited: null, cues } });
+    updates.push({ id: subtitleId, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "subtitle", language: subtitleLanguage, original: payload.subtitles, edited: null, cues } });
   }
   const descriptionId = `${prefix}-description`;
   if (typeof payload.description === "string" && payload.description.trim() && !existing.has(descriptionId)) updates.push({ id: descriptionId, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "description", language: "", original: payload.description.slice(0, 1000000), edited: null, cues: [] } });
-  if (!chapters.length && payload.subtitles === null && !payload.description?.trim()) throw new Error("No description, chapters or subtitles were found. Try another subtitle language. / Описание, главы и субтитры не найдены. Попробуйте другой язык субтитров.");
+  const coverId = `${prefix}-cover`;
+  if (payload.thumbnail && !existing.has(coverId)) updates.push({ id: coverId, kind: "image", updatedAt: 0, value: { targetId: mediaId, role: "cover", dataUrl: payload.thumbnail } });
+  const materialsId = `${prefix}-materials-${language.toLowerCase()}`;
+  if (!existing.has(materialsId)) updates.push({ id: materialsId, kind: "youtube-materials", updatedAt: 0, value: { mediaId, language } });
   validateLibrary({ schemaVersion: 1, records: [...library.records, ...updates] });
   return updates;
 }

@@ -13,7 +13,7 @@ Shravanam has a shared Svelte interface, Bun development server, desktop mpv pla
 - Xcode Command Line Tools for the macOS document-opening launcher.
 - Android Studio and its SDK for Android; macOS and Xcode for iOS.
 
-Dependencies and integrity values are pinned in the lockfile. The shared interface uses filled MDI icons, compact segmented choices and warm logo colors. Playback and speed stay above the timeline in a sticky panel; changing status text has reserved space. Browser/mobile pages omit the loaded logo header. A separate `karatala-ui` library remains planned.
+Dependencies and integrity values are pinned in the lockfile. The shared interface uses filled MDI icons, compact segmented choices and warm logo colors. Playback and speed stay above the timeline in a sticky panel; changing status text has reserved space. Browser/mobile pages omit the loaded logo header. Bottom icon pages separate Player, Saved, Downloads and Settings. Saved materials have recording groups, search and type filters. Settings includes an event table with independent sound/TTS switches, brown/white/tone choices and editable phrases. Opening a native YouTube recording automatically fetches available subtitles and an offline cover; manual retry and local text edits remain available. A separate `karatala-ui` library remains planned.
 
 ## Commands
 
