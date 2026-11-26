@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RecordingCover from "./RecordingCover.svelte";
+  import { recordingCover } from "./recording-cover";
+  import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   let pendingRemoval = $state<string[]>([]);
@@ -11,7 +14,7 @@
   import type { PlaybackState } from "./playback";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
 
-  let { link, sourceUrl, active, onplay }: { link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();
+  let { link, sourceUrl, active, onplay, library = null }: { library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let downloads = $state.raw<AndroidDownloadsState>({ items: [], activeId: null });
@@ -101,7 +104,7 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
-  <h3>{group.title}</h3>
+  <div class="download-heading"><RecordingCover src={recordingCover(library, {url: group.items[0]?.url, title: group.title})} video={group.items.some(item => !item.audioOnly)} /><h3>{group.title}</h3></div>
   <ul>{#each group.items as item (item.id)}
     <li>
       <div class="actions"><span class="format">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`}</span><span class="status" aria-live="polite">{status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
@@ -132,7 +135,10 @@
 <style>
   form, .actions, .management { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
-  .link { flex: 1; min-width: 180px; }
+  .link { flex: 1 1 100%; min-width: 0; }
+  .link :global(input) { flex: 1; min-width: 0; }
+  .download-heading { display: flex; align-items: start; gap: 8px; margin-top: 10px; }
+  .download-heading h3 { flex: 1; min-width: 0; margin: 0; }
 
   h3 { margin: 10px 0 3px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
   ul { list-style: none; padding: 0; margin: 0; }

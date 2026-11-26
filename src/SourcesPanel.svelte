@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RecordingCover from "./RecordingCover.svelte";
+  import { recordingCover } from "./recording-cover";
+  import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
@@ -8,7 +11,7 @@
   import { onMount } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
-  let { view = "downloads", active = true }: { view?: "downloads" | "scripts"; active?: boolean } = $props();
+  let { view = "downloads", active = true, library = null }: { library?: Library | null; view?: "downloads" | "scripts"; active?: boolean } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
@@ -70,6 +73,7 @@
     <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["download"]} />
   </form>
   {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
+    <RecordingCover src={recordingCover(library, {url: item.url, title: item.name})} video={!item.audioOnly} />
     <span class="download-name">{item.name}<small>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</small></span>
     {#if item.status === "ready"}<UiButton label={(text("Play offline", "Открыть без сети"))} data-icon-action title={text("Play offline", "Открыть без сети")} disabled={busy} onclick={() => action({ type: "open-download", id: item.id })} variant="icon" path={iconPaths["play"]} />
     {:else if item.status === "downloading"}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths["close"]} />
@@ -96,13 +100,14 @@
   form, .actions { margin-top: 4px; }
 
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
-  .link { flex: 1; min-width: 180px; }
+  .link { flex: 1 1 100%; min-width: 0; }
+  .link :global(input) { flex: 1; min-width: 0; }
   p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
-  li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 7px 0; overflow-wrap: anywhere; }
+  li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
   li > .error { width: 100%; margin: 0; }
-  .download-name { flex: 1; min-width: 180px; color: #ddd; }
+  .download-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #ddd; }
   small { display: block; font-size: 11px; color: #999; }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }

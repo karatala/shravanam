@@ -4,7 +4,7 @@ import { youtubeCover } from "./youtube-library";
 
 export type SavedKind = "bookmark" | "note" | "description" | "subtitle" | "comment" | "chapter";
 export type SavedItem = { id: string; kind: SavedKind; preview: string; signature: string; time?: number; language?: string; updatedAt: number };
-export type SavedGroup = { mediaId: string; title: string; items: SavedItem[]; listenedSeconds: number; updatedAt: number; cover?: string };
+export type SavedGroup = { mediaId: string; title: string; items: SavedItem[]; listenedSeconds: number; updatedAt: number; cover?: string; video?: boolean };
 export const savedKinds: SavedKind[] = ["bookmark", "note", "description", "subtitle", "comment", "chapter"];
 
 function summarize(chunks: Iterable<string | { text: string; hidden: true }>) {
@@ -82,7 +82,7 @@ export function savedItemGroups(library: Library, selected: readonly SavedKind[]
     if (!matchesWords(record, owner.value.title, item.language, words)) continue;
     let group = groups.get(owner.id);
     if (!group) {
-      group = { mediaId: owner.id, title: owner.value.title, items: [], listenedSeconds: listened.get(owner.id) ?? 0, updatedAt: 0, cover: youtubeCover(library, owner.id) };
+      group = { mediaId: owner.id, title: owner.value.title, items: [], listenedSeconds: listened.get(owner.id) ?? 0, updatedAt: 0, cover: youtubeCover(library, owner.id), video: owner.value.mediaType === "video" };
       groups.set(owner.id, group);
       seenItems.set(owner.id, new Set());
     }

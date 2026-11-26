@@ -30,6 +30,8 @@
 
 - Saved cards use plain wrapping titles/previews and only Play, Edit and Share for navigation. recording-share.ts exports full related texts, notes, bookmarks, chapters and canonical source/time links; use the system share sheet with a copy-dialog fallback. Do not include local paths, signed streams or credentials. Notifications use a full-width unstriped table and shared UiHelp for phrase variables. The theme accent is lilac.
 
+- RecordingCover.svelte is content-only artwork, with a local image or audio/video placeholder. recording-cover.ts resolves stored covers by media ID, source URL, then an unambiguous visual title/file-name match; never use that fallback as playback identity. Saved cards, downloads, recents, session files, mini transport, history and playlist entries show artwork and full wrapping titles. Keep material excerpts short and secondary. Library intake is hidden on Downloads, where the download form is the only URL input. Reserve mini transport space from its measured height so long titles do not cover content on portrait screens.
+
 ## Local Contracts
 
 - Shravanam has no approved control implementations. Use prepared shared Rachana/KoMandir components for new work and replace local drafts. Never transfer local drafts into shared as approved variants. Application layouts, data, commands and narrow nonvisual adapters stay here.

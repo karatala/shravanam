@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
@@ -60,15 +61,15 @@
       {#each groups as group (group.mediaId)}
         <article class:current={group.mediaId === currentMediaId}>
           <div class="group-heading">
-            {#if group.cover}<img class="cover" src={group.cover} alt="" loading="lazy" />{/if}
+            <div class="card-cover"><RecordingCover src={group.cover} video={group.video} /></div>
             <h3 class="recording-name">{group.title || text("Untitled recording", "Запись без названия")}</h3>
-            <UiButton label={(text("Play recording", "Слушать запись"))} type="button" class="icon-button" title={text("Play recording", "Слушать запись")} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} variant="icon" path={iconPaths["play"]} />
+            <div class="card-actions"><UiButton label={(text("Play recording", "Слушать запись"))} type="button" class="icon-button" title={text("Play recording", "Слушать запись")} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} variant="icon" path={iconPaths["play"]} />
             <UiButton label={text("Edit recording", "Редактировать запись")} variant="icon" path={iconPaths.edit} disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId))} />
-            <UiButton label={text("Share texts and links", "Поделиться текстами и ссылками")} variant="icon" path={iconPaths.share} disabled={!!busy} onclick={() => action(group.mediaId, () => share(group.mediaId))} />
+            <UiButton label={text("Share texts and links", "Поделиться текстами и ссылками")} variant="icon" path={iconPaths.share} disabled={!!busy} onclick={() => action(group.mediaId, () => share(group.mediaId))} /></div>
           </div>
           {#if group.listenedSeconds >= 60}<div class="listened">{text("Listened about", "Прослушано около")} {Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min", "мин")}</div>{/if}
           <div class="material-list">
-            {#each expanded.includes(group.mediaId) ? group.items : group.items.slice(0, 5) as item (item.id)}
+            {#each expanded.includes(group.mediaId) ? group.items : group.items.slice(0, 2) as item (item.id)}
               <div class="material-row">
                 <Icon name={icons[item.kind]} size={17} />
                 {#if item.time !== undefined}<span class="position">{formatTime(item.time)}</span>{/if}
@@ -76,7 +77,7 @@
               </div>
             {/each}
           </div>
-          {#if group.items.length > 5}<UiButton label={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} type="button" class="more" onclick={() => { expanded = expanded.includes(group.mediaId) ? expanded.filter(id => id !== group.mediaId) : [...expanded, group.mediaId]; }} text={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} />{/if}
+          {#if group.items.length > 2}<UiButton label={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} type="button" class="more" onclick={() => { expanded = expanded.includes(group.mediaId) ? expanded.filter(id => id !== group.mediaId) : [...expanded, group.mediaId]; }} text={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} />{/if}
         </article>
       {/each}
     </div>
@@ -89,19 +90,20 @@
   .saved-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .search { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 160px; max-width: 360px; color: var(--ui-text-muted); }
   .count, .listened { font-size: 10px; color: var(--ui-text-muted); }
-  .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px; align-items: start; }
+  .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 8px; align-items: start; }
   article { min-width: 0; padding: 8px; border-radius: 6px; background: var(--ui-subtle-surface); }
   article.current { background: var(--ui-subtle-surface); }
 
-  .group-heading { display: flex; align-items: start; gap: 4px; }
-  .cover { width: 56px; height: 36px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
+  .group-heading { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 4px 8px; }
+  .card-cover { grid-row: 1 / 3; }
+  .card-actions { display: flex; gap: 4px; grid-column: 2; }
   .recording-name { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; text-align: left; }
-  .listened { padding: 0 4px 4px; }
-  .material-list { display: grid; gap: 2px; margin-top: 3px; }
-  .material-row { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-secondary); }
+  .listened { margin-top: 5px; }
+  .material-list { display: grid; gap: 6px; margin-top: 8px; }
+  .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
   .material-copy { display: flex; flex: 1; align-items: start; gap: 5px; min-width: 0; text-align: left; }
   .kind { color: var(--ui-text-muted); font-size: 10px; }
-  .preview { overflow-wrap: anywhere; font-size: 12px; }
+  .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   .failure { color: #efbd86; margin: 0; }

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import RecordingCover from "./RecordingCover.svelte";
+  import { recordingCover } from "./recording-cover";
+
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
@@ -394,7 +397,7 @@
   <div class="library-view" hidden={view !== "history"}>
     <label class="search">{text("Search listening history", "Поиск по истории прослушивания")}<UiTextInput type="search" bind:value={historyQuery} oninput={() => { historyLimit = 50; }} /></label>
     <div class="history-groups">{#each history.slice(0, historyLimit) as group (group.mediaId)}<details open={group.mediaId === currentMediaId}>
-      <summary>{group.title}{#if group.listenedSeconds >= 60}<small> · ~{Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min listened", "мин прослушано")}</small>{/if}</summary>
+      <summary><span class="history-heading"><RecordingCover src={recordingCover(library, {mediaId: group.mediaId})} /><span>{group.title}</span></span>{#if group.listenedSeconds >= 60}<small> · ~{Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min listened", "мин прослушано")}</small>{/if}</summary>
       <ul class="cards">{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(item.from)) + " - " + String(formatTime(item.to)) + " · " + String(new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en"))} class="entry" disabled={busy || loading} onclick={() => action(() => openPosition(item.mediaId, item.from))}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>
       {#if group.sessions.length > (sessionLimits[group.mediaId] ?? 20)}<UiButton label={String(text("Show more", "Показать ещё"))} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} text={String(text("Show more", "Показать ещё"))} />{/if}
     </details>{/each}</div>
@@ -442,7 +445,7 @@
       </div>
     {/if}
     {#if playlist}<ol>{#each playlist.value.mediaIds as mediaId, idx}<li>
-      <UiButton style="height:auto;white-space:normal" label={String(mediaName(mediaId))} class="entry" disabled={busy || loading} onclick={() => action(() => onplay(mediaId, playlist!.id))} text={String(mediaName(mediaId))} />
+      <RecordingCover src={recordingCover(library, {mediaId})} /><UiButton style="height:auto;white-space:normal" label={String(mediaName(mediaId))} class="entry" disabled={busy || loading} onclick={() => action(() => onplay(mediaId, playlist!.id))} text={String(mediaName(mediaId))} />
       <UiButton label={(text("Move up", "Выше"))} disabled={busy || idx === 0} onclick={() => action(() => movePlaylistItem(idx, -1))} title={text("Move up", "Выше")} data-icon-action variant="icon" path={iconPaths["arrowUp"]} />
       <UiButton label={(text("Move down", "Ниже"))} disabled={busy || idx === playlist.value.mediaIds.length - 1} onclick={() => action(() => movePlaylistItem(idx, 1))} title={text("Move down", "Ниже")} data-icon-action variant="icon" path={iconPaths["arrowDown"]} />
       <UiButton label={(text("Remove from playlist", "Убрать из плейлиста"))} data-icon-action title={text("Remove from playlist", "Убрать из плейлиста")} disabled={busy} onclick={() => action(() => savePlaylist(playlist!.value.mediaIds.filter((itemMediaId, itemIdx) => itemIdx !== idx)))} variant="icon" path={iconPaths["delete"]} />
@@ -525,6 +528,8 @@
 </section>
 
 <style>
+  .history-heading { display: inline-flex; vertical-align: top; align-items: start; gap: 8px; max-width: calc(100% - 20px); }
+  .history-heading > span { min-width: 0; overflow-wrap: anywhere; }
   section { min-width: 0; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
   .section-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
