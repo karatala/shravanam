@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import { onDestroy } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { defaultNotificationPreferences, notificationEvents, notificationPreferences, validNotificationPreferences, type NotificationEvent, type NotificationPreferences } from "./notifications";
@@ -51,9 +53,9 @@
         <tbody>{#each notificationEvents as event (event)}
           <tr>
             <th scope="row">{labels[event]}</th>
-            <td class="sound"><div class="sound-controls"><input type="checkbox" aria-label={`${labels[event]}: ${text("sound", "звук")}`} bind:checked={draft[event].sound} disabled={busy} /><SegmentedControl label={`${labels[event]}: ${text("sound type", "тип звука")}`} value={draft[event].soundId} options={soundOptions} disabled={busy || !draft[event].sound} onchange={value => { draft[event].soundId = value; edited(); }} /></div></td>
-            <td class="speech"><label><input type="checkbox" aria-label={`${labels[event]}: ${text("speech", "озвучивание")}`} bind:checked={draft[event].speech} disabled={busy} /><span class="mobile-label">{text("Voice", "Речь")}</span></label></td>
-            <td class="phrase"><input aria-label={`${labels[event]}: ${text("phrase", "фраза")}`} type="text" required={draft[event].speech} maxlength="256" bind:value={draft[event].text} disabled={busy} title={text("Use {minutes}, {hour} and {minute}", "Используйте {minutes}, {hour} и {minute}")} /></td>
+            <td class="sound"><div class="sound-controls"><UiCheckboxButton compact label={(`${labels[event]}: ${text("sound", "звук")}`)} checked={draft[event].sound} disabled={busy} onchange={checked => { draft[event].sound = checked; edited(); }} text="" /><SegmentedControl label={`${labels[event]}: ${text("sound type", "тип звука")}`} value={draft[event].soundId} options={soundOptions} disabled={busy || !draft[event].sound} onchange={value => { draft[event].soundId = value; edited(); }} /></div></td>
+            <td class="speech"><UiCheckboxButton compact label={(`${labels[event]}: ${text("speech", "озвучивание")}`)} checked={draft[event].speech} disabled={busy} onchange={checked => { draft[event].speech = checked; edited(); }} text="" /></td>
+            <td class="phrase"><UiTextInput aria-label={`${labels[event]}: ${text("phrase", "фраза")}`} type="text" required={draft[event].speech} maxlength={256} bind:value={draft[event].text} disabled={busy} title={text("Use {minutes}, {hour} and {minute}", "Используйте {minutes}, {hour} и {minute}")} /></td>
           </tr>
         {/each}</tbody>
       </table>
@@ -76,13 +78,9 @@
   .sound { width: 1%; white-space: nowrap; }
   .sound-controls { display: flex; align-items: center; gap: 6px; }
   .speech { width: 34px; text-align: center; }
-  .speech label { display: inline-flex; align-items: center; gap: 4px; }
   .phrase { width: 100%; }
-  .phrase input { width: 100%; box-sizing: border-box; min-width: 80px; min-height: 28px; padding: 4px 6px; background: var(--ui-control-surface); color: var(--ui-control-text); border: none; border-radius: 4px; font: inherit; font-size: 12px; }
-  input[type="checkbox"] { margin: 0; accent-color: var(--ui-accent); }
-  input:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
   .tokens { margin: 6px 0 0; }
-  .mobile-label { display: none; }
   .error { color: var(--ui-error-text); font-size: 12px; margin: 6px 0; }
   @media (max-width: 620px) {
     table, tbody { display: block; }
@@ -93,6 +91,5 @@
     .speech { width: auto; align-self: center; }
     .sound { width: auto; }
     .phrase { grid-column: 1 / -1; }
-    .mobile-label { display: inline; font-size: 11px; color: var(--ui-text-muted); }
   }
 </style>

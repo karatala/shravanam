@@ -2,6 +2,7 @@
   --app-nav-height: 60px;
   --ui-accent: #f1a432;
   --ui-accent-fill: #b66a14;
+  --ui-primary-fill: var(--ui-accent-fill);
   --ui-on-accent: #17120a;
   --ui-text: #e6e1d8;
   --ui-text-bright: #fff6e6;
@@ -30,9 +31,6 @@
 }
 body { font-size: 12px; }
 button, input, select, textarea { font: inherit; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; color: inherit; cursor: pointer; }
-button:disabled { cursor: default; }
-button[data-icon-action] { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 4px; }
 input, select, textarea { accent-color: var(--ui-accent); }
 input[type="checkbox"] { margin: 0; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }

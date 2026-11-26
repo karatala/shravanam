@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { iconPaths } from "./icon-paths";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import Icon from "./Icon.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
-  import { releasePointerFocus } from "@karatala/dom-input";
   import type { Library } from "./data/model";
   import { formatTime } from "./playback";
   import { savedItemGroups, savedKinds, type SavedKind } from "./saved-items";
@@ -28,9 +30,9 @@
   const read = (mediaId: string, recordId?: string) => onread ? onread(mediaId, recordId) : onopen(mediaId);
 </script>
 
-<section class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
+<section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
   <div class="saved-toolbar">
-    <label class="search"><Icon name="search" size={18} /><input type="search" bind:value={query} placeholder={text("Find saved materials", "Найти в сохранённом")} aria-label={text("Find saved materials", "Найти в сохранённом")} /></label>
+    <label class="search"><Icon name="search" size={18} /><UiTextInput type="search" bind:value={query} placeholder={text("Find saved materials", "Найти в сохранённом")} aria-label={text("Find saved materials", "Найти в сохранённом")} /></label>
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
   </div>
   <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind] }))} allLabel={text("All", "Все")} onchange={value => { selected = value; }} />
@@ -43,20 +45,20 @@
         <article class:current={group.mediaId === currentMediaId}>
           <div class="group-heading">
             {#if group.cover}<img class="cover" src={group.cover} alt="" loading="lazy" />{/if}
-            <button type="button" class="recording-title" disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId))} onpointerup={releasePointerFocus}>{group.title || text("Untitled recording", "Запись без названия")}</button>
-            <button type="button" class="icon-button" aria-label={text("Play recording", "Слушать запись")} title={text("Play recording", "Слушать запись")} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} onpointerup={releasePointerFocus}><Icon name="play" /></button>
+            <UiButton style="height:auto;white-space:normal" label={String(group.title || text("Untitled recording", "Запись без названия"))} type="button" class="recording-title" disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId))} text={String(group.title || text("Untitled recording", "Запись без названия"))} />
+            <UiButton label={(text("Play recording", "Слушать запись"))} type="button" class="icon-button" title={text("Play recording", "Слушать запись")} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} variant="icon" path={iconPaths["play"]} />
           </div>
           {#if group.listenedSeconds >= 60}<div class="listened">{text("Listened about", "Прослушано около")} {Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min", "мин")}</div>{/if}
           <div class="material-list">
             {#each expanded.includes(group.mediaId) ? group.items : group.items.slice(0, 5) as item (item.id)}
               <div class="material-row">
                 <Icon name={icons[item.kind]} size={17} />
-                {#if item.time !== undefined}<button type="button" class="position" disabled={!!busy} title={text("Play from this position", "Слушать с этого места")} onclick={() => action(item.id, () => onopen(group.mediaId, item.time))} onpointerup={releasePointerFocus}>{formatTime(item.time)}</button>{/if}
-                <button type="button" class="material-text" disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))} onpointerup={releasePointerFocus}><span class="kind">{labels[item.kind]}{item.language ? ` · ${item.language}` : ""}</span><span class="preview">{item.preview || text("Untitled", "Без названия")}</span></button>
+                {#if item.time !== undefined}<UiButton label={(text("Play from this position", "Слушать с этого места"))} type="button" class="position" disabled={!!busy} title={text("Play from this position", "Слушать с этого места")} onclick={() => action(item.id, () => onopen(group.mediaId, item.time))} text={String(formatTime(item.time))} />{/if}
+                <UiButton style="height:auto;white-space:normal" label={String(labels[item.kind]) + String(item.language ? ` · ${item.language}` : "") + String(item.preview || text("Untitled", "Без названия"))} type="button" class="material-text" disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))}><span class="kind">{labels[item.kind]}{item.language ? ` · ${item.language}` : ""}</span><span class="preview">{item.preview || text("Untitled", "Без названия")}</span></UiButton>
               </div>
             {/each}
           </div>
-          {#if group.items.length > 5}<button type="button" class="more" onclick={() => { expanded = expanded.includes(group.mediaId) ? expanded.filter(id => id !== group.mediaId) : [...expanded, group.mediaId]; }} onpointerup={releasePointerFocus}>{expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`)}</button>{/if}
+          {#if group.items.length > 5}<UiButton label={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} type="button" class="more" onclick={() => { expanded = expanded.includes(group.mediaId) ? expanded.filter(id => id !== group.mediaId) : [...expanded, group.mediaId]; }} text={String(expanded.includes(group.mediaId) ? text("Show less", "Свернуть") : text(`Show all · ${group.items.length}`, `Показать все · ${group.items.length}`))} />{/if}
         </article>
       {/each}
     </div>
@@ -67,26 +69,22 @@
   .saved-items { display: grid; gap: 8px; }
   .saved-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .search { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 170px; max-width: 520px; color: var(--ui-text-muted); }
-  .search input { width: 100%; min-width: 0; padding: 6px 8px; border: none; border-radius: 4px; color: var(--ui-text); background: var(--ui-control-surface); }
   .count, .listened { font-size: 10px; color: var(--ui-text-muted); }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px; align-items: start; }
   article { min-width: 0; padding: 9px; border-radius: 6px; background: var(--ui-subtle-surface); }
   article.current { background: var(--ui-selected-surface); }
-  button { border: none; border-radius: 4px; color: var(--ui-text); background: transparent; }
-  button:hover:not(:disabled) { background: var(--ui-control-hover); }
-  button:disabled { opacity: 0.65; }
+
   .group-heading { display: flex; align-items: start; gap: 4px; }
   .cover { width: 56px; height: 36px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
-  .recording-title { flex: 1; min-width: 0; justify-content: start; text-align: left; padding: 4px; font-weight: 600; overflow-wrap: anywhere; }
-  .icon-button { width: 28px; min-width: 28px; height: 28px; padding: 4px; color: var(--ui-accent); }
+  :global([data-ui-owner="SavedItems"]) :global(.recording-title) { flex: 1; min-width: 0; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
   .listened { padding: 0 4px 4px; }
   .material-list { display: grid; gap: 2px; margin-top: 3px; }
   .material-row { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-secondary); }
-  .position { flex: 0 0 auto; font-size: 11px; font-variant-numeric: tabular-nums; padding: 4px; color: var(--ui-accent); }
-  .material-text { display: grid; gap: 1px; min-width: 0; flex: 1; padding: 4px; text-align: left; justify-content: stretch; }
+  :global([data-ui-owner="SavedItems"]) :global(.position) { flex: 0 0 auto; }
+  :global([data-ui-owner="SavedItems"]) :global(.material-text) { display: grid; min-width: 0; flex: 1; text-align: left; }
   .kind { color: var(--ui-text-muted); font-size: 10px; }
   .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .more { margin-top: 4px; padding: 4px; color: var(--ui-accent); font-size: 11px; }
+  :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   .failure { color: #efbd86; margin: 0; }
 </style>

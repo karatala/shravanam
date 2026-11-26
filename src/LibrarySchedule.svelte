@@ -1,11 +1,12 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import { iconPaths } from "./icon-paths";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, syncMinutes, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
-  import { releasePointerFocus } from "@karatala/dom-input";
 
   let { view, blocked, playing, webdav, onbusy, onrefresh, onrestore }: {
     view: string; blocked: boolean; playing: boolean; webdav: NativeLibraryState["webdav"];
@@ -103,10 +104,10 @@
     <div class="setting"><span>{text("Local backups", "Локальные копии")}</span><SegmentedControl label={text("Local backups", "Локальные копии")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
     <div class="setting"><span>{text("Keep up to", "Хранить до")}</span><SegmentedControl label={text("Keep up to", "Хранить до")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
     <div class="setting"><span>{text("Retention period", "Срок хранения")}</span><SegmentedControl label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: `${days} ${text("days", "дн.")}` }))} onchange={value => configure("days", value)} /></div>
-    <button disabled={blocked || working} data-icon-action aria-label={text("Back up now", "Создать копию")} title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} onpointerup={releasePointerFocus}><Icon name="save" /></button>
+    <UiButton label={(text("Back up now", "Создать копию"))} disabled={blocked || working} data-icon-action title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} variant="icon" path={iconPaths["save"]} />
     {#if stored.backups.length}
-      <select aria-label={text("Saved local versions", "Сохранённые версии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</select>
-      <button disabled={blocked || working} data-icon-action aria-label={text("Review restore", "Проверить восстановление")} title={text("Review restore", "Проверить восстановление")} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} onpointerup={releasePointerFocus}><Icon name="history" /></button>
+      <UiSelect label={(text("Saved local versions", "Сохранённые версии"))} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
+      <UiButton label={(text("Review restore", "Проверить восстановление"))} disabled={blocked || working} data-icon-action title={text("Review restore", "Проверить восстановление")} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} variant="icon" path={iconPaths["history"]} />
     {/if}
   {:else}
     <div class="setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
@@ -117,14 +118,12 @@
   {/if}
   {#if view === "sync" && needsReview && webdav.preview?.autoConflicts}<p role="status">{text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».")}</p>{/if}
 {/if}
-{#if failure}<p role="alert">{failure} {#if !stored}<button data-icon-action aria-label={text("Retry", "Повторить")} title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)}><Icon name="refresh" /></button>{/if}</p>{/if}
+{#if failure}<p role="alert">{failure} {#if !stored}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths["refresh"]} />{/if}</p>{/if}
 
 <style>
-  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
   .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .setting > span, p { font-size: 11px; color: var(--ui-text, #bbb); }
-  select, button { min-height: 28px; padding: 5px 7px; background: var(--ui-control-surface, #242424); color: var(--ui-text-bright, #eee); border: none; border-radius: 4px; }
-  button:disabled, select:disabled { opacity: 0.5; }
+
   p[role="alert"] { color: #ffb3a7; }
 </style>

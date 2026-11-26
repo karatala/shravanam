@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import { iconPaths } from "./icon-paths";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import { releasePointerFocus } from "@karatala/dom-input";
   import type { Library, LibraryRecord } from "./data/model";
   import { primaryRecords } from "./library";
   import { formatTime } from "./playback";
@@ -45,45 +45,43 @@
   }
 </script>
 
-<section class="saved-reader" aria-label={text("Recording materials", "Материалы записи")}>
+<section data-ui-owner="SavedReader" class="saved-reader" aria-label={text("Recording materials", "Материалы записи")}>
   {#if selected}
-    <div class="reader-toolbar"><button type="button" onclick={() => select(null)} onpointerup={releasePointerFocus}><Icon name="back" size={18} />{text("Materials", "Материалы")}</button><strong>{title(selected)}</strong></div>
+    <div class="reader-toolbar"><UiButton label={String(text("Materials", "Материалы"))} type="button" onclick={() => select(null)} path={iconPaths["back"]} text={String(text("Materials", "Материалы"))} /><strong>{title(selected)}</strong></div>
     {#if selected.kind === "text"}
       {#if selected.value.edited !== null}<SegmentedControl label={text("Text version", "Версия текста")} value={variant} options={[{ value: "edited", label: text("Edited", "Изменённое") }, { value: "original", label: text("Original", "Исходное") }]} onchange={value => { variant = value; cueLimit = 100; }} />{/if}
       {#if selected.value.cues.length && (selected.value.edited === null || variant === "original")}
-        <div class="cues">{#each selected.value.cues.slice(0, cueLimit) as cue, idx (`${selected.id}-${idx}`)}<div class="cue"><button type="button" class="position" onclick={() => seek(cue.start)} onpointerup={releasePointerFocus}>{formatTime(cue.start)}</button><p>{cue.text}</p></div>{/each}</div>
-        {#if selected.value.cues.length > cueLimit}<button type="button" onclick={() => { cueLimit += 100; }} onpointerup={releasePointerFocus}>{text("Show more", "Показать ещё")}</button>{/if}
+        <div class="cues">{#each selected.value.cues.slice(0, cueLimit) as cue, idx (`${selected.id}-${idx}`)}<div class="cue"><UiButton label={String(formatTime(cue.start))} type="button" class="position" onclick={() => seek(cue.start)} text={String(formatTime(cue.start))} /><p>{cue.text}</p></div>{/each}</div>
+        {#if selected.value.cues.length > cueLimit}<UiButton label={String(text("Show more", "Показать ещё"))} type="button" onclick={() => { cueLimit += 100; }} text={String(text("Show more", "Показать ещё"))} />{/if}
       {:else}<div class="text-content">{variant === "edited" ? selected.value.edited ?? selected.value.original : selected.value.original}</div>{/if}
     {:else if selected.kind === "note"}
-      {#if selected.value.time !== null}<button type="button" class="position" onclick={() => seek(selected.value.time!)} onpointerup={releasePointerFocus}>{formatTime(selected.value.time)}</button>{/if}
+      {#if selected.value.time !== null}<UiButton label={String(formatTime(selected.value.time))} type="button" class="position" onclick={() => seek(selected.value.time!)} text={String(formatTime(selected.value.time))} />{/if}
       {#if selected.value.fragment}<blockquote>{selected.value.fragment.quote}</blockquote>{/if}
       <div class="text-content">{selected.value.text}</div>
     {:else if selected.kind === "bookmark" || selected.kind === "chapter"}
-      <button type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} onpointerup={releasePointerFocus}><Icon name="play" size={18} />{formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start)}</button>
+      <UiButton label={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} path={iconPaths["play"]} text={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} />
     {/if}
   {:else if !materials.length}<p class="hint">{text("No saved materials for this recording", "У этой записи пока нет сохранённых материалов")}</p>
   {:else}
-    <div class="material-list">{#each materials as record (record.id)}<button type="button" class="material" onclick={() => select(record.id)} onpointerup={releasePointerFocus}><strong>{title(record)}</strong>{#if preview(record)}<span>{preview(record)}</span>{/if}</button>{/each}</div>
+    <div class="material-list">{#each materials as record (record.id)}<UiButton label={String(title(record)) + (preview(record) ? String(preview(record)) : "")} type="button" class="material" onclick={() => select(record.id)}><strong>{title(record)}</strong>{#if preview(record)}<span>{preview(record)}</span>{/if}</UiButton>{/each}</div>
   {/if}
   {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 </section>
 
 <style>
   .saved-reader { display: grid; gap: 8px; min-width: 0; }
-  button { min-height: 28px; padding: 4px 7px; border: none; border-radius: 4px; color: var(--ui-text); background: var(--ui-control-surface); }
-  button:hover:not(:disabled) { background: var(--ui-control-hover); }
+
   .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .reader-toolbar strong { font-size: 12px; font-weight: 500; }
-  .position { color: var(--ui-accent); font-variant-numeric: tabular-nums; }
   .cues { display: grid; gap: 4px; }
   .cue { display: flex; align-items: start; gap: 8px; }
   .cue p { flex: 1; min-width: 0; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .text-content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; user-select: text; }
   blockquote { margin: 0; padding: 8px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .material-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 5px; }
-  .material { display: grid; gap: 4px; min-width: 0; text-align: left; justify-content: stretch; padding: 8px; }
-  .material strong { font-size: 12px; font-weight: 500; }
-  .material span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ui-text-muted); }
+  :global([data-ui-owner="SavedReader"]) :global(.material) { display: grid; min-width: 0; text-align: left; }
+  :global([data-ui-owner="SavedReader"]) :global(.material strong) { font-weight: 500; }
+  :global([data-ui-owner="SavedReader"]) :global(.material span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint { margin: 0; padding: 12px 0; color: var(--ui-text-muted); }
   .failure { color: #efbd86; margin: 0; }
 </style>

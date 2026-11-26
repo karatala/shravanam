@@ -1,10 +1,14 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import { iconPaths } from "./icon-paths";
+  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  let pendingRemoval = $state<string[]>([]);
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackState } from "./playback";
-  import { releasePointerFocus } from "@karatala/dom-input";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
 
   let { link, sourceUrl, active, onplay }: { link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();
@@ -52,10 +56,15 @@
     catch (cause) { error = failure(cause); }
     finally { pending = false; }
   }
-  async function remove(ids: string[]) {
+  function remove(ids: string[]) {
+    if (pending) return;
     const items = removableDownloads(downloads.items, downloads.activeId, downloads.playingId, ids, downloads.playingSourceId);
-    if (!items.length || !window.confirm(text(`Delete ${items.length} offline file(s) from this device? Positions, notes and bookmarks stay.`, `Удалить офлайн-файлы с устройства: ${items.length}? Позиции, заметки и закладки останутся.`))) return;
-    await action({ type: "remove", ids: items.map(item => item.id) });
+    if (items.length) pendingRemoval = items.map(item => item.id);
+  }
+  async function confirmRemoval() {
+    if (pending || !pendingRemoval.length) return;
+    await action({ type: "remove", ids: pendingRemoval });
+    if (!error) pendingRemoval = [];
   }
   async function open(id: string, audioOnly: boolean) {
     pending = true;
@@ -74,18 +83,18 @@
   });
 </script>
 
-<section aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
+<section data-ui-owner="AndroidDownloads" aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
   <form onsubmit={event => { event.preventDefault(); void action({ type: "start", url: url.trim(), audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
-    <label class="link">YouTube<input type="url" required maxlength="2048" bind:value={url} placeholder="https://youtu.be/…" autocomplete="off" /></label>
+    <label class="link">YouTube<UiTextInput type="url" required maxlength={2048} bind:value={url} placeholder="https://youtu.be/…" autocomplete="off" /></label>
     <SegmentedControl label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `≤${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
-    <button data-icon-action aria-label={text("Download", "Скачать")} title={text("Download", "Скачать")} disabled={!loaded || pending || downloads.activeId !== null} onpointerup={releasePointerFocus}><Icon name="download" /></button>
+    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!loaded || pending || downloads.activeId !== null} type="submit" variant="icon" path={iconPaths["download"]} />
   </form>
 
   {#if downloads.managementSupported}
     <div class="management">
-      <label title={text("Save audio from opened YouTube links for fast seeking", "Сохранять аудио открываемых ссылок YouTube для быстрой перемотки")}><input type="checkbox" checked={downloads.autoAudio} disabled={pending} onchange={event => action({ type: "auto-audio", value: event.currentTarget.checked })} />{text("Save opened audio", "Сохранять аудио")}</label>
-      {#if sourceUrl}<button type="button" disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} onpointerup={releasePointerFocus}><Icon name="download" />{text("Current audio", "Текущее аудио")}</button>{/if}
-      <button type="button" class="cleanup" disabled={pending || !removable.length} onclick={() => remove(removable.map(item => item.id))} onpointerup={releasePointerFocus} title={text("Favorites, active transfers and the opened copy stay", "Избранные, активные загрузки и открытая копия останутся")}><Icon name="delete" />{text("Delete", "Удалить")} {removable.length}</button>
+      <UiCheckboxButton compact label={String(text("Save opened audio", "Сохранять аудио"))} checked={downloads.autoAudio ?? false} disabled={pending} onchange={checked => action({ type: "auto-audio", value: checked })} title={text("Save audio from opened YouTube links for fast seeking", "Сохранять аудио открываемых ссылок YouTube для быстрой перемотки")} />
+      {#if sourceUrl}<UiButton label={String(text("Current audio", "Текущее аудио"))} type="button" disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths["download"]} text={String(text("Current audio", "Текущее аудио"))} />{/if}
+      <UiButton label={String(text("Delete", "Удалить")) + String(removable.length)} type="button" class="cleanup" disabled={pending || !removable.length} onclick={() => remove(removable.map(item => item.id))} title={text("Favorites, active transfers and the opened copy stay", "Избранные, активные загрузки и открытая копия останутся")} path={iconPaths["delete"]} text={String(text("Delete", "Удалить")) + String(removable.length)} />
     </div>
   {/if}
 
@@ -96,11 +105,11 @@
   <ul>{#each group.items as item (item.id)}
     <li>
       <div class="actions"><span class="format">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`}</span><span class="status" aria-live="polite">{status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
-        {#if downloads.managementSupported}<button type="button" class="favorite" data-icon-action aria-pressed={!!item.favorite} aria-label={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} title={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} disabled={pending} onclick={() => action({ type: "favorite", id: item.id, value: !item.favorite })} onpointerup={releasePointerFocus}><Icon name="star" /></button>{/if}
-        {#if item.status === "ready"}<span class="hint">{bytes(item.downloaded)}</span><button data-icon-action aria-label={text("Listen", "Слушать")} title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} onpointerup={releasePointerFocus}><Icon name="play" /></button>{#if !item.audioOnly}<button data-icon-action aria-label={text("Watch", "Смотреть")} title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} onpointerup={releasePointerFocus}><Icon name="watch" /></button>{/if}
-        {:else if downloads.activeId === item.id}<button data-icon-action aria-label={text("Cancel", "Отмена")} title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} onpointerup={releasePointerFocus}><Icon name="close" /></button>
-        {:else}<button data-icon-action aria-label={text("Retry", "Повторить")} title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} onpointerup={releasePointerFocus}><Icon name="refresh" /></button>{/if}
-        {#if downloads.managementSupported}<button type="button" data-icon-action aria-label={text("Delete offline file", "Удалить офлайн-файл")} title={item.favorite ? text("Remove from favorites first", "Сначала уберите из избранного") : item.id === downloads.playingId || item.sourceId === downloads.playingSourceId ? text("The opened recording is protected", "Открытая запись защищена") : text("Delete offline file", "Удалить офлайн-файл")} disabled={pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length} onclick={() => remove([item.id])} onpointerup={releasePointerFocus}><Icon name="delete" /></button>{/if}
+        {#if downloads.managementSupported}<UiButton label={(item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"))} type="button" class="favorite" data-icon-action active={(!!item.favorite)} title={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} disabled={pending} onclick={() => action({ type: "favorite", id: item.id, value: !item.favorite })} variant="icon" path={iconPaths["star"]} />{/if}
+        {#if item.status === "ready"}<span class="hint">{bytes(item.downloaded)}</span><UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} variant="icon" path={iconPaths["play"]} />{#if !item.audioOnly}<UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} variant="icon" path={iconPaths["watch"]} />{/if}
+        {:else if downloads.activeId === item.id}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} variant="icon" path={iconPaths["close"]} />
+        {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
+        {#if downloads.managementSupported}<UiButton label={(text("Delete offline file", "Удалить офлайн-файл"))} type="button" data-icon-action title={item.favorite ? text("Remove from favorites first", "Сначала уберите из избранного") : item.id === downloads.playingId || item.sourceId === downloads.playingSourceId ? text("The opened recording is protected", "Открытая запись защищена") : text("Delete offline file", "Удалить офлайн-файл")} disabled={pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length} onclick={() => remove([item.id])} variant="icon" path={iconPaths["delete"]} />{/if}
       </div>
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if item.error}<p class="error">{item.error === "missing" ? text("File is missing or changed. Retry to download it again.", "Файл недоступен или изменён. Нажмите «Повторить», чтобы скачать его снова.") : item.error === "storage" ? text("Cannot save the file. Check free storage and retry.", "Не удалось сохранить файл. Проверьте свободное место и повторите попытку.") : item.error === "background" ? text("Android could not start the transfer. Open the app and retry.", "Android не разрешил запустить загрузку. Откройте приложение и повторите попытку.") : text("Download failed. Check the connection, free storage, and video availability, then retry. Details are in Playback diagnostics.", "Загрузка не завершилась. Проверьте соединение, свободное место и доступность ролика, затем повторите попытку. Подробности есть в диагностике плеера.")}</p>{/if}
@@ -109,25 +118,29 @@
   {/each}
 </section>
 
+{#if pendingRemoval.length}
+  <ModalDialog title={text("Delete offline files", "Удалить офлайн-файлы")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = []; }}>
+    <p>{text(`Delete ${pendingRemoval.length} offline file(s) from this device? Positions, notes and bookmarks stay.`, `Удалить офлайн-файлы с устройства: ${pendingRemoval.length}? Позиции, заметки и закладки останутся.`)}</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#snippet actions()}
+      <UiButton tone="danger" label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} disabled={pending} onclick={confirmRemoval} />
+      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={pending} onclick={() => pendingRemoval = []} />
+    {/snippet}
+  </ModalDialog>
+{/if}
+
 <style>
-  button[data-icon-action] { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 3px; flex: 0 0 auto; }
   form, .actions, .management { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
   .link { flex: 1; min-width: 180px; }
-  input:not([type="checkbox"]) { flex: 1; min-width: 0; }
-  input:not([type="checkbox"]), button { box-sizing: border-box; min-height: 28px; padding: 5px 8px; border: none; border-radius: 4px; background: var(--ui-control-surface, #242424); font-size: 12px; }
-  input { color: var(--ui-text-bright, #eee); }
-  button:disabled { opacity: 0.5; cursor: default; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: var(--ui-control-hover, #383838); }
-  input:focus-visible, button:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
+
   h3 { margin: 10px 0 3px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
   ul { list-style: none; padding: 0; margin: 0; }
   li { padding: 4px 0; }
   .format, .status, p, small { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   .management { margin-top: 6px; }
-  .management .cleanup { margin-left: auto; }
-  .favorite { color: var(--ui-text-muted); }
-  .favorite[aria-pressed="true"] { color: var(--ui-accent); }
+  :global([data-ui-owner="AndroidDownloads"]) :global(.management .cleanup) { margin-left: auto; }
+
   .status { margin-right: auto; }
   p { margin: 8px 0; }
   .hint, small { color: #999; font-size: 11px; }

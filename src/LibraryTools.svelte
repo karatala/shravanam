@@ -1,15 +1,16 @@
 <script lang="ts">
+  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { onMount } from "svelte";
   import { browserLibrary } from "./data/browser-store";
   import { decodeArchive, encodeArchive, mergeLibraries, type Archive } from "./data/archive";
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
-  import { releasePointerFocus } from "@karatala/dom-input";
 
   let { enabled, beforeExport, beforeChange, afterChange }: { enabled: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void> } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let input: HTMLInputElement;
-  let dialog: HTMLDialogElement;
   let busy = $state(false);
   let dialogOpen = $state(false);
   let message = $state("");
@@ -65,7 +66,7 @@
       mergeLibraries(local, archive.payload);
       preferIncoming = false;
       preview = { archive, local };
-      dialogOpen = true; dialog.showModal();
+      dialogOpen = true;
     } catch (error) { report(error); }
     finally { busy = false; input.value = ""; }
   }
@@ -76,7 +77,7 @@
       const recovery = await library.recovery();
       if (!recovery) throw new DataError("storage");
       preview = { recovery, local: await library.snapshot() };
-      dialogOpen = true; dialog.showModal();
+      dialogOpen = true;
     } catch (error) { report(error); }
     finally { busy = false; }
   }
@@ -96,7 +97,7 @@
         await library.restorePrevious(canonical(selected.recovery));
         message = text("Previous data restored. The replaced data remains in the local recovery copy.", "Предыдущие данные восстановлены. Заменённые данные сохранены в локальной резервной копии.");
       }
-      dialog.close();
+      clearPreview();
       await refresh();
     } catch (error) { report(error); }
     finally {
@@ -104,6 +105,7 @@
       busy = false;
     }
   }
+  function clearPreview() { dialogOpen = false; preview = null; }
 </script>
 
 <section class="library-tools" aria-label={text("Data and backups", "Данные и резервные копии")}>
@@ -111,9 +113,9 @@
   <p>{text("Save browser library data as a portable archive. Audio and video files are not included.", "Сохраните данные библиотеки браузера в переносимый архив. Аудио и видеофайлы в него не входят.")}</p>
   {#if warnings}<p class="error">{text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`)}</p>{/if}
   <div class="actions">
-    <button type="button" disabled={busy || !enabled} onclick={exportData} onpointerup={releasePointerFocus}>{text("Export data", "Экспорт данных")}</button>
-    <button type="button" disabled={busy || !enabled} onclick={() => input.click()} onpointerup={releasePointerFocus}>{text("Import archive", "Импорт архива")}</button>
-    {#if previousDate !== null}<button type="button" disabled={busy || !enabled} onclick={inspectPrevious} onpointerup={releasePointerFocus}>{text("Previous local copy", "Предыдущая локальная копия")}</button>{/if}
+    <UiButton label={String(text("Export data", "Экспорт данных"))} type="button" disabled={busy || !enabled} onclick={exportData} text={String(text("Export data", "Экспорт данных"))} />
+    <UiButton label={String(text("Import archive", "Импорт архива"))} type="button" disabled={busy || !enabled} onclick={() => input.click()} text={String(text("Import archive", "Импорт архива"))} />
+    {#if previousDate !== null}<UiButton label={String(text("Previous local copy", "Предыдущая локальная копия"))} type="button" disabled={busy || !enabled} onclick={inspectPrevious} text={String(text("Previous local copy", "Предыдущая локальная копия"))} />{/if}
   </div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
   {#if previousDate !== null}<p>{text("Local copy", "Локальная копия")}: {date(previousDate)}</p>{/if}
@@ -121,36 +123,28 @@
   {#if failure && !dialogOpen}<p class="error" role="alert">{failure}</p>{/if}
 </section>
 
-<dialog bind:this={dialog} oncancel={event => { if (busy) event.preventDefault(); }} onclose={() => { dialogOpen = false; preview = null; }} aria-label={text("Review library changes", "Проверка изменений библиотеки")}>
-  {#if preview}
-    <h2>{preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")}</h2>
+{#if preview}
+<ModalDialog title={preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")} layoutKey="browser-library-changes" onclose={() => { if (!busy) clearPreview(); }}>
     <p>{text("Created", "Создано")}: {date(preview.archive?.createdAt ?? preview.recovery!.createdAt)}</p>
     {#if counts}
       <p>{text("New records", "Новых записей")}: {counts.added}. {text("Different versions", "Разных версий")}: {counts.conflicts}. {text("Already present", "Уже есть")}: {counts.duplicates}.</p>
       <p>{text("Different versions are both retained. By default, current data stays active. The merge uses the latest local data when you confirm.", "Разные версии сохраняются обе. По умолчанию активны текущие данные. При подтверждении архив объединяется с актуальными локальными данными.")}</p>
-      <label><input type="checkbox" bind:checked={preferIncoming} disabled={busy} />{text("Use archive versions for matching records", "Для совпадающих записей использовать версии из архива")}</label>
+      <UiCheckboxButton compact label={String(text("Use archive versions for matching records", "Для совпадающих записей использовать версии из архива"))} checked={preferIncoming} disabled={busy} onchange={checked => { preferIncoming = checked; }} />
     {:else}<p>{text("The previous library will become active. Current data will be saved as the recovery copy.", "Предыдущая библиотека станет активной. Текущие данные будут сохранены как резервная копия.")}</p>{/if}
     <p>{text("Playback will stop. Reopen the media file afterward. Media files are not part of this archive.", "Воспроизведение остановится. После операции откройте медиафайл снова. Медиафайлы в архив не входят.")}</p>
     {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-    <div class="actions">
-      <button type="button" disabled={busy} onclick={apply} onpointerup={releasePointerFocus}>{text("Apply", "Применить")}</button>
-      <button type="button" disabled={busy} onclick={() => dialog.close()} onpointerup={releasePointerFocus}>{text("Cancel", "Отмена")}</button>
-    </div>
-  {/if}
-</dialog>
+  {#snippet actions()}
+      <UiButton label={String(text("Apply", "Применить"))} type="button" disabled={busy} onclick={apply} text={String(text("Apply", "Применить"))} />
+      <UiButton label={String(text("Cancel", "Отмена"))} type="button" disabled={busy} onclick={() => clearPreview()} text={String(text("Cancel", "Отмена"))} />
+    {/snippet}
+</ModalDialog>
+{/if}
 
 <style>
   .library-tools { margin-top: 16px; }
   h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: #aaa; }
-  p, label { font-size: 13px; line-height: 1.5; color: #bbb; }
-  label { display: flex; align-items: start; gap: 8px; }
+  p { font-size: 13px; line-height: 1.5; color: #bbb; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  button { padding: 5px 10px; min-height: 30px; background: #292929; border-radius: 6px; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  button:focus-visible { outline: 2px solid #fec965; outline-offset: 2px; }
-  button:hover:where([data-ui-hover="true"] *):not(:disabled) { background: #383838; }
-  dialog { width: min(520px, calc(100vw - 64px)); max-height: calc(100vh - 64px); overflow: auto; border: none; border-radius: 12px; padding: 24px; background: #171717; color: #eee; box-shadow: 0 12px 48px #0008; }
-  dialog::backdrop { background: #0009; }
-  h2 { margin-top: 0; font-size: 20px; }
+
   .error { color: #ffb3a7; }
 </style>

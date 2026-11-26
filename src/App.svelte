@@ -1,13 +1,15 @@
 <script lang="ts">
+  import { iconPaths } from "./icon-paths";
+  import { provideSharedUiHost } from "./ui-host";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { onMount } from "svelte";
   import UiTooltip from "@karatala/ui-rachana/UiTooltip.svelte";
   import { Capacitor } from "@capacitor/core";
-  import { releasePointerFocus } from "@karatala/dom-input";
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
-  import Icon from "./Icon.svelte";
   import { androidPlayer } from "./android-player";
 
+  provideSharedUiHost();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
@@ -55,9 +57,9 @@
 <header class="page-header" data-webview-drag-region="deep" aria-label={text("Window", "Окно")}>
   <span class="window-drag-space"></span>
     <div class="window-controls" data-webview-drag-region="false">
-      <button type="button" class="icon-button" aria-label={text("Minimize", "Свернуть")} title={text("Minimize", "Свернуть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.minimizeWindow()}><Icon name="minimize" size={16} /></button>
-      <button type="button" class="icon-button" aria-label={text("Maximize or restore", "Развернуть или восстановить")} title={text("Maximize or restore", "Развернуть или восстановить")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.toggleMaximized()}><Icon name="maximize" size={16} /></button>
-      <button type="button" class="icon-button" aria-label={text("Close", "Закрыть")} title={text("Close", "Закрыть")} onpointerup={releasePointerFocus} onclick={() => window.shravanamDesktop?.requestWindowClose()}><Icon name="close" size={16} /></button>
+      <UiButton label={(text("Minimize", "Свернуть"))} type="button" class="icon-button" title={text("Minimize", "Свернуть")} onclick={() => window.shravanamDesktop?.minimizeWindow()} variant="icon" path={iconPaths["minimize"]} />
+      <UiButton label={(text("Maximize or restore", "Развернуть или восстановить"))} type="button" class="icon-button" title={text("Maximize or restore", "Развернуть или восстановить")} onclick={() => window.shravanamDesktop?.toggleMaximized()} variant="icon" path={iconPaths["maximize"]} />
+      <UiButton label={(text("Close", "Закрыть"))} type="button" class="icon-button" title={text("Close", "Закрыть")} onclick={() => window.shravanamDesktop?.requestWindowClose()} variant="icon" path={iconPaths["close"]} tone="close" />
     </div>
 </header>
 {/if}
@@ -73,7 +75,6 @@
 
 <style>
   :global(body) { font-size: 13px; }
-  :global(button), :global(input), :global(select), :global(textarea) { font: inherit; }
   main { width: 100%; margin: 0; padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) calc(var(--app-nav-height) + env(safe-area-inset-bottom) + 70px) max(6px, env(safe-area-inset-left)); }
   .window-drag-space { flex: 1; }
   @media (max-width: 540px) { main { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); } }
