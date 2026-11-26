@@ -7,13 +7,13 @@
   --ui-text: #e6e1d8;
   --ui-text-bright: #fff6e6;
   --ui-text-muted: #aaa69d;
-  --ui-surface: #1e1e1e;
+  --ui-surface: #000000;
   --ui-subtle-surface: #242321;
   --ui-control-surface: #2b2926;
   --ui-control-hover: #393240;
   --ui-selected-surface: #342a40;
   --ui-secondary: #b095d5;
-  --ui-canvas: #151515;
+  --ui-canvas: #000000;
   --ui-field-surface: var(--ui-control-surface);
   --ui-segment-surface: var(--ui-control-surface);
   --ui-segment-hover: var(--ui-control-hover);
@@ -29,6 +29,7 @@
   color: var(--ui-text);
   background: var(--ui-canvas);
 }
+:root:has(.editor-page:not([hidden])) { scrollbar-gutter: stable; }
 body { font-size: 12px; }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--ui-accent); }

@@ -3,12 +3,12 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import { iconPaths, type IconName } from "./icon-paths";
-  let { label, value, options, allLabel, allIcon = "library", iconOnly = false, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName }[]; allLabel: string; allIcon?: IconName; iconOnly?: boolean; onchange: (value: Value[]) => void } = $props();
+  let { label, value, options, allLabel, allIcon = "library", iconOnly = false, allText = false, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName }[]; allLabel: string; allIcon?: IconName; iconOnly?: boolean; allText?: boolean; onchange: (value: Value[]) => void } = $props();
 </script>
 
 <UiSegmentedGroup {label} class="is-compact">
   {#if iconOnly}
-    <UiSegmentedButton label={allLabel} text={allLabel} path={iconPaths[allIcon]} labelMode="icons" active={value.length === options.length} onclick={() => onchange(value.length === options.length ? [] : options.map(option => option.value))} />
+    <UiSegmentedButton label={allLabel} text={allLabel} path={allText ? undefined : iconPaths[allIcon]} labelMode={allText ? "all" : "icons"} active={value.length === options.length} onclick={() => onchange(value.length === options.length ? [] : options.map(option => option.value))} />
     {#each options as option (option.value)}
       <UiSegmentedButton label={option.label} text={option.label} path={option.icon ? iconPaths[option.icon] : undefined} labelMode="icons" active={value.includes(option.value)} onclick={() => onchange(value.includes(option.value) ? value.filter(item => item !== option.value) : [...value, option.value])} />
     {/each}

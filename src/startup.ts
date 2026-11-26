@@ -20,5 +20,9 @@ window.showStartupError = error => {
   startup.showError(messages.failure);
 };
 // Uncaught application failures use the same recovery UI before and after mount.
-window.addEventListener("error", event => { if (event.error || event.message) window.showStartupError(event.error ?? event.message); });
+window.addEventListener("error", event => {
+  // Browser layout notices defer observations to the next frame, without an application exception.
+  if ((!event.error || typeof event.error === "string") && ["ResizeObserver loop completed with undelivered notifications.", "ResizeObserver loop limit exceeded"].includes(event.message)) { console.warn("Deferred layout notification", event.message); return; }
+  if (event.error || event.message) window.showStartupError(event.error ?? event.message);
+});
 window.addEventListener("unhandledrejection", event => window.showStartupError(event.reason));

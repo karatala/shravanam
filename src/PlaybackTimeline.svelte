@@ -21,7 +21,6 @@
   let filters = $state<SleepTimelineMarker["kind"][]>([...markerKinds]);
   const markerIcons: Record<SleepTimelineMarker["kind"], IconName> = { pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", bookmark: "bookmark" };
   let drafts = $state<Record<string, string>>({});
-  let editingId = $state("");
   let checked = $state<string[]>([]);
   let pendingDelete = $state<SleepTimelineMarker[]>([]);
   let busy = $state(false);
@@ -31,7 +30,7 @@
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(marks));
-  const removable = $derived(marks.filter(mark => !mark.label?.trim() && (!checked.length || checked.includes(mark.id))));
+  const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !nameChanged(group.marker)).flatMap(group => group.entries).filter(mark => !checked.length || checked.includes(mark.id)));
   const resumes = $derived(resumeMarkers(allMarks, sleepMarker));
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
   async function change(action: () => Promise<void>) {
@@ -40,22 +39,15 @@
     catch { failure = text("Cannot save markers. Try again.", "Не удалось сохранить маркеры. Повторите."); }
     finally { busy = false; }
   }
-  function editName(marker: SleepTimelineMarker) {
-    editingId = marker.id;
-    drafts[marker.id] ??= marker.label ?? "";
-    failure = "";
-  }
-  function cancelName(marker: SleepTimelineMarker) {
-    drafts[marker.id] = marker.label ?? "";
-    editingId = "";
-  }
+  function nameChanged(marker: SleepTimelineMarker) { return drafts[marker.id] !== undefined && drafts[marker.id] !== (marker.label ?? ""); }
+  function cancelName(marker: SleepTimelineMarker) { delete drafts[marker.id]; }
   function saveName(entries: SleepTimelineMarker[]) {
     if (!onname || busy) return;
-    const label = (drafts[entries[0].id] ?? entries[0].label ?? "").trim();
-    if (label === (entries[0].label ?? "")) { editingId = ""; return; }
+    const marker = entries[0], draft = drafts[marker.id] ?? marker.label ?? "", label = draft.trim();
+    if (label === (marker.label ?? "")) { delete drafts[marker.id]; return; }
     void change(async () => {
       await onname!(entries, label);
-      if (editingId === entries[0].id) editingId = "";
+      if (drafts[marker.id] === draft) delete drafts[marker.id];
       checked = checked.filter(id => !entries.some(entry => entry.id === id));
     });
   }
@@ -66,7 +58,7 @@
   function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
     swiped = false; swipe = null;
     const control = event.target instanceof Element ? event.target.closest("input, label, button") : null;
-    if (!ondelete || marker.label?.trim() || busy || control && !control.classList.contains("marker-position")) return;
+    if (!ondelete || marker.label?.trim() || nameChanged(marker) || busy || control && !control.classList.contains("marker-position")) return;
     swipe = { id: marker.id, x: event.clientX, y: event.clientY };
   }
   function swipeEnd(event: PointerEvent, entries: SleepTimelineMarker[]) {
@@ -98,7 +90,7 @@
     <span>{text("Continue after sleep", "Продолжить после сна")}</span>
     {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
   </div>{/if}
-  {#if allMarks.length}<div class="marker-tools"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { filters = value; checked = []; }} />
+  {#if allMarks.length}<div class="marker-tools"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} />
     {#if ondelete}<div class="removal"><UiButton label={text(`Remove unnamed markers: ${removable.length}`, `Удалить безымянные маркеры: ${removable.length}`)} type="button" disabled={busy || !removable.length} onclick={() => pendingDelete = removable} variant="icon" path={iconPaths["delete"]} /><span>{removable.length}</span></div>{/if}
   </div>{/if}
   {#if pendingDelete.length}
@@ -114,20 +106,21 @@
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   <div class="marker-groups">{#each markerKinds.filter(kind => filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
-    {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><h4>{markerName(kind, russian)} <span>{entries.length}</span></h4><div class="cards">
+    {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
           <form class="card-heading" onsubmit={event => { event.preventDefault(); saveName(group.entries); }}>
-            {#if ondelete && !marker.label?.trim()}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
+            {#if ondelete}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || !!marker.label?.trim() || nameChanged(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
             <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
-            {#if onname && editingId === marker.id}
-              <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера")} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => drafts[marker.id] = event.currentTarget.value} disabled={busy} /></div><UiButton label={text("Save name", "Сохранить название")} type="submit" variant="icon" path={iconPaths.save} disabled={busy} /><UiButton label={text("Cancel", "Отмена")} type="button" variant="icon" path={iconPaths.close} disabled={busy} onclick={() => cancelName(marker)} />
-            {:else}
-              {#if marker.label}<span class="marker-name">{marker.label}</span>{/if}
-              {#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}
-              {#if onname}<UiButton label={text("Name marker", "Назвать маркер") + " · " + formatTime(marker.time)} type="button" disabled={busy} onclick={() => editName(marker)} variant="icon" path={iconPaths.edit} />{/if}
-              {#if ondelete && !marker.label?.trim()}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}
+            {#if onname}
+              <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => drafts[marker.id] = event.currentTarget.value} disabled={busy} /></div>
+            {:else if marker.label}<span class="marker-name">{marker.label}</span>{/if}
+            <div class="marker-actions">{#if onname}
+              <UiButton label={text("Save name", "Сохранить название")} type="submit" variant="icon" path={iconPaths.save} disabled={busy || !nameChanged(marker)} />
+              <UiButton label={text("Cancel name edit", "Отменить название")} type="button" variant="icon" path={iconPaths.undo} disabled={busy || !nameChanged(marker)} onclick={() => cancelName(marker)} />
             {/if}
+            {#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}
+            {#if ondelete}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy || !!marker.label?.trim() || nameChanged(marker)} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}</div>
           </form>
         </article>
       {/each}
@@ -145,16 +138,16 @@
 
   .marker-tools, .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
 
-  .marker-list { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
+  .marker-list { min-width: 0; }
   .marker-groups { display: flex; flex-direction: column; gap: 6px; }
-  .cards { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
-  article { box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
-  .card-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
+  .cards { display: grid; gap: 4px; }
+  article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
+  .card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 0; }
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-  .removal { display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
-  .name-field { flex: 1; min-width: 50px; width: 14ch; }
-  h4 { margin: 4px 0; color: var(--ui-text-muted); font-size: 11px; font-weight: 500; }
-  h4 span, small, .empty { color: var(--ui-text-muted); font-size: 10px; }
+  .removal { margin-left: auto; display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+  .name-field { flex: 1; min-width: min(80px, 100%); }
+  .marker-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  small, .empty { color: var(--ui-text-muted); font-size: 10px; }
   .empty { margin: 5px 0; }
   .error { color: #ffb3a7; font-size: 11px; }
 </style>

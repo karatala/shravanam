@@ -119,12 +119,12 @@
   const comments = $derived(commentMediaId === currentMediaId && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
   const views = $derived([
     { value: "metadata", label: text("Details", "Сведения"), icon: "dashboard" as const },
-    { value: "description", label: text("Description", "Описание"), icon: "note" as const },
+    { value: "description", label: text("Description", "Описание"), icon: "description" as const },
     { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const },
     { value: "bookmarks", label: text("Bookmarks", "Закладки"), icon: "bookmark" as const },
     { value: "notes", label: text("Notes", "Заметки"), icon: "note" as const },
     { value: "chapters", label: text("Chapters", "Главы"), icon: "chapter" as const },
-    { value: "comments", label: text("Comments", "Комментарии"), icon: "history" as const },
+    { value: "comments", label: text("Comments", "Комментарии"), icon: "comment" as const },
     { value: "history", label: text("History", "История"), icon: "history" as const },
     { value: "playlists", label: text("Playlists", "Плейлисты"), icon: "playlist" as const },
     { value: "positions", label: text("Positions", "Позиции"), icon: "clock" as const },
@@ -409,13 +409,13 @@
 
 <section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")}>
   <div class="reader-toolbar">
-    <div class="section-tabs"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
-      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="active" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
-    </UiSegmentedGroup></div>
-    <UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
-    <SegmentedControl label={text("Recording mode", "Режим записи")} value={editing} options={[{ value: false, label: text("Read", "Читать") }, { value: true, label: text("Edit", "Править"), icon: "edit" }]} onchange={setEditing} />
-    {#if draftKey}<div class="draft-actions"><UiButton label={text("Save edits", "Сохранить правки")} title={text("Save edits", "Сохранить правки")} path={iconPaths.save} variant="icon" type="submit" form={editorFormId + (view === "description" ? "-description" : "-subtitle")} disabled={busy} /><UiButton label={text("Cancel edits", "Отменить правки")} path={iconPaths.close} variant="icon" disabled={busy} onclick={cancelDraft} /><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>{/if}
-    {#if youtube && ["metadata", "description", "chapters", "subtitles"].includes(view)}<div class="material-refresh">
+    <div class="section-tabs"><div class="tab-strip"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
+      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
+    </UiSegmentedGroup></div></div>
+    <div class="editor-actions"><UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
+    <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.library} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup>
+    <div class="draft-actions" class:inactive={!draftKey} inert={!draftKey} aria-hidden={!draftKey}><UiButton label={text("Save edits", "Сохранить правки")} title={text("Save edits", "Сохранить правки")} path={iconPaths.save} variant="icon" type="submit" form={editorFormId + (view === "description" ? "-description" : "-subtitle")} disabled={busy || !draftKey} /><UiButton label={text("Cancel edits", "Отменить правки")} path={iconPaths.close} variant="icon" disabled={busy || !draftKey} onclick={cancelDraft} /><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div></div>
+    {#if youtube}<div class="material-refresh" class:inactive={!["metadata", "description", "chapters", "subtitles"].includes(view)} inert={!["metadata", "description", "chapters", "subtitles"].includes(view)} aria-hidden={!["metadata", "description", "chapters", "subtitles"].includes(view)}>
       <UiSelect label={text("Material language", "Язык материалов")} value={youtubeLanguage} onchange={event => youtubeLanguage = event.currentTarget.value}>{#each subtitleLanguages as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
       <UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage)} onclick={() => action(importYouTube)} />
     </div>{/if}
@@ -585,10 +585,12 @@
   .history-heading { display: inline-flex; vertical-align: top; align-items: start; gap: 8px; max-width: calc(100% - 20px); }
   .history-heading > span { min-width: 0; overflow-wrap: anywhere; }
   section { min-width: 0; }
-  .draft-actions { display: flex; gap: 3px; }
+  .draft-actions, .editor-actions { display: flex; align-items: center; gap: 3px; }
+  .inactive { visibility: hidden; }
+  .tab-strip { width: max-content; }
   .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
-  .section-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .section-tabs { flex-basis: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
   .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
   .track-choice { min-width: 130px; max-width: 260px; flex: 0 1 220px; }
   .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }

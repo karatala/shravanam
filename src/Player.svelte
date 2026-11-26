@@ -424,16 +424,16 @@
   });
 </script>
 
-<nav data-ui-owner="Player" class="page-nav" aria-label={text("Pages", "Страницы")}>
-  <div class="nav-strip">
+<nav data-ui-owner="Player" class="page-nav" aria-label={text("Pages", "Страницы")}><div class="nav-back" class:inactive={panel !== "editor"} inert={panel !== "editor"} aria-hidden={panel !== "editor"}><UiButton label={text("Back", "Назад")} path={iconPaths.back} variant="icon" onclick={() => navigate(editorReturnPanel)} /></div>
+  <div class="nav-strip"><div class="nav-tabs">
   <UiSegmentedGroup label={text("Pages", "Страницы")} class="is-compact">
-    <UiSegmentedButton label={text("Library", "Библиотека")} text={text("Library", "Библиотека")} path={iconPaths.library} active={panel === "saved"} current="page" labelMode="active" onclick={() => navigate("saved")} />
-    <UiSegmentedButton label={text("Editor", "Редактор")} text={text("Editor", "Редактор")} path={iconPaths.edit} active={panel === "editor"} current="page" labelMode="active" onclick={() => navigate("editor")} />
-    <UiSegmentedButton label={text("Player", "Плеер")} text={text("Player", "Плеер")} path={iconPaths.play} active={panel === "player"} current="page" labelMode="active" onclick={() => navigate("player")} />
+    <UiSegmentedButton label={text("Library", "Библиотека")} text={text("Library", "Библиотека")} path={iconPaths.library} active={panel === "saved"} current="page" labelMode="icons" onclick={() => navigate("saved")} />
+    <UiSegmentedButton label={text("Editor", "Редактор")} text={text("Editor", "Редактор")} path={iconPaths.edit} active={panel === "editor"} current="page" labelMode="icons" onclick={() => navigate("editor")} />
+    <UiSegmentedButton label={text("Player", "Плеер")} text={text("Player", "Плеер")} path={iconPaths.play} active={panel === "player"} current="page" labelMode="icons" onclick={() => navigate("player")} />
     {#if nativeDesktop || (android && playback.sourceBrowserSupported)}<UiSegmentedButton label={text("Browser", "Браузер")} path={iconPaths.globe} labelMode="icons" disabled={!ready || browserOpening} onclick={openSourceBrowser} />{/if}
-    <UiSegmentedButton label={text("Settings", "Настройки")} text={text("Settings", "Настройки")} path={iconPaths.settings} active={panel === "settings"} current="page" labelMode="active" onclick={() => navigate("settings")} />
+    <UiSegmentedButton label={text("Settings", "Настройки")} text={text("Settings", "Настройки")} path={iconPaths.settings} active={panel === "settings"} current="page" labelMode="icons" onclick={() => navigate("settings")} />
   </UiSegmentedGroup>
-  </div>
+  </div></div><span class="nav-end" aria-hidden="true"></span>
 </nav>
 
 <section data-ui-owner="Player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
@@ -448,13 +448,13 @@
   {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={current?.kind !== "video"} playsinline preload="metadata"><track kind="captions" /></video>{/if}
   <div class="controls">
       <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
-      <div class="transport">
+      <span class="control-spacer" aria-hidden="true"></span><div class="playback-group"><div class="transport">
         <UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" path={iconPaths.plus} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
         <UiButton label={(text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`))} type="button" class="action" disabled={!current || playback.loading} title={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} path={iconPaths["rewind"]}><span class="interval-value">{playback.backward}</span></UiButton>
         <UiButton tone="primary" label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action title={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
         <UiButton label={(text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`))} type="button" class="action" disabled={!current || playback.loading} title={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} path={iconPaths["forward"]}><span class="interval-value">{playback.forward}</span></UiButton>
       </div>
-      <UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} />
+      <UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></div><span class="control-spacer" aria-hidden="true"></span>
       {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<div class="mode"><UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup></div>{/if}
     {#if desktop}<UiButton label={(text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея"))} type="button" class="action background" title={text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея")} onclick={backgroundWindow} text={String(text("Background", "В фон"))} />{/if}
   </div>
@@ -480,7 +480,6 @@
 
 <section data-ui-owner="Player" class="workspace" class:editor-page={panel === "editor"} hidden={panel === "player"} aria-label={text("Library and tools", "Библиотека и инструменты")}>
   {#if panel === "editor"}<header class="page-heading">
-    {#if panel === "editor"}<UiButton label={text("Back", "Назад")} path={iconPaths.back} variant="icon" onclick={() => navigate(editorReturnPanel)} />{/if}
     {#if panel === "editor"}<span class="record-title">{readerTitle?.kind === "media" ? readerTitle.value.title : ""}</span>{#if readerMediaId}<UiButton label={text("Current recording", "Текущая запись")} path={iconPaths.refresh} variant="icon" onclick={() => { readerMediaId = null; focusedRecordId = null; }} />{/if}{/if}
   </header>{/if}
   <div class="workspace-panel reader-content" hidden={panel !== "editor"}>
@@ -578,7 +577,7 @@
 {#if panel !== "player" && current}<div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div><div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}><RecordingCover src={recordingCover(savedLibrary, {mediaId: currentLibraryId, title: currentTitle ?? current.name})} video={current.kind === "video"} /><div class="mini-info"><span class="mini-title">{currentTitle ?? current.name}</span><small class="mini-position">{formatTime(playback.time)}</small></div><div class="mini-actions"><UiButton label={(text("Back", "Назад"))} type="button" class="action" data-icon-action disabled={playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} variant="icon" path={iconPaths["rewind"]} /><UiButton tone="primary" label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} /></div></div>{/if}
 
 <style>
-  .player, .workspace { padding: 8px; border-radius: 4px; background: var(--ui-surface); }
+  .player, .workspace { padding: 8px; }
   .player-status { height: 20px; overflow: auto; }
   .player-status :is(.hint, .error) { margin: 0; }
   .player.dragging { background: #322a18; }
@@ -601,6 +600,10 @@
   video.audio-only { display: none; }
   label { display: flex; align-items: center; gap: 6px; color: var(--ui-text-muted); font-size: 12px; }
 
+  .playback-group { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+  .control-spacer { display: none; }
+  .inactive { visibility: hidden; }
+  .nav-back, .nav-end { flex: 0 0 26px; }
   .mode { flex: 0 0 auto; }
   .scale-setting { margin-bottom: 8px; }
   .scale-setting > label { justify-content: space-between; }
@@ -618,8 +621,9 @@
   .saved-nav { width: max-content; max-width: 100%; margin-bottom: 6px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
-  .page-nav { position: sticky; top: env(safe-area-inset-top); z-index: 25; width: max-content; max-width: 100%; overflow-x: auto; margin-bottom: 6px; padding: 4px; background: var(--ui-surface); border-radius: 6px; }
-  .nav-strip { width: max-content; }
+  .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: env(safe-area-inset-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px; background: var(--ui-surface); }
+  .nav-tabs { width: max-content; }
+  .nav-strip { width: max-content; min-width: 0; margin: 0 auto; overflow-x: auto; }
 
   .mini-player { position: fixed; z-index: 24; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 12px)); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
   .mini-actions { display: flex; align-items: center; gap: 4px; }
@@ -646,5 +650,5 @@
   .error { margin: 8px 0 0; color: #ffb3a7; font-size: 12px; line-height: 1.45; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   .intake-hint { margin: 0; }
-  @media (max-width: 540px) { .mini-player { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 6px; } .mini-info { grid-column: 2; grid-row: 1 / 3; } .mini-actions { grid-column: 1; grid-row: 2; justify-content: center; } .cover { width: 100%; } .track-heading { align-items: center; text-align: center; } .track-copy { width: 100%; } .player > .controls { justify-content: center; } .mode { margin-left: 0; } .page-nav { margin-left: auto; margin-right: auto; } .player, .workspace { padding: 8px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .mode { margin-left: 0; } }
+  @media (max-width: 540px) { .mini-player { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 6px; } .mini-info { grid-column: 2; grid-row: 1 / 3; } .mini-actions { grid-column: 1; grid-row: 2; justify-content: center; } .cover { width: 100%; } .track-heading { align-items: center; text-align: center; } .track-copy { width: 100%; } .player > .controls { justify-content: center; } .mode { margin-left: 0; } .page-nav { margin-left: auto; margin-right: auto; } .player { padding: 0; } .workspace { padding: 8px; } .player > .controls, .player > .player-status, .player > :global(.timeline), .player > :global(.marker-list), .track-copy { padding-left: 8px; padding-right: 8px; } .cover { border-radius: 0; } .control-spacer { display: block; flex: 1 1 0; } .player > .controls { gap: 4px; } .playback-group { gap: 4px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .mode { margin-left: 0; } }
 </style>

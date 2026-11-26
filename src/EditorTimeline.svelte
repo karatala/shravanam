@@ -24,7 +24,7 @@
   .track { flex: 1; min-width: 0; }
   .ticks { display: block; width: calc(100% - 14px); margin: 0 7px; height: 5px; overflow: hidden; }
   .chapter { fill: #c4abe8; color: #c4abe8; } .bookmark { fill: #efbf70; color: #efbf70; } .note { fill: #8fc8b5; color: #8fc8b5; } .subtitle { fill: #7eafda; color: #7eafda; }
-  .nearby { display: grid; gap: 3px; margin-top: 5px; }
+  .nearby { display: grid; align-content: start; gap: 3px; margin-top: 5px; height: 58px; overflow-y: auto; }
   .point { display: flex; align-items: start; gap: 6px; font-size: 11px; }
   .point > span { min-width: 0; overflow-wrap: anywhere; padding-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>
