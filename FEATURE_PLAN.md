@@ -5,7 +5,7 @@ This document tracks implemented source and remaining work. ✅ marks completed 
 ## Current scope
 
 - ✅ First delivery targets: desktop and Android. Debug the shared interface in a desktop browser. Keep iOS and installed-PWA delivery for later stages.
-- ✅ Use a full-width compact interface with filled MDI icons, segmented choices and multi-select filters. Keep transport/speed above the timeline in a sticky player with reserved transient-status space. Remove the loaded logo header; retain native desktop window controls and Android Server recovery through Settings/fallback.
+- ✅ Use a full-width compact interface with filled MDI icons, segmented choices and multi-select filters. Keep sticky transport/speed controls above the timeline with reserved transient-status space. Remove the loaded logo header; retain native desktop window controls and Android Server recovery through Settings/fallback.
 - ✅ Add shared VS Code tasks and a Rachana-style `node-terminal` launch using `bun run dev`. Open a browser manually and use its developer tools with development source maps. Runtime checks remain pending.
 - ✅ Add `Debug Desktop` / `Dev Desktop` using `bun run dev:desktop` for the native window, WebView DevTools, development source maps, and existing tray controls. Normalize built asset names and HTML URLs to forward slashes so Windows native startup can load its icon and other resources. Browser development does not create a tray.
 - [ ] Verify the Windows native development launch: startup icon/tray, DevTools source maps, playback and configured time jumps from the tray, Continue in background, tray Open, and Quit. Close an existing desktop host before F5.
@@ -335,7 +335,7 @@ Verification: Bun tests cover clock-boundary deduplication, skipped announcement
 
 ## [ ] Page navigation and event alerts
 
-- ✅ Use compact shared bottom segments for Player, Saved, Downloads, Browser, Editor and Settings with mounted views and compact transport outside Player. Move sleep and site scripts into Settings. Keep reading saved texts separate from explicit playback.
+- ✅ Use compact shared top segments for Player, Saved, Downloads, Browser, Editor and Settings with mounted views and compact transport outside Player. Editor Back returns to its entry page without clearing drafts. Use the shared wheel button for speed, full wrapping titles with a separate backend line, and compact marker cards with icon filters and one explicit name editor. Move sleep and site scripts into Settings. Keep reading saved texts separate from explicit playback.
 - ✅ Add recording-grouped saved materials with search, icon type filters, bounded previews and a read-only standalone PWA reader. Editor separates reading from editing, stretches descriptions/subtitle source to the work area and retains drafts across pages.
 - ✅ Add ordered device-local subtitle-language preferences, a language dropdown and preferred-track filtering. Automatically acquire only the primary language with English fallback.
 - ✅ Edit the library title and bounded offline cover while preserving file/source/type identity and custom titles during Android checkpoints and desktop reopen.

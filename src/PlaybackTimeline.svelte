@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { iconPaths } from "./icon-paths";
+  import { iconPaths, type IconName } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
@@ -19,7 +19,9 @@
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let filters = $state<SleepTimelineMarker["kind"][]>([...markerKinds]);
+  const markerIcons: Record<SleepTimelineMarker["kind"], IconName> = { pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", bookmark: "bookmark" };
   let drafts = $state<Record<string, string>>({});
+  let editingId = $state("");
   let checked = $state<string[]>([]);
   let pendingDelete = $state<SleepTimelineMarker[]>([]);
   let busy = $state(false);
@@ -38,11 +40,24 @@
     catch { failure = text("Cannot save markers. Try again.", "Не удалось сохранить маркеры. Повторите."); }
     finally { busy = false; }
   }
+  function editName(marker: SleepTimelineMarker) {
+    editingId = marker.id;
+    drafts[marker.id] ??= marker.label ?? "";
+    failure = "";
+  }
+  function cancelName(marker: SleepTimelineMarker) {
+    drafts[marker.id] = marker.label ?? "";
+    editingId = "";
+  }
   function saveName(entries: SleepTimelineMarker[]) {
-    if (!onname) return;
+    if (!onname || busy) return;
     const label = (drafts[entries[0].id] ?? entries[0].label ?? "").trim();
-    if (label === (entries[0].label ?? "")) return;
-    void change(() => onname!(entries, label));
+    if (label === (entries[0].label ?? "")) { editingId = ""; return; }
+    void change(async () => {
+      await onname!(entries, label);
+      if (editingId === entries[0].id) editingId = "";
+      checked = checked.filter(id => !entries.some(entry => entry.id === id));
+    });
   }
   function remove(entries: SleepTimelineMarker[]) {
     if (!ondelete || busy) return;
@@ -50,7 +65,8 @@
   }
   function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
     swiped = false; swipe = null;
-    if (marker.label?.trim() || busy || (event.target instanceof HTMLElement && event.target.closest("input, label, button"))) return;
+    const control = event.target instanceof Element ? event.target.closest("input, label, button, form") : null;
+    if (!ondelete || marker.label?.trim() || busy || control && !control.classList.contains("marker-position")) return;
     swipe = { id: marker.id, x: event.clientX, y: event.clientY };
   }
   function swipeEnd(event: PointerEvent, entries: SleepTimelineMarker[]) {
@@ -81,11 +97,11 @@
   <summary>{text("Positions and markers", "Позиции и маркеры")} · {groups.length}{#if paused && resumes.length}<span class="sleep-hint"> · {text("Resume after sleep", "Продолжить после сна")}</span>{/if}</summary>
   {#if paused && resumes.length}<div class="resume" role="group" aria-label={text("Resume after sleep", "Продолжить после сна")}>
     <span>{text("Continue after sleep", "Продолжить после сна")}</span>
-    {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + String(formatTime(mark.time))} />{/each}
+    {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
   </div>{/if}
-  <div class="marker-tools"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian) }))} allLabel={text("All", "Все")} onchange={value => { filters = value; checked = []; }} />
-    {#if ondelete}<UiButton label={(text("Remove selected unnamed markers", "Удалить выбранные безымянные маркеры"))} type="button" title={text("Remove selected unnamed markers", "Удалить выбранные безымянные маркеры")} disabled={busy || !removable.length} onclick={() => pendingDelete = removable} path={iconPaths["delete"]} text={String(text("Unnamed", "Безымянные")) + " · " + String(removable.length)} />{/if}
-  </div>
+  {#if allMarks.length}<div class="marker-tools"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { filters = value; checked = []; }} />
+    {#if ondelete}<div class="removal"><UiButton label={text(`Remove unnamed markers: ${removable.length}`, `Удалить безымянные маркеры: ${removable.length}`)} type="button" disabled={busy || !removable.length} onclick={() => pendingDelete = removable} variant="icon" path={iconPaths["delete"]} /><span>{removable.length}</span></div>{/if}
+  </div>{/if}
   {#if pendingDelete.length}
     <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
       <p>{text(`Remove ${pendingDelete.length} unnamed markers?`, `Удалить безымянные маркеры: ${pendingDelete.length}?`)}</p>
@@ -102,8 +118,15 @@
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><h4>{markerName(kind, russian)} <span>{entries.length}</span></h4><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
-          <div class="card-heading">{#if ondelete && !marker.label?.trim()}<UiCheckboxButton compact label={(text("Select marker", "Выбрать маркер"))} checked={(group.entries.every(entry => checked.includes(entry.id)))} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}<UiButton label={String(formatTime(marker.time))} type="button" class="position" disabled={loading} onclick={() => onseek(marker.time)} text={String(formatTime(marker.time))} />{#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}{#if ondelete && !marker.label?.trim()}<UiButton label={(text("Remove unnamed marker", "Удалить безымянный маркер"))} type="button" data-icon-action title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy} onclick={() => remove(group.entries)} variant="icon" path={iconPaths["close"]} />{/if}</div>
-          {#if onname}<form onsubmit={event => { event.preventDefault(); saveName(group.entries); }}><UiTextInput type="text" aria-label={text("Marker name", "Название маркера")} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => drafts[marker.id] = event.currentTarget.value} onchange={() => saveName(group.entries)} disabled={busy} /></form>{:else if marker.label}<span>{marker.label}</span>{/if}
+          <div class="card-heading">
+            {#if ondelete && !marker.label?.trim()}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
+            <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
+            {#if marker.label}<span class="marker-name">{marker.label}</span>{/if}
+            {#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}
+            {#if onname}<UiButton label={text("Name marker", "Назвать маркер") + " · " + formatTime(marker.time)} type="button" active={editingId === marker.id} disabled={busy} onclick={() => editingId === marker.id ? cancelName(marker) : editName(marker)} variant="icon" path={iconPaths["edit"]} />{/if}
+            {#if ondelete && !marker.label?.trim()}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy} onclick={() => remove(group.entries)} variant="icon" path={iconPaths["close"]} />{/if}
+          </div>
+          {#if onname && editingId === marker.id}<form onsubmit={event => { event.preventDefault(); saveName(group.entries); }}><div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера")} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => drafts[marker.id] = event.currentTarget.value} disabled={busy} /></div><UiButton label={text("Save name", "Сохранить название")} type="submit" variant="icon" path={iconPaths["save"]} disabled={busy} /><UiButton label={text("Cancel", "Отмена")} type="button" variant="icon" path={iconPaths["close"]} disabled={busy} onclick={() => cancelName(marker)} /></form>{/if}
         </article>
       {/each}
     </div></section>{/if}
@@ -123,12 +146,16 @@
   summary { color: var(--ui-text-muted); font-size: 11px; min-height: 22px; cursor: pointer; }
   .marker-list[open] { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
   .sleep-hint { color: var(--ui-secondary); }
-  .marker-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 8px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 6px; }
-  article { padding: 6px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
-  .card-heading { display: flex; align-items: center; gap: 6px; }
-  :global([data-ui-owner="PlaybackTimeline"]) :global(.card-heading .position) { flex: 1; text-align: left; }
-  h4 { margin: 8px 0 4px; color: var(--ui-text-muted); font-size: 11px; font-weight: 500; }
+  .marker-groups { display: flex; flex-direction: column; gap: 6px; }
+  .cards { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; }
+  article { box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
+  .card-heading { display: flex; align-items: center; gap: 4px; }
+  .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+  .removal { display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+  form { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .name-field { flex: 1; min-width: 0; width: 26ch; }
+  h4 { margin: 4px 0; color: var(--ui-text-muted); font-size: 11px; font-weight: 500; }
   h4 span, small, .empty { color: var(--ui-text-muted); font-size: 10px; }
+  .empty { margin: 5px 0; }
   .error { color: #ffb3a7; font-size: 11px; }
 </style>
