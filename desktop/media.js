@@ -9,7 +9,7 @@ import { youtubeLibraryUrl, youtubeCommentPreview } from "../src/youtube-library
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { createWebDav } from "./webdav.js";
-import { primaryRecords, validLibraryCommand } from "../src/library.ts";
+import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -428,6 +428,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         else if (request.type === "command" && validLibraryCommand(request.command)) {
           const command = request.command;
           if (command.type === "save") {
+            if (!validLibrarySave(library.snapshot(), command)) throw new DataError("changed");
             const existingBookmark = command.kind === "bookmark" && command.id && library.snapshot().records.some(record => record.id === command.id && record.kind === "bookmark");
             await library.put(command.kind, command.value, command.id);
             if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);

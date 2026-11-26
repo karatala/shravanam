@@ -6,7 +6,7 @@
 
 ## Ownership
 
-- `model.ts` defines and validates versioned records and references. Imported variants with the same logical ID are preserved; array order selects the current version.
+- `model.ts` defines and validates versioned records and references. Shared validLibrarySave permits library title/cover edits while keeping file identity, source ID and media type unchanged. Android descriptor checkpoints and desktop source refresh retain an edited title rather than replacing it with the source title. Imported variants with the same logical ID are preserved; array order selects the current version.
 - Notes can retain a subtitle `fragment` with a referenced text ID, source start/end and the selected quote. Keep the original text record when a note refers to it. Description, saved YouTube comments and subtitles use existing text roles with separate original/edited copies.
 - `image` records keep bounded offline cover data linked to a media/source ID. `youtube-materials` records keep a successful metadata-attempt marker per media ID and requested subtitle language, including when no subtitles were available.
 - `archive.ts` owns bounded JSON archives, canonical SHA-256 integrity checks, and non-destructive merge previews.

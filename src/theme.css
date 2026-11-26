@@ -1,5 +1,5 @@
 :root, :root[data-ui-theme="dark"] {
-  --app-nav-height: 60px;
+  --app-nav-height: 40px;
   --ui-accent: #f1a432;
   --ui-accent-fill: #b66a14;
   --ui-primary-fill: var(--ui-accent-fill);

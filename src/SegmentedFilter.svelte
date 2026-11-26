@@ -1,12 +1,21 @@
 <script lang="ts" generics="Value extends string">
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
-  let { label, value, options, allLabel, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string }[]; allLabel: string; onchange: (value: Value[]) => void } = $props();
+  import { iconPaths, type IconName } from "./icon-paths";
+  let { label, value, options, allLabel, allIcon = "library", iconOnly = false, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName }[]; allLabel: string; allIcon?: IconName; iconOnly?: boolean; onchange: (value: Value[]) => void } = $props();
 </script>
 
 <UiSegmentedGroup {label} class="is-compact">
-  <UiCheckboxButton compact label={allLabel} checked={value.length === options.length} onchange={checked => onchange(checked ? options.map(option => option.value) : [])} />
-  {#each options as option (option.value)}
-    <UiCheckboxButton compact label={option.label} checked={value.includes(option.value)} onchange={checked => onchange(checked ? [...value, option.value] : value.filter(item => item !== option.value))} />
-  {/each}
+  {#if iconOnly}
+    <UiSegmentedButton label={allLabel} text={allLabel} path={iconPaths[allIcon]} labelMode="icons" active={value.length === options.length} onclick={() => onchange(value.length === options.length ? [] : options.map(option => option.value))} />
+    {#each options as option (option.value)}
+      <UiSegmentedButton label={option.label} text={option.label} path={option.icon ? iconPaths[option.icon] : undefined} labelMode="icons" active={value.includes(option.value)} onclick={() => onchange(value.includes(option.value) ? value.filter(item => item !== option.value) : [...value, option.value])} />
+    {/each}
+  {:else}
+    <UiCheckboxButton compact label={allLabel} checked={value.length === options.length} onchange={checked => onchange(checked ? options.map(option => option.value) : [])} />
+    {#each options as option (option.value)}
+      <UiCheckboxButton compact label={option.label} path={option.icon ? iconPaths[option.icon] : undefined} checked={value.includes(option.value)} onchange={checked => onchange(checked ? [...value, option.value] : value.filter(item => item !== option.value))} />
+    {/each}
+  {/if}
 </UiSegmentedGroup>

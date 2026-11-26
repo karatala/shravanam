@@ -6,7 +6,7 @@ import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndr
 import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview } from "./youtube-library";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
-import { removeUnnamedBookmarks } from "./library";
+import { removeUnnamedBookmarks, validLibrarySave } from "./library";
 
 let store: AndroidRecords;
 let facts: PlaybackFacts;
@@ -133,6 +133,7 @@ async function dispatch(request: LibraryRequest) {
     case "command": {
       const command = request.command;
       if (command.type === "save") {
+        if (!validLibrarySave(store.library, command)) throw new DataError("changed");
         const existingBookmark = command.kind === "bookmark" && command.id && store.library.records.some(record => record.kind === "bookmark" && record.id === command.id);
         const id = command.id ?? "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
         putPrimary(store.library, { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);

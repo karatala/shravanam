@@ -1,7 +1,7 @@
-import { validateLibrary, type Library, type LibraryRecord, type Values } from "./data/model";
+import { canonical, validateLibrary, type Library, type LibraryRecord, type Values } from "./data/model";
 import { validSubtitleLanguage } from "./youtube-library";
 
-export type EditableKind = "note" | "chapter" | "playlist" | "text" | "bookmark";
+export type EditableKind = "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
 export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
 
 export function primaryRecords(library: Library): LibraryRecord[] {
@@ -16,10 +16,17 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
-  if (command.type !== "save" || !["note", "chapter", "playlist", "text", "bookmark"].includes(command.kind)) return false;
+  if (command.type !== "save" || !["note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
   if (!Object.keys(command).every(key => ["type", "kind", "id", "value"].includes(key)) || (command.id !== undefined && !validId(command.id))) return false;
   try {
-    const references = command.kind === "playlist" ? command.value.mediaIds : [command.kind === "note" || command.kind === "text" ? command.value.targetId : command.value.mediaId];
+    if (command.kind === "media") {
+      if (!command.id) return false;
+      const record = { id: command.id, kind: command.kind, updatedAt: 0, value: command.value } as LibraryRecord;
+      const source: LibraryRecord[] = command.value.sourceId ? [{ id: command.value.sourceId, kind: "source", updatedAt: 0, value: { title: "", url: "https://example.invalid", sourceType: "video" } }] : [];
+      validateLibrary({ schemaVersion: 1, records: [record, ...source] });
+      return true;
+    }
+    const references = command.kind === "playlist" ? command.value.mediaIds : [command.kind === "note" || command.kind === "text" || command.kind === "image" ? command.value.targetId : command.value.mediaId];
     let nextId = "edited-record";
     let counter = 0;
     while (references.includes(nextId)) nextId = `edited-record-${++counter}`;
@@ -29,6 +36,12 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
     validateLibrary({ schemaVersion: 1, records });
     return true;
   } catch { return false; }
+}
+
+export function validLibrarySave(library: Library, command: Extract<LibraryCommand, { type: "save" }>) {
+  if (command.kind !== "media") return true;
+  const existing = library.records.find(record => record.id === command.id);
+  return existing?.kind === "media" && canonical({ ...existing.value, title: "" }) === canonical({ ...command.value, title: "" });
 }
 
 export function removeUnnamedBookmarks(library: Library, ids: string[]): Library {

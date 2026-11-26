@@ -80,17 +80,13 @@
 
 <section aria-label={text("Sleep and spoken time", "Сон и озвучивание времени")}>
   <div class="toolbar">
-    <nav aria-label={text("Sleep settings", "Настройки сна")}>
-      <UiButton label={String(text("Timer", "Таймер"))} type="button" active={panel === "timer"} onclick={() => panel = "timer"} path={iconPaths["moon"]} text={String(text("Timer", "Таймер"))} />
-      <UiButton label={String(text("Time", "Время"))} type="button" active={panel === "speech"} onclick={() => panel = "speech"} path={iconPaths["clock"]} text={String(text("Time", "Время"))} />
-    </nav>
-    <span class="phase" aria-live="polite">{phase}{!["idle", "expired"].includes(sleepState.phase) ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : ""}</span>
+    <SegmentedControl label={text("Sleep settings", "Настройки сна")} value={panel} options={[{ value: "timer", label: text("Timer", "Таймер"), icon: "moon" }, { value: "speech", label: text("Voice and time", "Голос и время"), icon: "clock" }]} onchange={value => panel = value} />
     <div class="actions">
       <UiButton label={(text("Start or restart timer", "Включить или перезапустить таймер"))} type="button" class="icon-button start" title={text("Start or restart timer", "Включить или перезапустить таймер")} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: "start" }, true)} variant="icon" path={iconPaths["play"]} />
       <UiButton label={(text("Stop timer", "Выключить таймер"))} type="button" class="icon-button" title={text("Stop timer", "Выключить таймер")} disabled={busy || sleepState.phase === "idle"} onclick={() => action({ type: "stop" })} variant="icon" path={iconPaths["stop"]} />
       <UiButton label={(text("I am awake", "Я не сплю"))} type="button" class="icon-button" title={text("I am awake", "Я не сплю")} disabled={busy || ["idle", "expired"].includes(sleepState.phase)} onclick={() => action({ type: "respond" }, true)} variant="icon" path={iconPaths["check"]} />
     </div>
-    {#if saving}<span class="saving" role="status">{text("Saving…", "Сохранение…")}</span>{/if}
+    <span class="phase" aria-live="polite" title={phase}>{phase}{!["idle", "expired"].includes(sleepState.phase) ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : ""}{saving ? ` · ${text("Saving…", "Сохранение…")}` : ""}</span>
   </div>
   {#if failure || sleepState.error}<p role="alert" class="error">{failure || (sleepState.error.includes(" / ") ? sleepState.error.split(" / ")[russian ? 1 : 0] : sleepState.error)}</p>{/if}
   <form oninput={edited} onchange={edited} onsubmit={event => { event.preventDefault(); void save().catch(report); }}>
@@ -140,20 +136,18 @@
 </section>
 
 <style>
-  section { min-width: 0; }
-  .toolbar, nav, .actions, .option-row, .voice-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-  .toolbar { margin-bottom: 8px; gap: 4px 10px; }
-  nav, .actions { gap: 2px; }
-  .phase { color: var(--ui-text-muted, #aaa); font-variant-numeric: tabular-nums; }
-  .actions { margin-left: auto; }
-  .saving { color: var(--ui-text-muted, #aaa); font-size: 11px; }
-  .timer-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; }
-  .timer-fields > label { flex: 1 0 70px; max-width: 108px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+  section { min-width: 0; max-width: 56rem; }
+  .toolbar, .actions, .option-row, .voice-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .toolbar { margin-bottom: 6px; }
+  .actions { gap: 2px; }
+  .phase { flex: 1 1 150px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-muted, #aaa); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .timer-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
+  .timer-fields > label { flex: 1 0 100px; max-width: 112px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
   .timer-fields > .signal-level { flex-basis: 115px; max-width: 150px; }
   .signal-level span { display: flex; align-items: center; gap: 5px; min-height: 28px; }
   .signal-level output { min-width: 27px; text-align: right; font-variant-numeric: tabular-nums; }
-  .option-row { margin-top: 8px; }
-  .voice-row { margin-bottom: 6px; }
+  .option-row { margin-top: 6px; }
+  .voice-row { margin-bottom: 5px; }
   .voice-row > label { display: flex; align-items: center; gap: 6px; }
   .voice-field { flex: 1 1 200px; min-width: 0; }
 

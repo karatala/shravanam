@@ -36,9 +36,11 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
   let binding = store.bindings[file.id];
   let mediaId = binding?.mediaId;
   let sourceId: string | null = null;
+  let previousSourceTitle: string | undefined;
   if (file.url) {
     if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(file.url)) throw new DataError("format");
     const source = store.library.records.find(record => record.kind === "source" && record.value.url === file.url);
+    previousSourceTitle = source?.kind === "source" ? source.value.title : undefined;
     sourceId = source?.id ?? "s-" + await hashText(file.url);
     putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title: file.name, url: file.url, sourceType: "video" } });
     mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + await hashText(file.url);
@@ -49,7 +51,8 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
   mediaId ??= "m-" + await hashText(store.deviceId + ":" + file.id);
   const existing = store.library.records.find(record => record.id === mediaId && record.kind === "media");
   const identity = validFile(file.file) ? file.file : existing?.kind === "media" ? existing.value.file : null;
-  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title: file.name, sourceId, file: identity, mediaType: file.kind } });
+  const title = existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle) ? existing.value.title : file.name;
+  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: file.kind } });
   if (!binding || binding.mediaId !== mediaId) {
     binding = { mediaId, progressId: "p-" + await hashText(store.deviceId + ":" + mediaId) };
     store.bindings[file.id] = binding;

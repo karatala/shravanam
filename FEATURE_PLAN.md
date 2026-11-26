@@ -335,8 +335,10 @@ Verification: Bun tests cover clock-boundary deduplication, skipped announcement
 
 ## [ ] Page navigation and event alerts
 
-- ✅ Add bottom Player, Saved, Downloads and Settings pages with mounted views and compact transport outside Player. Keep reading saved texts separate from explicit playback.
-- ✅ Add recording-grouped saved materials with search, multi-select type filters, bounded previews and a read-only standalone PWA reader.
+- ✅ Use compact shared bottom segments for Player, Saved, Downloads, Browser, Editor and Settings with mounted views and compact transport outside Player. Move sleep and site scripts into Settings. Keep reading saved texts separate from explicit playback.
+- ✅ Add recording-grouped saved materials with search, icon type filters, bounded previews and a read-only standalone PWA reader. Editor separates reading from editing, stretches descriptions/subtitle source to the work area and retains drafts across pages.
+- ✅ Add ordered device-local subtitle-language preferences, a language dropdown and preferred-track filtering. Automatically acquire only the primary language with English fallback.
+- ✅ Edit the library title and bounded offline cover while preserving file/source/type identity and custom titles during Android checkpoints and desktop reopen.
 - ✅ Add a shared TypeScript sound/TTS event table for reset, sleep signal, auto pause, remaining minutes, clock, bookmark, pause and rewind. Keep independent switches, brown/white/tone choices, text templates and persistent device-local settings.
 - ✅ Automatically retrieve YouTube description, chapters, current-language/English subtitles and a bounded offline cover. Preserve edits and successful per-language attempts; keep comments manual and media playback independent.
 - [ ] Verify new sound choices, TTS events, automatic subtitle/cover import, airplane-mode reading and page switching with ongoing playback on an updated Android APK.

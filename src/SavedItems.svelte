@@ -16,7 +16,7 @@
   let busy = $state("");
   let failure = $state("");
   const labels = $derived({ bookmark: text("Bookmarks", "Закладки"), note: text("Notes", "Заметки"), description: text("Descriptions", "Описания"), subtitle: text("Subtitles", "Субтитры"), comment: text("Comments", "Комментарии"), chapter: text("Chapters", "Главы") });
-  const icons = { bookmark: "bookmark", note: "note", description: "chapter", subtitle: "subtitles", comment: "note", chapter: "chapter" } as const;
+  const icons = { bookmark: "bookmark", note: "note", description: "description", subtitle: "subtitles", comment: "comment", chapter: "chapter" } as const;
   const groups = $derived(savedItemGroups(library, selected, query));
   const itemCount = $derived(groups.reduce((total, group) => total + group.items.length, 0));
 
@@ -33,9 +33,9 @@
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
   <div class="saved-toolbar">
     <label class="search"><Icon name="search" size={18} /><UiTextInput type="search" bind:value={query} placeholder={text("Find saved materials", "Найти в сохранённом")} aria-label={text("Find saved materials", "Найти в сохранённом")} /></label>
+    <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
   </div>
-  <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind] }))} allLabel={text("All", "Все")} onchange={value => { selected = value; }} />
   {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
   {#if !groups.length}
     <p class="empty">{query || selected.length !== savedKinds.length ? text("No matching materials", "Подходящих материалов нет") : text("Saved bookmarks, notes and texts will appear here", "Здесь будут сохранённые закладки, заметки и тексты")}</p>
@@ -45,7 +45,7 @@
         <article class:current={group.mediaId === currentMediaId}>
           <div class="group-heading">
             {#if group.cover}<img class="cover" src={group.cover} alt="" loading="lazy" />{/if}
-            <UiButton style="height:auto;white-space:normal" label={String(group.title || text("Untitled recording", "Запись без названия"))} type="button" class="recording-title" disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId))} text={String(group.title || text("Untitled recording", "Запись без названия"))} />
+            <UiButton label={group.title || text("Untitled recording", "Запись без названия")} type="button" class="recording-title" disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId))}><span class="recording-name">{group.title || text("Untitled recording", "Запись без названия")}</span></UiButton>
             <UiButton label={(text("Play recording", "Слушать запись"))} type="button" class="icon-button" title={text("Play recording", "Слушать запись")} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} variant="icon" path={iconPaths["play"]} />
           </div>
           {#if group.listenedSeconds >= 60}<div class="listened">{text("Listened about", "Прослушано около")} {Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min", "мин")}</div>{/if}
@@ -54,7 +54,7 @@
               <div class="material-row">
                 <Icon name={icons[item.kind]} size={17} />
                 {#if item.time !== undefined}<UiButton label={(text("Play from this position", "Слушать с этого места"))} type="button" class="position" disabled={!!busy} title={text("Play from this position", "Слушать с этого места")} onclick={() => action(item.id, () => onopen(group.mediaId, item.time))} text={String(formatTime(item.time))} />{/if}
-                <UiButton style="height:auto;white-space:normal" label={String(labels[item.kind]) + String(item.language ? ` · ${item.language}` : "") + String(item.preview || text("Untitled", "Без названия"))} type="button" class="material-text" disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))}><span class="kind">{labels[item.kind]}{item.language ? ` · ${item.language}` : ""}</span><span class="preview">{item.preview || text("Untitled", "Без названия")}</span></UiButton>
+                <UiButton label={`${labels[item.kind]}${item.language ? ` · ${item.language}` : ""}: ${item.preview || text("Untitled", "Без названия")}`} type="button" class="material-text" disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))}><span class="material-copy">{#if item.language}<span class="kind">{item.language}</span>{/if}<span class="preview">{item.preview || text("Untitled", "Без названия")}</span></span></UiButton>
               </div>
             {/each}
           </div>
@@ -68,20 +68,22 @@
 <style>
   .saved-items { display: grid; gap: 8px; }
   .saved-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .search { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 170px; max-width: 520px; color: var(--ui-text-muted); }
+  .search { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 160px; max-width: 360px; color: var(--ui-text-muted); }
   .count, .listened { font-size: 10px; color: var(--ui-text-muted); }
-  .saved-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px; align-items: start; }
-  article { min-width: 0; padding: 9px; border-radius: 6px; background: var(--ui-subtle-surface); }
+  .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px; align-items: start; }
+  article { min-width: 0; padding: 8px; border-radius: 6px; background: var(--ui-subtle-surface); }
   article.current { background: var(--ui-selected-surface); }
 
   .group-heading { display: flex; align-items: start; gap: 4px; }
   .cover { width: 56px; height: 36px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
-  :global([data-ui-owner="SavedItems"]) :global(.recording-title) { flex: 1; min-width: 0; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+  :global([data-ui-owner="SavedItems"]) :global(.recording-title) { flex: 1; min-width: 0; }
+  .recording-name { min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; text-align: left; }
   .listened { padding: 0 4px 4px; }
   .material-list { display: grid; gap: 2px; margin-top: 3px; }
   .material-row { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ui-secondary); }
   :global([data-ui-owner="SavedItems"]) :global(.position) { flex: 0 0 auto; }
-  :global([data-ui-owner="SavedItems"]) :global(.material-text) { display: grid; min-width: 0; flex: 1; text-align: left; }
+  :global([data-ui-owner="SavedItems"]) :global(.material-text) { min-width: 0; flex: 1; }
+  .material-copy { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; text-align: left; }
   .kind { color: var(--ui-text-muted); font-size: 10px; }
   .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }

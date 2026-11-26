@@ -5,16 +5,19 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
+  import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
+  import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import { tick } from "svelte";
-  import type { Library, LibraryRecord, Values } from "./data/model";
+  import { tick, untrack } from "svelte";
+  import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, groupedHistory, matchingFilePositions, type LibraryCommand } from "./library";
   import { validSubtitleLanguage, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
   import { formatTime } from "./playback";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
+  import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read") }: {
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -25,13 +28,14 @@
     onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown> | void;
     onrefresh?: () => Promise<unknown> | void;
     focusedRecordId?: string | null;
+    mode?: "read" | "edit";
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let busy = $state(false);
   let failure = $state("");
   let view = $state("description");
-  let editing = $state(false);
+  const editing = $derived(mode === "edit");
   let textDraft = $state("");
   let textEditId = $state<string | undefined>();
   let textTargetId = $state<string | null>(null);
@@ -66,14 +70,22 @@
   let subtitleId = $state("");
   let subtitleEditId = $state("");
   let subtitleSource = $state("");
-  let subtitleLanguage = $state("");
-  let youtubeLanguage = $state(russian ? "ru" : "en");
+  let subtitleLanguage = $state(primarySubtitleLanguage($subtitlePreferences));
+  let youtubeLanguage = $state(primarySubtitleLanguage($subtitlePreferences));
+  let allSubtitleLanguages = $state(false);
+  let titleDrafts = $state<Record<string, string>>({});
+  let coverInput = $state<HTMLInputElement>();
+  let descriptionDrafts: Record<string, { id?: string; targetId: string; text: string }> = {};
+  let subtitleDrafts: Record<string, { targetId: string; text: string; language: string }> = {};
+  let descriptionOwner: string | null = null;
   let importNotice = $state<{ mediaId: string; message: string } | null>(null);
   let subtitleTargetId = $state<string | null>(null);
   let cueLimit = $state(100);
   let subtitleInput: HTMLInputElement;
   const records = $derived(primaryRecords(library));
   const media = $derived(records.filter(record => record.kind === "media"));
+  const currentMedia = $derived(media.find(item => item.id === currentMediaId));
+  const cover = $derived(records.find(record => record.kind === "image" && record.value.targetId === currentMediaId && record.value.role === "cover"));
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
@@ -89,12 +101,38 @@
   const playlists = $derived(records.filter(record => record.kind === "playlist"));
   const playlist = $derived(playlists.find(record => record.id === playlistId));
   const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && record.value.role === "subtitle"));
-  const subtitle = $derived(subtitles.find(record => record.id === subtitleId) ?? subtitles[0]);
+  const subtitleTracks = $derived(preferredSubtitleTracks(subtitles, $subtitlePreferences.preferred, allSubtitleLanguages, subtitleId));
+  const subtitle = $derived(subtitles.find(record => record.id === subtitleId) ?? subtitleTracks[0]);
+  const subtitleLanguages = $derived(languageOptions($subtitlePreferences.preferred, subtitles.map(item => item.value.language), russian));
   const description = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "description" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const savedComments = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "comment" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const comments = $derived(commentMediaId === currentMediaId && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
+  const views = $derived([
+    { value: "metadata", label: text("Details", "Сведения"), icon: "dashboard" as const },
+    { value: "description", label: text("Description", "Описание"), icon: "note" as const },
+    { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const },
+    { value: "bookmarks", label: text("Bookmarks", "Закладки"), icon: "bookmark" as const },
+    { value: "notes", label: text("Notes", "Заметки"), icon: "note" as const },
+    { value: "chapters", label: text("Chapters", "Главы"), icon: "chapter" as const },
+    { value: "comments", label: text("Comments", "Комментарии"), icon: "history" as const },
+    { value: "history", label: text("History", "История"), icon: "history" as const },
+    { value: "playlists", label: text("Playlists", "Плейлисты"), icon: "playlist" as const },
+    { value: "positions", label: text("Positions", "Позиции"), icon: "clock" as const },
+  ]);
   let previousSubtitle = "";
   $effect(() => { const id = subtitle?.id ?? ""; if (id !== previousSubtitle) { selectedCues = []; previousSubtitle = id; } });
+  $effect(() => { currentMediaId; youtubeLanguage = primarySubtitleLanguage($subtitlePreferences); allSubtitleLanguages = false; });
+  $effect(() => {
+    const target = currentMediaId;
+    const activeView = view;
+    const editingNow = mode === "edit";
+    const track = subtitle?.id;
+    const currentDescription = description;
+    untrack(() => {
+      if (editingNow && activeView === "description" && target) prepareDescription(target, currentDescription);
+      if (editingNow && activeView === "subtitles" && track && subtitleEditId !== track) editSubtitle();
+    });
+  });
   let previousFocus = "";
   $effect(() => {
     const key = `${currentMediaId ?? ""}:${focusedRecordId ?? ""}`;
@@ -128,7 +166,7 @@
     finally { busy = false; }
   }
   function newNote() {
-    editing = true;
+    mode = "edit";
     noteEditorOpen = true;
     noteId = undefined; noteTargetId = currentMediaId; noteText = ""; noteTimed = true; noteTime = formatTime(time); noteFragment = undefined;
   }
@@ -149,7 +187,7 @@
     importNotice = { mediaId, message: text(`Loaded · ${chapterCount} chapters · ${language} subtitles ${hasSubtitles ? "available" : "unavailable"}`, `Загружено · глав: ${chapterCount} · субтитры (${language}): ${hasSubtitles ? "есть" : "нет"}`) };
   }
   function editNote(record: Extract<LibraryRecord, { kind: "note" }>) {
-    editing = true;
+    mode = "edit";
     noteEditorOpen = true;
     noteId = record.id; noteTargetId = record.value.targetId; noteText = record.value.text;
     noteTimed = record.value.time !== null; noteTime = clockValue(record.value.time ?? time);
@@ -207,33 +245,78 @@
       if (file.size > 1000000) throw new TimedTextError("size");
       const original = await file.text();
       const cues = parseSubtitles(original);
-      await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language: subtitleLanguage, original, edited: null, cues } });
+      await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language: youtubeLanguage, original, edited: null, cues } });
     } finally { subtitleInput.value = ""; }
   }
   function editSubtitle() {
     if (!subtitle) return;
+    if (subtitleEditId && subtitleTargetId) subtitleDrafts[subtitleEditId] = { targetId: subtitleTargetId, text: subtitleSource, language: subtitleLanguage };
+    const draft = subtitleDrafts[subtitle.id];
     subtitleEditId = subtitle.id; subtitleTargetId = subtitle.value.targetId;
-    subtitleSource = subtitle.value.edited ?? subtitle.value.original; subtitleLanguage = subtitle.value.language;
+    subtitleSource = draft?.text ?? subtitle.value.edited ?? subtitle.value.original; subtitleLanguage = draft?.language ?? subtitle.value.language;
   }
   async function saveSubtitle() {
     const record = records.find(record => record.id === subtitleEditId && record.kind === "text");
     if (!record || record.kind !== "text" || record.value.targetId !== subtitleTargetId) return;
-    const value: Values["text"] = { ...record.value, language: subtitleLanguage, edited: subtitleSource, cues: parseSubtitles(subtitleSource) };
+    const source = subtitleSource, language = subtitleLanguage;
+    const value: Values["text"] = { ...record.value, language, edited: source, cues: parseSubtitles(source) };
     await oncommand({ type: "save", kind: "text", id: record.id, value });
-    subtitleEditId = "";
+    if (subtitleDrafts[record.id]?.text === source && subtitleDrafts[record.id]?.language === language) delete subtitleDrafts[record.id];
+    if (subtitleEditId === record.id && subtitleSource === source && subtitleLanguage === language) { subtitleEditId = ""; mode = "read"; }
+  }
+  function prepareDescription(mediaId: string, currentDescription = description) {
+    if (descriptionOwner === mediaId && textTargetId) {
+      if (!textEditId && !textDraft && currentDescription) { textEditId = currentDescription.id; textTargetId = currentDescription.value.targetId; textDraft = currentDescription.value.edited ?? currentDescription.value.original; }
+      return;
+    }
+    if (descriptionOwner && textTargetId) descriptionDrafts[descriptionOwner] = { id: textEditId, targetId: textTargetId, text: textDraft };
+    descriptionOwner = mediaId;
+    const draft = descriptionDrafts[mediaId];
+    textEditId = draft?.id ?? currentDescription?.id;
+    textTargetId = draft?.targetId ?? currentDescription?.value.targetId ?? mediaId;
+    textDraft = draft?.text ?? currentDescription?.value.edited ?? currentDescription?.value.original ?? "";
   }
   function setEditing(value: boolean) {
-    editing = value;
+    mode = value ? "edit" : "read";
     if (!value) return;
-    if (view === "description" && !textTargetId) { textEditId = description?.id; textTargetId = description?.value.targetId ?? currentMediaId; textDraft = description?.value.edited ?? description?.value.original ?? ""; }
+    if (view === "description" && currentMediaId) prepareDescription(currentMediaId);
     if (view === "subtitles" && subtitle && !subtitleEditId) editSubtitle();
+  }
+  function selectView(value: string) {
+    view = value;
+    if (["bookmarks", "history", "positions"].includes(value)) void onrefresh?.();
+    if (editing) setEditing(true);
   }
   async function saveDescription() {
     if (!textTargetId) return;
+    const owner = descriptionOwner, targetId = textTargetId, draft = textDraft;
     const original = records.find(record => record.id === textEditId);
-    const value: Values["text"] = original?.kind === "text" ? { ...original.value, edited: textDraft } : { targetId: textTargetId, role: "description", language: "", original: "", edited: textDraft, cues: [] };
+    const value: Values["text"] = original?.kind === "text" ? { ...original.value, edited: draft } : { targetId, role: "description", language: "", original: "", edited: draft, cues: [] };
     await oncommand({ type: "save", kind: "text", id: textEditId, value });
-    textTargetId = null; editing = false;
+    if (owner && descriptionDrafts[owner]?.text === draft) delete descriptionDrafts[owner];
+    if (descriptionOwner === owner && textTargetId === targetId && textDraft === draft) { textTargetId = null; mode = "read"; }
+  }
+  async function saveTitle() {
+    if (!currentMedia) return;
+    const media = currentMedia;
+    const title = (titleDrafts[media.id] ?? media.value.title).trim();
+    if (!title) return;
+    await oncommand({ type: "save", kind: "media", id: media.id, value: { ...media.value, title } });
+    if (titleDrafts[media.id]?.trim() === title) delete titleDrafts[media.id];
+  }
+  async function importCover(file?: File) {
+    const mediaId = currentMediaId;
+    if (!file || !mediaId) return;
+    try {
+      if (file.size > MAX_IMAGE_BYTES) throw new Error(text("Choose a JPEG, PNG or WebP cover below 256 KiB.", "Выберите обложку JPEG, PNG или WebP до 256 КиБ."));
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file);
+      });
+      if (!validImageDataUrl(dataUrl)) throw new Error(text("Choose a valid JPEG, PNG or WebP cover below 256 KiB.", "Выберите исправную обложку JPEG, PNG или WebP до 256 КиБ."));
+      const currentCover = records.find(record => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover");
+      await oncommand({ type: "save", kind: "image", ...(currentCover ? { id: currentCover.id } : {}), value: { targetId: mediaId, role: "cover", dataUrl } });
+    } finally { if (coverInput) coverInput.value = ""; }
   }
   async function loadComments(limit: number) {
     const mediaId = currentMediaId;
@@ -261,30 +344,41 @@
     if (!cues.length) return;
     newNote(); noteTargetId = subtitle.value.targetId; noteTime = clockValue(cues[0].start);
     noteFragment = { textId: subtitle.id, start: cues[0].start, end: cues.at(-1)!.end, quote: cues.map(cue => cue.text).join("\n").slice(0, 50000) };
-    view = "notes"; editing = true;
+    view = "notes"; mode = "edit";
   }
   function selectedCueText() { return subtitle ? [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]?.text ?? "").filter(Boolean).join("\n") : ""; }
 </script>
 
 <section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")}>
-  <nav class="view-nav" aria-label={text("Library tools", "Разделы библиотеки")}>
-    <UiButton label={(text("Description", "Описание"))} data-icon-action title={text("Description", "Описание")} type="button" active={(view === "description")} onclick={() => { view = "description"; setEditing(editing); }} variant="icon" path={iconPaths["note"]} />
-    <UiButton label={(text("+ Bookmark here", "+ Закладка здесь"))} data-icon-action title={text("+ Bookmark here", "+ Закладка здесь")} type="button" class="quickmark" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} variant="icon" path={iconPaths.bookmarkAdd} />
-    <UiButton label={(text("Bookmarks", "Закладки"))} data-icon-action title={text("Bookmarks", "Закладки")} type="button" active={(view === "bookmarks")} onclick={() => { view = "bookmarks"; void onrefresh?.(); }} path={iconPaths["bookmark"]} text={(bookmarks.length ? String(bookmarks.length) : "")} />
-    <UiButton label={(text("History", "История"))} data-icon-action title={text("History", "История")} type="button" active={(view === "history")} onclick={() => { view = "history"; void onrefresh?.(); }} variant="icon" path={iconPaths["history"]} />
-    <UiButton label={(text("Chapters", "Главы"))} data-icon-action title={text("Chapters", "Главы")} type="button" active={(view === "chapters")} onclick={() => { view = "chapters"; }} path={iconPaths["chapter"]} text={(chapters.length ? String(chapters.length) : "")} />
-    <UiButton label={(text("Playlists", "Плейлисты"))} data-icon-action title={text("Playlists", "Плейлисты")} type="button" active={(view === "playlists")} onclick={() => { view = "playlists"; }} path={iconPaths["playlist"]} text={(playlists.length ? String(playlists.length) : "")} />
-    <UiButton label={(text("Notes", "Заметки"))} data-icon-action title={text("Notes", "Заметки")} type="button" active={(view === "notes")} onclick={() => { view = "notes"; }} path={iconPaths["note"]} text={(notes.length ? String(notes.length) : "")} />
-    <UiButton label={(text("Subtitles", "Субтитры"))} data-icon-action title={text("Subtitles", "Субтитры")} type="button" active={(view === "subtitles")} onclick={() => { view = "subtitles"; setEditing(editing); }} path={iconPaths["subtitles"]} text={(subtitles.length ? String(subtitles.length) : "")} />
-    <UiButton label={(text("Comments", "Комментарии"))} data-icon-action title={text("Comments", "Комментарии")} type="button" active={(view === "comments")} onclick={() => { view = "comments"; }} path={iconPaths["history"]} text={(savedComments.length ? String(savedComments.length) : "")} />
-    <UiButton label={(text("Positions", "Позиции"))} data-icon-action title={text("Positions", "Позиции")} type="button" active={(view === "positions")} onclick={() => { view = "positions"; void onrefresh?.(); }} path={iconPaths["clock"]} text={(positions.length + matchingPositions.length ? String(positions.length + matchingPositions.length) : "")} />
-    <div class="edit-mode"><SegmentedControl label={text("Recording mode", "Режим записи")} value={editing} options={[{ value: false, label: text("Read", "Читать") }, { value: true, label: text("Edit", "Править"), icon: "edit" }]} onchange={setEditing} /></div>
-  </nav>
+  <div class="reader-toolbar">
+    <div class="section-tabs"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
+      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="active" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
+    </UiSegmentedGroup></div>
+    <UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
+    <SegmentedControl label={text("Recording mode", "Режим записи")} value={editing} options={[{ value: false, label: text("Read", "Читать") }, { value: true, label: text("Edit", "Править"), icon: "edit" }]} onchange={setEditing} />
+    {#if youtube && ["metadata", "description", "chapters", "subtitles"].includes(view)}<div class="material-refresh">
+      <UiSelect label={text("Material language", "Язык материалов")} value={youtubeLanguage} onchange={event => youtubeLanguage = event.currentTarget.value}>{#each subtitleLanguages as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
+      <UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage)} onclick={() => action(importYouTube)} />
+    </div>{/if}
+  </div>
+  {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  <div class="library-view" hidden={view !== "metadata"}>
+    {#if currentMedia}<div class="metadata-layout">
+      <div class="cover-editor">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
+        {#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} path={iconPaths.upload} text={text("Cover", "Обложка")} disabled={busy} onclick={() => coverInput?.click()} />{/if}
+        <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
+      </div>
+      <div class="metadata-fields">
+        {#if editing}<form class="title-editor" onsubmit={event => { event.preventDefault(); void action(saveTitle); }}><label class="wide">{text("Title", "Название")}<UiTextInput required maxlength={4096} value={titleDrafts[currentMedia.id] ?? currentMedia.value.title} oninput={event => { if (currentMedia) titleDrafts[currentMedia.id] = event.currentTarget.value; }} /></label><UiButton type="submit" label={text("Save title", "Сохранить название")} path={iconPaths.save} variant="icon" disabled={busy} /></form>{:else}<h3>{currentMedia.value.title}</h3>{/if}
+        <p class="source-url">{currentSourceUrl || currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>
+      </div>
+    </div>{/if}
+  </div>
   <div class="library-view" hidden={view !== "description"}>
     {#if editing && textTargetId}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveDescription); }}>
-      <UiTextArea aria-label={text("Description", "Описание")} maxlength={1000000} bind:value={textDraft} />
-      <UiButton label={(text("Save description", "Сохранить описание"))} disabled={busy} data-icon-action title={text("Save description", "Сохранить описание")} type="submit" variant="icon" path={iconPaths["save"]} />
+      <UiTextArea class="document-editor" aria-label={text("Description", "Описание")} maxlength={1000000} bind:value={textDraft} />
+      <div class="actions"><UiButton label={(text("Save description", "Сохранить описание"))} disabled={busy} title={text("Save description", "Сохранить описание")} type="submit" path={iconPaths.save} text={text("Save", "Сохранить")} /></div>
       {#if textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId)}</span>{/if}
     </form>{:else if description}<article class="recording-text">{description.value.edited ?? description.value.original}</article>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
@@ -307,13 +401,6 @@
     {#if history.length > historyLimit}<UiButton label={String(text("Show more", "Показать ещё"))} onclick={() => { historyLimit += 50; }} text={String(text("Show more", "Показать ещё"))} />{/if}
     {#if !history.length}<p class="empty">{historyQuery ? text("No matching recordings.", "Записи не найдены.") : text("Listening history is empty.", "История прослушивания пока пуста.")}</p>{/if}
   </div>
-  {#if youtube && ["description", "chapters", "subtitles"].includes(view)}
-    <form onsubmit={event => { event.preventDefault(); void action(importYouTube); }}>
-      <label>{text("Subtitle language", "Язык субтитров")}<UiTextInput class="clock" placeholder="ru" maxlength={32} bind:value={youtubeLanguage} /></label>
-      <UiButton label={String(text("Retry materials", "Повторить загрузку"))} disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage.trim())} type="submit" path={iconPaths["refresh"]} text={String(text("Retry materials", "Повторить загрузку"))} />
-    </form>
-    {#if importNotice && importNotice.mediaId === currentMediaId}<p role="status">{importNotice.message}</p>{/if}
-  {/if}
   <div class="library-view" hidden={view !== "positions"}>
     <ul>{#each positions as position (position.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} text={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} /></li>{/each}</ul>
     {#if matchingPositions.length}
@@ -385,28 +472,34 @@
     </div>{/if}
   </div>
 
-  <div class="library-view" hidden={view !== "subtitles"}>
-    <div class="actions"><label>{text("Language", "Язык")}<UiTextInput maxlength={128} placeholder="ru" bind:value={subtitleLanguage} /></label>
-      <UiButton label={(text("Import SRT / VTT", "Импорт SRT / VTT"))} data-icon-action title={text("Import SRT / VTT", "Импорт SRT / VTT")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths["upload"]} />
+  <div class="library-view subtitle-workspace" hidden={view !== "subtitles"}>
+    <div class="subtitle-toolbar">
+      {#if subtitle && (!(editing && subtitleEditId) || subtitleTracks.length > 1)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
+        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
+      </UiSelect></div>{/if}
+      {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
+      <UiButton label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths.upload} />
       <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput.files?.[0]))} />
+      {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} options={[{ value: "cues", label: text("Lines", "Строки") }, { value: "original", label: text("Original", "Исходник") }]} onchange={value => subtitleView = value} />
+        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
+        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
+        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
+      {/if}
     </div>
-    {#if subtitle}
-      <div class="actions"><UiSelect label={(text("Subtitle track", "Дорожка субтитров"))} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
-        {#each subtitles as item, idx (item.id)}<option value={item.id}>{item.value.language || text("Track", "Дорожка")} {idx + 1}{item.value.edited !== null ? text(" (edited)", " (изменена)") : ""}</option>{/each}
-      </UiSelect><UiButton label={(text("Edit subtitles", "Изменить субтитры"))} data-icon-action title={text("Edit subtitles", "Изменить субтитры")} disabled={busy} onclick={() => { editing = true; editSubtitle(); }} variant="icon" path={iconPaths["edit"]} />
-      <UiButton label={(text("Copy selected lines", "Копировать выбранные строки"))} data-icon-action title={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths["copy"]} />
-      <UiButton label={(text("Comment on selected lines", "Заметка к выбранным строкам"))} disabled={!selectedCues.length} onclick={commentOnCues} path={iconPaths["note"]}>{text("Comment", "Заметка")}{#if selectedCues.length}<small>{selectedCues.length}</small>{/if}</UiButton></div>
-      <nav class="view-nav secondary-nav" aria-label={text("Subtitle view", "Вид субтитров")}><UiButton label={String(text("Lines", "Строки"))} type="button" active={(subtitleView === "cues")} onclick={() => { subtitleView = "cues"; }} text={String(text("Lines", "Строки"))} /><UiButton label={String(text("Original text", "Исходный текст"))} type="button" active={(subtitleView === "original")} onclick={() => { subtitleView = "original"; }} text={String(text("Original text", "Исходный текст"))} /></nav>
-      <div hidden={subtitleView !== "cues"}><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={time >= cue.start && time < cue.end}>
-        <UiCheckboxButton compact label={(text(`Select line ${idx + 1}`, `Выбрать строку ${idx + 1}`))} checked={(selectedCues.includes(idx))} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
-        <UiButton label={String(formatTime(cue.start))} class="cue-time" disabled={busy || loading} onclick={() => action(() => onseek(cue.start))} text={String(formatTime(cue.start))} /><span class="cue-text">{cue.text}</span>
-      </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={String(text("Show 100 more", "Ещё 100 строк"))} onclick={() => { cueLimit += 100; }} text={String(text("Show 100 more", "Ещё 100 строк"))} />{/if}</div>
-      <div hidden={subtitleView !== "original"}><pre>{subtitle.value.original}</pre></div>
-    {/if}
     {#if editing && subtitleEditId}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveSubtitle); }}>
-      <label>{text("SRT / VTT", "SRT / VTT")}<UiTextArea class="subtitle-editor" required maxlength={1000000} spellcheck="false" bind:value={subtitleSource} /></label>
-      <div class="actions"><UiButton label={(text("Save subtitles", "Сохранить субтитры"))} data-icon-action title={text("Save subtitles", "Сохранить субтитры")} disabled={busy} type="submit" variant="icon" path={iconPaths["save"]} /><UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { subtitleEditId = ""; }} variant="icon" path={iconPaths["close"]} /></div>
-    </form>{/if}
+      <div class="subtitle-toolbar subtitle-editor-toolbar"><div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} bind:value={subtitleLanguage}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
+        <UiButton label={text("Save subtitles", "Сохранить субтитры")} disabled={busy} type="submit" path={iconPaths.save} text={text("Save", "Сохранить")} />
+        <UiButton label={text("Cancel subtitle edits", "Отменить правки субтитров")} type="button" disabled={busy} onclick={() => { delete subtitleDrafts[subtitleEditId]; subtitleEditId = ""; mode = "read"; }} variant="icon" path={iconPaths.close} />
+      </div>
+      <UiTextArea class="document-editor" aria-label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} required maxlength={1000000} spellcheck="false" bind:value={subtitleSource} />
+    </form>
+    {:else if subtitle}
+      {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={time >= cue.start && time < cue.end}>
+        <UiCheckboxButton compact label={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} checked={selectedCues.includes(idx)} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
+        <UiButton label={formatTime(cue.start)} class="cue-time" disabled={busy || loading} onclick={() => action(() => onseek(cue.start))} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
+      </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
+      {:else}<pre class="reader-scroll subtitle-original">{subtitle.value.original}</pre>{/if}
+    {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "comments"}>
     {#if youtube}<div class="actions"><UiButton label={String(text("Comments", "Комментарии"))} disabled={busy || loading} onclick={() => action(() => loadComments(50))} path={iconPaths["download"]} text={String(text("Comments", "Комментарии"))} />
@@ -433,10 +526,11 @@
 
 <style>
   section { min-width: 0; }
-  .view-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .edit-mode { margin-left: auto; }
-
-  .secondary-nav { margin: 10px 0 6px; }
+  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+  .section-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
+  .track-choice { min-width: 130px; max-width: 260px; flex: 0 1 220px; }
+  .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
 
   label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
@@ -447,8 +541,21 @@
   ul, ol { padding: 0; margin: 8px 0 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
-  .editor { display: block; }
+  .editor { display: grid; gap: 6px; margin-top: 0; }
   .editor > label { display: block; }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(240px, calc(100dvh - 270px), 900px); }
+  .editor .actions, .editor .subtitle-toolbar { margin: 0; }
+  .subtitle-editor-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .subtitle-editor-toolbar .track-choice { min-width: 0; max-width: none; }
+  .reader-scroll, article.recording-text { max-height: calc(100dvh - 270px); min-height: 160px; overflow: auto; }
+  .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
+  .cover-editor { display: grid; justify-items: start; gap: 6px; }
+  .cover-editor img { max-width: 100%; max-height: 280px; object-fit: contain; }
+  .metadata-fields { min-width: 0; }
+  .metadata-fields h3 { font-size: 14px; font-weight: 500; margin: 0; }
+  .title-editor { margin: 0; align-items: end; }
+  .title-editor .wide { display: grid; }
+  .source-url { color: var(--ui-text-muted); overflow-wrap: anywhere; }
 
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .recording-text { font-size: 13px; line-height: 1.55; }
@@ -463,12 +570,14 @@
   .comment-cards article > small { margin-left: 6px; }
   blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: 12px; }
   .search { margin: 8px 0; }
-  .cues { max-height: min(60vh, 620px); overflow: auto; }
+  .cues { margin-top: 0; }
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
   .cue-text { flex: 1; min-width: 120px; white-space: pre-wrap; }
-  pre { max-height: 220px; overflow: auto; font-size: 12px; }
+  pre { font-size: 12px; }
+  .subtitle-original { margin: 0; }
   .error { color: #ffb3a7; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
+  @media (max-width: 540px) { .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .material-refresh { margin-left: 0; } }
 </style>
