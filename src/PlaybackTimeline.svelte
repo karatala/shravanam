@@ -86,7 +86,7 @@
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
         {#each groups.filter(group => group.marker.time <= duration) as group (group.marker.id)}
           {@const mark = group.marker}
-          <UiButton label={(title(mark))} type="button" class={mark.kind} style={"left:" + ((`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`))} title={title(mark)} disabled={loading} onclick={() => onseek(mark.time)} />
+          <span class="pin" style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={loading} onclick={() => onseek(mark.time)} /></span>
         {/each}
       </div>
     {/if}
@@ -135,10 +135,11 @@
 </details>
 
 <style>
-  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
+  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
   .timeline > span { padding-top: 4px; }
-  .track { flex: 1; min-width: 30px; position: relative; padding-bottom: 15px; }
-  .pins { position: relative; margin: 0 7px; }
+  .track { display: grid; flex: 1; min-width: 30px; }
+  .pins { position: relative; height: 26px; margin: 0 7px; }
+  .pin { position: absolute; top: 0; transform: translateX(-50%); }
 
   .marker-tools, .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
 
