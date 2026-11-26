@@ -107,4 +107,14 @@
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   .failure { color: #efbd86; margin: 0; }
+  @media (max-width: 540px) {
+    .saved-items { gap: 5px; }
+    .saved-toolbar { gap: 4px; }
+    .search { flex: 1 1 90px; min-width: 70px; max-width: none; }
+    .count { flex-basis: 100%; text-align: right; }
+    article { padding: 6px; }
+    .group-heading { gap: 3px 6px; }
+    .material-list { gap: 4px; margin-top: 5px; }
+    .preview { -webkit-line-clamp: 1; line-clamp: 1; }
+  }
 </style>

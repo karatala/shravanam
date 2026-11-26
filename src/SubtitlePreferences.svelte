@@ -43,7 +43,7 @@
   section { min-width: 0; }
   h3 { font-size: 12px; font-weight: 500; margin: 0 0 6px; }
   .languages { display: grid; gap: 4px; }
-  .language-row { display: grid; grid-template-columns: 16px minmax(120px, 1fr) auto auto auto; align-items: center; gap: 4px; max-width: 440px; }
+  .language-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; max-width: 440px; }
   .priority { color: var(--ui-text-muted); font-size: 10px; }
   .add-language { margin-top: 4px; }
   p { color: var(--ui-error-text); margin: 6px 0 0; font-size: 11px; }

@@ -90,10 +90,10 @@
     table, tbody { display: block; }
     colgroup { display: none; }
     thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 4px; padding: 4px; }
-    tbody th { padding: 0; }
+    tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; padding: 4px 0; }
+    tbody th { flex-basis: 100%; padding: 0; }
     th, td { min-width: 0; padding: 0; }
     .speech { align-self: center; }
-    .phrase { grid-column: 1 / -1; }
+    .phrase { flex: 1 1 115px; }
   }
 </style>

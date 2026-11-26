@@ -158,5 +158,5 @@
 
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
   .error { margin: 6px 0; color: var(--ui-error-text, #ffb3a7); font-size: 12px; }
-  @media (max-width: 480px) { .phase { order: 3; flex-basis: 100%; } .timer-fields > label { max-width: none; } }
+  @media (max-width: 480px) { .phase { order: 3; flex-basis: 100%; } .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > label { min-width: 0; max-width: none; } }
 </style>
