@@ -49,7 +49,7 @@
   </form>
   <div class="actions">
     <UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: true })} text={text("Listen", "Слушать")} path={iconPaths["volume"]} />
-    <UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={!ready || busy} onclick={() => action({ type: "play", audioOnly: false })} text={text("Watch", "Смотреть")} path={iconPaths["watch"]} />
+    <UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: false })} text={text("Watch", "Смотреть")} path={iconPaths["watch"]} />
     <span class="download-label">{text("Download", "Загрузка")}</span><SegmentedControl label={text("Download format", "Формат загрузки")} value={audioOnly} options={[{ value: true, label: text("Audio", "Аудио"), icon: "volume" }, { value: false, label: text("Video", "Видео"), icon: "watch" }]} onchange={value => audioOnly = value} />
     {#if !audioOnly}<SegmentedControl label={text("Maximum video quality", "Максимальное качество видео")} value={quality} options={[480, 720, 1080].map(height => ({ value: height, label: `≤${height}p` }))} onchange={value => quality = value} />{/if}
     <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths["download"]} />
