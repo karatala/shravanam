@@ -18,7 +18,3 @@ export function editorPoints(library: Library, mediaId: string | null, subtitleI
   }
   return points.sort((first, second) => first.time - second.time || first.id.localeCompare(second.id));
 }
-export function nearbyEditorPoints(points: EditorPoint[], time: number) {
-  const active = points.filter(point => point.end !== undefined ? point.time <= time && time < point.end : Math.abs(point.time - time) <= 15);
-  return (active.length ? active : [...points].sort((first, second) => Math.abs(first.time - time) - Math.abs(second.time - time))).slice(0, 4);
-}

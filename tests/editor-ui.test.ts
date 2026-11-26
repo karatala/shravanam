@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DraftHistory } from "../src/draft-history";
-import { editorPoints, nearbyEditorPoints } from "../src/editor-timeline";
+import { editorPoints } from "../src/editor-timeline";
 import type { Library } from "../src/data/model";
 
 describe("recording editor draft history", () => {
@@ -29,6 +29,5 @@ test("editor timeline includes only the recording and selected subtitle track", 
   ] };
   const points = editorPoints(library, "media-a", "subtitle-a");
   expect(points.map(point => point.recordId)).toEqual(["chapter-a", "subtitle-a", "bookmark-a"]);
-  expect(nearbyEditorPoints(points, 21).map(point => point.kind)).toEqual(["chapter", "subtitle", "bookmark"]);
   expect(editorPoints(library, "missing", "subtitle-a")).toEqual([]);
 });

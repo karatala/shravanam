@@ -1,4 +1,4 @@
-// Local text drafts only. Saving or cancelling starts a new history.
+// Bounded session history. Autosaving does not discard undo or redo.
 export class DraftHistory {
   private entries: string[];
   private index = 0;

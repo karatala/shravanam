@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { EditorAutosave, type AutosaveState } from "./editor-autosave";
+  import Icon from "./Icon.svelte";
   import { DraftHistory } from "./draft-history";
   import EditorTimeline from "./EditorTimeline.svelte";
-  import { editorPoints, type EditorPoint } from "./editor-timeline";
+  import { editorPoints } from "./editor-timeline";
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
 
@@ -14,7 +16,7 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, onDestroy } from "svelte";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, groupedHistory, matchingFilePositions, type LibraryCommand } from "./library";
   import { validSubtitleLanguage, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
@@ -39,9 +41,14 @@
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
-  const editorFormId = $props.id();
   const histories = new Map<string, DraftHistory>();
   let historyVersion = $state(0);
+  const historyBindings = new Map<string, (value: string) => void>();
+  let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
+  let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
+  const autosave = new EditorAutosave(state => { autosaveState = state; });
+  onDestroy(() => { void autosave.finish(); });
+  function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);
   let failure = $state("");
   let view = $state("description");
@@ -87,7 +94,7 @@
   let coverInput = $state<HTMLInputElement>();
   let descriptionDrafts: Record<string, { id?: string; targetId: string; text: string }> = {};
   let subtitleDrafts: Record<string, { targetId: string; text: string; language: string }> = {};
-  let descriptionOwner: string | null = null;
+  let descriptionOwner = $state<string | null>(null);
   let importNotice = $state<{ mediaId: string; message: string } | null>(null);
   let subtitleTargetId = $state<string | null>(null);
   let cueLimit = $state(100);
@@ -176,6 +183,7 @@
     finally { busy = false; }
   }
   function newNote() {
+    historyFocus = null;
     mode = "edit";
     noteEditorOpen = true;
     noteId = undefined; noteTargetId = currentMediaId; noteText = ""; noteTimed = true; noteTime = formatTime(time); noteFragment = undefined;
@@ -188,7 +196,7 @@
   async function importYouTube() {
     const mediaId = currentMediaId;
     if (!mediaId) return;
-    const language = youtubeLanguage.trim();
+    const language = (view === "subtitles" ? editing ? subtitleLanguage : subtitle?.value.language ?? youtubeLanguage : youtubeLanguage).trim();
     importNotice = null;
     await oncommand({ type: "import-youtube", mediaId, language });
     await tick();
@@ -202,6 +210,7 @@
     noteId = record.id; noteTargetId = record.value.targetId; noteText = record.value.text;
     noteTimed = record.value.time !== null; noteTime = clockValue(record.value.time ?? time);
     noteFragment = record.value.fragment;
+    focusHistory(currentMediaId + ":note:" + record.id);
   }
   async function saveNote() {
     const targetId = noteTargetId ?? currentMediaId;
@@ -220,6 +229,7 @@
     else if (position !== null) await onseek(position);
   }
   function newChapter() {
+    historyFocus = null;
     chapterEditorOpen = true;
     chapterId = undefined; chapterTargetId = currentMediaId; chapterTitle = ""; chapterStart = formatTime(time); chapterEnd = formatTime(Math.max(duration, time));
   }
@@ -227,6 +237,7 @@
     chapterEditorOpen = true;
     chapterId = record.id; chapterTargetId = record.value.mediaId; chapterTitle = record.value.title;
     chapterStart = clockValue(record.value.start); chapterEnd = clockValue(record.value.end);
+    focusHistory(record.value.mediaId + ":chapter:" + record.id);
   }
   async function saveChapter() {
     const mediaId = chapterTargetId ?? currentMediaId;
@@ -250,12 +261,12 @@
   }
   async function importSubtitles(file?: File) {
     if (!file || !currentMediaId) return;
-    const targetId = currentMediaId;
+    const targetId = currentMediaId, language = view === "subtitles" ? editing ? subtitleLanguage : subtitle?.value.language ?? youtubeLanguage : youtubeLanguage;
     try {
       if (file.size > 1000000) throw new TimedTextError("size");
       const original = await file.text();
       const cues = parseSubtitles(original);
-      await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language: youtubeLanguage, original, edited: null, cues } });
+      await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language, original, edited: null, cues } });
     } finally { subtitleInput.value = ""; }
   }
   function editSubtitle() {
@@ -267,57 +278,123 @@
   }
 
   const draftKey = $derived(editing && currentMediaId ? view === "description" && textTargetId ? currentMediaId + ":description" : view === "subtitles" && subtitleEditId ? currentMediaId + ":" + subtitleEditId : "" : "");
-  const canUndo = $derived.by(() => { historyVersion; return !!histories.get(draftKey)?.canUndo; });
-  const canRedo = $derived.by(() => { historyVersion; return !!histories.get(draftKey)?.canRedo; });
+  const historyKey = $derived(historyFocus?.mediaId === currentMediaId && historyFocus.view === view ? historyFocus.key : draftKey);
+  const canUndo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canUndo; });
+  const canRedo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canRedo; });
+  const autosaveError = $derived(autosaveState.error instanceof TimedTextError ? text("Complete the text and time fields to save.", "Завершите текст и поля времени для сохранения.") : text("Cannot save edits. Retry saving.", "Не удалось сохранить правки. Повторите сохранение."));
   const points = $derived(editorPoints(library, currentMediaId, subtitle?.id));
   const timelineDuration = $derived(duration || positions.find(position => position.value.duration > 0)?.value.duration || 0);
-  function updateDraft(value: string) {
-    if (!draftKey) return;
-    let history = histories.get(draftKey);
+  function focusHistory(key: string) { historyFocus = { key, mediaId: currentMediaId, view }; }
+  function recordEdit(key: string, before: string, after: string, apply: (value: string) => void) {
+    focusHistory(key);
+    let history = histories.get(key);
     if (!history) {
-      history = new DraftHistory(view === "description" ? textDraft : subtitleSource);
-      histories.set(draftKey, history);
-      if (histories.size > 12) histories.delete(histories.keys().next().value!);
+      history = new DraftHistory(before); histories.set(key, history);
+      if (histories.size > 12) { const oldest = histories.keys().next().value!; histories.delete(oldest); historyBindings.delete(oldest); }
     }
-    history.record(value); historyVersion++;
-    if (view === "description") textDraft = value; else subtitleSource = value;
+    historyBindings.set(key, apply); history.record(after); historyVersion++;
+    apply(after);
+  }
+  function updateDraft(value: string) {
+    if (view === "subtitles") { updateSubtitle(value, subtitleLanguage); return; }
+    const owner = descriptionOwner, targetId = textTargetId;
+    if (!owner || !targetId) return;
+    const id = textEditId ??= "text-" + crypto.randomUUID(), key = owner + ":description";
+    recordEdit(key, textDraft, value, draft => {
+      descriptionDrafts[owner] = { id, targetId, text: draft };
+      if (descriptionOwner === owner) textDraft = draft;
+      autosave.schedule(key, async () => {
+        const original = records.find(record => record.id === id);
+        const value: Values["text"] = original?.kind === "text" ? { ...original.value, edited: draft } : { targetId, role: "description", language: "", original: "", edited: draft, cues: [] };
+        await oncommand({ type: "save", kind: "text", id, value });
+      });
+    });
+  }
+  function updateSubtitle(source: string, language: string) {
+    const id = subtitleEditId, targetId = subtitleTargetId, owner = currentMediaId;
+    if (!id || !targetId || !owner) return;
+    const key = owner + ":" + id;
+    recordEdit(key, JSON.stringify({ source: subtitleSource, language: subtitleLanguage }), JSON.stringify({ source, language }), serialized => {
+      const draft: { source: string; language: string } = JSON.parse(serialized);
+      subtitleDrafts[id] = { targetId, text: draft.source, language: draft.language };
+      if (subtitleEditId === id) { subtitleSource = draft.source; subtitleLanguage = draft.language; }
+      autosave.schedule(key, async () => {
+        const record = records.find(record => record.id === id);
+        if (record?.kind !== "text") throw new Error(text("Open the subtitle track again and retry.", "Откройте дорожку субтитров снова и повторите."));
+        await oncommand({ type: "save", kind: "text", id, value: { ...record.value, language: draft.language, edited: draft.source, cues: parseSubtitles(draft.source) } });
+      });
+    });
+  }
+  function updateTitle(value: string) {
+    const record = currentMedia;
+    if (!record) return;
+    const key = record.id + ":title";
+    recordEdit(key, titleDrafts[record.id] ?? record.value.title, value, title => {
+      titleDrafts[record.id] = title;
+      autosave.schedule(key, async () => {
+        if (!title.trim()) throw new Error(text("Enter a recording title.", "Укажите название записи."));
+        const current = records.find(item => item.id === record.id);
+        await oncommand({ type: "save", kind: "media", id: record.id, value: { ...(current?.kind === "media" ? current.value : record.value), title: title.trim() } });
+      });
+    });
+  }
+  function updateBookmark(record: Extract<LibraryRecord, { kind: "bookmark" }>, value: string) {
+    const key = record.value.mediaId + ":bookmark:" + record.id;
+    recordEdit(key, bookmarkDrafts[record.id] ?? record.value.label, value, label => {
+      bookmarkDrafts[record.id] = label;
+      autosave.schedule(key, () => oncommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } }));
+    });
+  }
+  function updateComment(record: Extract<LibraryRecord, { kind: "text" }>, value: string) {
+    const key = currentMediaId + ":comment:" + record.id;
+    recordEdit(key, commentDrafts[record.id] ?? record.value.edited ?? record.value.original, value, edited => {
+      commentDrafts[record.id] = edited;
+      autosave.schedule(key, () => oncommand({ type: "save", kind: "text", id: record.id, value: { ...record.value, edited } }));
+    });
+  }
+  function updateNote(field: "text" | "time" | "timed", value: string | boolean) {
+    const before = JSON.stringify({ text: noteText, time: noteTime, timed: noteTimed });
+    if (field === "text") noteText = String(value); else if (field === "time") noteTime = String(value); else noteTimed = Boolean(value);
+    const id = noteId, targetId = noteTargetId, fragment = noteFragment;
+    if (!id || !targetId) return;
+    const key = currentMediaId + ":note:" + id;
+    recordEdit(key, before, JSON.stringify({ text: noteText, time: noteTime, timed: noteTimed }), serialized => {
+      const draft: { text: string; time: string; timed: boolean } = JSON.parse(serialized);
+      if (noteId === id) { noteText = draft.text; noteTime = draft.time; noteTimed = draft.timed; }
+      autosave.schedule(key, async () => {
+        if (!draft.text.trim()) throw new Error(text("Enter note text.", "Введите текст заметки."));
+        await oncommand({ type: "save", kind: "note", id, value: { targetId, text: draft.text, time: draft.timed ? parseTime(draft.time) : null, ...(fragment ? { fragment } : {}) } });
+      });
+    });
+  }
+  function updateChapter(field: "title" | "start" | "end", value: string) {
+    const before = JSON.stringify({ title: chapterTitle, start: chapterStart, end: chapterEnd });
+    if (field === "title") chapterTitle = value; else if (field === "start") chapterStart = value; else chapterEnd = value;
+    const id = chapterId, mediaId = chapterTargetId;
+    if (!id || !mediaId) return;
+    const key = mediaId + ":chapter:" + id;
+    recordEdit(key, before, JSON.stringify({ title: chapterTitle, start: chapterStart, end: chapterEnd }), serialized => {
+      const draft: { title: string; start: string; end: string } = JSON.parse(serialized);
+      if (chapterId === id) { chapterTitle = draft.title; chapterStart = draft.start; chapterEnd = draft.end; }
+      autosave.schedule(key, async () => {
+        if (!draft.title.trim()) throw new Error(text("Enter a chapter title.", "Введите название главы."));
+        const start = parseTime(draft.start), end = parseTime(draft.end);
+        if (end < start) throw new TimedTextError("time", `${draft.start} - ${draft.end}`);
+        await oncommand({ type: "save", kind: "chapter", id, value: { mediaId, title: draft.title.trim(), start, end } });
+      });
+    });
   }
   function moveHistory(redo: boolean) {
-    const history = histories.get(draftKey);
-    if (!history || busy) return;
-    const value = redo ? history.redo() : history.undo(); historyVersion++;
-    if (view === "description") textDraft = value; else subtitleSource = value;
-  }
-  function cancelDraft() {
-    histories.delete(draftKey); historyVersion++;
-    if (view === "description") {
-      if (currentMediaId) delete descriptionDrafts[currentMediaId];
-      textDraft = description?.value.edited ?? description?.value.original ?? ""; textTargetId = null;
-    } else { delete subtitleDrafts[subtitleEditId]; subtitleEditId = ""; }
-    mode = "read";
+    const history = histories.get(historyKey), apply = historyBindings.get(historyKey);
+    if (!history || !apply || busy || !editing) return;
+    apply(redo ? history.redo() : history.undo()); historyVersion++;
   }
   function historyShortcut(event: KeyboardEvent) {
-    if (!active || !draftKey || busy || event.altKey || !(event.ctrlKey || event.metaKey) || document.querySelector('[role="dialog"]')) return;
+    if (!active || !editing || !historyKey || busy || event.altKey || !(event.ctrlKey || event.metaKey) || document.querySelector('[role="dialog"]')) return;
     if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [contenteditable="true"]') && !event.target.closest('[data-draft-editor]')) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && key !== "y") return;
     event.preventDefault(); event.stopPropagation(); moveHistory(key === "y" || event.shiftKey);
-  }
-  function selectPoint(point: EditorPoint) {
-    if (point.kind === "subtitle") { subtitleId = point.recordId; selectView("subtitles"); }
-    else selectView(point.kind === "chapter" ? "chapters" : point.kind === "note" ? "notes" : "bookmarks");
-    void action(() => onseek(point.time));
-  }
-
-  async function saveSubtitle() {
-    const savedHistoryKey = draftKey;
-    const record = records.find(record => record.id === subtitleEditId && record.kind === "text");
-    if (!record || record.kind !== "text" || record.value.targetId !== subtitleTargetId) return;
-    const source = subtitleSource, language = subtitleLanguage;
-    const value: Values["text"] = { ...record.value, language, edited: source, cues: parseSubtitles(source) };
-    await oncommand({ type: "save", kind: "text", id: record.id, value });
-    if (subtitleDrafts[record.id]?.text === source && subtitleDrafts[record.id]?.language === language) delete subtitleDrafts[record.id];
-    if (subtitleEditId === record.id && subtitleSource === source && subtitleLanguage === language) { histories.delete(savedHistoryKey); historyVersion++; subtitleEditId = ""; mode = "read"; }
   }
   function prepareDescription(mediaId: string, currentDescription = description) {
     if (descriptionOwner === mediaId && textTargetId) {
@@ -333,7 +410,7 @@
   }
   function setEditing(value: boolean) {
     mode = value ? "edit" : "read";
-    if (!value) return;
+    if (!value) { void autosave.finish(); return; }
     if (view === "description" && currentMediaId) prepareDescription(currentMediaId);
     if (view === "subtitles" && subtitle && !subtitleEditId) editSubtitle();
   }
@@ -341,24 +418,6 @@
     view = value;
     if (["bookmarks", "history", "positions"].includes(value)) void onrefresh?.();
     if (editing) setEditing(true);
-  }
-  async function saveDescription() {
-    const savedHistoryKey = draftKey;
-    if (!textTargetId) return;
-    const owner = descriptionOwner, targetId = textTargetId, draft = textDraft;
-    const original = records.find(record => record.id === textEditId);
-    const value: Values["text"] = original?.kind === "text" ? { ...original.value, edited: draft } : { targetId, role: "description", language: "", original: "", edited: draft, cues: [] };
-    await oncommand({ type: "save", kind: "text", id: textEditId, value });
-    if (owner && descriptionDrafts[owner]?.text === draft) delete descriptionDrafts[owner];
-    if (descriptionOwner === owner && textTargetId === targetId && textDraft === draft) { histories.delete(savedHistoryKey); historyVersion++; textTargetId = null; mode = "read"; }
-  }
-  async function saveTitle() {
-    if (!currentMedia) return;
-    const media = currentMedia;
-    const title = (titleDrafts[media.id] ?? media.value.title).trim();
-    if (!title) return;
-    await oncommand({ type: "save", kind: "media", id: media.id, value: { ...media.value, title } });
-    if (titleDrafts[media.id]?.trim() === title) delete titleDrafts[media.id];
   }
   async function importCover(file?: File) {
     const mediaId = currentMediaId;
@@ -406,52 +465,119 @@
 </script>
 
 <svelte:window onkeydown={historyShortcut} />
+<svelte:document onvisibilitychange={flushHidden} />
 
 <section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")}>
   <div class="reader-toolbar">
-    <div class="section-tabs"><div class="tab-strip"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
+    <div class="section-tabs"><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
-    </UiSegmentedGroup></div></div>
+    </UiSegmentedGroup></div></div><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span></div>
     <div class="editor-actions"><UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
-    <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.library} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup>
-    <div class="draft-actions" class:inactive={!draftKey} inert={!draftKey} aria-hidden={!draftKey}><UiButton label={text("Save edits", "Сохранить правки")} title={text("Save edits", "Сохранить правки")} path={iconPaths.save} variant="icon" type="submit" form={editorFormId + (view === "description" ? "-description" : "-subtitle")} disabled={busy || !draftKey} /><UiButton label={text("Cancel edits", "Отменить правки")} path={iconPaths.close} variant="icon" disabled={busy || !draftKey} onclick={cancelDraft} /><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div></div>
-    {#if youtube}<div class="material-refresh" class:inactive={!["metadata", "description", "chapters", "subtitles"].includes(view)} inert={!["metadata", "description", "chapters", "subtitles"].includes(view)} aria-hidden={!["metadata", "description", "chapters", "subtitles"].includes(view)}>
+    <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup>
+    <div class="draft-actions"><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
+    <span class="save-status" role="status"><UiButton label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : autosaveState.pending ? text("Saving", "Сохранение") : text("Saved automatically", "Сохранено автоматически")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : autosaveState.pending ? "clock" : "check"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span></div>
+    {#if youtube && view !== "subtitles"}<div class="material-refresh" class:inactive={!["metadata", "description", "chapters", "subtitles"].includes(view)} inert={!["metadata", "description", "chapters", "subtitles"].includes(view)} aria-hidden={!["metadata", "description", "chapters", "subtitles"].includes(view)}>
       <UiSelect label={text("Material language", "Язык материалов")} value={youtubeLanguage} onchange={event => youtubeLanguage = event.currentTarget.value}>{#each subtitleLanguages as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
       <UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading || !validSubtitleLanguage(youtubeLanguage)} onclick={() => action(importYouTube)} />
     </div>{/if}
   </div>
+  <div class="view-tools" hidden={view !== "notes"}>
+    <UiTextInput aria-label={text("Search all notes", "Поиск по всем заметкам")} placeholder={text("Search notes", "Поиск заметок")} type="search" bind:value={search} />
+    <UiButton label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
+    {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
+      {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
+      <UiTextArea aria-label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} required maxlength={1000000} value={noteText} oninput={event => { noteTargetId ??= currentMediaId; updateNote("text", event.currentTarget.value); }} />
+      <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => updateNote("timed", checked)} />
+        {#if noteTimed}<UiTextInput class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} value={noteTime} oninput={event => updateNote("time", event.currentTarget.value)} />{/if}
+        {#if !noteId}<UiButton label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
+        <UiButton label={noteId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
+      </div>
+      {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
+    </form>{/if}
+  </div>
+  <div class="view-tools" hidden={view !== "chapters"}>
+    <div class="actions">
+      <UiButton label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
+      <UiButton label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
+      <UiButton label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
+    </div>
+    {#if currentMediaId && chapterEditorOpen}
+      <form data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
+        <div class="wide"><UiTextInput aria-label={text("Chapter title", "Название главы")} placeholder={text("Title", "Название")} required maxlength={4096} value={chapterTitle} oninput={event => { chapterTargetId ??= currentMediaId; updateChapter("title", event.currentTarget.value); }} /></div>
+        <UiTextInput aria-label={text("Chapter start", "Начало главы")} class="clock" required placeholder={text("Start", "Начало")} value={chapterStart} oninput={event => updateChapter("start", event.currentTarget.value)} />
+        <UiTextInput aria-label={text("Chapter end", "Конец главы")} class="clock" required placeholder={text("End", "Конец")} value={chapterEnd} oninput={event => updateChapter("end", event.currentTarget.value)} />
+        {#if !chapterId}<UiButton label={(chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу"))} disabled={busy || !chapterTitle.trim()} data-icon-action title={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
+        <UiButton label={chapterId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
+      </form>
+      {#if chapterTargetId && chapterTargetId !== currentMediaId}<p>{text("Editing a chapter for", "Глава для")} {mediaName(chapterTargetId)}</p>{/if}
+    {/if}
+  </div>
+  <div class="view-tools" hidden={view !== "history"}>
+    <UiTextInput aria-label={text("Search listening history", "Поиск по истории прослушивания")} placeholder={text("Search history", "Поиск по истории")} type="search" bind:value={historyQuery} oninput={() => { historyLimit = 50; }} />
+  </div>
+  <div class="view-tools" hidden={view !== "playlists"}>
+    <form onsubmit={event => { event.preventDefault(); void action(async () => { await oncommand({ type: "save", kind: "playlist", value: { title: playlistTitle.trim(), mediaIds: currentMediaId ? [currentMediaId] : [] } }); playlistTitle = ""; }); }}>
+      <div class="wide"><UiTextInput aria-label={text("New playlist", "Новый плейлист")} placeholder={text("New playlist", "Новый плейлист")} required maxlength={4096} bind:value={playlistTitle} /></div>
+      <UiButton label={(text("Create", "Создать"))} data-icon-action title={text("Create", "Создать")} disabled={busy || !playlistTitle.trim()} type="submit" variant="icon" path={iconPaths["plus"]} />
+    </form>
+    {#if playlists.length}
+      <div class="actions"><UiSelect label={(text("Playlist", "Плейлист"))} bind:value={playlistId}><option value="">{text("Select a playlist", "Выберите плейлист")}</option>{#each playlists as item (item.id)}<option value={item.id}>{item.value.title}</option>{/each}</UiSelect>
+        <UiButton label={(text("Add current item", "Добавить текущий файл"))} data-icon-action title={text("Add current item", "Добавить текущий файл")} disabled={busy || !playlist || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => action(() => savePlaylist([...playlist!.value.mediaIds, currentMediaId!]))} variant="icon" path={iconPaths["plus"]} />
+      </div>
+    {/if}
+  </div>
+  <div class="view-tools" hidden={view !== "subtitles"}>
+    <div class="subtitle-toolbar">
+      {#if editing && subtitleEditId}      <div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
+{/if}
+      {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
+        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
+      </UiSelect></div>{/if}
+      {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
+      <UiButton label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths.upload} />
+      {#if youtube}<UiButton label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
+      <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput.files?.[0]))} />
+      {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
+        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
+        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
+        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
+      {/if}
+    </div>
+  </div>
+  <div class="view-tools" hidden={view !== "comments"}>
+    {#if youtube}<div class="actions"><UiButton label={String(text("Comments", "Комментарии"))} disabled={busy || loading} onclick={() => action(() => loadComments(50))} path={iconPaths["download"]} variant="icon" />
+      {#if commentMediaId === currentMediaId && commentLimit < 200}<UiButton label={String(text("More", "Ещё"))} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
+      <UiButton label={String(text("Save selected", "Сохранить выбранные")) + (selectedComments.length ? String(selectedComments.length) : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{#if selectedComments.length}<small>{selectedComments.length}</small>{/if}
+    </div>{/if}
+  </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-  {#if currentMediaId}<EditorTimeline {time} duration={timelineDuration} {points} disabled={busy || loading} {russian} {onseek} onselect={selectPoint} />{/if}
+  {#if autosaveState.error}<p class="error" role="alert" title={timedTextError(autosaveState.error, russian)}>{autosaveError}</p>{/if}
+  {#if currentMediaId}<EditorTimeline {time} duration={timelineDuration} {points} disabled={busy || loading} {russian} {onseek} />{/if}
   <div class="library-view" hidden={view !== "metadata"}>
     {#if currentMedia}<div class="metadata-layout">
-      <div class="cover-editor">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
-        {#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} path={iconPaths.upload} text={text("Cover", "Обложка")} disabled={busy} onclick={() => coverInput?.click()} />{/if}
+      <div class="cover-editor">{#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} variant="text" filled={false} style="width:100%;height:auto" disabled={busy} onclick={() => coverInput?.click()}>{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name="upload" />{/if}</UiButton>{:else if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
         <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
       </div>
       <div class="metadata-fields">
-        {#if editing}<form class="title-editor" onsubmit={event => { event.preventDefault(); void action(saveTitle); }}><label class="wide">{text("Title", "Название")}<UiTextInput required maxlength={4096} value={titleDrafts[currentMedia.id] ?? currentMedia.value.title} oninput={event => { if (currentMedia) titleDrafts[currentMedia.id] = event.currentTarget.value; }} /></label><UiButton type="submit" label={text("Save title", "Сохранить название")} path={iconPaths.save} variant="icon" disabled={busy} /></form>{:else}<h3>{currentMedia.value.title}</h3>{/if}
+        {#if editing}<form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><UiTextInput aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required maxlength={4096} value={titleDrafts[currentMedia.id] ?? currentMedia.value.title} onfocus={() => focusHistory(currentMedia!.id + ":title")} oninput={event => updateTitle(event.currentTarget.value)} /></form>{:else}<h3>{currentMedia.value.title}</h3>{/if}
         <p class="source-url">{currentSourceUrl || currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>
       </div>
     </div>{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if editing && textTargetId}<form id={editorFormId + "-description"} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void action(saveDescription); }}>
+    {#if editing && textTargetId}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <UiTextArea class="document-editor" aria-label={text("Description", "Описание")} maxlength={1000000} value={textDraft} oninput={event => updateDraft(event.currentTarget.value)} />
       {#if textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId)}</span>{/if}
-    </form>{:else if description}<article class="recording-text">{description.value.edited ?? description.value.original}</article>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
+    </form>{:else if description}<article class="recording-text">{descriptionOwner === currentMediaId && textTargetId ? textDraft : description.value.edited ?? description.value.original}</article>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks"}>
-    <ul class="cards">{#each bookmarks as mark (mark.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(mark.value.time)) + String(!editing && mark.value.label ? ` · ${mark.value.label}` : "")} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(mark.value.time))} text={String(formatTime(mark.value.time)) + String(!editing && mark.value.label ? ` · ${mark.value.label}` : "")} />
-      {#if editing}<form class="bookmark-editor" onsubmit={event => { event.preventDefault(); void action(() => oncommand({ type: "save", kind: "bookmark", id: mark.id, value: { ...mark.value, label: bookmarkDrafts[mark.id] ?? mark.value.label } })); }}>
-        <UiTextArea aria-label={text("Bookmark description", "Описание закладки")} rows={1} maxlength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} oninput={event => bookmarkDrafts[mark.id] = event.currentTarget.value} />
-        <UiButton label={(text("Save bookmark", "Сохранить закладку"))} disabled={busy} data-icon-action title={text("Save bookmark", "Сохранить закладку")} type="submit" variant="icon" path={iconPaths["save"]} />
-      </form>{/if}
+    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row"><UiButton label={formatTime(mark.value.time)} disabled={busy || loading} onclick={() => action(() => onseek(mark.value.time))} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
+      {#if editing}<form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><UiTextArea aria-label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxlength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={event => updateBookmark(mark, event.currentTarget.value)} /></form>{:else}<span class="bookmark-label">{mark.value.label}</span>{/if}
     </li>{/each}</ul>
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "history"}>
-    <label class="search">{text("Search listening history", "Поиск по истории прослушивания")}<UiTextInput type="search" bind:value={historyQuery} oninput={() => { historyLimit = 50; }} /></label>
     <div class="history-groups">{#each history.slice(0, historyLimit) as group (group.mediaId)}<details open={group.mediaId === currentMediaId}>
       <summary><span class="history-heading"><RecordingCover src={recordingCover(library, {mediaId: group.mediaId})} /><span>{group.title}</span></span>{#if group.listenedSeconds >= 60}<small> · ~{Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min listened", "мин прослушано")}</small>{/if}</summary>
       <ul class="cards">{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(item.from)) + " - " + String(formatTime(item.to)) + " · " + String(new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en"))} class="entry" disabled={busy || loading} onclick={() => action(() => openPosition(item.mediaId, item.from))}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>
@@ -469,21 +595,6 @@
     {#if !positions.length && !matchingPositions.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
-    <div class="actions">
-      <UiButton label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
-      <UiButton label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths["forward"]} />
-      <UiButton label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
-    </div>
-    {#if currentMediaId && chapterEditorOpen}
-      <form onsubmit={event => { event.preventDefault(); void action(saveChapter); }}>
-        <label class="wide">{text("Title", "Название")}<UiTextInput required maxlength={4096} bind:value={chapterTitle} oninput={() => { chapterTargetId ??= currentMediaId; }} /></label>
-        <label>{text("Start", "Начало")}<UiTextInput class="clock" required placeholder={formatTime(time)} bind:value={chapterStart} /></label>
-        <label>{text("End", "Конец")}<UiTextInput class="clock" required placeholder={formatTime(duration)} bind:value={chapterEnd} /></label>
-        <UiButton label={(chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу"))} disabled={busy || !chapterTitle.trim()} data-icon-action title={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} type="submit" variant="icon" path={iconPaths["save"]} />
-        <UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
-      </form>
-      {#if chapterTargetId && chapterTargetId !== currentMediaId}<p>{text("Editing a chapter for", "Глава для")} {mediaName(chapterTargetId)}</p>{/if}
-    {/if}
     <ol>{#each chapters as chapter (chapter.id)}<li class:current={time >= chapter.value.start && time < chapter.value.end}>
       <UiButton active={time >= chapter.value.start && time < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(chapter.value.start))} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} variant="icon" path={iconPaths["edit"]} />
@@ -491,15 +602,6 @@
   </div>
 
   <div class="library-view" hidden={view !== "playlists"}>
-    <form onsubmit={event => { event.preventDefault(); void action(async () => { await oncommand({ type: "save", kind: "playlist", value: { title: playlistTitle.trim(), mediaIds: currentMediaId ? [currentMediaId] : [] } }); playlistTitle = ""; }); }}>
-      <label class="wide">{text("New playlist", "Новый плейлист")}<UiTextInput required maxlength={4096} bind:value={playlistTitle} /></label>
-      <UiButton label={(text("Create", "Создать"))} data-icon-action title={text("Create", "Создать")} disabled={busy || !playlistTitle.trim()} type="submit" variant="icon" path={iconPaths["plus"]} />
-    </form>
-    {#if playlists.length}
-      <div class="actions"><UiSelect label={(text("Playlist", "Плейлист"))} bind:value={playlistId}><option value="">{text("Select a playlist", "Выберите плейлист")}</option>{#each playlists as item (item.id)}<option value={item.id}>{item.value.title}</option>{/each}</UiSelect>
-        <UiButton label={(text("Add current item", "Добавить текущий файл"))} data-icon-action title={text("Add current item", "Добавить текущий файл")} disabled={busy || !playlist || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => action(() => savePlaylist([...playlist!.value.mediaIds, currentMediaId!]))} variant="icon" path={iconPaths["plus"]} />
-      </div>
-    {/if}
     {#if playlist}<ol>{#each playlist.value.mediaIds as mediaId, idx}<li>
       <RecordingCover src={recordingCover(library, {mediaId})} /><UiButton style="height:auto;white-space:normal" label={String(mediaName(mediaId))} class="entry" disabled={busy || loading} onclick={() => action(() => onplay(mediaId, playlist!.id))} text={String(mediaName(mediaId))} />
       <UiButton label={(text("Move up", "Выше"))} disabled={busy || idx === 0} onclick={() => action(() => movePlaylistItem(idx, -1))} title={text("Move up", "Выше")} data-icon-action variant="icon" path={iconPaths["arrowUp"]} />
@@ -509,18 +611,6 @@
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
-    <label class="search">{text("Search all notes", "Поиск по всем заметкам")}<UiTextInput type="search" bind:value={search} /></label>
-    <UiButton label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
-    {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form class="editor" onsubmit={event => { event.preventDefault(); void action(saveNote); }}>
-      {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
-      <label>{text("Note", "Заметка")}<UiTextArea required maxlength={1000000} bind:value={noteText} oninput={() => { noteTargetId ??= currentMediaId; }} /></label>
-      <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => { noteTimed = checked; }} />
-        {#if noteTimed}<UiTextInput class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} bind:value={noteTime} />{/if}
-        <UiButton label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths["save"]} />
-        <UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
-      </div>
-      {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
-    </form>{/if}
     <ul>{#each notes as note (note.id)}<li>
       <UiButton style="height:auto;white-space:normal" label={(search ? String(mediaName(note.value.targetId)) + " · " : "") + String(note.value.time !== null ? `${formatTime(note.value.time)} · ` : "") + String(note.value.text) + (note.value.fragment ? String(note.value.fragment.quote) : "")} class="entry note" disabled={busy || loading} onclick={() => action(() => openNote(note))}>{#if search}{mediaName(note.value.targetId)} · {/if}{note.value.time !== null ? `${formatTime(note.value.time)} · ` : ""}{note.value.text}{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</UiButton>
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths["edit"]} />
@@ -532,22 +622,7 @@
   </div>
 
   <div class="library-view subtitle-workspace" hidden={view !== "subtitles"}>
-    <div class="subtitle-toolbar">
-      {#if subtitle && (!(editing && subtitleEditId) || subtitleTracks.length > 1)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
-        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
-      </UiSelect></div>{/if}
-      {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
-      <UiButton label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths.upload} />
-      <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput.files?.[0]))} />
-      {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} options={[{ value: "cues", label: text("Lines", "Строки") }, { value: "original", label: text("Original", "Исходник") }]} onchange={value => subtitleView = value} />
-        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
-        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
-        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
-      {/if}
-    </div>
-    {#if editing && subtitleEditId}<form id={editorFormId + "-subtitle"} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void action(saveSubtitle); }}>
-      <div class="subtitle-toolbar subtitle-editor-toolbar"><div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} bind:value={subtitleLanguage}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
-      </div>
+    {#if editing && subtitleEditId}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <UiTextArea class="document-editor" aria-label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} required maxlength={1000000} spellcheck="false" value={subtitleSource} oninput={event => updateDraft(event.currentTarget.value)} />
     </form>
     {:else if subtitle}
@@ -559,10 +634,6 @@
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "comments"}>
-    {#if youtube}<div class="actions"><UiButton label={String(text("Comments", "Комментарии"))} disabled={busy || loading} onclick={() => action(() => loadComments(50))} path={iconPaths["download"]} text={String(text("Comments", "Комментарии"))} />
-      {#if commentMediaId === currentMediaId && commentLimit < 200}<UiButton label={String(text("More", "Ещё"))} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} text={String(text("More", "Ещё"))} />{/if}
-      <UiButton label={String(text("Save selected", "Сохранить выбранные")) + (selectedComments.length ? String(selectedComments.length) : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths["save"]}>{text("Save selected", "Сохранить выбранные")}{#if selectedComments.length}<small>{selectedComments.length}</small>{/if}</UiButton>
-    </div>{/if}
     <div class="comment-cards">{#each comments as comment (comment.id)}<article>
       <div class="actions"><UiCheckboxButton compact label={String(comment.author || text("Comment", "Комментарий"))} checked={(selectedComments.includes(comment.id))} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
         <UiButton label={(text("Copy comment", "Копировать комментарий"))} data-icon-action title={text("Copy comment", "Копировать комментарий")} onclick={() => action(() => copyText(comment.text))} variant="icon" path={iconPaths["copy"]} />
@@ -570,9 +641,8 @@
       </div><p class="recording-text">{comment.text}</p>
     </article>{/each}
     {#each savedComments as comment (comment.id)}<article>
-      {#if editing}<form class="editor" onsubmit={event => { event.preventDefault(); void action(() => oncommand({ type: "save", kind: "text", id: comment.id, value: { ...comment.value, edited: commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original } })); }}>
-        <UiTextArea aria-label={text("Saved comment", "Сохранённый комментарий")} maxlength={1000000} value={commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original} oninput={event => commentDrafts[comment.id] = event.currentTarget.value} />
-        <UiButton label={(text("Save comment", "Сохранить комментарий"))} data-icon-action title={text("Save comment", "Сохранить комментарий")} disabled={busy} type="submit" variant="icon" path={iconPaths["save"]} />
+      {#if editing}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+        <UiTextArea aria-label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} maxlength={1000000} value={commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} oninput={event => updateComment(comment, event.currentTarget.value)} />
       </form>{:else}<p class="recording-text">{comment.value.edited ?? comment.value.original}</p>{/if}
       <UiButton label={(text("Copy saved comment", "Копировать сохранённый комментарий"))} data-icon-action title={text("Copy saved comment", "Копировать сохранённый комментарий")} onclick={() => action(() => copyText(comment.value.edited ?? comment.value.original))} variant="icon" path={iconPaths["copy"]} /><small>{text("Saved", "Сохранён")}</small>
     </article>{/each}</div>
@@ -587,16 +657,23 @@
   section { min-width: 0; }
   .draft-actions, .editor-actions { display: flex; align-items: center; gap: 3px; }
   .inactive { visibility: hidden; }
-  .tab-strip { width: max-content; }
+  .section-icons { width: max-content; }
+  .view-tools > .subtitle-toolbar { width: 100%; margin: 0; }
+  .view-tools .track-choice { flex: 1 1 110px; min-width: 80px; max-width: 220px; }
+  .tab-strip { width: max-content; min-width: 0; overflow-x: auto; }
+  .view-caption { flex: 0 0 7ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ui-accent); }
+  .save-status { color: var(--ui-text-muted); display: flex; align-items: center; }
+  .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
+  .view-tools > form { width: 100%; margin-top: 0; }
+  .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
   .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
-  .section-tabs { flex-basis: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
+  .section-tabs { display: flex; align-items: center; gap: 6px; flex-basis: 100%; min-width: 0; max-width: 100%; overflow-x: auto; }
   .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
   .track-choice { min-width: 130px; max-width: 260px; flex: 0 1 220px; }
   .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
 
-  label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); }
   .wide { flex: 1; min-width: 180px; }
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
   p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
@@ -605,11 +682,8 @@
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
-  .editor > label { display: block; }
   :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(180px, calc(100dvh - 380px), 800px); }
-  .editor .actions, .editor .subtitle-toolbar { margin: 0; }
-  .subtitle-editor-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .subtitle-editor-toolbar .track-choice { min-width: 0; max-width: none; }
+  .editor .actions { margin: 0; }
   .reader-scroll, article.recording-text { max-height: calc(100dvh - 270px); min-height: 160px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
   .cover-editor { display: grid; justify-items: start; gap: 6px; }
@@ -617,14 +691,15 @@
   .metadata-fields { min-width: 0; }
   .metadata-fields h3 { font-size: 14px; font-weight: 500; margin: 0; }
   .title-editor { margin: 0; align-items: end; }
-  .title-editor .wide { display: grid; }
   .source-url { color: var(--ui-text-muted); overflow-wrap: anywhere; }
 
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .recording-text { font-size: 13px; line-height: 1.55; }
   .cards { display: grid; gap: 4px; }
   .cards li, .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--ui-subtle-surface); }
-  .bookmark-editor { flex: 1; margin: 0; }
+  .bookmark-cards > li.bookmark-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 4px; }
+  .bookmark-editor { min-width: 0; display: block; margin: 0; }
+  .bookmark-label { overflow-wrap: anywhere; }
   .history-groups details { margin-top: 6px; }
   summary { padding: 6px 0; cursor: pointer; font-size: 12px; }
   small { color: var(--ui-text-muted); font-size: 10px; font-weight: normal; }
@@ -632,7 +707,6 @@
   .comment-cards .actions { margin-top: 0; }
   .comment-cards article > small { margin-left: 6px; }
   blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: 12px; }
-  .search { margin: 8px 0; }
   .cues { margin-top: 0; }
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
@@ -642,5 +716,5 @@
   .error { color: #ffb3a7; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
-  @media (max-width: 540px) { .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .material-refresh { margin-left: 0; } }
+  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .material-refresh { margin-left: 0; } }
 </style>

@@ -2,15 +2,15 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import { iconPaths, type IconName } from "./icon-paths";
-  let { label, value, options, disabled = false, onchange }: {
+  let { label, value, options, disabled = false, iconOnly = false, onchange }: {
     label: string; value: Value;
     options: readonly { value: Value; label: string; title?: string; icon?: IconName; disabled?: boolean }[];
-    disabled?: boolean; onchange: (value: Value) => void;
+    disabled?: boolean; iconOnly?: boolean; onchange: (value: Value) => void;
   } = $props();
 </script>
 
 <UiSegmentedGroup {label} class="is-compact">
   {#each options as option (String(option.value))}
-    <UiSegmentedButton label={option.label} title={option.title} text={option.label} path={option.icon ? iconPaths[option.icon] : undefined} active={value === option.value} disabled={disabled || option.disabled} onclick={() => onchange(option.value)} />
+    <UiSegmentedButton labelMode={iconOnly ? "icons" : "all"} label={option.label} title={option.title} text={option.label} path={option.icon ? iconPaths[option.icon] : undefined} active={value === option.value} disabled={disabled || option.disabled} onclick={() => onchange(option.value)} />
   {/each}
 </UiSegmentedGroup>
