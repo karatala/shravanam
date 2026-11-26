@@ -6,7 +6,9 @@
       "name": "shravanam",
       "dependencies": {
         "@capacitor/core": "8.6.0",
+        "@karatala/browser-files": "file:vendor/shared/packages/browser-files",
         "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
+        "@karatala/offline-shell": "file:vendor/shared/packages/offline-shell",
         "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
         "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
         "@mdi/js": "7.4.47",
@@ -59,7 +61,11 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
+    "@karatala/browser-files": ["@karatala/browser-files@file:vendor/shared/packages/browser-files", {}],
+
     "@karatala/dom-input": ["@karatala/dom-input@file:vendor/shared/packages/dom-input", { "devDependencies": { "happy-dom": "20.14.5" } }],
+
+    "@karatala/offline-shell": ["@karatala/offline-shell@file:vendor/shared/packages/offline-shell", {}],
 
     "@karatala/ui-bootstrap": ["@karatala/ui-bootstrap@file:vendor/shared/packages/ui-bootstrap", { "dependencies": { "@karatala/dom-input": "file:../dom-input" }, "devDependencies": { "happy-dom": "20.14.5" } }],
 

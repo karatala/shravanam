@@ -128,7 +128,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - The pre-mount and emergency UI uses @karatala/ui-bootstrap, derived from Rachana. scripts/build-web.js inlines its static markup, CSS and a separate classic src/startup.ts connection before the Svelte application graph. It must still work when the application import, parsing or mount fails.
 - Show desktop movement and window controls before application initialization and after failure. main.ts calls completeStartup only after mount/tick. An uncaught JavaScript error or unhandled rejection can restore the emergency screen after successful startup. Failure is sticky until reload; background application content is inert while the emergency dialog is open.
 - On application failure, show a readonly error textarea with copy and reload icon actions. Keep actionable English/Russian text in src/startup-config.ts; raw exceptions belong to the developer console. Clipboard rejection selects the text for manual copying. Language, failure policy, clipboard and native window callbacks belong to Shravanam. Do not add introductory or developer-contact text.
-- `scripts/build-web.js` owns production offline-cache generation from the current Bun output. Include worker code and published contents in cache revisions. Keep generated output ignored.
+- `scripts/build-web.js` owns production offline-cache generation from the current Bun output through @karatala/offline-shell. src/browser-files.ts supplies media filters to @karatala/browser-files; common picker/drop behavior stays in that package. Include worker code and published contents in cache revisions. Keep generated output ignored.
 - Browser offline use requires a complete online cache preparation on HTTPS or same-device loopback. Development output does not install a worker. `LOCAL_OFFLINE.md` owns preparation and manual checks.
 - Cache only the shell. Book storage must have its own owner. Native hosts use bundled files and skip service-worker registration.
 - Keep manifest and worker URLs relative for root and subpath hosting. No publication destination is configured.
@@ -141,7 +141,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - `desktop/AGENTS.md`: Bun host, native window, mpv playback, file intake, and persistent profile.
 - `native/AGENTS.md`: desktop OS integration and the Android native playback source hierarchy.
 - `scripts/AGENTS.md`: Bun builds, local server, desktop packaging, and mobile preparation.
-- `public/AGENTS.md`: PWA manifest, worker template, and runtime assets.
+- `public/AGENTS.md`: PWA manifest and runtime assets; generated worker ownership stays in scripts/build-web.js and the shared offline package.
 
 ## Shared DOM input
 

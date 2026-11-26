@@ -1,6 +1,6 @@
 # Offline application shell
 
-`bun run build` creates a service worker from the exact current output list. Its revision includes the worker template, asset names, and asset contents. It caches only the application shell. It does not cache books, streams, or arbitrary network responses.
+`bun run build` creates a service worker through @karatala/offline-shell from the exact current output list. Its revision includes the generated shared worker policy, asset names, and asset contents. It caches only the application shell. It does not cache books, streams, or arbitrary network responses.
 
 A browser needs HTTPS or a loopback address on the same device. `http://127.0.0.1:4173` works for local preview on the computer that runs the server. A phone needs its own loopback server or a separately configured trusted HTTPS host. The development server binds to loopback and does not prepare an offline cache.
 

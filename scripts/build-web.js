@@ -1,3 +1,4 @@
+import { listedShellWorkerSource } from "@karatala/offline-shell";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -31,7 +32,7 @@ export async function buildWeb(development = false, directory = development ? "t
   if (!result.success) throw new AggregateError(result.logs, "Cannot build Shravanam. Fix the source errors above and run the command again.");
   const files = result.outputs.filter(output => development || !output.path.endsWith(".map")).map(output => output.path.slice(outputDirectory.length + 1).replaceAll("\\", "/"));
   for await (const filename of new Bun.Glob("**/*").scan({ cwd: "public", onlyFiles: true })) {
-    if (filename === "service-worker.js" || filename === "AGENTS.md") continue;
+    if (filename === "AGENTS.md") continue;
     const destination = resolve(outputDirectory, filename);
     await mkdir(dirname(destination), { recursive: true });
     await copyFile(resolve("public", filename), destination);
@@ -49,10 +50,10 @@ export async function buildWeb(development = false, directory = development ? "t
   await writeFile(resolve(outputDirectory, "index.html"), html);
   files.push("index.html");
   if (!development) {
-    const template = await readFile("public/service-worker.js", "utf8");
+    const template = listedShellWorkerSource({ namespace: "shravanam-shell", revision: "__REVISION__", files: [] });
     const revision = createHash("sha256").update(template);
     for (const filename of files.sort()) revision.update(filename).update("\0").update(await readFile(resolve(outputDirectory, filename)));
-    await writeFile(resolve(outputDirectory, "service-worker.js"), template.replace("__SHRAVANAM_REVISION__", revision.digest("hex")).replace('["__SHRAVANAM_FILES__"]', JSON.stringify(files)));
+    await writeFile(resolve(outputDirectory, "service-worker.js"), listedShellWorkerSource({ namespace: "shravanam-shell", revision: revision.digest("hex"), files }));
   }
   // Only the current output belongs to a native bundle, even when old hashed files remain on disk.
   await writeFile(resolve(outputDirectory, "asset-list.json"), JSON.stringify(files));

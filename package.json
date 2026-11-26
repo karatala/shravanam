@@ -22,6 +22,8 @@
   },
   "dependencies": {
     "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
+    "@karatala/browser-files": "file:vendor/shared/packages/browser-files",
+    "@karatala/offline-shell": "file:vendor/shared/packages/offline-shell",
     "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@capacitor/core": "8.6.0",

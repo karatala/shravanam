@@ -2,6 +2,17 @@
 
 This document tracks implemented source and remaining work. ✅ marks completed source or a recorded decision; platform verification is listed separately and is not implied. `TODOS.md` retains the original Russian feature text. Desktop and Android use shared timer, library, and WebDAV rules. The standalone PWA retains its browser archive tools.
 
+## Common update, offline and browser-file modules
+
+Owner: this application owns connection and acceptance. Shared source/contracts/provenance are in vendor/shared/docs/MODULE_TRANSFER_STATUS.md and module-provenance.json. Rachana application code remains unchanged.
+
+- ✅ Prepare the @karatala/browser-files adapter: media descriptions/extensions remain in src/browser-files.ts; shared code owns picker feature detection and synchronous drop/handle capture. Existing BrowserMediaFile callers retain their alias and unsupported/cancel/fallback behavior.
+- ✅ Prepare production worker generation through @karatala/offline-shell listedShellWorkerSource. Keep the Shravanam namespace, registration and shell file list application-owned; include worker policy and exact shell bytes in the cache revision. Development still installs no worker. Source snapshots are in .deleted/shared-platform-modules-20261126.
+- ✅ Pin delivered shared commit 7031990 and update dependencies/lockfile with install scripts disabled. Consumer Svelte/type checks pass with zero errors and warnings; the 22 Android dev/LAN checks pass with 38 assertions.
+- ✅ Browser acceptance uses the generated development application and an isolated loopback worker scope. Open files passes the original multiple-file Audio / Video filter to the shared picker; a memory picker returns no files without errors. The actual generated listed-shell worker installs and serves its cached shell when the server returns 503; unlisted media still returns 503. Remove the isolated test worker/cache after the check. Native file dialogs, production application lifecycle and device acceptance are not implied.
+- [ ] The extracted updater is not connected or activated here. First define immutable builtin build metadata, native runtime/data compatibility, whole-map serving, successful-start confirmation/watchdog, final save/flush and explicit update UI. Preserve playback/session state and never add automatic reload during playback.
+- [ ] Native picker/grants, worker lifecycle/storage and native update acceptance need separate platform checks.
+
 ## Current scope
 
 - ✅ First delivery targets: desktop and Android. Debug the shared interface in a desktop browser. Keep iOS and installed-PWA delivery for later stages.
