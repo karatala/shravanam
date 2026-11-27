@@ -40,6 +40,8 @@
 
 ## Local Contracts
 
+- Editable fields use the shared bottom focus line without a full outline or surrounding border. theme.css must not override the prepared field or popup surface states. Keep functional focus indicators on buttons and sliders. Use the prepared common UiColorPicker if a color field is needed.
+
 - Shravanam has no approved control implementations. Use prepared shared Rachana/KoMandir components for new work and replace local drafts. Never transfer local drafts into shared as approved variants. Application layouts, data, commands and narrow nonvisual adapters stay here.
 - Pass application MDI paths from icon-paths.ts to UiButton. Use its standard icon/control dimensions, visible text, tone, active and disabled props. Icon.svelte remains the shared UiIcon adapter for standalone content glyphs. Keep accessible labels and the package pointer-focus behavior.
 - Use segmented controls for short fixed lists (two to five compact choices), including Listen/Watch. Retain selects for longer or dynamic lists. Use the prepared control keyboard behavior. Rachana segment buttons use Tab and Enter/Space; preserve disabled options and callbacks. Playback shortcut capture excludes buttons, text fields, sliders, application menus and open dialogs so their keyboard operation does not start playback or seek.
