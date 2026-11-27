@@ -95,6 +95,10 @@ The payload can contain a bounded `tombstones` array. Each entry has `id`, `kind
 
 Per-record resolution checks the exact reviewed choices before changing data and retains the prior library in recovery. The selected record or deletion becomes a new local descendant; stale reviews must be repeated. Old unversioned archives can still be imported, but their unknown ancestry cannot override a versioned deletion silently.
 
+## Android background publication
+
+Android background collection and folder publication run the same record, causal and archive rules in a service interpreter. The host supplies SHA-256 and file I/O; it does not implement a second schema. A checked publication acknowledges only captured changes after read-back validation. Incoming changes merge only while paused with the interface absent and no causal conflicts. The previous library remains in private recovery. Private pending playback values include a native activity revision, so Play/Pause or another user action after a merge cannot apply an old rewind. Pending values, native activity revisions, local bindings and the outgoing queue stay outside archive payloads.
+
 ## Optional media in the external data folder
 
 Media files are separate from archive v1. A strict, at most 16 KiB sidecar `asset-<mediaId>-<sha256>.json` has exactly `format: "shravanam-media"`, `version: 1`, `mediaId`, `title`, `kind`, `file` (name/size/lastModified/sha256) and `blob`. The blob is `media-<sha256>.<supported extension>` and at most 20 GiB. The original file's path and permission never appear in this sidecar. Writers stream to owned temporary storage, check actual size/hash, verify the completed blob and publish its manifest last. Readers do not advertise incomplete or unverified files. Cancellation removes only owned unfinished output; verified completed blobs are retained. Browser retries repair an interrupted owned hash name under a per-blob Web Lock; a valid completed blob is reused.

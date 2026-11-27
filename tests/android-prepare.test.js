@@ -96,6 +96,7 @@ test("standard Android preparation includes runtime server settings and the debu
   await cp("native/android", join(directory, "native/android"), { recursive: true });
   await cp("src", join(directory, "src"), { recursive: true });
   await copyFile("scripts/prepare-sleep.js", join(directory, "scripts/prepare-sleep.js"));
+  await copyFile("scripts/prepare-background.js", join(directory, "scripts/prepare-background.js"));
   await copyFile("scripts/prepare-android.js", join(directory, "scripts/prepare-android.js"));
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
   await mkdir(join(directory, "android/app"));
@@ -141,7 +142,16 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(mainManifest).toContain('android:extractNativeLibs="true"');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.NativeVideoActivity" android:exported="false"');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.SourceBrowserActivity" android:exported="false"');
-  expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.DownloadService" android:exported="false" android:foregroundServiceType="dataSync"');
+  expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.BackgroundTransferService" android:exported="false" android:foregroundServiceType="dataSync"');
+  expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.BackgroundJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"');
+  expect(mainManifest).toContain('android.permission.RECEIVE_BOOT_COMPLETED');
+  expect(mainManifest).toContain('android.permission.ACCESS_NETWORK_STATE');
+  const background = {};
+  runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_background.js"), "utf8"), background);
+  runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_transfers.js"), "utf8"), background);
+  expect(JSON.parse(background.shravanamBackground('{"type":"check-archive","text":"broken"}', () => "0".repeat(64)))).toEqual({valid:false});
+  expect(JSON.parse(background.shravanamTransferUserCommand('{"type":"complete","id":"t1","generation":1,"bytes":0}'))).toEqual({valid:false});
+  expect(await Bun.file(join(modulePath, "src/test/java/org/karatala/shravanam/player/TransferPrefixTest.java")).exists()).toBe(true);
   expect(mainManifest).toContain('android.permission.FOREGROUND_SERVICE_DATA_SYNC');
   expect(mainManifest).toContain('android.permission.POST_NOTIFICATIONS');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.ResumeMediaButtonReceiver" android:exported="true"');

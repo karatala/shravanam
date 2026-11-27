@@ -21,6 +21,7 @@ export type PlaybackState = {
   sourceBrowserSupported?: boolean;
   sourceScriptsSupported?: boolean;
   dataFolderSupported?: boolean;
+  backgroundWorkSupported?: boolean;
   diagnosticsSupported?: boolean;
   downloadsSupported?: boolean;
   librarySupported?: boolean;

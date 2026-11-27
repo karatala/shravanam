@@ -1,0 +1,153 @@
+package org.karatala.shravanam.player;
+
+import android.content.Context;
+import android.net.Uri;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.source.TrackGroupArray;
+import androidx.media3.inspector.MetadataRetriever;
+import com.yausername.ffmpeg.FFmpeg;
+import com.yausername.youtubedl_android.YoutubeDL;
+import com.yausername.youtubedl_android.YoutubeDLRequest;
+import com.yausername.youtubedl_android.YoutubeDLResponse;
+import com.yausername.youtubedl_android.YoutubeDLException;
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.TimeUnit;
+import kotlin.Unit;
+
+// Platform transfer only. Durable queue decisions stay in the packaged TypeScript reducer.
+@OptIn(markerClass = UnstableApi.class)
+final class DownloadTransfer {
+    private static final AtomicLong processes = new AtomicLong();
+    private final Context context;
+    private final OfflineDownloads store;
+    private final String jobId, processId;
+    private final java.util.function.Consumer<OfflineDownloads.Job> progress;
+    private volatile boolean cancelled, stopping, downloadStarted;
+    private volatile Thread task;
+    DownloadTransfer(Context context, String jobId, java.util.function.Consumer<OfflineDownloads.Job> progress) throws IOException {
+        this.context = context.getApplicationContext(); this.store = OfflineDownloads.get(context); this.jobId = jobId; this.processId = "shravanam-download-" + processes.incrementAndGet(); this.progress = progress;
+    }
+    void cancel(boolean interrupted) { this.cancelTransfer(interrupted); }
+    void run() {
+        this.task = Thread.currentThread();
+        File completed = null;
+        try {
+            OfflineDownloads.Job job = this.store.job(this.jobId);
+            File directory = this.store.directory(this.jobId);
+            YouTubeRuntime.initialize(this.context);
+            FFmpeg.INSTANCE.init(this.context);
+            this.checkCancelled();
+            PlaybackDiagnostics.record("download.extract.start", this.processId + " audioOnly=" + job.audioOnly + " quality=" + job.quality);
+            YoutubeDLResponse response;
+            try { response = this.execute(this.request(job, directory, YouTubeRuntime.PRIMARY_CLIENT)); }
+            catch (YoutubeDLException failure) {
+                this.checkCancelled();
+                if (this.downloadStarted) throw failure;
+                PlaybackDiagnostics.record("download.client.fallback", this.processId + " visionOS extraction unavailable; trying web_embedded", failure);
+                response = this.execute(this.request(job, directory, YouTubeRuntime.FALLBACK_CLIENT));
+            }
+            PlaybackDiagnostics.record("download.extract.done", this.processId + " exit=" + response.getExitCode() + "\n" + response.getErr());
+            this.checkCancelled();
+            DownloadProtocol.Facts formatFacts = new DownloadProtocol.Facts("0|0");
+            for (String line : response.getOut().split("\\r?\\n")) {
+                if (line.startsWith(DownloadProtocol.FACTS)) formatFacts = new DownloadProtocol.Facts(line.substring(DownloadProtocol.FACTS.length()));
+                if (line.startsWith(DownloadProtocol.FILE)) {
+                    completed = DownloadProtocol.ownedFile(directory, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
+                    DownloadProtocol.completedFile(directory, completed.getPath());
+                }
+            }
+            if (completed == null) throw new IOException("No completed offline file was reported");
+            this.store.finishing(this.jobId);
+            try (MetadataRetriever metadata = new MetadataRetriever.Builder(this.context, MediaItem.fromUri(Uri.fromFile(completed))).build()) {
+                TrackGroupArray tracks = metadata.retrieveTrackGroups().get(30, TimeUnit.SECONDS);
+                boolean audio = false;
+                boolean video = false;
+                int height = 0;
+                double audioBitrateKbps = 0;
+                for (int idx = 0; idx < tracks.length; idx++) {
+                    audio |= tracks.get(idx).type == C.TRACK_TYPE_AUDIO; video |= tracks.get(idx).type == C.TRACK_TYPE_VIDEO;
+                    for (int trackIdx = 0; trackIdx < tracks.get(idx).length; trackIdx++) {
+                        Format format = tracks.get(idx).getFormat(trackIdx);
+                        if (tracks.get(idx).type == C.TRACK_TYPE_VIDEO) height = Math.max(height, format.height);
+                        if (tracks.get(idx).type == C.TRACK_TYPE_AUDIO && format.averageBitrate > 0) audioBitrateKbps = Math.max(audioBitrateKbps, format.averageBitrate / 1000.0);
+                    }
+                }
+                if (!audio || (!job.audioOnly && !video)) throw new IOException("The completed file does not contain the requested media tracks");
+                this.store.mediaFacts(this.jobId, height > 0 ? height : formatFacts.height, audioBitrateKbps > 0 ? audioBitrateKbps : formatFacts.audioBitrateKbps);
+            }
+            this.checkCancelled();
+            this.finishIndex(this.jobId, "ready", "", completed);
+            if (this.store.job(this.jobId).status.equals("ready")) PlaybackDiagnostics.record("download.ready", this.processId + " bytes=" + completed.length());
+        } catch (Exception | LinkageError failure) {
+            PlaybackDiagnostics.record(this.cancelled || this.stopping ? "download.cancelled" : "download.failed", this.processId, failure);
+            if (completed != null && !this.cancelled && !this.stopping) {
+                try { this.store.quarantine(this.jobId, completed); }
+                catch (IOException retained) { PlaybackDiagnostics.record("download.file.retain.failed", "Cannot move the failed output aside", retained); }
+            }
+            this.finishIndex(this.jobId, this.cancelled ? "cancelled" : this.stopping ? "interrupted" : "failed", this.cancelled || this.stopping ? "" : "download", null);
+        } finally {
+            this.task = null;
+        }
+    }
+
+    private void output(String line) {
+        try {
+            if (line.startsWith(DownloadProtocol.TITLE)) { this.downloadStarted = true; this.store.title(this.jobId, DownloadProtocol.string(line.substring(DownloadProtocol.TITLE.length()))); }
+            else if (line.startsWith(DownloadProtocol.PROGRESS)) { this.downloadStarted = true; this.store.progress(this.jobId, new DownloadProtocol.Progress(line.substring(DownloadProtocol.PROGRESS.length()))); }
+            else if (line.startsWith(DownloadProtocol.FINISH)) this.store.finishing(this.jobId);
+            OfflineDownloads.Job current = this.store.job(this.jobId); if (current != null) this.progress.accept(current);
+        } catch (Exception failure) { PlaybackDiagnostics.record("download.progress.invalid", "Ignored an invalid structured progress record", failure); }
+    }
+
+    private YoutubeDLRequest request(OfflineDownloads.Job job, File directory, String client) {
+        YoutubeDLRequest request = new YoutubeDLRequest(job.source.url);
+        YouTubeRuntime.configure(request, client);
+        for (String option : new String[] { "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--no-write-info-json", "--no-write-playlist-metafiles", "--no-write-thumbnail", "--no-write-subs", "--no-write-auto-subs", "--no-mtime", "--continue", "--part", "--newline", "--progress", "--no-simulate" }) request.addOption(option);
+        request.addOption("--socket-timeout", "15").addOption("--retries", "2").addOption("--fragment-retries", "2").addOption("--extractor-retries", "1")
+            .addOption("--match-filter", "!is_live & !is_upcoming").addOption("-f", DownloadProtocol.format(job.audioOnly, job.quality)).addOption("-o", new File(directory, "media.%(ext)s").getPath())
+            .addOption("--print", "before_dl:" + DownloadProtocol.TITLE + "%(title)j").addOption("--print", "after_move:" + DownloadProtocol.FILE + "%(filepath)j").addOption("--print", "after_move:" + DownloadProtocol.FACTS + "%(height)s|%(abr)s")
+            .addOption("--progress-template", "download:" + DownloadProtocol.PROGRESS + "%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.eta)s|%(progress.speed)s|%(info.format_id)s")
+            .addOption("--progress-template", "postprocess:" + DownloadProtocol.FINISH + "%(progress.status)s").addOption("--progress-delta", "0.5");
+        if (job.audioOnly) request.addOption("--extract-audio").addOption("--audio-format", "best");
+        else request.addOption("--merge-output-format", "mkv").addOption("-S", "res:" + job.quality + ",vcodec:h264,acodec:aac");
+        if (PlaybackDiagnostics.enabled(this.context)) request.addOption("--verbose");
+        return request;
+    }
+
+    private YoutubeDLResponse execute(YoutubeDLRequest request) throws Exception {
+        this.checkCancelled();
+        return YoutubeDL.INSTANCE.execute(request, this.processId, false, (progress, eta, line) -> {
+            if (!this.cancelled && !this.stopping) this.output(line);
+            return Unit.INSTANCE;
+        });
+    }
+
+    private void finishIndex(String id, String status, String error, File file) {
+        try { this.store.finish(id, status, error, file); }
+        catch (IOException failure) { PlaybackDiagnostics.record("download.index.failed", "Cannot save transfer state", failure); }
+    }
+
+    private void checkCancelled() throws InterruptedException { if (this.cancelled || this.stopping || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer cancelled"); }
+
+    private void cancelTransfer(boolean interrupted) {
+        if (this.cancelled || this.stopping) return;
+        this.cancelled = !interrupted;
+        this.stopping = interrupted;
+        Thread worker = this.task;
+        if (worker == null) return;
+        String process = this.processId;
+        new Thread(() -> {
+            try { YoutubeDL.INSTANCE.destroyProcessById(process); }
+            catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.process.cancel.failed", "The worker will still be interrupted", failure); }
+            finally { worker.interrupt(); }
+        }, "shravanam-cancel-download").start();
+    }
+
+
+}

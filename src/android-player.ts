@@ -4,7 +4,7 @@ import type { YouTubeLibraryMetadata } from "./youtube-library";
 
 export type AndroidDownload = {
   id: string; sourceId: string; url: string; title: string; audioOnly: boolean; quality: number;
-  status: "downloading" | "finishing" | "cancelling" | "cancelled" | "interrupted" | "ready" | "failed";
+  status: "queued" | "waiting" | "paused" | "downloading" | "finishing" | "cancelling" | "cancelled" | "interrupted" | "ready" | "failed";
   error: string; percent: number; downloaded: number; total: number; speed: number; eta: number; part: number; favorite?: boolean; bytes?: number; height?: number; audioBitrateKbps?: number;
 };
 export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null; autoAudio?: boolean; playingId?: string | null; playingSourceId?: string | null; managementSupported?: boolean };
@@ -13,7 +13,7 @@ export type AndroidDownloadCommand = import("./offline-downloads").DownloadComma
 interface AndroidPlayerPlugin {
   libraryFacts(): Promise<import("./android-data").PlaybackFacts>;
   playLibrary(options: { key?: string; url?: string; time?: number }): Promise<PlaybackState>;
-  libraryValues(values: import("./data/android-records").PlayerValues): Promise<void>;
+  libraryValues(values: import("./data/android-records").PlayerValues & { onlyPaused?: boolean }): Promise<{ applied?: boolean; stale?: boolean } | void>;
   acknowledgeHistory(options: { records: Record<string, number> }): Promise<void>;
   sleepCommand(options: { command: import("./sleep").SleepCommand }): Promise<PlaybackState>;
   chooseMedia(): Promise<PlaybackState>;

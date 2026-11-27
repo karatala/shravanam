@@ -40,7 +40,7 @@ import org.json.JSONObject;
 public final class LibraryPlugin extends Plugin {
     private static final int MAX_ARCHIVE = 16 * 1024 * 1024;
     private static final int MAX_STORE = 52 * 1024 * 1024;
-    private static final Object fileLock = new Object();
+    static final Object fileLock = new Object();
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final OkHttpClient client = new OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     private boolean saving;
@@ -70,9 +70,28 @@ public final class LibraryPlugin extends Plugin {
         return portableLibrary(context).getString("deviceId");
     }
     static JSONObject portableLibrary(android.content.Context context) throws Exception {
+        return new JSONObject(readDocument(context, "library").getString("data"));
+    }
+    static JSObject readDocument(android.content.Context context, String name) throws Exception {
+        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
+        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
         synchronized (fileLock) {
-            AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-library"));
-            try (DataInputStream input = new DataInputStream(file.openRead())) { input.readLong(); return new JSONObject(new String(readBounded(input, MAX_STORE), StandardCharsets.UTF_8)); }
+            try (DataInputStream input = new DataInputStream(file.openRead())) { return new JSObject().put("version", input.readLong()).put("data", new String(readBounded(input, MAX_STORE), StandardCharsets.UTF_8)); }
+            catch (FileNotFoundException failure) { if (file.getBaseFile().exists()) throw failure; return new JSObject().put("version", 0).put("data", JSONObject.NULL); }
+        }
+    }
+    static long writeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
+        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
+        byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_STORE) throw new IOException("Data too large");
+        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
+        synchronized (fileLock) {
+            long current = version(file);
+            if (current != expected) throw new IllegalStateException("Library changed");
+            FileOutputStream stream = file.startWrite();
+            try { DataOutputStream output = new DataOutputStream(stream); output.writeLong(current + 1); output.write(bytes); file.finishWrite(stream); }
+            catch (Exception failure) { file.failWrite(stream); throw failure; }
+            return current + 1;
         }
     }
 

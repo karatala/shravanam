@@ -15,6 +15,8 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import FolderCleanup from "./FolderCleanup.svelte";
   import MediaFolderSettings from "./MediaFolderSettings.svelte";
+  import BackgroundWorkSettings from "./BackgroundWorkSettings.svelte";
+  import { backgroundWork, backgroundWorkAvailable } from "./background-client";
 
   let { active = false, playing = false, beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru";
@@ -30,6 +32,7 @@
   let sessionReady = false;
   let folderEpoch = $state(0);
   let importDeferred = false;
+  let backgroundOwned = $state(false);
   onDestroy(registerApplicationWriter(async () => { if (busy || reviewOpen || setup) throw new Error(text("Finish the folder operation before updating.", "Завершите действие с папкой перед обновлением.")); }));
   function closeReview() { if (busy) return; importDeferred = true; reviewOpen = false; preview = null; }
 
@@ -49,6 +52,7 @@
     else await (await browserLibrary()).acknowledge(changes);
   }
   async function publish() {
+    if (backgroundOwned) { await backgroundWork.command({ type: "run" }); message = text("Sync added to the queue", "Синхронизация добавлена в очередь"); return; }
     const current = await local();
     await publishFolder(dataFolder, current.deviceId, current.archive);
     await acknowledge(publicationChanges(current.library));
@@ -112,16 +116,19 @@
     let disposed = false;
     void action(async () => {
       folder = await dataFolder.state();
+      backgroundOwned = await backgroundWorkAvailable();
       if (disposed) return;
       setup = folder.supported && !folder.prompted;
       sessionReady = folder.configured && folder.available;
-      if (sessionReady) await exchange();
+      if (sessionReady && !backgroundOwned) await exchange();
     });
     const timer = setInterval(() => {
-      if (disposed || busy || document.hidden || !sessionReady || !folder?.available || reviewOpen) return;
+      if (disposed || backgroundOwned || busy || document.hidden || !sessionReady || !folder?.available || reviewOpen) return;
       void action(exchange);
     }, 60000);
-    return () => { disposed = true; clearInterval(timer); };
+    const visible = () => { if (!document.hidden && backgroundOwned) void onrefresh().catch(error => { failure = libraryFailure(error); }); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { disposed = true; clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
   });
 </script>
 
@@ -138,6 +145,7 @@
 </section>
 {/if}
 {#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
+<div hidden={!active || !folder?.configured}><BackgroundWorkSettings {active} {russian} onreview={() => { void action(inspect); }} /></div>
 <ErrorNotice message={failure} />
 {#if setup}
 <ModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>

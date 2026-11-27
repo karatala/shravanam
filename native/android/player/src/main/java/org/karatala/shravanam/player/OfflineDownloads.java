@@ -231,9 +231,10 @@ final class OfflineDownloads {
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
         copy.title = saved.title; copy.status = saved.status; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
-        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps;
+        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.format = saved.format;
         return copy;
     }
+    synchronized List<Copy> readyCopies() throws IOException { List<Copy> copies = new ArrayList<>(); for (Job job : this.jobs.values()) { if (!"ready".equals(job.status)) continue; Copy copy = this.copy(job); if (copy != null) copies.add(copy); if (copies.size() > 1000) throw new IOException("Too many offline copies for one background pass"); } return copies; }
 
     synchronized void requestCancel(String id) { Job job = this.jobs.get(id); if (job != null && this.running(id)) job.status = "cancelling"; }
 

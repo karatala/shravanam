@@ -15,6 +15,9 @@
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackState } from "./playback";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
+  import TransferQueuePanel from "./TransferQueuePanel.svelte";
+  import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
+  import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
 
   let { link, sourceUrl, active, onplay, library = null }: { library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();
   const russian = document.documentElement.lang === "ru";
@@ -25,15 +28,21 @@
   let pending = $state(false);
   let error = $state("");
   let loaded = $state(false);
+  let queueSupported = false;
+  let background = $state.raw<BackgroundWorkState | null>(null);
   let refreshing = false;
   let disposed = false;
   let version = 0;
   $effect(() => { url = link.trim() || sourceUrl; });
-  const groups = $derived(groupDownloads(downloads.items));
+  function matchingDownload(job: TransferJob, item: AndroidDownloadsState["items"][number]) {
+    return job.request.type === "download" && canonicalTransferUrl(item.url) === job.request.url && job.request.audioOnly === item.audioOnly && (item.audioOnly || job.request.quality === item.quality);
+  }
+  const visibleDownloads = $derived(background ? downloads.items.filter(item => item.status === "ready" || !background!.queue.jobs.some(job => job.status !== "ready" && matchingDownload(job, item))) : downloads.items);
+  const groups = $derived(groupDownloads(visibleDownloads));
   const removable = $derived(removableDownloads(downloads.items, downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).slice(0, 100));
 
   const bytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : `${Math.round(value / 1024)} KiB`;
-  const status = (value: string) => ({ downloading: text("Downloading", "Загрузка"), finishing: text("Preparing file", "Подготовка файла"), cancelling: text("Cancelling", "Отмена"), cancelled: text("Cancelled", "Отменено"), interrupted: text("Interrupted", "Прервано"), ready: text("Available offline", "Доступно без сети"), failed: text("Failed", "Ошибка") })[value] ?? value;
+  const status = (value: string) => ({ queued: text("Queued", "В очереди"), waiting: text("Waiting", "Ожидание"), paused: text("Paused", "Пауза"), downloading: text("Downloading", "Загрузка"), finishing: text("Preparing file", "Подготовка файла"), cancelling: text("Cancelling", "Отмена"), cancelled: text("Cancelled", "Отменено"), interrupted: text("Interrupted", "Прервано"), ready: text("Available offline", "Доступно без сети"), failed: text("Failed", "Ошибка") })[value] ?? value;
   function failure(value: unknown): string {
     const code = value && typeof value === "object" && "code" in value ? value.code : "";
     if (code === "download-busy") return text("A download is running or stopping. Wait for it to finish or cancel it.", "Загрузка ещё идёт или останавливается. Дождитесь завершения или отмените её.");
@@ -48,10 +57,19 @@
     const currentVersion = version;
     try {
       const state = await androidPlayer.getDownloads();
-      if (!disposed && currentVersion === version) { downloads = state; loaded = true; }
+      const nextBackground = queueSupported ? await backgroundWork.state() : null;
+      if (!disposed && currentVersion === version) { downloads = state; background = nextBackground; loaded = true; }
     } catch (cause) { if (!disposed && currentVersion === version) error = failure(cause); }
     finally { refreshing = false; }
   }
+  async function queueAction(command: TransferUserCommand) {
+    if (pending) return;
+    pending = true; error = ""; ++version;
+    try { background = await backgroundWork.command({ type: "queue", command }); downloads = await androidPlayer.getDownloads(); }
+    catch (cause) { error = failure(cause); throw cause; }
+    finally { pending = false; }
+  }
+  function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
   async function action(command: AndroidDownloadCommand) {
     if (!validDownloadCommand(command)) { error = text("Check the download format and link.", "Проверьте формат загрузки и ссылку."); return; }
     pending = true;
@@ -81,10 +99,12 @@
   }
   onMount(() => {
     void refresh(true);
+    void backgroundWorkAvailable().then(available => { queueSupported = available; if (available && !disposed) void refresh(true); }).catch(cause => { error = failure(cause); });
     const timer = setInterval(() => void refresh(), 1000);
+    const unsubscribe = onBackgroundWorkChanged(() => { if (active) void refresh(); });
     const visible = () => void refresh();
     document.addEventListener("visibilitychange", visible);
-    return () => { disposed = true; ++version; clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+    return () => { disposed = true; ++version; clearInterval(timer); unsubscribe(); document.removeEventListener("visibilitychange", visible); };
   });
 </script>
 
@@ -92,14 +112,15 @@
   <form onsubmit={event => { event.preventDefault(); void action({ type: "start", url: url.trim(), audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
     <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} autocomplete="off" /></div>
     <div class="download-options"><SegmentedControl label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `≤${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
-    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!loaded || pending || downloads.activeId !== null} type="submit" variant="icon" path={iconPaths["download"]} />
+    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!loaded || pending || !background && downloads.activeId !== null} type="submit" variant="icon" path={iconPaths["download"]} />
     </div>
   </form>
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} oncommand={queueAction} titleFor={queueTitle} disabled={pending} />{/if}
 
   {#if downloads.managementSupported}
     <div class="management">
       <UiCheckboxButton compact label={String(text("Save opened audio", "Сохранять аудио"))} checked={downloads.autoAudio ?? false} disabled={pending} onchange={checked => action({ type: "auto-audio", value: checked })} title={text("Save audio from opened YouTube links for fast seeking", "Сохранять аудио открываемых ссылок YouTube для быстрой перемотки")} />
-      {#if sourceUrl}<UiButton label={String(text("Current audio", "Текущее аудио"))} type="button" disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths["download"]} text={String(text("Current audio", "Текущее аудио"))} />{/if}
+      {#if sourceUrl}<UiButton label={String(text("Current audio", "Текущее аудио"))} type="button" disabled={pending || !background && downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths["download"]} text={String(text("Current audio", "Текущее аудио"))} />{/if}
       <UiButton label={String(text("Delete", "Удалить")) + String(removable.length)} type="button" class="cleanup" disabled={pending || !removable.length} onclick={() => remove(removable.map(item => item.id))} title={text("Favorites, active transfers and the opened copy stay", "Избранные, активные загрузки и открытая копия останутся")} path={iconPaths["delete"]} text={String(text("Delete", "Удалить")) + String(removable.length)} />
     </div>
   {/if}

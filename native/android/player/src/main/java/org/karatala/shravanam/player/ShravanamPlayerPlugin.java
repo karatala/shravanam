@@ -112,7 +112,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     @PluginMethod
     public void libraryValues(PluginCall call) {
         this.run(call, service -> {
-            try { service.applyLibraryValues(call.getData()); call.resolve(); }
+            try { if (call.getBoolean("onlyPaused", false)) { String expected = call.getString("expectedRevision"); if (expected != null && !expected.equals(service.libraryFacts().optString("revision"))) { call.resolve(new JSObject().put("applied", false).put("stale", true)); return; } if (!service.canApplyLibraryValues()) { call.resolve(new JSObject().put("applied", false)); return; } } service.applyLibraryValues(call.getData()); call.resolve(new JSObject().put("applied", true)); }
             catch (Exception failure) { call.reject("Cannot apply playback data. Wait until the current recording is ready and try again."); }
         });
     }
@@ -154,10 +154,11 @@ public final class ShravanamPlayerPlugin extends Plugin {
         catch (java.io.IOException failure) { PlaybackDiagnostics.record("offline.index.failed", "Cannot read offline library", failure); call.reject("Cannot read offline downloads. Check free storage and reopen the app.", "download-storage"); }
     }
 
-    private JSObject downloadsSnapshot(OfflineDownloads store) {
+    private JSObject downloadsSnapshot(OfflineDownloads store) throws java.io.IOException {
         String playing = PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload();
         MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
-        return store.snapshot().put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.youtube() ? current.id : org.json.JSONObject.NULL);
+        try { return BackgroundTransfers.get(this.getContext()).downloadsSnapshot(store).put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.youtube() ? current.id : org.json.JSONObject.NULL); }
+        catch (Exception failure) { throw new java.io.IOException("Cannot read the transfer queue", failure); }
     }
 
     @PluginMethod
@@ -182,6 +183,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
                 OfflineDownloads store = OfflineDownloads.get(this.getContext());
                 String type = command.getString("type", "");
                 if (type.equals("cancel")) DownloadService.cancel(this.getContext(), command.getString("id", ""));
+                else if (type.equals("pause") || type.equals("resume")) DownloadService.pause(this.getContext(), command.getString("id", ""), type.equals("pause"));
                 else if (type.equals("favorite") || type.equals("auto-audio")) {
                     if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid download setting");
                     if (type.equals("favorite")) store.favorite(command.getString("id", ""), command.getBool("value"));
@@ -193,6 +195,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
                     ArrayList<String> ids = new ArrayList<>();
                     for (int idx = 0; idx < requested.length(); idx++) ids.add(requested.getString(idx));
                     MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
+                    for (String id : ids) { OfflineDownloads.Job download = store.job(id); if (download == null || !download.favorite && !store.running(id) && (current == null || !current.youtube() || !current.id.equals(download.source.id)) && (PlaybackService.instance == null || !id.equals(PlaybackService.instance.offlineDownload()))) BackgroundTransfers.get(this.getContext()).forgetDownload(id); }
                     store.remove(ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.youtube() ? current.id : "");
                 }
                 else if (type.equals("start") || type.equals("retry")) {
@@ -248,12 +251,12 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private void cacheOpenedAudio(PlaybackService service, JSObject command) {
         try {
             OfflineDownloads store = OfflineDownloads.get(this.getContext());
-            if (!store.autoAudio() || DownloadService.busy() || !store.snapshot().isNull("activeId")) return;
+            if (!store.autoAudio()) return;
             String url = service.audioCacheSource(command);
             if (url.isEmpty()) return;
             YouTubeSource source = YouTubeSource.parse(url);
             if (store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
-            DownloadService.enqueue(this.getContext(), source.url, true, 720, null);
+            DownloadService.enqueue(this.getContext(), source.url, true, 720, null, true);
         } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Audio cache was not started; playback stays available", failure); }
     }
 

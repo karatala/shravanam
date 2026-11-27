@@ -5,7 +5,7 @@ import { androidPlayer } from "./android-player";
 import { androidData, androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
-import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, rememberOmitted, type AndroidRecords } from "./data/android-records";
+import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview } from "./youtube-library";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
@@ -48,7 +48,10 @@ async function persist(local = true) {
 
 async function projectPlayback() {
   if (!store.pending) return;
-  await androidPlayer.libraryValues(store.pending);
+  const player = await androidPlayer.getPlaybackState();
+  if (!player.paused || player.loading) return;
+  const result = await androidPlayer.libraryValues({ ...store.pending, onlyPaused: true });
+  if (result?.applied === false) return;
   store.pending = null;
   await persist();
 }
@@ -60,7 +63,8 @@ async function load(skipCollection = false) {
   store = doc.data === null ? newAndroidRecords() : readAndroidRecords(doc.data);
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
-  const ack = skipCollection ? {} : await collectPlayback(store, facts, Date.now());
+  reconcilePending(store, facts);
+  const ack = skipCollection || store.pending ? {} : await collectPlayback(store, facts, Date.now());
   await persist();
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
   await projectEffects();
@@ -70,7 +74,7 @@ async function replaceLibrary(next: Library, local = false) {
   if (canonical(store.library) === canonical(next)) return;
   store.previous = { createdAt: Date.now(), library: store.library };
   rememberOmitted(store, next, facts);
-  store.pending = playerChanges(store, store.library, next);
+  store.pending = playerChanges(store, store.library, next, facts.revision);
   store.library = validateLibrary(next);
   await persist(local);
   await projectPlayback();
@@ -116,12 +120,8 @@ async function dispatch(request: LibraryRequest) {
     case "media-bind": {
       const media=store.library.records.find(record=>record.id===request.mediaId&&record.kind==="media"),file=facts.files.find(file=>file.id===request.key);
       if(!media||media.kind!=="media"||canonical(media)!==request.expected||(!media.value.sourceId&&media.value.mediaType!==request.kind)||!file||file.kind!==request.kind)throw new DataError("changed");
-      const binding=Object.values(store.bindings).find(binding=>binding.mediaId===media.id);
-      store.bindings[request.key]={mediaId:media.id,progressId:binding?.progressId??"p-"+await hashText(store.deviceId+":"+media.id)};
-      store.preferred={...store.preferred,[media.id]:request.key};
-      const progress=binding&&store.library.records.find(record=>record.id===binding.progressId&&record.kind==="progress");
-      if(progress?.kind==="progress")store.pending={...store.pending,positions:{...(store.pending?.positions??{}),[request.key]:{position:progress.value.position,duration:progress.value.duration,completed:progress.value.completed}}};
-      putPrimary(store.library,{...media,updatedAt:Date.now(),value:{...media.value,file:request.file}});
+      const progressHash = await hashText(store.deviceId + ":" + media.id);
+      bindMediaAsset(store, request, request.expected, Date.now(), () => progressHash, facts.revision);
       await persist();await projectPlayback();break;
     }
     case "relink": {
@@ -146,7 +146,7 @@ async function dispatch(request: LibraryRequest) {
       store.bindings[selected.key] = {mediaId:media.id,progressId:binding?.progressId ?? "p-" + await hashText(store.deviceId + ":" + media.id)};
       store.preferred = {...store.preferred,[media.id]:selected.key};
       const progress = binding && store.library.records.find(record => record.id === binding.progressId && record.kind === "progress");
-      if(progress?.kind === "progress") store.pending = {...store.pending,positions:{...(store.pending?.positions ?? {}),[selected.key]:{position:progress.value.position,duration:progress.value.duration,completed:progress.value.completed}}};
+      if(progress?.kind === "progress") store.pending = {...store.pending,positions:{...(store.pending?.positions ?? {}),[selected.key]:{position:progress.value.position,duration:progress.value.duration,completed:progress.value.completed}},...(facts.revision ? {expectedRevision:facts.revision} : {})};
       putPrimary(store.library,{...media,value:{...media.value,file:selected.file},updatedAt:Date.now()});
       await persist(); await projectPlayback(); relinkCandidate = null; return {saved:true};
     }

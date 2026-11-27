@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -17,7 +19,8 @@
         </receiver>
         <activity android:name="org.karatala.shravanam.player.NativeVideoActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <activity android:name="org.karatala.shravanam.player.SourceBrowserActivity" android:exported="false" />
-        <service android:name="org.karatala.shravanam.player.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+        <service android:name="org.karatala.shravanam.player.BackgroundTransferService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
+        <service android:name="org.karatala.shravanam.player.BackgroundJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name="org.karatala.shravanam.player.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />

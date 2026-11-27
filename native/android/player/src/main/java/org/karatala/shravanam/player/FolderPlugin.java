@@ -30,7 +30,7 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "ShravanamFolder")
 public final class FolderPlugin extends Plugin {
     private static final int LIMIT = 16 * 1024 * 1024;
-    private static final Object writeLock = new Object();
+    private static final Object writeLock = FolderAccess.lock;
     private final ExecutorService operations = Executors.newSingleThreadExecutor();
     private boolean choosing;
     private FolderMediaTransfer media() { return FolderMediaTransfer.get(this.getContext(), () -> this.requiredTree()); }
@@ -127,14 +127,15 @@ public final class FolderPlugin extends Plugin {
             if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) { call.resolve(this.snapshot()); return; }
             Uri selected = result.getData().getData();
             Uri previous = this.tree();
-            this.media().cancel();
             int flags = result.getData().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             int existing = this.grantFlags(selected);
             this.getContext().getContentResolver().takePersistableUriPermission(selected, flags);
             try {
                 if (!this.granted(selected)) throw new IllegalStateException("Folder does not allow persistent read/write access");
                 String label = this.label(selected);
-                if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection");
+                this.media().cancel();
+                BackgroundTransfers.get(this.getContext()).folderChanged();
+                synchronized (FolderAccess.lock) { if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection"); }
             } catch (Exception failure) {
                 int added = flags & ~existing;
                 if (added != 0) try { this.getContext().getContentResolver().releasePersistableUriPermission(selected, added); } catch (Exception ignored) { /* Retain the original failure. */ }
@@ -146,8 +147,9 @@ public final class FolderPlugin extends Plugin {
     }
     @PluginMethod public void disconnect(PluginCall call) { this.run(call, () -> {
         this.media().cancel();
+        BackgroundTransfers.get(this.getContext()).folderChanged();
         Uri previous = this.tree();
-        if (!this.preferences().edit().remove("tree").remove("label").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot clear folder choice");
+        synchronized (FolderAccess.lock) { if (!this.preferences().edit().remove("tree").remove("label").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot clear folder choice"); }
         if (previous != null) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Read grants keep already linked media playable after disconnect. */ }
         call.resolve(this.snapshot());
     }); }
@@ -161,34 +163,7 @@ public final class FolderPlugin extends Plugin {
         if (document == null) throw new IllegalStateException("Archive is no longer available");
         call.resolve(new JSObject().put("text", new String(this.bytes(document), StandardCharsets.UTF_8)));
     }); }
-    @PluginMethod public void write(PluginCall call) { this.run(call, () -> {
-        synchronized (writeLock) {
-            Uri tree = this.requiredTree();
-            String name = name(call);
-            String text = call.getString("text");
-            if (text == null) throw new IllegalArgumentException("Archive text is missing");
-            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            if (bytes.length == 0 || bytes.length > LIMIT || this.find(tree, name) != null) throw new IllegalStateException("Archive exists or is too large");
-            Uri pending = DocumentsContract.createDocument(this.getContext().getContentResolver(), this.root(tree), "application/json", ".shravanam-" + name + ".pending");
-            if (pending == null) throw new IllegalStateException("Cannot create folder archive");
-            try (Cursor info = this.getContext().getContentResolver().query(pending, new String[] { DocumentsContract.Document.COLUMN_FLAGS }, null, null, null)) {
-                if (info == null || !info.moveToFirst() || (info.getLong(0) & DocumentsContract.Document.FLAG_SUPPORTS_RENAME) == 0) throw new IllegalStateException("Provider must support verified document rename; choose another folder");
-            }
-            try (OutputStream output = this.getContext().getContentResolver().openOutputStream(pending, "wt")) {
-                if (output == null) throw new IllegalStateException("Cannot write folder archive");
-                output.write(bytes);
-                output.flush();
-            }
-            if (!Arrays.equals(bytes, this.bytes(pending))) throw new IllegalStateException("Folder archive verification failed");
-            if (this.find(tree, name) != null) throw new IllegalStateException("Archive name was already published");
-            Uri committed;
-            try { committed = DocumentsContract.renameDocument(this.getContext().getContentResolver(), pending, name); }
-            catch (UnsupportedOperationException failure) { throw new IllegalStateException("Provider must support verified document rename; choose another folder", failure); }
-            Uri found = this.find(tree, name);
-            if (committed == null || found == null || !committed.getAuthority().equals(found.getAuthority()) || !DocumentsContract.getDocumentId(committed).equals(DocumentsContract.getDocumentId(found)) || !Arrays.equals(bytes, this.bytes(found))) throw new IllegalStateException("Provider must support verified document rename; choose another folder");
-            call.resolve();
-        }
-    }); }
+    @PluginMethod public void write(PluginCall call) { this.run(call, () -> { new FolderAccess(this.getContext()).write(name(call), call.getString("text", "")); call.resolve(); }); }
     @PluginMethod public void remove(PluginCall call) { this.run(call, () -> {
         synchronized (writeLock) {
             Uri tree = this.requiredTree();

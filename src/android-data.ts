@@ -5,7 +5,7 @@ import type { SleepTimelineMarker } from "./sleep";
 
 export type NativeFile = { id: string; name: string; kind: "audio" | "video"; url?: string; file?: FileIdentity; position: number; duration: number; completed: boolean };
 export type ListeningSpan = { id: string; file: NativeFile; value: Values["history"] };
-export type PlaybackFacts = { currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings; bookmarks?: { file: NativeFile; marker: SleepTimelineMarker }[] };
+export type PlaybackFacts = { revision?: string; currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings; bookmarks?: { file: NativeFile; marker: SleepTimelineMarker }[] };
 type Document = { version: number; data: string | null };
 interface DataBridge {
   pickRelink(): Promise<{cancelled?:boolean; token:string; key:string; kind:"audio"|"video"; file:FileIdentity}>;

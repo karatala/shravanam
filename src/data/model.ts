@@ -1,4 +1,5 @@
 import {validAudioEffects, type AudioEffectsSettings} from "../audio-effects";
+import { utf8Length } from "./utf8";
 export type FileIdentity = { name: string; size: number; lastModified: number; sha256?: string };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
@@ -160,7 +161,7 @@ export function validateLibrary(input: unknown): Library {
     assert(!variants.has(signature)); variants.add(signature);
   }
   for (const reference of references) assert(reference.allowed.includes(kinds.get(reference.target)!), "reference");
-  assert(new TextEncoder().encode(JSON.stringify(input)).length <= MAX_BYTES, "size");
+  assert(utf8Length(JSON.stringify(input)) <= MAX_BYTES, "size");
   return input as Library;
 }
 

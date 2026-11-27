@@ -1,5 +1,6 @@
 import { mergeCausal } from "./causal";
 import { canonical, DataError, MAX_BYTES, validateLibrary, type Library } from "./model";
+import { utf8Length } from "./utf8";
 
 export type Archive = { format: "shravanam-library"; version: 1; createdAt: number; mediaIncluded: false; payload: Library; sha256: string };
 export async function hashText(text: string) {
@@ -12,24 +13,28 @@ export async function hashText(text: string) {
   const result = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(result), value => value.toString(16).padStart(2, "0")).join("");
 }
-export async function encodeArchive(library: Library): Promise<string> {
-  const body = { format: "shravanam-library" as const, version: 1 as const, createdAt: Date.now(), mediaIncluded: false as const, payload: validateLibrary(library) };
-  const result = JSON.stringify({ ...body, sha256: await hashText(canonical(body)) });
-  if (new TextEncoder().encode(result).length > MAX_BYTES) throw new DataError("size");
+const archiveBody = (library: Library, now: number) => ({ format: "shravanam-library" as const, version: 1 as const, createdAt: now, mediaIncluded: false as const, payload: validateLibrary(library) });
+function archiveText(body: ReturnType<typeof archiveBody>, hash: string) {
+  const result = JSON.stringify({ ...body, sha256: hash });
+  if (utf8Length(result) > MAX_BYTES) throw new DataError("size");
   return result;
 }
-export async function decodeArchive(source: string): Promise<Archive> {
-  if (new TextEncoder().encode(source).length > MAX_BYTES) throw new DataError("size");
+export async function encodeArchive(library: Library): Promise<string> { const body = archiveBody(library, Date.now()); return archiveText(body, await hashText(canonical(body))); }
+export function encodeArchiveSync(library: Library, hash: (text: string) => string, now = Date.now()): string { const body = archiveBody(library, now); return archiveText(body, hash(canonical(body))); }
+function archiveFrom(source: string): Archive {
+  if (utf8Length(source) > MAX_BYTES) throw new DataError("size");
   let archive: Archive;
   try { archive = JSON.parse(source); } catch { throw new DataError("format"); }
   if (!archive || typeof archive !== "object" || Object.keys(archive).sort().join(",") !== "createdAt,format,mediaIncluded,payload,sha256,version" || archive.format !== "shravanam-library" || archive.mediaIncluded !== false) throw new DataError("format");
   if (archive.version !== 1) throw new DataError("version");
   if (!Number.isSafeInteger(archive.createdAt) || archive.createdAt < 0 || archive.createdAt > 8640000000000000 || typeof archive.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(archive.sha256)) throw new DataError("format");
   validateLibrary(archive.payload);
-  const { sha256, ...body } = archive;
-  if (await hashText(canonical(body)) !== sha256) throw new DataError("integrity");
   return archive;
 }
+function checkedArchive(archive: Archive, hash: string): Archive { if (hash !== archive.sha256) throw new DataError("integrity"); return archive; }
+function archiveHashBody(archive: Archive) { const { sha256, ...body } = archive; return canonical(body); }
+export async function decodeArchive(source: string): Promise<Archive> { const archive = archiveFrom(source); return checkedArchive(archive, await hashText(archiveHashBody(archive))); }
+export function decodeArchiveSync(source: string, hash: (text: string) => string): Archive { const archive = archiveFrom(source); return checkedArchive(archive, hash(archiveHashBody(archive))); }
 export function mergeLibraries(local: Library, incoming: Library, preferIncoming = false) {
   validateLibrary(local); validateLibrary(incoming);
   const current = new Map(local.records.map(record => [record.id, record.kind]));

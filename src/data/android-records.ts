@@ -1,15 +1,17 @@
 import { validSyncState, type SyncState } from "./causal";
-import { hashText } from "./archive";
+import { ContentHash } from "./content-identity";
+import { utf8Bytes } from "./utf8";
 import { canonical, DataError, validFile, validSettings, validateLibrary, type Library, type LibraryRecord, type Values } from "./model";
 import type { NativeFile, PlaybackFacts } from "../android-data";
 
 type Binding = { mediaId: string; progressId: string };
 type Progress = Omit<Values["progress"], "mediaId">;
-export type PlayerValues = { positions: Record<string, Progress>; settings?: Values["settings"] };
+export type PlayerValues = { positions: Record<string, Progress>; settings?: Values["settings"]; expectedRevision?: string };
 export type AndroidRecords = { preferred?: Record<string,string>; sync?: SyncState; deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: Record<string, Binding>; pending: PlayerValues | null; omitted: Record<string, string> };
 
-export function newAndroidRecords(): AndroidRecords {
-  const deviceId = "d" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
+export function newAndroidRecords(providedId?: string): AndroidRecords {
+  const deviceId = providedId ?? "d" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
+  if (!/^d[a-f0-9]{32}$/.test(deviceId)) throw new DataError("identity");
   return { deviceId, library: { schemaVersion: 1, records: [] }, previous: null, bindings: {}, pending: null, omitted: {} };
 }
 
@@ -18,6 +20,7 @@ export function readAndroidRecords(text: string): AndroidRecords {
   if (!store || !/^d[a-f0-9]{32}$/.test(store.deviceId) || !store.bindings || typeof store.bindings !== "object") throw new DataError("format");
   validateLibrary(store.library);
   if (store.sync !== undefined && !validSyncState(store.sync)) throw new DataError("format");
+  if (store.pending?.expectedRevision !== undefined && !/^r[0-9]{1,20}$/.test(store.pending.expectedRevision)) throw new DataError("format");
   if (store.previous) validateLibrary(store.previous.library);
   store.omitted ??= {};
   return store;
@@ -33,7 +36,7 @@ export function putPrimary(library: Library, record: LibraryRecord) {
   library.records[idx] = record;
 }
 
-async function bind(store: AndroidRecords, file: NativeFile, now: number): Promise<Binding> {
+function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text: string) => string): Binding {
   if (!/^[a-f0-9]{64}$/.test(file.id)) throw new DataError("identity");
   let binding = store.bindings[file.id];
   let mediaId = binding?.mediaId;
@@ -43,14 +46,14 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
     if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(file.url)) throw new DataError("format");
     const source = store.library.records.find(record => record.kind === "source" && record.value.url === file.url);
     previousSourceTitle = source?.kind === "source" ? source.value.title : undefined;
-    sourceId = source?.id ?? "s-" + await hashText(file.url);
+    sourceId = source?.id ?? "s-" + hash(file.url);
     putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title: file.name, url: file.url, sourceType: "video" } });
-    mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + await hashText(file.url);
+    mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + hash(file.url);
   } else if (!mediaId && validFile(file.file)) {
     const matches = new Set(store.library.records.filter(record => record.kind === "media" && record.value.file && canonical(record.value.file) === canonical(file.file)).map(record => record.id));
     if (matches.size === 1) mediaId = [...matches][0];
   }
-  mediaId ??= "m-" + await hashText(store.deviceId + ":" + file.id);
+  mediaId ??= "m-" + hash(store.deviceId + ":" + file.id);
   const existing = store.library.records.find(record => record.id === mediaId && record.kind === "media");
   let identity = validFile(file.file) ? file.file : existing?.kind === "media" ? existing.value.file : null;
   if (identity && existing?.kind === "media" && existing.value.file?.sha256 && identity.name === existing.value.file.name && identity.size === existing.value.file.size && identity.lastModified === existing.value.file.lastModified) identity = {...identity,sha256:existing.value.file.sha256};
@@ -58,25 +61,25 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
   const title = existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle) ? existing.value.title : file.name;
   putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: sourceId && existing?.kind === "media" ? existing.value.mediaType : file.kind } });
   if (!binding || binding.mediaId !== mediaId) {
-    binding = { mediaId, progressId: "p-" + await hashText(store.deviceId + ":" + mediaId) };
+    binding = { mediaId, progressId: "p-" + hash(store.deviceId + ":" + mediaId) };
     store.bindings[file.id] = binding;
   }
   return binding;
 }
 
-export async function collectPlayback(store: AndroidRecords, facts: PlaybackFacts, now: number) {
+export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts, now: number, hash: (text: string) => string) {
   const ack: Record<string, number> = {};
   for (const { file, marker } of facts.bookmarks ?? []) {
     if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
-    const { mediaId } = await bind(store, file, now);
-    const id = "b-" + await hashText(store.deviceId + ":" + marker.id);
+    const { mediaId } = bind(store, file, now, hash);
+    const id = "b-" + hash(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
     if (!existing && !store.library.tombstones?.some(marker => marker.id === id)) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
   }
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");
-    const { mediaId } = await bind(store, span.file, now);
+    const { mediaId } = bind(store, span.file, now, hash);
     delete store.omitted[span.file.id];
     const id = span.id.replace("h-android-", "h-" + store.deviceId + "-");
     putPrimary(store.library, { id, kind: "history", updatedAt: span.value.endedAt, value: { ...span.value, mediaId } });
@@ -85,7 +88,7 @@ export async function collectPlayback(store: AndroidRecords, facts: PlaybackFact
   for (const file of [...facts.files.filter(file => file.id !== facts.currentId), ...facts.files.filter(file => file.id === facts.currentId)]) {
     if (store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
-    const binding = await bind(store, file, now);
+    const binding = bind(store, file, now, hash);
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });
   }
   if (!validSettings(facts.settings)) throw new DataError("format");
@@ -97,7 +100,11 @@ export async function collectPlayback(store: AndroidRecords, facts: PlaybackFact
   return ack;
 }
 
-export function playerChanges(store: AndroidRecords, from: Library, to: Library): PlayerValues | null {
+export async function collectPlayback(store: AndroidRecords, facts: PlaybackFacts, now: number) {
+  return collectPlaybackSync(store, facts, now, text => { const hash = new ContentHash(); hash.update(utf8Bytes(text)); return hash.digest(); });
+}
+
+export function playerChanges(store: AndroidRecords, from: Library, to: Library, revision?: string): PlayerValues | null {
   const positions: Record<string, Progress> = {};
   const primary = (library: Library, id: string) => library.records.find(record => record.id === id)?.value;
   for (const [key, binding] of Object.entries(store.bindings)) {
@@ -110,7 +117,24 @@ export function playerChanges(store: AndroidRecords, from: Library, to: Library)
   }
   const settings = to.records.find(record => record.kind === "settings")?.value;
   const changedSettings = validSettings(settings) && canonical(settings) !== canonical(primary(from, "playback-settings"));
-  return Object.keys(positions).length || changedSettings ? { positions, ...(changedSettings ? { settings } : {}) } : null;
+  return Object.keys(positions).length || changedSettings ? { positions, ...(changedSettings ? { settings } : {}), ...(revision ? { expectedRevision: revision } : {}) } : null;
+}
+
+export function reconcilePending(store: AndroidRecords, facts: PlaybackFacts): boolean {
+  if (!store.pending?.expectedRevision || !facts.revision || store.pending.expectedRevision === facts.revision) return false;
+  store.pending = null;
+  return true;
+}
+
+export function bindMediaAsset(store: AndroidRecords, entry: { mediaId: string; key: string; kind: "audio" | "video"; file: import("./model").FileIdentity }, expected: string, now: number, hash: (text: string) => string, revision?: string) {
+  const media = store.library.records.find(record => record.id === entry.mediaId && record.kind === "media");
+  if (!media || media.kind !== "media" || canonical(media) !== expected || (!media.value.sourceId && media.value.mediaType !== entry.kind) || !/^[a-f0-9]{64}$/.test(entry.key) || !validFile(entry.file) || !entry.file.sha256) throw new DataError("changed");
+  const binding = Object.values(store.bindings).find(binding => binding.mediaId === media.id);
+  store.bindings[entry.key] = { mediaId: media.id, progressId: binding?.progressId ?? "p-" + hash(store.deviceId + ":" + media.id) };
+  store.preferred = { ...store.preferred, [media.id]: entry.key };
+  const progress = binding && store.library.records.find(record => record.id === binding.progressId && record.kind === "progress");
+  if (progress?.kind === "progress") store.pending = { ...store.pending, positions: { ...(store.pending?.positions ?? {}), [entry.key]: { position: progress.value.position, duration: progress.value.duration, completed: progress.value.completed } }, ...(revision ? { expectedRevision: revision } : {}) };
+  putPrimary(store.library, { ...media, updatedAt: now, value: { ...media.value, file: entry.file } });
 }
 
 // Restoring an older archive can remove a record while Android retains its local permission and recent entry.

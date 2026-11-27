@@ -1,0 +1,62 @@
+package org.karatala.shravanam.player;
+
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.json.JSONObject;
+import org.mozilla.javascript.BaseFunction;
+import org.mozilla.javascript.Context;
+import org.mozilla.javascript.ContextFactory;
+import org.mozilla.javascript.Function;
+import org.mozilla.javascript.Scriptable;
+import org.mozilla.javascript.ScriptableObject;
+
+// Only APK-bundled TS runs here. User scripts and downloaded code never enter this scope.
+final class BackgroundRuntime {
+    private long deadline;
+    private final ContextFactory factory = new ContextFactory() {
+        @Override protected Context makeContext() { Context runtime = super.makeContext(); runtime.setOptimizationLevel(-1); runtime.setLanguageVersion(Context.VERSION_ES6); runtime.setInstructionObserverThreshold(10000); runtime.setClassShutter(name -> false); return runtime; }
+        @Override protected void observeInstructionCount(Context runtime, int count) { if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > BackgroundRuntime.this.deadline) throw new IllegalStateException("Background policy stopped"); }
+    };
+    private final ScriptableObject scope;
+    private final BaseFunction host = new BaseFunction() {
+        @Override public Object call(Context runtime, Scriptable scope, Scriptable self, Object[] arguments) {
+            try {
+                String operation = Context.toString(arguments[0]), value = Context.toString(arguments[1]);
+                if ("sha256".equals(operation)) { byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)); StringBuilder text = new StringBuilder(); for (byte part : hash) text.append(Character.forDigit((part >>> 4) & 15, 16)).append(Character.forDigit(part & 15, 16)); return text.toString(); }
+                if ("url".equals(operation)) { URI uri = new URI(value); if (!uri.isAbsolute() || uri.getHost() == null) throw new IllegalArgumentException("Invalid URL"); String credentials = uri.getRawUserInfo(); return new JSONObject().put("protocol", uri.getScheme().toLowerCase(java.util.Locale.ROOT) + ":").put("username", credentials == null ? "" : credentials).put("password", "").toString(); }
+                throw new IllegalArgumentException("Unknown host operation");
+            } catch (Exception failure) { throw new IllegalArgumentException("Invalid background primitive", failure); }
+        }
+    };
+    BackgroundRuntime(android.content.Context application) throws Exception {
+        this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
+        this.scope = this.factory.call(runtime -> {
+            ScriptableObject scope = runtime.initSafeStandardObjects(); ScriptableObject.putProperty(scope, "globalThis", scope);
+            for (int resource : new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers }) {
+                try (InputStreamReader reader = new InputStreamReader(application.getResources().openRawResource(resource), StandardCharsets.UTF_8)) { runtime.evaluateReader(scope, reader, "bundled-background.js", 1, null); }
+                catch (Exception failure) { throw new IllegalStateException("Cannot load bundled background policy", failure); }
+            }
+            return scope;
+        });
+        this.policy(new JSONObject().put("type", "check-archive").put("text", ""));
+    }
+    synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
+    synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
+    synchronized boolean userCommand(JSONObject input) throws Exception { return this.call("shravanamTransferUserCommand", input, false).getBoolean("valid"); }
+    private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception {
+        this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
+        String result;
+        try { result = this.factory.call(runtime -> {
+            Object target = ScriptableObject.getProperty(this.scope, name); if (!(target instanceof Function)) throw new IllegalStateException("Missing background policy");
+            return Context.toString(((Function) target).call(runtime, this.scope, this.scope, primitives ? new Object[] { input.toString(), this.host } : new Object[] { input.toString() }));
+        }); } catch (org.mozilla.javascript.JavaScriptException failure) {
+            Object value = failure.getValue(); String code = value instanceof Scriptable ? Context.toString(ScriptableObject.getProperty((Scriptable) value, "code")) : "";
+            if (java.util.Arrays.asList("format", "version", "size", "integrity", "reference", "identity", "changed").contains(code)) throw new IllegalArgumentException("Background data changed or failed validation. Review the current file or folder and retry", failure);
+            throw failure;
+        }
+        if (result.length() > 104 * 1024 * 1024) throw new IllegalStateException("Background result is too large");
+        return new JSONObject(result);
+    }
+}

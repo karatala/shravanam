@@ -19,4 +19,6 @@
     <string name="shravanam_seek_back">Назад на %1$d с</string>
     <string name="shravanam_seek_forward">Вперёд на %1$d с</string>
     <string name="shravanam_bookmark">Закладка</string>
+    <string name="shravanam_transfers_channel">Передачи и библиотека</string>
+    <string name="shravanam_transfers_waiting">Ожидание условий передачи</string>
 </resources>

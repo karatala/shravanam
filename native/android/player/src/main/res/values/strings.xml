@@ -19,4 +19,6 @@
     <string name="shravanam_seek_back">Back %1$d seconds</string>
     <string name="shravanam_seek_forward">Forward %1$d seconds</string>
     <string name="shravanam_bookmark">Bookmark</string>
+    <string name="shravanam_transfers_channel">Transfers and library</string>
+    <string name="shravanam_transfers_waiting">Waiting for transfer conditions</string>
 </resources>
