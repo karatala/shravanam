@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
+  import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
+  import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
   import { onDestroy } from "svelte";
   import { iconPaths, type IconName } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
@@ -12,10 +15,11 @@
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, onseek, onresume, onname, ondelete }: {
+  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; duration: number; loading: boolean; paused: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
+    onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
     onname?: (markers: SleepTimelineMarker[], label: string) => Promise<void>; ondelete?: (markers: SleepTimelineMarker[]) => Promise<void>;
   } = $props();
   const russian = document.documentElement.lang === "ru";
@@ -25,6 +29,7 @@
   let drafts = $state<Record<string, string>>({});
   let checked = $state<string[]>([]);
   let selecting = $state(false);
+  let markerMenu: { openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean };
   let pendingDelete = $state<SleepTimelineMarker[]>([]);
   let busy = $state(false);
   let failure = $state("");
@@ -43,7 +48,7 @@
   async function change(action: () => Promise<void>) {
     busy = true; failure = "";
     try { await action(); }
-    catch { failure = text("Cannot save markers. Try again.", "Не удалось сохранить маркеры. Повторите."); }
+    catch (error) { failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : text("Cannot save markers or use the clipboard. Check clipboard access and retry.", "Не удалось сохранить маркеры или использовать буфер. Проверьте доступ к буферу и повторите."); }
     finally { busy = false; }
   }
   function hasNameDraft(marker: SleepTimelineMarker) { return drafts[marker.id] !== undefined; }
@@ -59,7 +64,21 @@
   }
   function remove(entries: SleepTimelineMarker[]) {
     if (!ondelete || busy) return;
-    void change(async () => { await ondelete!(entries); pendingDelete = []; checked = []; });
+    const removeMarkers = ondelete;
+    void change(async () => { await removeMarkers(entries); pendingDelete = []; checked = []; });
+  }
+  function markerActions(target: Element) {
+    if (target.closest("input, textarea")) return [];
+    const markerId = target.closest<HTMLElement>("[data-marker-id]")?.dataset.markerId;
+    const group = groups.find(item => item.marker.id === markerId);
+    if (group && !hasNameDraft(group.marker)) { selecting = true; checked = [...new Set([...checked, ...group.entries.map(entry => entry.id)])]; }
+    const paste = onpaste, pasteDuration = duration, toDelete = removable.slice();
+    const selected = groups.filter(item => item.entries.some(entry => checked.includes(entry.id))).map(item => ({ time: item.marker.time, label: item.marker.label || markerName(item.marker.kind, russian) }));
+    return [
+      { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void change(async () => { await navigator.clipboard.writeText(markerClipboardText(selected)); }); } },
+      { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !paste, run: () => { void change(async () => { const entries = parseMarkerClipboard(await navigator.clipboard.readText(), pasteDuration); await paste!(entries); }); } },
+      { label: text("Delete unnamed", "Удалить безымянные"), path: iconPaths.delete, disabled: busy || !toDelete.length, run: () => pendingDelete = toDelete },
+    ];
   }
   function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
     swiped = false; swipe = null;
@@ -93,34 +112,35 @@
   </div>
   <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
 </div>
-<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length}>
+<UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} actionsFor={markerActions}>
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !onpaste}>
   {#if paused && resumes.length}<div class="resume" role="group" aria-label={text("Resume after sleep", "Продолжить после сна")}>
     <span>{text("Continue after sleep", "Продолжить после сна")}</span>
     {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
   </div>{/if}
-  {#if allMarks.length}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+  {#if allMarks.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
     <div class="marker-filter"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
-    <div class="removal">{#if ondelete && removable.length}<UiButton label={text(`Remove selected markers: ${removable.length}`, `Удалить выбранные маркеры: ${removable.length}`)} type="button" disabled={busy} onclick={() => pendingDelete = removable} variant="icon" path={iconPaths["delete"]} />{/if}</div>
+    <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
   {#if pendingDelete.length}
     <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
       <p>{text(`Remove ${pendingDelete.length} unnamed markers?`, `Удалить безымянные маркеры: ${pendingDelete.length}?`)}</p>
-      {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+      {#if failure}<ErrorNotice message={failure} />{/if}
       {#snippet actions()}
         <UiButton tone="danger" label={text("Remove", "Удалить")} text={text("Remove", "Удалить")} disabled={busy} onclick={() => remove(pendingDelete)} />
         <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => pendingDelete = []} />
       {/snippet}
     </ModalDialog>
   {/if}
-  {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-  {#if autosaveState.error}<div class="save-error" role="alert"><span>{text("Cannot save marker names. Retry.", "Не удалось сохранить названия маркеров. Повторите.")}</span><UiButton label={text("Retry saving names", "Повторить сохранение названий")} variant="icon" path={iconPaths.refresh} onclick={() => { void autosave.retry(); }} /></div>{/if}
+  {#if failure}<ErrorNotice message={failure} />{/if}
+  {#if autosaveState.error}<div class="save-error" role="alert"><ErrorNotice message={text("Cannot save marker names. Retry.", "Не удалось сохранить названия маркеров. Повторите.")} /><UiButton label={text("Retry saving names", "Повторить сохранение названий")} variant="icon" path={iconPaths.refresh} onclick={() => { void autosave.retry(); }} /></div>{/if}
   <div class="marker-groups">{#each markerKinds.filter(kind => filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
-        <article onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
+        <article data-marker-id={marker.id} onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
           <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-            {#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || !!marker.label?.trim() || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
+            {#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
             <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
             {#if onname}
               <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
@@ -135,6 +155,7 @@
   {/each}</div>
   {#if !groups.length}<p class="empty">{text("No markers", "Маркеров нет")}</p>{/if}
 </section>
+</UiContextMenu>
 
 <style>
   .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
@@ -158,6 +179,5 @@
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
   small, .empty { color: var(--ui-text-muted); font-size: 10px; }
   .empty { margin: 5px 0; }
-  .error { color: #ffb3a7; font-size: 11px; }
   .save-error { display: flex; align-items: center; gap: 4px; color: #ffb3a7; font-size: 11px; }
 </style>

@@ -1,5 +1,6 @@
 :root, :root[data-ui-theme="dark"] {
   --app-nav-height: 40px;
+  --app-page-inset: 8px;
   --ui-accent: #c4abe8;
   --ui-accent-fill: #8461af;
   --ui-primary-fill: var(--ui-accent-fill);
@@ -29,7 +30,8 @@
   color: var(--ui-text);
   background: var(--ui-canvas);
 }
-:root:has(.editor-page:not([hidden])) { scrollbar-gutter: stable; }
+:root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--ui-text-muted) var(--ui-surface); }
+@media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 body { font-size: 12px; }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--ui-accent); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -60,7 +61,7 @@
       <UiButton label={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} path={iconPaths["play"]} text={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} />
     {/if}
   {:else}<p class="hint">{text("No saved materials for this recording", "У этой записи пока нет сохранённых материалов")}</p>{/if}
-  {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+  {#if failure}<ErrorNotice message={failure} />{/if}
 </section>
 
 <style>
@@ -74,5 +75,4 @@
   .text-content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; user-select: text; max-height: calc(100dvh - 250px); min-height: 160px; overflow: auto; }
   blockquote { margin: 0; padding: 8px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .hint { margin: 0; padding: 12px 0; color: var(--ui-text-muted); }
-  .failure { color: #efbd86; margin: 0; }
 </style>

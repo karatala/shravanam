@@ -25,6 +25,7 @@ final class ServiceSleepTimer {
     private final Function dispatch;
     private final Function recordHistory;
     private final Function selectVoice;
+    private final Function patternAudio;
     private JSONObject state = new JSONObject();
     private boolean updating;
     private final Runnable clock = this::tick;
@@ -42,6 +43,7 @@ final class ServiceSleepTimer {
             runtime.evaluateReader(this.scope, reader, "sleep.js", 1, null);
             this.recordHistory = (Function) ScriptableObject.getProperty(this.scope, "shravanamHistory");
             this.selectVoice = (Function) ScriptableObject.getProperty(this.scope, "shravanamVoice");
+            this.patternAudio = (Function) ScriptableObject.getProperty(this.scope, "shravanamPatternAudio");
             this.dispatch = (Function) ScriptableObject.getProperty(this.scope, "shravanamSleep");
         }
         JSONObject saved;
@@ -93,7 +95,7 @@ final class ServiceSleepTimer {
                 case "resume": this.player.play(); break;
                 case "volume": this.player.setVolume((float) (effect.getDouble("value") / 100)); break;
                 case "signal-start":
-                    try { this.audio.startSignal(effect.getDouble("seconds"), this.player.getVolume() * (float) effect.getDouble("gain"), effect.optString("sound", "brown")); }
+                    try { float volume = this.player.getVolume() * (float) effect.getDouble("gain"); if (!this.playPattern(effect, volume)) this.audio.startSignal(effect.getDouble("seconds"), volume, effect.optString("sound", "brown")); }
                     catch (Exception failure) {
                         this.update(new JSObject().put("type", "command").put("command", new JSObject().put("type", "stop")));
                         this.audio.error = "Cannot play the sleep signal. Check the audio output and start the timer again. / Не удалось проиграть сигнал таймера. Проверьте вывод звука и снова включите таймер.";
@@ -101,14 +103,15 @@ final class ServiceSleepTimer {
                         return;
                     }
                     break;
-                case "signal-stop": this.audio.stopSignal(); break;
+                case "signal-stop":
+                case "notification-stop": this.audio.stopSignal(); break;
                 case "reset-signal":
-                    try { this.audio.startResetSignal(effect.getDouble("seconds"), effect.getDouble("gapSeconds"), (float) effect.getDouble("gain"), effect.optString("sound", "brown")); }
+                    try { if (!this.playPattern(effect, (float) effect.getDouble("gain"))) this.audio.startResetSignal(effect.getDouble("seconds"), effect.getDouble("gapSeconds"), (float) effect.getDouble("gain"), effect.optString("sound", "brown")); }
                     catch (Exception failure) { PlaybackDiagnostics.record("sleep.reset.signal.failed", "The timer reset, but its short sound could not play", failure); }
                     break;
                 case "speech": this.audio.speak(effect.getString("voice"), effect.getString("text"), effect.optString("language", "")); break;
                 case "notification-sound":
-                    try { this.audio.startSignal(effect.getDouble("seconds"), (float) effect.getDouble("gain"), effect.getString("sound")); }
+                    try { if (!this.playPattern(effect, (float) effect.getDouble("gain"))) this.audio.startSignal(effect.getDouble("seconds"), (float) effect.getDouble("gain"), effect.getString("sound")); }
                     catch (Exception failure) { PlaybackDiagnostics.record("notification.sound.failed", "Cannot play the notification sound", failure); }
                     break;
                 case "speech-stop": this.audio.stopSpeech(); break;
@@ -122,6 +125,12 @@ final class ServiceSleepTimer {
             runtime.setLanguageVersion(Context.VERSION_ES6);
             return Context.toString(entry.call(runtime, this.scope, this.scope, new Object[]{input}));
         }
+    }
+
+    private boolean playPattern(JSONObject effect, float volume) throws Exception {
+        if (!effect.has("pattern")) return false;
+        this.audio.startPattern(android.util.Base64.decode(this.call(this.patternAudio, effect.toString()), android.util.Base64.DEFAULT), volume);
+        return true;
     }
 
     private String chooseVoice(JSONArray voices, String requested, String language) {

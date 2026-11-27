@@ -1,7 +1,7 @@
 import { canonical, validateLibrary, type Library, type LibraryRecord, type Values } from "./data/model";
 import { validSubtitleLanguage } from "./youtube-library";
 
-export type EditableKind = "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
+export type EditableKind = "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
 export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
 
 export function primaryRecords(library: Library): LibraryRecord[] {
@@ -16,7 +16,7 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
-  if (command.type !== "save" || !["note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
+  if (command.type !== "save" || !["audio-effects", "note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
   if (!Object.keys(command).every(key => ["type", "kind", "id", "value"].includes(key)) || (command.id !== undefined && !validId(command.id))) return false;
   try {
     if (command.kind === "media") {

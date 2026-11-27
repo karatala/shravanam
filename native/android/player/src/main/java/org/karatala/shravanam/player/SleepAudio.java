@@ -36,6 +36,11 @@ final class SleepAudio {
         this.playSignal(this.signalData(seconds, sound), volume);
     }
 
+    void startPattern(byte[] bytes, float volume) throws IOException {
+        if (bytes.length == 0 || bytes.length > 30 * 8000 * 2 || bytes.length % 2 != 0) throw new IOException("Invalid notification PCM");
+        this.playSignal(bytes, Math.max(0f, Math.min(1f, volume)));
+    }
+
     void startResetSignal(double seconds, double gapSeconds, float volume) throws IOException {
         this.startResetSignal(seconds, gapSeconds, volume, "brown");
     }

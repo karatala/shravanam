@@ -2,6 +2,18 @@ import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { notificationSoundSamples } from "../src/notifications.ts";
+import { notificationPatternSamples } from "../src/notification-pattern.ts";
+
+export function notificationPatternWave(pattern, gain, maximumSeconds = 30) {
+  const samples = notificationPatternSamples(pattern, gain, maximumSeconds);
+  const result = Buffer.alloc(44 + samples.length * 2);
+  result.write("RIFF", 0); result.writeUInt32LE(result.length - 8, 4); result.write("WAVEfmt ", 8);
+  result.writeUInt32LE(16, 16); result.writeUInt16LE(1, 20); result.writeUInt16LE(1, 22);
+  result.writeUInt32LE(8000, 24); result.writeUInt32LE(16000, 28); result.writeUInt16LE(2, 32); result.writeUInt16LE(16, 34);
+  result.write("data", 36); result.writeUInt32LE(samples.length * 2, 40);
+  for (let idx = 0; idx < samples.length; idx++) result.writeInt16LE(samples[idx], 44 + idx * 2);
+  return result;
+}
 
 export function notificationWave(sound, seconds, gain, gapSeconds = 0) {
   const samples = notificationSoundSamples(sound, seconds);
@@ -32,7 +44,7 @@ export function createNotificationAudio(profile, options = {}) {
       if (closed) return;
       stop();
       const request = generation;
-      const wave = notificationWave(effect.sound ?? "brown", effect.seconds, effect.gain, effect.gapSeconds);
+      const wave = effect.pattern ? notificationPatternWave(effect.pattern, effect.gain, effect.type === "signal-start" ? effect.seconds : 30) : notificationWave(effect.sound ?? "brown", effect.seconds, effect.gain, effect.gapSeconds);
       let executable, args, input;
       if (platform === "win32") {
         executable = "powershell.exe";

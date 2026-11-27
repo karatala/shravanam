@@ -1,5 +1,6 @@
+import { recordingAudioEffects, type AudioEffectsSettings, validAudioEffects } from "../audio-effects";
 import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
-import { mergeLibraries } from "./archive";
+import { mergeLibraries, hashText } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection, validTapeRate } from "../playback";
 
@@ -166,6 +167,14 @@ async function connect() {
     saveSettings(settings: PlaybackSettings, generation: number) {
       if (!validSettings(settings)) return Promise.reject(new DataError("format"));
       return writePrimary("playback-settings", makeRecord("playback-settings", "settings", settings), generation);
+    },
+    async audioEffects(binding: Binding) {
+      return transaction<AudioEffectsSettings | undefined>(db, ["records"], "readonly", (tx, read, finish) => read(tx.objectStore("records").getAll(), (rows: Row[]) => finish(recordingAudioEffects(rows.map(row => row.record), binding.mediaId))));
+    },
+    async saveAudioEffects(binding: Binding, value: AudioEffectsSettings) {
+      if (!validAudioEffects(value)) throw new DataError("format");
+      const id = "fx-" + await hashText(binding.mediaId);
+      return writePrimary(id, makeRecord(id, "audio-effects", { mediaId: binding.mediaId, settings: value }), binding.generation);
     },
     tapeRate(binding: Binding) {
       return transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import { iconPaths } from "./icon-paths";
@@ -36,7 +37,7 @@
     <UiSelect label={text("Add subtitle language", "Добавить язык субтитров")} value={available.some(option => option.value === nextLanguage) ? nextLanguage : available[0]?.value ?? ""} onchange={event => nextLanguage = event.currentTarget.value}>{#each available as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
     <UiButton label={text("Add language", "Добавить язык")} path={iconPaths.plus} variant="icon" disabled={!available.length} onclick={() => save([...$subtitlePreferences.preferred, available.some(option => option.value === nextLanguage) ? nextLanguage : available[0].value])} />
   </div>{/if}
-  {#if failure}<p role="alert">{failure}</p>{/if}
+  {#if failure}<ErrorNotice message={failure} />{/if}
 </section>
 
 <style>
@@ -46,5 +47,4 @@
   .language-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; max-width: 440px; }
   .priority { color: var(--ui-text-muted); font-size: 10px; }
   .add-language { margin-top: 4px; }
-  p { color: var(--ui-error-text); margin: 6px 0 0; font-size: 11px; }
 </style>

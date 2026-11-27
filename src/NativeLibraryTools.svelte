@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -127,7 +128,7 @@
   </div>
   <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
   {#if message}<p role="status">{message}</p>{/if}
-  {#if failure && !dialogOpen}<p class="error" role="alert">{failure}</p>{/if}
+  {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
 
 {#if preview}
@@ -145,7 +146,7 @@
       <UiCheckboxButton compact label={String(text("Use incoming versions for matching records", "Для совпадающих записей использовать входящие версии"))} checked={preferIncoming} disabled={unavailable} onchange={checked => { preferIncoming = checked; }} />
     {/if}
     <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
-    {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+    {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}<UiButton label={String(text("Apply", "Применить"))} type="button" disabled={unavailable} onclick={() => action(applyPreview)} text={String(text("Apply", "Применить"))} /><UiButton label={String(text("Cancel", "Отмена"))} type="button" disabled={unavailable} onclick={() => clearPreview()} text={String(text("Cancel", "Отмена"))} />{/snippet}
 </ModalDialog>
 {/if}
@@ -162,6 +163,5 @@
   .full { grid-column: 1 / -1; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-  .error { color: #ffb3a7; }
   @media (max-width: 540px) { .sync-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

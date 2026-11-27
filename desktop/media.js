@@ -1,3 +1,4 @@
+import { defaultAudioEffects, recordingAudioEffects } from "../src/audio-effects.ts";
 import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
@@ -91,13 +92,18 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
   player.executablePath = mpvPath;
-  const tapeRate = () => tapeRates[currentId] ?? tapeCorrection.neutral;
+  let audioLoop = null, noiseLearning = false, noiseLearnedDb, noiseMeasurement = 0;
+  let audioEffectsError = "";
+  const recordingEffects = () => recordingAudioEffects(library.snapshot().records, library.binding(currentId)?.mediaId ?? null);
+  const effects = () => recordingEffects() ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRates[currentId] ?? tapeCorrection.neutral };
+  const tapeRate = () => effects().tapeRate;
   const snapshot = () => {
     const correction = tapeRate();
     return {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
+      audioEffectsSupported: true, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, audioEffectsError,
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
@@ -138,6 +144,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     const previous = sleepSample;
     const context = sleepContext();
     rememberSleepSample();
+    if (audioLoop || noiseLearning) return;
     if (!previous || !context.available || player.ended || previous.mediaId !== context.mediaId) return;
     const elapsed = Math.max(0, (performance.now() - previous.now) / 1000);
     if (context.time < previous.time - 0.25) await sleepActivity("rewind", context.time, previous.time);
@@ -149,7 +156,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   async function applySleepEffects(effects) {
     for (const effect of effects) {
       if (effect.type === "speech-stop") speech.stop();
+      else if (effect.type === "notification-stop") notificationAudio.stop();
       else if (effect.type === "speech") void speech.speak(effect).catch(error => { sleepError = error.message; });
+      else if (["notification-sound", "reset-signal", "signal-start"].includes(effect.type) && effect.pattern) void notificationAudio.play({ ...effect, gain: effect.type === "signal-start" ? effect.gain * (player.state.volume ?? 100) / 100 : effect.gain }).catch(error => { sleepError = error.message; });
       else if (effect.type === "notification-sound") void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
       else if (effect.type === "reset-signal" && (effect.independent || player.state.paused || !player.loaded)) void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
       else if ((effect.type === "signal-start" || (effect.type === "reset-signal" && !player.state.paused)) && player.loaded) {
@@ -214,7 +223,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     currentId = id;
     cancelVideo();
     endedHandled = false;
-    await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate());
+    audioLoop = null; noiseLearnedDb = undefined; noiseLearning = false; noiseMeasurement++;
+    await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate(), effects());
     await readChapters(binding.mediaId);
     remember([entry]);
     await saveSettings();
@@ -245,7 +255,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await saveSettings();
       currentId = source.id;
       endedHandled = false;
-      await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate());
+      audioLoop = null; noiseLearnedDb = undefined; noiseLearning = false; noiseMeasurement++;
+      await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate(), effects());
       if (!audioOnly && player.audioMaster !== false) startVideo(source);
       await readChapters(binding.mediaId, stream.chapters);
       if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
@@ -431,6 +442,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             if (!validLibrarySave(library.snapshot(), command)) throw new DataError("changed");
             const existingBookmark = command.kind === "bookmark" && command.id && library.snapshot().records.some(record => record.id === command.id && record.kind === "bookmark");
             await library.put(command.kind, command.value, command.id);
+            if (command.kind === "audio-effects" && command.value.mediaId === library.binding(currentId)?.mediaId && player.loaded) { await player.setAudioEffects(effects()); await player.setAudioRate(state.speed, tapeRate()); }
             if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
             else await sleepActivity("button");
           }
@@ -496,6 +508,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       return queue(async () => {
         if (!["toggle", "pause", "seek"].includes(command.type)) await sleepActivity("button");
         if (["select", "recent", "open-youtube"].includes(command.type)) activePlaylist = null;
+        if (noiseLearning && ["select", "recent", "open-youtube", "seek", "toggle", "pause", "audio-loop", "speed", "tape-rate"].includes(command.type)) { noiseMeasurement++; noiseLearning = false; audioLoop = null; await player.cancelNoiseMeasurement(); }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {
@@ -540,6 +553,19 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           player.state.time = time;
           await saveSettings();
         }
+        if (command.type === "audio-loop" && command.id === currentId && player.loaded) {
+          if (command.end > player.state.duration && player.state.duration) throw new Error("Choose a loop inside the recording. / Выберите фрагмент внутри записи.");
+          audioLoop = command.enabled ? { start: command.start, end: command.end } : null;
+          await player.setAudioLoop(audioLoop);
+          if (audioLoop) { await player.request(["seek", command.start, "absolute+exact"]); await player.request(["set_property", "pause", false]); player.state.paused = false; }
+        }
+        if (command.type === "audio-noise-learn" && command.id === currentId && player.loaded && !noiseLearning) {
+          const mediaId = currentId, measurement = ++noiseMeasurement, previousLoop = audioLoop;
+          noiseLearning = true; noiseLearnedDb = undefined; audioEffectsError = "";
+          audioLoop = { start: command.start, end: command.end };
+          void player.measureNoise(command.start, command.end).then(level => { if (currentId === mediaId && noiseMeasurement === measurement && Number.isFinite(level)) noiseLearnedDb = level; }).catch(error => { if (currentId === mediaId && noiseMeasurement === measurement) audioEffectsError = error.message; }).finally(() => { if (noiseMeasurement === measurement) { noiseLearning = false; audioLoop = previousLoop; rememberSleepSample(); } });
+        }
+        if (command.type === "audio-effects" && command.id === currentId && player.loaded) { await player.setAudioEffects(command.value); await player.setAudioRate(state.speed, command.value.tapeRate); }
         if (command.type === "speed") {
           state.speed = command.value;
           if (player.loaded && tapeRate() !== tapeCorrection.neutral) await player.setAudioRate(command.value, tapeRate());
@@ -555,7 +581,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "speed" || command.type === "tape-rate") {
           const sleepState = sleep.snapshot();
-          if (player.loaded && sleepState.phase === "signal" && (sleepState.settings.notifications?.signal.sound ?? true)) { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, player.state.speed, 0, sleepState.settings.notifications?.signal.soundId)]); }
+          if (player.loaded && sleepState.phase === "signal" && !sleepState.settings.notifications?.signal.pattern && (sleepState.settings.notifications?.signal.sound ?? true)) { await player.request(["af", "remove", "@shravanam-sleep"]); await player.request(["af", "add", sleepSignalFilter(sleepState.remainingSeconds, sleepState.settings.signalGain, player.state.speed, 0, sleepState.settings.notifications?.signal.soundId)]); }
           await saveSettings();
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }

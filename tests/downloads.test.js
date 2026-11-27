@@ -24,6 +24,21 @@ test("failed downloads retain their actionable error after host restart", async 
   finally { await downloads.close(); }
 });
 
+test("ready copies retain actual format facts and refresh size from the checked local file", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "download-facts-"));
+  const source = youtubeSource("https://youtu.be/dQw4w9WgXcQ");
+  const id = createHash("sha256").update([source.id, false, 1080].join("\0")).digest("hex");
+  await mkdir(join(profile, "downloads", id), { recursive: true });
+  await writeFile(join(profile, "downloads", id, "media.mkv"), "checked fixture");
+  await writeFile(join(profile, "downloads.json"), JSON.stringify([{ id, url: source.url, name: "Video", audioOnly: false, quality: 1080, filename: `${id}/media.mkv`, status: "ready", bytes: 1, height: 720, audioBitrateKbps: 128 }]));
+  const downloads = await createDownloads(profile, {});
+  try {
+    expect(downloads.snapshot()[0]).toMatchObject({ bytes: 15, height: 720, audioBitrateKbps: 128, quality: 1080 });
+    expect(downloads.snapshot()[0]).not.toHaveProperty("filename");
+  } finally { await downloads.close(); }
+});
+
 test("download paths must resolve to a media file inside the owned directory", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const fixture = await mkdtemp(join(resolve("tmp"), "download-paths-"));

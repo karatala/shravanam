@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { downloaderArguments, findDownloader, youtubeSource } from "./youtube.js";
 import { mediaKind } from "../src/playback.ts";
 import { sourceFailure } from "../src/sources.ts";
+import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 
 export function downloadFormat(audioOnly, quality) {
   if (typeof audioOnly !== "boolean" || ![480, 720, 1080].includes(quality)) throw new Error("Choose audio or video up to 480p, 720p or 1080p. / Выберите аудио или видео до 480p, 720p или 1080p.");
@@ -19,6 +20,22 @@ export async function checkedDownloadPath(root, filename) {
   const metadata = await stat(path);
   if (!path.startsWith(rootPath + sep) || !mediaKind(path) || !metadata.isFile() || metadata.size === 0) throw new Error("Invalid saved download");
   return path;
+}
+
+async function inspectDownloadFacts(path, saved = {}, probe = true) {
+  const facts = { ...checkedDownloadFacts(saved), bytes: (await stat(path)).size };
+  if (!probe) return facts;
+  const executable = Bun.which(process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
+  if (!executable) return facts;
+  try {
+    const contents = await new Promise((resolveProbe, reject) => execFile(executable, ["-v", "error", "-show_entries", "stream=codec_type,height,bit_rate", "-of", "json", "-i", path], { windowsHide: true, timeout: 3000, maxBuffer: 65536 }, (error, stdout) => error ? reject(error) : resolveProbe(stdout)));
+    const metadata = JSON.parse(contents);
+    if (!Array.isArray(metadata.streams) || metadata.streams.length > 100) return facts;
+    const height = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "video").map(stream => Number(stream.height) || 0));
+    const audioBitrateKbps = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "audio").map(stream => Number(stream.bit_rate) / 1000 || 0));
+    Object.assign(facts, checkedDownloadFacts({ height, audioBitrateKbps }));
+  } catch { /* A missing probe or unknown track fields must not invalidate a checked copy. */ }
+  return facts;
 }
 
 async function findFfmpeg() {
@@ -37,6 +54,7 @@ export async function createDownloads(profile, media) {
   let active = null;
   let closing = false;
   let saving = Promise.resolve();
+  let factsReady = Promise.resolve();
   try {
     const saved = JSON.parse(await readFile(indexPath, "utf8"));
     if (!Array.isArray(saved)) throw new Error("Invalid download index");
@@ -45,7 +63,7 @@ export async function createDownloads(profile, media) {
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: entry.status === "ready" ? "ready" : entry.status === "failed" ? "failed" : "interrupted", percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: entry.status === "ready" ? "ready" : entry.status === "failed" ? "failed" : "interrupted", percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
   } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
   function persist() {
@@ -58,6 +76,23 @@ export async function createDownloads(profile, media) {
     saving = next.catch(() => {});
     return next;
   }
+  let refreshedFacts = false;
+  for (const record of records.filter(entry => entry.status === "ready" && entry.filename)) {
+    try {
+      const facts = await inspectDownloadFacts(await checkedDownloadPath(root, record.filename), record, false);
+      if (JSON.stringify(checkedDownloadFacts(record)) !== JSON.stringify(facts)) { Object.assign(record, facts); refreshedFacts = true; }
+    } catch { /* Opening still reports a missing or changed completed file. */ }
+  }
+  if (refreshedFacts) await persist();
+  factsReady = (async () => {
+    for (const record of records.filter(entry => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.audioOnly && !entry.height))) {
+      if (closing) break;
+      try {
+        const facts = await inspectDownloadFacts(await checkedDownloadPath(root, record.filename), record);
+        if (!closing && record.status === "ready" && JSON.stringify(checkedDownloadFacts(record)) !== JSON.stringify(facts)) { Object.assign(record, facts); await persist(); }
+      } catch { /* Optional inspection does not change readiness or interrupt playback. */ }
+    }
+  })();
   async function run(record, job) {
     try {
       await persist();
@@ -66,7 +101,7 @@ export async function createDownloads(profile, media) {
       const directory = join(root, record.id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (job.cancelled) return;
-      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--output", join(directory, "media.%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
+      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s", "--output", join(directory, "media.%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
       if (ffmpeg) args.push("--ffmpeg-location", ffmpeg, "--merge-output-format", "mkv");
       args.push("--", record.url);
       let finalPath;
@@ -87,6 +122,7 @@ export async function createDownloads(profile, media) {
             try {
               if (line.startsWith("TITLE:")) { const title = JSON.parse(line.slice(6)); if (typeof title === "string") record.name = title.slice(0, 300); }
               if (line.startsWith("FILE:")) finalPath = JSON.parse(line.slice(5));
+              if (line.startsWith("FACTS:")) Object.assign(record, parseDownloadFormatFacts(line));
             } catch { /* Ignore unrelated extractor output. */ }
           }
         });
@@ -100,6 +136,7 @@ export async function createDownloads(profile, media) {
       const checked = await checkedDownloadPath(root, filename);
       if (!checked.startsWith(await realpath(directory) + sep)) throw new Error("Download returned an invalid file");
       record.filename = filename;
+      Object.assign(record, await inspectDownloadFacts(checked, record));
       record.status = "ready";
       record.percent = 100;
     } catch (error) {
@@ -119,6 +156,7 @@ export async function createDownloads(profile, media) {
     if (closing || active) throw new Error("Another download is active. Wait or cancel it, then retry. / Другая загрузка ещё идёт. Дождитесь её завершения или отмените её, затем повторите попытку.");
     record.status = "downloading";
     record.percent = 0;
+    delete record.height; delete record.audioBitrateKbps; delete record.bytes;
     delete record.error;
     const job = { cancelled: false, child: null, done: null, killTimer: null };
     active = job;
@@ -166,7 +204,7 @@ export async function createDownloads(profile, media) {
       }
       await media.openDownloaded(path, record.url, record.audioOnly, record.name);
     },
-    async close() { closing = true; const job = active; cancel(); await job?.done; await saving; },
+    async close() { closing = true; const job = active; cancel(); await job?.done; await factsReady; await saving; },
     terminate() { stop(active, true); },
   };
 }

@@ -1,3 +1,4 @@
+import { recordingAudioEffects, defaultAudioEffects } from "./audio-effects";
 import { androidPlayer } from "./android-player";
 import { androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
@@ -12,6 +13,20 @@ let store: AndroidRecords;
 let facts: PlaybackFacts;
 let version = 0;
 let persisted = "";
+const appliedEffects = new Map<string, string>();
+async function projectEffects() {
+  const player = await androidPlayer.getPlaybackState();
+  if (!player.audioEffectsSupported) return;
+  for (const file of facts.files) {
+    const mediaId = store.bindings[file.id]?.mediaId;
+    const settings = recordingAudioEffects(store.library.records, mediaId);
+    if (!settings && !appliedEffects.has(file.id) && !(file.id === player.currentId && player.audioEffects)) continue;
+    const value = settings ?? structuredClone(defaultAudioEffects), signature = JSON.stringify(value);
+    if (appliedEffects.get(file.id) === signature) continue;
+    await androidPlayer.playbackCommand({ command: { type: "audio-effects", id: file.id, value } });
+    appliedEffects.set(file.id, signature);
+  }
+}
 let serial: Promise<unknown> = Promise.resolve();
 let dav: ReturnType<typeof webDavSession> | undefined;
 let idleSignature: string | null = null;
@@ -42,6 +57,7 @@ async function load() {
   const ack = await collectPlayback(store, facts, Date.now());
   await persist();
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
+  await projectEffects();
 }
 
 async function replaceLibrary(next: Library) {
@@ -138,6 +154,7 @@ async function dispatch(request: LibraryRequest) {
         const id = command.id ?? "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
         putPrimary(store.library, { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);
         await persist();
+        if (command.kind === "audio-effects") await projectEffects();
         if (command.kind === "bookmark" && !existingBookmark && facts.currentId && store.bindings[facts.currentId]?.mediaId === command.value.mediaId) {
           try {
             const player = await androidPlayer.getPlaybackState();

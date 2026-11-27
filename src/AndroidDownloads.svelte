@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
+  import { downloadFactsLabel } from "./download-facts";
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
   import type { Library } from "./data/model";
@@ -102,21 +104,22 @@
     </div>
   {/if}
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  <ErrorNotice message={error} />
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
   <div class="download-heading"><RecordingCover src={recordingCover(library, {url: group.items[0]?.url, title: group.title})} video={group.items.some(item => !item.audioOnly)} /><h3>{group.title}</h3></div>
   <ul>{#each group.items as item (item.id)}
     <li>
-      <div class="actions"><span class="format">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`}</span><span class="status" aria-live="polite">{status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
+      <div class="actions"><span class="format">{item.audioOnly ? text("Audio", "Аудио") : item.status === "ready" ? text("Video", "Видео") : `≤${item.quality}p`}</span><span class="status" aria-live="polite">{item.status === "ready" ? "" : status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
         {#if downloads.managementSupported}<UiButton label={(item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"))} type="button" class="favorite" data-icon-action active={(!!item.favorite)} title={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} disabled={pending} onclick={() => action({ type: "favorite", id: item.id, value: !item.favorite })} variant="icon" path={iconPaths["star"]} />{/if}
-        {#if item.status === "ready"}<span class="hint">{bytes(item.downloaded)}</span><UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} variant="icon" path={iconPaths["play"]} />{#if !item.audioOnly}<UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} variant="icon" path={iconPaths["watch"]} />{/if}
+        {#if item.status === "ready"}<UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} variant="icon" path={iconPaths["play"]} />{#if !item.audioOnly}<UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} variant="icon" path={iconPaths["watch"]} />{/if}
         {:else if downloads.activeId === item.id}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} variant="icon" path={iconPaths["close"]} />
         {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
         {#if downloads.managementSupported}<UiButton label={(text("Delete offline file", "Удалить офлайн-файл"))} type="button" data-icon-action title={item.favorite ? text("Remove from favorites first", "Сначала уберите из избранного") : item.id === downloads.playingId || item.sourceId === downloads.playingSourceId ? text("The opened recording is protected", "Открытая запись защищена") : text("Delete offline file", "Удалить офлайн-файл")} disabled={pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length} onclick={() => remove([item.id])} variant="icon" path={iconPaths["delete"]} />{/if}
       </div>
+      {#if item.status === "ready"}<small class="download-facts">{downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian)}</small>{/if}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
-      {#if item.error}<p class="error">{item.error === "missing" ? text("File is missing or changed. Retry to download it again.", "Файл недоступен или изменён. Нажмите «Повторить», чтобы скачать его снова.") : item.error === "storage" ? text("Cannot save the file. Check free storage and retry.", "Не удалось сохранить файл. Проверьте свободное место и повторите попытку.") : item.error === "background" ? text("Android could not start the transfer. Open the app and retry.", "Android не разрешил запустить загрузку. Откройте приложение и повторите попытку.") : text("Download failed. Check the connection, free storage, and video availability, then retry. Details are in Playback diagnostics.", "Загрузка не завершилась. Проверьте соединение, свободное место и доступность ролика, затем повторите попытку. Подробности есть в диагностике плеера.")}</p>{/if}
+      {#if item.error}<ErrorNotice message={item.error === "missing" ? text("File is missing or changed. Retry to download it again.", "Файл недоступен или изменён. Нажмите «Повторить», чтобы скачать его снова.") : item.error === "storage" ? text("Cannot save the file. Check free storage and retry.", "Не удалось сохранить файл. Проверьте свободное место и повторите попытку.") : item.error === "background" ? text("Android could not start the transfer. Open the app and retry.", "Android не разрешил запустить загрузку. Откройте приложение и повторите попытку.") : text("Download failed. Check the connection, free storage, and video availability, then retry. Details are in Playback diagnostics.", "Загрузка не завершилась. Проверьте соединение, свободное место и доступность ролика, затем повторите попытку. Подробности есть в диагностике плеера.")} />{/if}
     </li>
   {/each}</ul>
   {/each}
@@ -125,7 +128,7 @@
 {#if pendingRemoval.length}
   <ModalDialog title={text("Delete offline files", "Удалить офлайн-файлы")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = []; }}>
     <p>{text(`Delete ${pendingRemoval.length} offline file(s) from this device? Positions, notes and bookmarks stay.`, `Удалить офлайн-файлы с устройства: ${pendingRemoval.length}? Позиции, заметки и закладки останутся.`)}</p>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <ErrorNotice message={error} />
     {#snippet actions()}
       <UiButton tone="danger" label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} disabled={pending} onclick={confirmRemoval} />
       <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={pending} onclick={() => pendingRemoval = []} />
@@ -150,7 +153,7 @@
 
   .status { margin-right: auto; }
   p { margin: 8px 0; }
-  .hint, small { color: #999; font-size: 11px; }
-  .error { color: #efb0a8; }
+  small { color: #999; font-size: 11px; }
+  .download-facts { display: block; text-align: right; font-variant-numeric: tabular-nums; }
   progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent, #fec965); }
 </style>

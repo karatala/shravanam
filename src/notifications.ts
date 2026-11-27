@@ -1,8 +1,9 @@
+import { validNotificationPattern, type NotificationPattern } from "./notification-pattern";
 export const notificationEvents = ["reset", "signal", "sleep", "countdown", "clock", "bookmark", "pause", "rewind"] as const;
 export const notificationSounds = ["brown", "white", "tone"] as const;
 export type NotificationEvent = typeof notificationEvents[number];
 export type NotificationSound = typeof notificationSounds[number];
-export type EventNotification = { sound: boolean; soundId: NotificationSound; speech: boolean; text: string };
+export type EventNotification = { sound: boolean; soundId: NotificationSound; speech: boolean; text: string; pattern?: NotificationPattern };
 export type NotificationPreferences = Record<NotificationEvent, EventNotification>;
 
 export function defaultNotificationPreferences(russian = false): NotificationPreferences {
@@ -23,7 +24,7 @@ export function notificationPreferences(settings: { notifications?: Notification
   result.countdown.speech = settings.debugCountdown !== false;
   result.clock.speech = speech.enabled;
   result.clock.text = speech.phrase;
-  if (settings.notifications) for (const event of notificationEvents) result[event] = { ...settings.notifications[event] };
+  if (settings.notifications) for (const event of notificationEvents) result[event] = JSON.parse(JSON.stringify(settings.notifications[event]));
   return result;
 }
 
@@ -32,7 +33,7 @@ export function validNotificationPreferences(value: unknown): value is Notificat
   const settings = value as NotificationPreferences;
   return Object.keys(settings).length === notificationEvents.length && notificationEvents.every(event => {
     const item = settings[event];
-    return item && typeof item.sound === "boolean" && notificationSounds.includes(item.soundId) && typeof item.speech === "boolean" && typeof item.text === "string" && (!item.speech || item.text.trim().length > 0) && item.text.length <= 256;
+    return item && typeof item.sound === "boolean" && notificationSounds.includes(item.soundId) && typeof item.speech === "boolean" && typeof item.text === "string" && (!item.speech || item.text.trim().length > 0) && item.text.length <= 256 && (item.pattern === undefined || validNotificationPattern(item.pattern));
   });
 }
 

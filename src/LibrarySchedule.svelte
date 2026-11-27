@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -118,12 +119,11 @@
   {/if}
   {#if view === "sync" && needsReview && webdav.preview?.autoConflicts}<p role="status">{text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».")}</p>{/if}
 {/if}
-{#if failure}<p role="alert">{failure} {#if !stored}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths["refresh"]} />{/if}</p>{/if}
+{#if failure}<div class="retry-row"><ErrorNotice message={failure} />{#if !stored}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths["refresh"]} />{/if}</div>{/if}
 
 <style>
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
   .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .setting > span, p { font-size: 11px; color: var(--ui-text, #bbb); }
 
-  p[role="alert"] { color: #ffb3a7; }
 </style>

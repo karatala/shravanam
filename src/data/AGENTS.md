@@ -30,7 +30,7 @@
 - Browser playback writes update one record, not a whole library snapshot. Use transaction-owned identity counters and local bindings. Preserve legacy localStorage after migration.
 - Increment the storage generation on import/restore. Reject writes from players opened against an older generation so another tab cannot overwrite restored progress.
 - Keep the bounded recent list and file handles in local metadata, outside portable archives and recovery snapshots. Filter recent entries against active media records after import/restore. Never persist browser File objects or media blobs for this feature.
-- Browser cassette correction uses device-local metadata keyed by media ID. Check the binding generation before writes and remove the override at 100%. Keep it outside library archives and recovery data.
+- `audio-effects` records link validated cassette correction, three-band equalizer, compressor, limiter and learned noise-gate settings to a logical media ID. They travel in archives and share online/offline identity. Existing device-local cassette values remain a fallback until an effects record is saved. Browser writes check the binding generation; native adapters retain validated per-source caches for playback without the interface. Noise sample ranges use source seconds at 0.1-second precision; sample PCM and temporary looping state stay outside archives.
 - Desktop migrates `playback.json` without clearing the original. Its library is authoritative for logical records and progress; recent paths and playback mode stay local. Do not merge browser and desktop profiles automatically or describe browser exports as backups of another adapter's store.
 - Desktop online and downloaded copies share a canonical source identity. Local file relinking requires one matching filename/size/modification-time tuple; this is metadata matching, not content verification. Android uses the same unique match when the provider reports complete metadata. Renamed/changed-file relinking remains pending.
 - Desktop progress IDs identify device and media. Preserve other device positions and intentional rewinds; a new device must not select a resume position by maximum time or wall-clock order.
@@ -42,6 +42,7 @@
 ## Verification
 
 - `bun test tests/library-store.test.js tests/webdav.test.js tests/media-library.test.js tests/media-library-review.test.js` checks desktop data migration, archive privacy, conflicts, recovery, per-device progress, manual synchronization, and playback snapshot boundaries.
+- `bun test tests/audio-effects.test.ts` checks effect validation/references, real PCM equalizer/compression/limiting/noise-gate behavior, learned RMS and the packaged Android coefficient function. Native PCM and MPV filter execution still need device checks.
 - `bun test tests/youtube-library.test.ts` checks cover bounds/signatures, offline archive round trips, language-attempt markers, English fallback identity, duplicate prevention and retained local text edits.
 
 ## Child DOX Index

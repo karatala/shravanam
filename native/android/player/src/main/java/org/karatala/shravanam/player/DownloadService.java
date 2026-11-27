@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import androidx.annotation.OptIn;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.source.TrackGroupArray;
@@ -160,7 +161,9 @@ public final class DownloadService extends Service {
             }
             PlaybackDiagnostics.record("download.extract.done", this.processId + " exit=" + response.getExitCode() + "\n" + response.getErr());
             this.checkCancelled();
+            DownloadProtocol.Facts formatFacts = new DownloadProtocol.Facts("0|0");
             for (String line : response.getOut().split("\\r?\\n")) {
+                if (line.startsWith(DownloadProtocol.FACTS)) formatFacts = new DownloadProtocol.Facts(line.substring(DownloadProtocol.FACTS.length()));
                 if (line.startsWith(DownloadProtocol.FILE)) {
                     completed = DownloadProtocol.ownedFile(directory, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
                     DownloadProtocol.completedFile(directory, completed.getPath());
@@ -172,8 +175,18 @@ public final class DownloadService extends Service {
                 TrackGroupArray tracks = metadata.retrieveTrackGroups().get(30, TimeUnit.SECONDS);
                 boolean audio = false;
                 boolean video = false;
-                for (int idx = 0; idx < tracks.length; idx++) { audio |= tracks.get(idx).type == C.TRACK_TYPE_AUDIO; video |= tracks.get(idx).type == C.TRACK_TYPE_VIDEO; }
+                int height = 0;
+                double audioBitrateKbps = 0;
+                for (int idx = 0; idx < tracks.length; idx++) {
+                    audio |= tracks.get(idx).type == C.TRACK_TYPE_AUDIO; video |= tracks.get(idx).type == C.TRACK_TYPE_VIDEO;
+                    for (int trackIdx = 0; trackIdx < tracks.get(idx).length; trackIdx++) {
+                        Format format = tracks.get(idx).getFormat(trackIdx);
+                        if (tracks.get(idx).type == C.TRACK_TYPE_VIDEO) height = Math.max(height, format.height);
+                        if (tracks.get(idx).type == C.TRACK_TYPE_AUDIO && format.averageBitrate > 0) audioBitrateKbps = Math.max(audioBitrateKbps, format.averageBitrate / 1000.0);
+                    }
+                }
                 if (!audio || (!job.audioOnly && !video)) throw new IOException("The completed file does not contain the requested media tracks");
+                this.store.mediaFacts(this.jobId, height > 0 ? height : formatFacts.height, audioBitrateKbps > 0 ? audioBitrateKbps : formatFacts.audioBitrateKbps);
             }
             this.checkCancelled();
             this.finishIndex(this.jobId, "ready", "", completed);
@@ -204,7 +217,7 @@ public final class DownloadService extends Service {
         for (String option : new String[] { "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--no-write-info-json", "--no-write-playlist-metafiles", "--no-write-thumbnail", "--no-write-subs", "--no-write-auto-subs", "--no-mtime", "--continue", "--part", "--newline", "--progress", "--no-simulate" }) request.addOption(option);
         request.addOption("--socket-timeout", "15").addOption("--retries", "2").addOption("--fragment-retries", "2").addOption("--extractor-retries", "1")
             .addOption("--match-filter", "!is_live & !is_upcoming").addOption("-f", DownloadProtocol.format(job.audioOnly, job.quality)).addOption("-o", new File(directory, "media.%(ext)s").getPath())
-            .addOption("--print", "before_dl:" + DownloadProtocol.TITLE + "%(title)j").addOption("--print", "after_move:" + DownloadProtocol.FILE + "%(filepath)j")
+            .addOption("--print", "before_dl:" + DownloadProtocol.TITLE + "%(title)j").addOption("--print", "after_move:" + DownloadProtocol.FILE + "%(filepath)j").addOption("--print", "after_move:" + DownloadProtocol.FACTS + "%(height)s|%(abr)s")
             .addOption("--progress-template", "download:" + DownloadProtocol.PROGRESS + "%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.eta)s|%(progress.speed)s|%(info.format_id)s")
             .addOption("--progress-template", "postprocess:" + DownloadProtocol.FINISH + "%(progress.status)s").addOption("--progress-delta", "0.5");
         if (job.audioOnly) request.addOption("--extract-audio").addOption("--audio-format", "best");

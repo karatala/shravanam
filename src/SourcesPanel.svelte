@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
+  import { downloadFactsLabel } from "./download-facts";
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
   import type { Library } from "./data/model";
@@ -63,7 +65,7 @@
 </script>
 
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
-  {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  <ErrorNotice message={failure} />
   <div hidden={view !== "downloads"}>
   <form class="download-form" onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
     <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} /></div>
@@ -73,11 +75,11 @@
   </form>
   {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
     <RecordingCover src={recordingCover(library, {url: item.url, title: item.name})} video={!item.audioOnly} />
-    <span class="download-name">{item.name}<small>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</small></span>
+    <span class="download-name">{item.name}<small class:download-facts={item.status === "ready"}>{#if item.status === "ready"}{downloadFactsLabel(item, russian)}{:else}{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}{/if}</small></span>
     {#if item.status === "ready"}<UiButton label={(text("Play offline", "Открыть без сети"))} data-icon-action title={text("Play offline", "Открыть без сети")} disabled={busy} onclick={() => action({ type: "open-download", id: item.id })} variant="icon" path={iconPaths["play"]} />
     {:else if item.status === "downloading"}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths["close"]} />
     {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
-    {#if item.error}<p class="error">{sourceErrorText(new Error(item.error))}</p>{/if}
+    {#if item.error}<ErrorNotice message={sourceErrorText(new Error(item.error))} />{/if}
   </li>{/each}</ul>{:else}<p class="empty">{text("No downloads yet", "Загрузок пока нет")}</p>{/if}
   </div>
   <div hidden={view !== "scripts"}>
@@ -107,11 +109,10 @@
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
-  li > .error { width: 100%; margin: 0; }
   .download-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #ddd; }
   small { display: block; font-size: 11px; color: #999; }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .empty, .capabilities { color: var(--ui-text-muted); }
-  .error { color: #ffb3a7; }
+  .download-facts { text-align: right; font-variant-numeric: tabular-nums; }
 </style>

@@ -10,6 +10,23 @@ final class DownloadProtocol {
     static final String FILE = "SHRAVANAM_FILE:";
     static final String PROGRESS = "SHRAVANAM_PROGRESS:";
     static final String FINISH = "SHRAVANAM_FINISH:";
+    static final String FACTS = "SHRAVANAM_FACTS:";
+
+    static final class Facts {
+        final int height;
+        final double audioBitrateKbps;
+        Facts(String value) {
+            String[] fields = value.split("\\|", -1);
+            if (value.length() > 128 || fields.length != 2) throw new IllegalArgumentException("Invalid download format facts");
+            double height = number(fields[0]), bitrate = number(fields[1]);
+            this.height = height > 0 && height <= 16384 && height == Math.floor(height) ? (int) height : 0;
+            this.audioBitrateKbps = bitrate > 0 && bitrate <= 100000 ? bitrate : 0;
+        }
+        private static double number(String value) {
+            try { double number = Double.parseDouble(value); return Double.isFinite(number) ? number : 0; }
+            catch (NumberFormatException failure) { return 0; }
+        }
+    }
 
     static int quality(int value) {
         if (value != 480 && value != 720 && value != 1080) throw new IllegalArgumentException("Choose 480p, 720p, or 1080p.");

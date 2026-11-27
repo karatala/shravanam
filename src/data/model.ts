@@ -1,7 +1,9 @@
+import {validAudioEffects, type AudioEffectsSettings} from "../audio-effects";
 export type FileIdentity = { name: string; size: number; lastModified: number };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
+  "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
   media: { title: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site" };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
@@ -105,6 +107,8 @@ export function validateLibrary(input: unknown): Library {
           assert(number(value.fragment.start) && number(value.fragment.end) && value.fragment.end >= value.fragment.start && string(value.fragment.quote, 50000));
         }
         break;
+      case "audio-effects":
+        object(value, "mediaId settings"); reference(value.mediaId, ["media"]); assert(validAudioEffects(value.settings)); break;
       case "bookmark":
         object(value, "mediaId time label"); reference(value.mediaId, ["media"]);
         assert(number(value.time) && string(value.label, 4096));

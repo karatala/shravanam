@@ -48,4 +48,13 @@ public final class DownloadProtocolTest {
         assertEquals(0, new DownloadProtocol.Progress("downloading|-1|NaN|Infinity|-3|140").downloaded);
         assertThrows(IllegalArgumentException.class, () -> new DownloadProtocol.Progress("https://example.com/private"));
     }
+
+    @Test public void retainsOnlyBoundedActualFormatFacts() {
+        DownloadProtocol.Facts video = new DownloadProtocol.Facts("720|128.5");
+        assertEquals(720, video.height);
+        assertEquals(128.5, video.audioBitrateKbps, 0.01);
+        assertEquals(0, new DownloadProtocol.Facts("NA|NA").height);
+        assertEquals(0, new DownloadProtocol.Facts("999999|Infinity").audioBitrateKbps, 0.01);
+        assertThrows(IllegalArgumentException.class, () -> new DownloadProtocol.Facts("720|128|private"));
+    }
 }

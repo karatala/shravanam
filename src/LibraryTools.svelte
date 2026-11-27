@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
@@ -120,7 +121,7 @@
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
   {#if previousDate !== null}<p>{text("Local copy", "Локальная копия")}: {date(previousDate)}</p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
-  {#if failure && !dialogOpen}<p class="error" role="alert">{failure}</p>{/if}
+  {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
 
 {#if preview}
@@ -132,7 +133,7 @@
       <UiCheckboxButton compact label={String(text("Use archive versions for matching records", "Для совпадающих записей использовать версии из архива"))} checked={preferIncoming} disabled={busy} onchange={checked => { preferIncoming = checked; }} />
     {:else}<p>{text("The previous library will become active. Current data will be saved as the recovery copy.", "Предыдущая библиотека станет активной. Текущие данные будут сохранены как резервная копия.")}</p>{/if}
     <p>{text("Playback will stop. Reopen the media file afterward. Media files are not part of this archive.", "Воспроизведение остановится. После операции откройте медиафайл снова. Медиафайлы в архив не входят.")}</p>
-    {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+    {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}
       <UiButton label={String(text("Apply", "Применить"))} type="button" disabled={busy} onclick={apply} text={String(text("Apply", "Применить"))} />
       <UiButton label={String(text("Cancel", "Отмена"))} type="button" disabled={busy} onclick={() => clearPreview()} text={String(text("Cancel", "Отмена"))} />
@@ -146,5 +147,4 @@
   p { font-size: 13px; line-height: 1.5; color: #bbb; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-  .error { color: #ffb3a7; }
 </style>

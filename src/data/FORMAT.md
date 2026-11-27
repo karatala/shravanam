@@ -36,6 +36,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `youtube-materials` | `mediaId`, `language` | Media; successful metadata attempt for the requested language |
 | `chapter` | `mediaId`, `start`, `end`, `title` | Media |
 | `playlist` | `title`, ordered `mediaIds` | Media |
+| `audio-effects` | `mediaId`, `settings` (cassette correction, three EQ bands, compressor, limiter, noise gate and sample range) | Media; validated by `audio-effects.ts` |
 | `settings` | `speed`, `backward`, `forward` | None |
 
 Playback and cue positions are nonnegative seconds, including fractional values. History dates use integer Unix milliseconds. Settings keep the player's speed bounds of 0.25 to 3 and seek intervals of 1 to 600 seconds. Original retrieved text and its local edited copy remain separate. Desktop and Android record listening spans, create bookmarks and import available chapters and selected-language captions from YouTube. Imported text and local edits use the same records as manual SRT/VTT import.
@@ -45,6 +46,8 @@ A note's optional `fragment` has exactly `textId`, `start`, `end` and `quote`. I
 A cover image uses a `data:image/jpeg;base64,...`, `data:image/png;base64,...` or `data:image/webp;base64,...` value with a matching file signature and at most 256 KiB decoded bytes. Remote image URLs, SVG and other formats are rejected. Cover images stay available offline and count toward the total 16 MiB archive limit; they do not change the envelope's `mediaIncluded: false`, which excludes audio/video files.
 
 Automatic YouTube material retrieval stores one `youtube-materials` marker per canonical recording and requested language after a successful import, even when that language had no available subtitles. The marker prevents repeated automatic requests; manual retry can still add missing material. Failure does not create a successful marker. Captions can fall back to English and retain `language: "en"` on their text record while the marker retains the requested language. Stable source-derived IDs prevent repeated imports from duplicating covers, captions, descriptions or markers. Existing original text, local edits and chapters remain intact. Comments are retrieved and saved only through the user's separate actions.
+
+Audio effects are recording data, not global player defaults. The first `audio-effects` variant for a media ID is active. Noise suppression is a learned RMS noise gate for quiet sections; it does not remove overlapping hiss under speech. `sampleStart` and `sampleEnd` are source seconds for a 0.1 to 30 second sample. Noise sample bytes and active A/B playback state are not stored in archives.
 
 ## Merge and recovery
 

@@ -1,4 +1,8 @@
 <script lang="ts">
+  import AudioEffects from "./AudioEffects.svelte";
+  import { notifyError } from "./notices";
+  import type { PlaybackState, PlaybackCommand } from "./playback";
+  import ErrorNotice from "./ErrorNotice.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
   import Icon from "./Icon.svelte";
   import { DraftHistory } from "./draft-history";
@@ -25,10 +29,12 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0 }: {
+  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
     active?: boolean;
     bottomOffset?: number;
     headingHeight?: number;
+    playbackState?: PlaybackState;
+    onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>;
     library: Library;
     currentMediaId: string | null;
     time: number;
@@ -55,7 +61,7 @@
   let failure = $state("");
   let view = $state("description");
   const editing = $derived(mode === "edit");
-  const editableView = $derived(!["history", "positions", "playlists"].includes(view));
+  const editableView = $derived(!["history", "positions", "playlists", "effects"].includes(view));
   let timelineHeight = $state(0);
   let toolbarHeight = $state(0);
   let subtitleToolsHeight = $state(0);
@@ -140,6 +146,7 @@
     { value: "comments", label: text("Comments", "Комментарии"), icon: "comment" as const },
     { value: "history", label: text("History", "История"), icon: "history" as const },
     { value: "playlists", label: text("Playlists", "Плейлисты"), icon: "playlist" as const },
+    { value: "effects", label: text("Effects", "Эффекты"), icon: "effects" as const },
     { value: "positions", label: text("Positions", "Позиции"), icon: "clock" as const },
   ]);
   let previousSubtitle = "";
@@ -557,8 +564,11 @@
     </div>{/if}
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
-  {#if failure}<p class="error" role="alert">{failure}</p>{/if}
-  {#if autosaveState.error}<p class="error" role="alert" title={timedTextError(autosaveState.error, russian)}>{autosaveError}</p>{/if}
+  {#if failure}<ErrorNotice message={failure} />{/if}
+  {#if autosaveState.error}<ErrorNotice message={autosaveError} />{/if}
+  <div class="library-view" hidden={view !== "effects"}>
+    {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
+  </div>
   <div class="library-view" hidden={view !== "metadata"}>
     {#if currentMedia}<div class="metadata-layout">
       <div class="cover-editor">{#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} variant="text" filled={false} style="width:100%;height:auto" disabled={busy} onclick={() => coverInput?.click()}>{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name="upload" />{/if}</UiButton>{:else if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
@@ -667,7 +677,7 @@
   .draft-actions, .editor-actions, .mode-actions { display: flex; align-items: center; gap: 3px; }
   .editor-actions { width: 100%; min-height: 28px; gap: 8px; }
   .toolbar-spacer { flex: 1; }
-  .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 16px)); padding: 2px 0; background: var(--ui-surface); }
+  .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 2 * var(--app-page-inset))); padding: 2px 0; background: var(--ui-surface); }
   .inactive { visibility: hidden; }
   .section-icons { width: max-content; margin-left: auto; }
   .view-tools > .subtitle-toolbar { width: 100%; margin: 0; }
@@ -694,9 +704,9 @@
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { height: clamp(180px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px), 1000px); }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { scrollbar-width: thin; scrollbar-gutter: stable both-edges; height: clamp(180px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px), 1000px); }
   .editor .actions { margin: 0; }
-  .reader-scroll, article.recording-text { max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
+  .reader-scroll, article.recording-text { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
   .cover-editor { display: grid; justify-items: start; gap: 6px; }
   .cover-editor img { max-width: 100%; max-height: 280px; object-fit: contain; }
@@ -725,8 +735,7 @@
   .cue-text { flex: 1; min-width: 120px; white-space: pre-wrap; }
   pre { font-size: 12px; }
   .subtitle-original { margin: 0; }
-  .error { color: #ffb3a7; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
-  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } }
+  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } :global([data-ui-owner="LibraryPanel"]) :global(.document-editor), .reader-scroll, article.recording-text { scrollbar-gutter: auto; } }
 </style>

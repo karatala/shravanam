@@ -27,6 +27,26 @@ import org.json.JSONArray;
 @Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public final class ServiceSleepTimerTest {
+    @Test public void customPatternRunsThroughThePackagedRhinoRendererWithoutStartingTheTimer() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        JSObject source = new JSObject().put("mediaId", "pattern-book").put("time", 12).put("volume", 100).put("playing", false).put("screenLocked", false);
+        ServiceSleepTimer timer = new ServiceSleepTimer(app, null, () -> source);
+        try {
+            JSONObject pattern = new JSONObject().put("repeats", 3).put("steps", new org.json.JSONArray().put(new JSONObject().put("soundId", "tone").put("seconds", 0.1).put("frequency", 660).put("gapSeconds", 0.05)));
+            JSONObject notifications = new JSONObject();
+            for (String event : new String[]{"reset", "signal", "sleep", "countdown", "clock", "bookmark", "pause", "rewind"}) {
+                JSONObject item = new JSONObject().put("sound", "reset".equals(event)).put("soundId", "brown").put("speech", false).put("text", "Test");
+                if ("reset".equals(event)) item.put("pattern", pattern);
+                notifications.put(event, item);
+            }
+            timer.command(new JSObject().put("type", "notifications").put("notifications", notifications));
+            timer.command(new JSObject().put("type", "test-notification").put("event", "reset"));
+            assertEquals("idle", timer.snapshot().getString("phase"));
+            assertEquals("", timer.snapshot().getString("error"));
+            assertEquals(true, timer.snapshot().getBoolean("notificationPatternSupported"));
+            assertEquals(660, timer.snapshot().getJSONObject("settings").getJSONObject("notifications").getJSONObject("reset").getJSONObject("pattern").getJSONArray("steps").getJSONObject(0).getInt("frequency"));
+        } finally { timer.close(); }
+    }
     @Test public void resetNoiseHasTwoShortBurstsSeparatedBySilence() {
         assertArrayEquals(new byte[] { 1, 2, 3, 4, 0, 0, 1, 2, 3, 4 }, SleepAudio.resetSignalData(new byte[] { 1, 2, 3, 4 }, 2));
     }

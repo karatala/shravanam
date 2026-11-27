@@ -59,7 +59,7 @@ export function createBrowserHost(origin) {
           catch (error) { console.error("Library action failed", error); return json({ error: libraryFailure(error) }, 400); }
         }
         if (body.method === "state") return json(playbackSnapshot(media));
-        if (body.method === "sleep" && validSleepCommand(body.command)) return json(await media.sleepCommand(body.command));
+        if (body.method === "sleep" && validSleepCommand(body.command)) { await media.sleepCommand(body.command); return json(playbackSnapshot(media)); }
         if (body.method === "command" && validPlaybackCommand(body.command)) { await media.command(body.command); return json(playbackSnapshot(media)); }
         if (body.method === "choose" || body.method === "choose-mpv") {
           if (choosing) return json({ error: "picker" }, 409);

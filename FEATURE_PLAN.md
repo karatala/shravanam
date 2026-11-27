@@ -190,7 +190,7 @@ Reference: [mpv manual](https://mpv.io/manual/stable/).
 ### [ ] Core controls and library state
 
 - ✅ Add local play/pause and playback speed from 0.25× to 3× in browser, desktop, and Android source.
-- ✅ Add per-recording cassette correction from 80% to 120% with live rate/pitch changes, a 100% reset, and device-local storage. Keep original recording timestamps. Android and mpv with independent pitch control combine correction with the selected listening speed. Browser and older mpv use the correction rate directly while it is active.
+- ✅ Add per-recording cassette correction from 80% to 120% with live rate/pitch changes, a 100% reset, and recording-bound portable storage with a device-local legacy fallback. Keep original recording timestamps. Android and mpv with independent pitch control combine correction with the selected listening speed. Browser and older mpv use the correction rate directly while it is active.
 - [ ] Check the correction on Android hardware during audio/video playback, after service restart, and while switching between an online item and its offline copy.
 - ✅ Add configurable backward/forward intervals, initially 15/30 seconds, plus Space and Left/Right shortcuts in the app. Settings persist.
 - [ ] Seek with buttons and gestures. Define gesture direction, distance, and accidental-touch handling before implementation.
@@ -384,3 +384,14 @@ These references identify specific platform constraints; they do not select a co
 - [ ] Finish desktop target checks and Android device playback checks. Verify real desktop-to-phone WebDAV exchange, timer signals, speech, link sharing, history and metadata import on the target devices.
 
 - [ ] Check editor autosave, Undo/Redo and failed-write recovery on a real Android device, including app/background changes, bottom timeline clearance, selection mode and marker-name saving before a source switch.
+
+## ✅ Mobile review: recording tools and alerts
+
+- ✅ Show actual download size/resolution/audio bitrate at the card bottom-right; omit unknown facts.
+- ✅ Use dismissible Rachana notices outside document flow and accessible notification ownership in modal windows.
+- ✅ Select named markers for Copy, paste timestamped lines as validated portable bookmarks, and keep confirmed unnamed deletion in the three-dot menu.
+- ✅ Use one 8px phone page inset, thin document scrollbars, numeric signal gain, one timer-state button and peer Sleep / Voice-time Settings tabs.
+- ✅ Add portable recording Effects with cassette correction, EQ, compressor, limiter and learned RMS noise gate; use source-time sample fields at 0.1-second steps. Native PCM adapters and browser AudioWorklet use shared TS coefficients/math; mpv receives validated numeric filter graphs.
+- ✅ Edit bounded noise/tone sequences, frequency, duration, gap and repeats with autosave and Preview/Stop. Preserve the two-burst reset default.
+- [ ] Check updated Android APK audio, sound patterns, background restoration and noise sample preview on hardware. The implemented noise gate does not perform spectral cleanup during speech.
+- [ ] Optional: add a small piano-style capture interface for jingles; the implemented sequence editor already accepts multiple tones.

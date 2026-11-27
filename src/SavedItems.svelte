@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
@@ -53,7 +54,7 @@
     <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
   </div>
-  {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+  {#if failure}<ErrorNotice message={failure} />{/if}
   {#if !groups.length}
     <p class="empty">{query || selected.length !== savedKinds.length ? text("No matching materials", "Подходящих материалов нет") : text("Saved bookmarks, notes and texts will appear here", "Здесь будут сохранённые закладки, заметки и тексты")}</p>
   {:else}
@@ -106,7 +107,6 @@
   .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
-  .failure { color: #efbd86; margin: 0; }
   @media (max-width: 540px) {
     .saved-items { gap: 5px; }
     .saved-toolbar { gap: 4px; }

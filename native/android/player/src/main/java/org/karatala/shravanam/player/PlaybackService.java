@@ -39,6 +39,10 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
@@ -92,6 +96,36 @@ public final class PlaybackService extends MediaSessionService {
     private long videoOwner;
     private long videoOwners;
     private Player player;
+    private RecordingEffectsProcessor recordingEffects;
+    private String effectsOwner = "";
+    private Double audioLoopStart, audioLoopEnd;
+    private static final class NoisePreview {
+        final String id; final long version, position; final boolean paused; final Double start, end;
+        NoisePreview(String id, long version, long position, boolean paused, Double start, Double end) { this.id = id; this.version = version; this.position = position; this.paused = paused; this.start = start; this.end = end; }
+    }
+    private NoisePreview noisePreview;
+    private void finishNoisePreview(boolean restore) {
+        NoisePreview previous = this.noisePreview; this.noisePreview = null;
+        if (!restore) this.recordingEffects.cancelLearning();
+        if (previous == null) return;
+        this.handler.removeCallbacks(this.audioLoopPoll);
+        this.audioLoopStart = null; this.audioLoopEnd = null;
+        if (previous.version != this.selectionVersion || this.current == null || !previous.id.equals(this.current.id)) return;
+        if (restore) {
+            this.automaticAction = true;
+            try { this.player.pause(); this.player.seekTo(previous.position); this.audioLoopStart = previous.start; this.audioLoopEnd = previous.end; if (!previous.paused) this.player.play(); }
+            finally { this.automaticAction = false; }
+            if (this.audioLoopStart != null) this.handler.post(this.audioLoopPoll);
+        }
+    }
+    private final Runnable audioLoopPoll = new Runnable() {
+        @Override public void run() {
+            if (PlaybackService.this.noisePreview != null && !PlaybackService.this.recordingEffects.learning() && PlaybackService.this.recordingEffects.learnedDb() != null) { PlaybackService.this.finishNoisePreview(true); return; }
+            if (PlaybackService.this.destroyed || PlaybackService.this.audioLoopStart == null || PlaybackService.this.audioLoopEnd == null) return;
+            if (PlaybackService.this.player.getCurrentPosition() >= PlaybackService.this.audioLoopEnd * 1000) PlaybackService.this.player.seekTo(Math.round(PlaybackService.this.audioLoopStart * 1000));
+            PlaybackService.this.handler.postDelayed(this, 30);
+        }
+    };
     private SessionPlayer controls;
     private ServiceSleepTimer sleepTimer;
     private MediaSession session;
@@ -196,7 +230,13 @@ public final class PlaybackService extends MediaSessionService {
             while ((line = reader.readLine()) != null) json.append(line);
             this.types = new JSONObject(json.toString());
         } catch (Exception failure) { throw new IllegalStateException("Missing packaged media types", failure); }
-        this.player = new ExoPlayer.Builder(this)
+        try { this.recordingEffects = new RecordingEffectsProcessor(this); } catch (Exception failure) { throw new IllegalStateException("Missing shared recording effects runtime", failure); }
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this) {
+            @Override protected AudioSink buildAudioSink(android.content.Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
+                return new DefaultAudioSink.Builder(context).setAudioProcessors(new AudioProcessor[] { PlaybackService.this.recordingEffects }).build();
+            }
+        };
+        this.player = new ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_LOCAL).build();
         this.player.setTrackSelectionParameters(this.player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
@@ -487,6 +527,7 @@ public final class PlaybackService extends MediaSessionService {
         }
 
         @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean ready) {
+            if (PlaybackService.this.noisePreview != null) PlaybackService.this.finishNoisePreview(false);
             PlaybackService.this.userActivity(ready ? "button" : "pause");
             PlaybackService.this.dispatchingPlay = true;
             try { return this.setPlaybackReady(ready); }
@@ -591,12 +632,21 @@ public final class PlaybackService extends MediaSessionService {
 
     private int tapeRate(MediaFile file) {
         if (file == null) return TapeCorrection.NEUTRAL;
-        int value = this.settings.getInt("tape-rate." + file.id, TapeCorrection.NEUTRAL);
+        JSONObject effects = this.audioEffects(file);
+        int value = effects == null ? this.settings.getInt("tape-rate." + file.id, TapeCorrection.NEUTRAL) : effects.optInt("tapeRate", TapeCorrection.NEUTRAL);
         return value >= TapeCorrection.MIN && value <= TapeCorrection.MAX ? value : TapeCorrection.NEUTRAL;
     }
 
+    private JSONObject audioEffects(MediaFile file) {
+        if (file == null) return null;
+        try { return new JSONObject(this.settings.getString("audio-effects." + file.id, "null")); } catch (Exception failure) { return null; }
+    }
     private void applyAudioRate() {
-        float factor = (float) this.tapeRate(this.current) / TapeCorrection.NEUTRAL;
+        JSONObject effects = this.audioEffects(this.current);
+        String owner = this.current == null ? "" : this.current.id;
+        if (!owner.equals(this.effectsOwner)) { this.finishNoisePreview(false); this.audioLoopStart = null; this.audioLoopEnd = null; this.handler.removeCallbacks(this.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; }
+        try { this.recordingEffects.setSettings(effects); } catch (Exception failure) { PlaybackDiagnostics.record("audio.effects.failed", "Cannot apply saved recording effects", failure); }
+        float factor = (float) (effects == null ? this.tapeRate(this.current) : effects.optInt("tapeRate", this.tapeRate(this.current))) / TapeCorrection.NEUTRAL;
         this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
     }
 
@@ -889,6 +939,7 @@ public final class PlaybackService extends MediaSessionService {
     void command(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
+        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
         if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
@@ -935,6 +986,29 @@ public final class PlaybackService extends MediaSessionService {
                 this.listeningSpeed = (float) PlaybackService.number(command, "value", 0.25, 3);
                 this.applyAudioRate();
                 break;
+            case "audio-effects": {
+                String effectsId = command.getString("id", "");
+                if (!effectsId.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid effects recording");
+                JSONObject value = command.optJSONObject("value");
+                if (value == null) throw new IllegalArgumentException("Missing recording effects");
+                try { this.recordingEffects.validateSettings(value); } catch (Exception failure) { throw new IllegalArgumentException("Invalid recording effects", failure); }
+                this.settings.edit().putString("audio-effects." + effectsId, value.toString()).apply();
+                if (this.current != null && effectsId.equals(this.current.id)) this.applyAudioRate();
+                break;
+            }
+            case "audio-loop":
+            case "audio-noise-learn": {
+                if (this.current == null || !this.current.id.equals(command.getString("id", ""))) break;
+                double start = PlaybackService.number(command, "start", 0, 10000000), end = PlaybackService.number(command, "end", 0.1, 10000030);
+                if (end - start < 0.099 || end - start > 30 || this.player.getDuration() > 0 && end * 1000 > this.player.getDuration()) throw new IllegalArgumentException("Choose a 0.1 to 30 second sample inside the recording");
+                boolean learning = "audio-noise-learn".equals(command.getString("type")), enabled = learning || command.optBoolean("enabled", false);
+                if (!learning && !(command.opt("enabled") instanceof Boolean)) throw new IllegalArgumentException("Invalid loop state");
+                this.handler.removeCallbacks(this.audioLoopPoll);
+                if (learning) this.noisePreview = new NoisePreview(this.current.id, this.selectionVersion, this.player.getCurrentPosition(), !this.player.getPlayWhenReady(), this.audioLoopStart, this.audioLoopEnd);
+                this.audioLoopStart = enabled ? start : null; this.audioLoopEnd = enabled ? end : null;
+                if (enabled) { this.player.seekTo(Math.round(start * 1000)); if (learning) this.recordingEffects.learn(end - start); this.player.play(); this.handler.post(this.audioLoopPoll); }
+                break;
+            }
             case "tape-rate":
                 if (this.current == null || this.resuming != null || !this.current.id.equals(command.getString("id", ""))) break;
                 double correction = PlaybackService.number(command, "value", TapeCorrection.MIN, TapeCorrection.MAX);
@@ -1006,6 +1080,8 @@ public final class PlaybackService extends MediaSessionService {
 
     private void userActivity(JSObject activity) {
         if (this.destroyed || this.automaticAction || this.changingMedia || this.sleepTimer == null || this.sleepTimer.effectsActive()) return;
+        String activityKind = activity.optString("kind");
+        if (this.noisePreview != null && ("pause".equals(activityKind) || "seek".equals(activityKind) || "rewind".equals(activityKind))) this.finishNoisePreview(false);
         try {
             this.sleepTimer.command(activity);
             String kind = activity.optString("kind");
@@ -1065,7 +1141,7 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
         long duration = this.player.getDuration();
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
-            .put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
+            .put("audioEffectsSupported", true).put("audioEffects", this.audioEffects(this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", this.current != null && this.current.youtube() ? this.current.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
             .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("duration", this.resuming == null && duration > 0 ? duration / 1000.0 : 0)
@@ -1187,6 +1263,7 @@ public final class PlaybackService extends MediaSessionService {
     public void onDestroy() {
         PlaybackDiagnostics.record("audio.service.destroy", "Native audio owner released");
         this.destroyed = true;
+        this.handler.removeCallbacks(this.audioLoopPoll);
         ++this.selectionVersion;
         this.cancelYouTube();
         this.cancelFileRead();

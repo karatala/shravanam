@@ -135,7 +135,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       },
       async getPlaybackState() { return playbackSnapshot(await mediaReady); },
       async playbackCommand(command) { const media = await mediaReady; await media.command(command); return playbackSnapshot(media); },
-      async sleepCommand(command) { return (await mediaReady).sleepCommand(command); },
+      async sleepCommand(command) { const media = await mediaReady; await media.sleepCommand(command); return playbackSnapshot(media); },
       async libraryRequest(request) {
         if (!validLibraryRequest(request)) throw new Error(libraryFailure(null));
         try { return await (await mediaReady).libraryRequest(request); } catch (error) { throw new Error(libraryFailure(error)); }

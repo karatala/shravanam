@@ -1,3 +1,5 @@
+import { compileAudioEffects, defaultAudioEffects } from "./audio-effects";
+import { notificationPatternPcmBase64 } from "./notification-pattern";
 import { createListeningHistory } from "./listening-history";
 import { AdaptiveSleepTimer, savedSleepMarkers, savedTimelineMarkers, type SleepContext } from "./sleep-engine";
 import { automaticSpeechVoice, savedSleepPreferences, validSleepSettings, validSpeechSettings, type SleepCommand } from "./sleep";
@@ -31,4 +33,16 @@ function selectVoice(input: string): string {
   const request = JSON.parse(input);
   return JSON.stringify(automaticSpeechVoice(request.voices, request.voice, request.language, request.systemLanguage)?.id ?? null);
 }
-Object.assign(globalThis, { shravanamSleep: dispatch, shravanamHistory: recordHistory, shravanamVoice: selectVoice });
+let patternCache: { key: string; value: string }[] = [];
+function patternAudio(input: string): string {
+  const effect = JSON.parse(input);
+  const key = JSON.stringify([effect.pattern, effect.type === "signal-start" ? effect.seconds : 30]);
+  const cached = patternCache.find(item => item.key === key);
+  if (cached) return cached.value;
+  const value = notificationPatternPcmBase64(effect.pattern, effect.type === "signal-start" ? effect.seconds : 30);
+  patternCache = [...patternCache.slice(-7), { key, value }];
+  return value;
+}
+Object.assign(globalThis, { shravanamPatternAudio: patternAudio, shravanamSleep: dispatch, shravanamHistory: recordHistory, shravanamVoice: selectVoice });
+
+(globalThis as any).shravanamAudioEffects = (raw: string) => { const input = JSON.parse(raw); return JSON.stringify(compileAudioEffects(input.settings ?? defaultAudioEffects, input.sampleRate)); };

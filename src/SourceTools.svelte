@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -76,7 +77,7 @@
     <UiButton label={audioOnly ? text("Download audio", "Скачать аудио") : text("Download video", "Скачать видео")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths.download} />
     </div>
   </div>
-  {#if failure}<p role="alert" title={failure}>{failure}</p>{:else}<p role="status">{busy ? busyText : notice}</p>{/if}
+  {#if failure}<ErrorNotice message={failure} />{:else}<p role="status">{busy ? busyText : notice}</p>{/if}
 </div>
 
 <style>
@@ -88,5 +89,4 @@
 
   form :global(.ui-text-input) { flex: 1; min-width: 0; }
   p { margin: 0; line-height: 14px; max-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-text, #bbb); font-size: 11px; }
-  p[role="alert"] { color: #ffb3a7; }
 </style>

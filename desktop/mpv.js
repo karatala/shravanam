@@ -1,3 +1,4 @@
+import { defaultAudioEffects, mpvAudioEffectsFilter } from "../src/audio-effects.ts";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -308,6 +309,71 @@ export class MpvPlayer {
     }
   }
 
+  async setAudioEffects(settings) {
+    const filter = mpvAudioEffectsFilter(settings);
+    try { await this.request(["af", "remove", "@shravanam-effects"]); } catch { /* No previous recording filter. */ }
+    if (filter) await this.request(["af", "add", filter]);
+  }
+  async setAudioLoop(loop) {
+    await this.request(["set_property", "ab-loop-a", loop ? loop.start : "no"]);
+    await this.request(["set_property", "ab-loop-b", loop ? loop.end : "no"]);
+  }
+  async cancelNoiseMeasurement() {
+    const measurement = this.noiseMeasurement;
+    if (!measurement) return;
+    this.noiseMeasurement = null;
+    if (this.mediaGeneration !== measurement.generation) return;
+    try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* Filter may already be absent. */ }
+    await this.setAudioLoop(null);
+  }
+  async measureNoise(start, end) {
+    const cancellation = this.cancelNoiseMeasurement(), generation = this.mediaGeneration, measurement = { generation };
+    this.noiseMeasurement = measurement;
+    const owned = () => this.mediaGeneration === generation && this.noiseMeasurement === measurement;
+    let previous, changed = false;
+    try {
+      await cancellation;
+      if (!owned()) return undefined;
+      const [position, paused, loopStart, loopEnd] = await Promise.all([this.request(["get_property", "time-pos"]), this.request(["get_property", "pause"]), this.request(["get_property", "ab-loop-a"]), this.request(["get_property", "ab-loop-b"])]);
+      if (!owned()) return undefined;
+      previous = { position, paused, loop: typeof loopStart === "number" && typeof loopEnd === "number" && loopEnd > loopStart ? { start: loopStart, end: loopEnd } : null };
+      await this.request(["af", "pre", "@shravanam-learn:lavfi=[astats=metadata=1:reset=0]"]);
+      changed = true;
+      if (!owned()) return undefined;
+      await this.setAudioLoop({ start, end });
+      if (!owned()) return undefined;
+      await this.request(["seek", start, "absolute+exact"]);
+      if (!owned()) return undefined;
+      await this.request(["set_property", "pause", false]);
+      if (!owned()) return undefined;
+      this.state.paused = false;
+      await new Promise(resolve => setTimeout(resolve, Math.ceil((end - start) / Math.max(0.1, this.state.speed) * 1000) + 100));
+      if (!owned()) return undefined;
+      const metadata = await this.request(["get_property", "af-metadata/shravanam-learn"]);
+      if (!owned()) return undefined;
+      const level = Number(metadata?.["lavfi.astats.Overall.RMS_level"]);
+      if (!Number.isFinite(level)) throw new Error("Cannot measure this noise sample. Choose a fragment with audible noise and retry.");
+      return Math.max(-90, Math.min(-10, level));
+    } finally {
+      if (owned()) {
+        try {
+          if (changed) {
+            try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* Selection may already release it. */ }
+            if (!owned()) return undefined;
+            await this.request(["set_property", "pause", true]);
+            if (!owned()) return undefined;
+            await this.setAudioLoop(null);
+            if (!owned()) return undefined;
+            if (Number.isFinite(previous.position)) { await this.request(["seek", previous.position, "absolute+exact"]); if (!owned()) return undefined; this.state.time = previous.position; }
+            await this.setAudioLoop(previous.loop);
+            if (!owned()) return undefined;
+            await this.request(["set_property", "pause", previous.paused]);
+            if (owned()) this.state.paused = Boolean(previous.paused);
+          }
+        } finally { if (owned()) this.noiseMeasurement = null; }
+      }
+    }
+  }
   async setAudioRate(speed, tapeRate) {
     if (tapeRate !== tapeCorrection.neutral && this.independentPitch === undefined) {
       try { await this.request(["get_property", "pitch"]); this.independentPitch = true; }
@@ -323,7 +389,8 @@ export class MpvPlayer {
     this.state.speed = rate.speed;
   }
 
-  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = tapeCorrection.neutral) {
+  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
+    await this.cancelNoiseMeasurement();
     this.mediaGeneration++;
     this.videoGeneration++;
     this.videoTrackId = null;
@@ -341,6 +408,8 @@ export class MpvPlayer {
     try {
       if (this.backend === "iina") await this.request(["set_property", "mute", true]);
       await this.request(["set_property", "pause", true]);
+      await this.setAudioLoop(null);
+      try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* New source has no learning filter. */ }
       await this.request(["set_property", "force-media-title", stream?.title ?? ""]);
       await this.request(["set_property", "http-header-fields", stream?.headers ?? []]);
       await this.request(["set_property", "ytdl", false]);
@@ -360,6 +429,8 @@ export class MpvPlayer {
       if (Number.isFinite(duration)) this.state.duration = duration;
       if (position > 0 && (!this.state.duration || position < this.state.duration)) { await this.request(["seek", position, "absolute+exact"]); this.state.time = position; }
       await this.setAudioRate(speed, tapeRate);
+      await this.setAudioEffects(effects);
+      await this.setAudioLoop(null);
       await this.request(["set_property", "pause", !autoplay]);
       if (this.backend === "iina") await this.request(["set_property", "mute", false]);
       this.state.paused = !autoplay;

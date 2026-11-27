@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { ClipboardMarker } from "./marker-clipboard";
+  import ErrorNotice from "./ErrorNotice.svelte";
   import UiZoomSelect from "@karatala/ui-rachana/UiZoomSelect.svelte";
   import { uiScale, setUiScale } from "./ui-scale";
   import RecordingCover from "./RecordingCover.svelte";
@@ -85,7 +87,7 @@
   let panel = $state("player");
   let editorReturnPanel = $state("player");
   let settingsPage = $state("player");
-  const settingsSections = [{ value: "player", label: text("General", "Общие"), icon: "settings" as const }, { value: "notifications", label: text("Alerts", "Оповещения"), icon: "volume" as const }, { value: "sleep", label: text("Sleep", "Сон"), icon: "moon" as const }, { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const }, { value: "data", label: text("Data", "Данные"), icon: "library" as const }, ...(nativeDesktop ? [{ value: "scripts", label: text("Site scripts", "Скрипты сайтов"), icon: "code" as const }] : [])];
+  const settingsSections = [{ value: "player", label: text("General", "Общие"), icon: "settings" as const }, { value: "notifications", label: text("Alerts", "Оповещения"), icon: "volume" as const }, { value: "sleep", label: text("Sleep", "Сон"), icon: "moon" as const }, { value: "speech", label: text("Voice and time", "Голос и время"), icon: "clock" as const }, { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const }, { value: "data", label: text("Data", "Данные"), icon: "library" as const }, ...(nativeDesktop ? [{ value: "scripts", label: text("Site scripts", "Скрипты сайтов"), icon: "code" as const }] : [])];
   let addingBookmark = $state(false);
   let bookmarkError = $state("");
   let intakeMenu: { openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean };
@@ -121,6 +123,14 @@
   const nameCurrentMarkers = $derived.by(() => {
     const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
     return mediaId ? (markers: SleepTimelineMarker[], label: string) => nameMarkers(markers, label, mediaId, libraryMediaId) : undefined;
+  });
+  const pasteCurrentMarkers = $derived.by(() => {
+    const mediaId = currentLibraryId;
+    return mediaId ? (markers: ClipboardMarker[]) => pasteMarkers(markers, mediaId) : undefined;
+  });
+  const deleteCurrentMarkers = $derived.by(() => {
+    const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
+    return mediaId ? (markers: SleepTimelineMarker[]) => deleteMarkers(markers, mediaId, libraryMediaId) : undefined;
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
   $effect(() => {
@@ -266,11 +276,18 @@
     for (const marker of markers.filter(marker => !marker.id.startsWith("library-"))) await sleepCommand({ type: "marker-name", mediaId, id: marker.id, label });
     for (const record of portable) if (record.kind === "bookmark") await libraryCommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } });
   }
-  async function deleteMarkers(markers: SleepTimelineMarker[]) {
-    const mediaId = currentSleep?.mediaId;
+  async function pasteMarkers(markers: ClipboardMarker[], mediaId: string) {
+    if (!mediaId) return;
+    const existing = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === mediaId);
+    for (const marker of markers) {
+      if (existing.some(record => record.kind === "bookmark" && Math.abs(record.value.time - marker.time) < 0.1 && record.value.label === marker.label)) continue;
+      await libraryCommand({ type: "save", kind: "bookmark", value: { mediaId, time: marker.time, label: marker.label } });
+    }
+  }
+  async function deleteMarkers(markers: SleepTimelineMarker[], mediaId: string, libraryMediaId: string | null) {
     if (!mediaId) return;
     const unnamed = markers.filter(marker => !marker.label?.trim());
-    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId && !record.value.label.trim() && unnamed.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
+    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && !record.value.label.trim() && unnamed.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
     const ids = unnamed.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
     for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
     for (let offset = 0; offset < portable.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: portable.slice(offset, offset + 500).map(record => record.id) });
@@ -469,7 +486,7 @@
       {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<div class="mode"><UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup></div>{/if}
     {#if desktop}<UiButton label={(text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея"))} type="button" class="action background" title={text("Continue playback and reopen from the tray", "Продолжить воспроизведение и открыть окно из трея")} onclick={backgroundWindow} text={String(text("Background", "В фон"))} />{/if}
   </div>
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} ondelete={currentSleep ? deleteMarkers : undefined} />{/key}
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} />{/key}
   <div class="player-status">
   {#if dragging}<p class="hint" role="status">{text("Drop files here", "Отпустите файлы здесь")}</p>{/if}
   {#if playback.loading || openingLink}<p class="hint" role="status">{text("Opening media…", "Открытие медиа…")}</p>{/if}
@@ -478,14 +495,14 @@
   {#if playback.videoLoading}<p class="hint" role="status">{text("Opening video; audio keeps playing.", "Подключение видео; звук продолжает идти.")}</p>{/if}
   {#if android && current?.kind === "video" && !playback.videoSupported}<p class="hint">{text("This APK plays audio only.", "Этот APK воспроизводит только звук.")}</p>{/if}
   {#if current?.temporary}<p class="hint">{text("Temporary file access. Use Open files to request lasting access.", "Временный доступ к файлу. Выберите его через «Открыть файлы», чтобы сохранить доступ.")}</p>{/if}
-  {#if errorText}<p class="error" role="alert">{errorText}</p>{/if}
+  {#if errorText}<ErrorNotice message={errorText} />{/if}
   {#if android && playback.offline}<p class="hint">{text("Playing the downloaded copy. Position is shared with YouTube.", "Воспроизводится скачанная копия. Позиция общая с YouTube.")}</p>{/if}
   {#if android && playback.diagnosticsSupported && errorText}<UiButton label={String(text("Diagnostics", "Диагностика"))} type="button" class="action" onclick={openDiagnostics} text={String(text("Diagnostics", "Диагностика"))} />{/if}
-  {#if bookmarkError}<p class="error" role="alert">{bookmarkError}</p>{/if}
-  {#if diagnosticsError}<p class="error" role="alert">{diagnosticsError}</p>{/if}
-  {#if backgroundError}<p class="error" role="alert">{backgroundError}</p>{/if}
-  {#if androidBrowserError}<p class="error" role="alert">{androidBrowserError}</p>{/if}
-  {#if materialsTarget === currentLibraryId}{#if materialsLoading}<p class="hint" role="status">{text("Loading subtitles and cover…", "Загрузка субтитров и обложки…")}</p>{:else if materialsError}<p class="hint" role="status">{materialsError}</p>{/if}{/if}
+  {#if bookmarkError}<ErrorNotice message={bookmarkError} />{/if}
+  {#if diagnosticsError}<ErrorNotice message={diagnosticsError} />{/if}
+  {#if backgroundError}<ErrorNotice message={backgroundError} />{/if}
+  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} />{/if}
+  {#if materialsTarget === currentLibraryId}{#if materialsLoading}<p class="hint" role="status">{text("Loading subtitles and cover…", "Загрузка субтитров и обложки…")}</p>{:else if materialsError}<ErrorNotice message={materialsError} />{/if}{/if}
   </div>
 </section>
 
@@ -495,7 +512,7 @@
   </header>{/if}
   <div class="workspace-panel reader-content" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
-      <LibraryPanel headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
     {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
@@ -540,19 +557,11 @@
     <div class="settings-nav"><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => settingsPage = section.value} />{/each}</UiSegmentedGroup></div></div>
 
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div hidden={settingsPage !== "sleep"}>{#if playback.sleep}<SleepPanel state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="general-settings" hidden={settingsPage !== "player"}>
     <div class="scale-setting"><label>{text("Interface scale", "Масштаб интерфейса")}<UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></label></div>
     {#if android && playback.diagnosticsSupported}<UiButton label={String(text("Playback diagnostics", "Диагностика плеера"))} type="button" class="action" onclick={openDiagnostics} text={String(text("Playback diagnostics", "Диагностика плеера"))} />{/if}
     {#if android && playback.diagnosticsSupported}<UiButton label={String(text("Server", "Сервер"))} type="button" class="action" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} path={iconPaths["settings"]} text={String(text("Server", "Сервер"))} />{/if}
-    {#if playback.tapeRate !== undefined}
-      <h3>{text("Audio correction", "Коррекция аудио")}</h3>
-      <div class="intervals">
-        <label title={text("Saved for this recording. Try 95% if it sounds too fast and high.", "Для этой записи. Попробуйте 95%, если она звучит слишком быстро и высоко.")}>{text("Cassette correction", "Коррекция кассеты")}<UiNumberStepper label={String(text("Cassette correction, %", "Коррекция кассеты, %"))} value={(playback.tapeRate)} min={(tapeCorrection.min)} max={(tapeCorrection.max)} step={1} disabled={(!current || !ready || playback.loading)} field={{ required: true, onchange: event => { if (current && event.currentTarget.reportValidity()) void command({ type: "tape-rate", id: current.id, value: Number(event.currentTarget.value) }); } }} suffix={"%"} /></label>
-        <UiButton label={"100%"} type="button" class="action" disabled={!current || !ready || playback.loading || playback.tapeRate === tapeCorrection.neutral} onclick={() => { if (current) void command({ type: "tape-rate", id: current.id, value: tapeCorrection.neutral }); }} path={iconPaths["refresh"]} text={"100%"} />
-      </div>
-      {#if coupledTape}<p class="hint">{text("Cassette correction sets the playback speed on this player. Reset it to use the regular speed control.", "В этом плеере коррекция кассеты задаёт скорость. Сбросьте её, чтобы снова пользоваться обычной скоростью.")}</p>{/if}
-    {/if}
     {#if nativeDesktop}
       <h3>{text("Player", "Плеер")}</h3>
       <form class="controls path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
@@ -570,7 +579,7 @@
       <h3>{text("System controls", "Системное управление")}</h3>
       <p class="hint">{playback.systemControls.available ? text("Connected. Media Previous/Next use the seek intervals above.", "Подключено. Медиаклавиши «Назад/Вперёд» используют интервалы выше.") : playback.systemControls.error ? text("Unavailable", "Недоступно") : text("Connecting…", "Подключение…")}</p>
       <div class="shortcuts">{#each playback.systemControls.shortcuts as shortcut}<span><kbd>{shortcut.key}</kbd>{({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") } as Record<string, string>)[shortcut.action]}{playback.systemControls.available && !shortcut.registered ? text(" · occupied", " · занято") : ""}</span>{/each}</div>
-      {#if playback.systemControls.error}<p class="error" role="alert">{playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error}</p>{/if}
+      {#if playback.systemControls.error}<ErrorNotice message={playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error} />{/if}
     {/if}
     </div>
     <div hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
@@ -581,16 +590,16 @@
     </div>
   </div>
   {#if nativeDesktop}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
-  {#if libraryError}<p class="error" role="alert">{libraryError}</p>{/if}
-  {#if androidBrowserError}<p class="error" role="alert">{androidBrowserError}</p>{/if}
+  {#if libraryError}<ErrorNotice message={libraryError} />{/if}
+  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} />{/if}
 </section>
 
 {#if panel !== "player" && current}<div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div><div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}><div class="mini-artwork"><RecordingCover src={recordingCover(savedLibrary, {mediaId: currentLibraryId, title: currentTitle ?? current.name})} video={current.kind === "video"} /><div class="mini-actions"><UiButton label={(text("Back", "Назад"))} type="button" class="action" data-icon-action disabled={playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} variant="control" filled={false} path={iconPaths["rewind"]} /><UiButton label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="control" filled={false} path={iconPaths[playback.paused ? "play" : "pause"]} /></div></div><div class="mini-info"><span class="mini-title">{currentTitle ?? current.name}</span><small class="mini-position">{formatTime(playback.time)}</small></div></div>{/if}
 
 <style>
-  .player, .workspace { padding: 8px; }
+  .player, .workspace { padding: 0; }
   .player-status { height: 20px; overflow: auto; }
-  .player-status :is(.hint, .error) { margin: 0; }
+  .player-status .hint { margin: 0; }
   .player.dragging { background: #322a18; }
   .source-row[hidden] { display: none; }
   .source-row { margin-bottom: 8px; }
@@ -639,7 +648,7 @@
   .nav-tabs { width: max-content; }
   .nav-strip { width: max-content; min-width: 0; margin: 0 auto; overflow-x: auto; }
 
-  .mini-player { position: fixed; z-index: 24; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 12px)); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
+  .mini-player { position: fixed; z-index: 24; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
   .mini-artwork { position: relative; width: 72px; flex: 0 0 auto; }
   .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }
   .mini-info { flex: 1; min-width: 0; overflow: hidden; }
@@ -662,8 +671,7 @@
   .file-copy { flex: 1; min-width: 0; }
   .file-title { display: block; overflow-wrap: anywhere; }
   .file-copy small { color: var(--ui-text-muted); font-size: 10px; }
-  .error { margin: 8px 0 0; color: #ffb3a7; font-size: 12px; line-height: 1.45; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   .intake-hint { margin: 0; }
-  @media (max-width: 540px) { .cover { width: 100%; } .track-heading { align-items: center; text-align: center; } .track-copy { width: 100%; } .player > .controls { justify-content: center; } .mode { margin-left: 0; } .page-nav { margin-left: auto; margin-right: auto; } .player { padding: 0; } .workspace { padding: 8px; } .player > .controls, .player > .player-status, .player > :global(.timeline), .player > :global(.marker-list), .track-copy { padding-left: 8px; padding-right: 8px; } .cover { border-radius: 0; } .control-spacer { display: block; flex: 1 1 0; } .player > .controls { gap: 4px; } .playback-group { gap: 4px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .mode { margin-left: 0; } }
+  @media (max-width: 540px) { .cover { width: calc(100% + 2 * var(--app-page-inset)); max-width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); border-radius: 0; } .track-heading { align-items: center; text-align: center; } .track-copy { width: 100%; } .player > .controls { justify-content: center; } .mode { margin-left: 0; } .page-nav { margin-left: auto; margin-right: auto; } .control-spacer { display: block; flex: 1 1 0; } .player > .controls { gap: 4px; } .playback-group { gap: 4px; } .source-row { gap: 6px; } .link-form { min-width: 160px; gap: 6px; } .controls { gap: 6px; } .transport { gap: 4px; } .mode { margin-left: 0; } }
 </style>

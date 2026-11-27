@@ -1,5 +1,5 @@
 export type SourceScript = { id: string; name: string; matches: string[]; enabled: boolean };
-export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string };
+export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string } & import("./download-facts").DownloadFacts;
 export type SourceState = { browser: { open: boolean; url: string; title: string }; scripts: SourceScript[]; downloads: DownloadItem[]; script?: { id: string; name: string; source: string } };
 export type SourceCommand = { type: "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean };
 export type SourceBridge = { getState: () => Promise<SourceState>; command: (command: SourceCommand) => Promise<SourceState> };

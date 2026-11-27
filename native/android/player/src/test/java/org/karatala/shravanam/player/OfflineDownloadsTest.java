@@ -36,8 +36,10 @@ public final class OfflineDownloadsTest {
         OfflineDownloads store = new OfflineDownloads(root);
         OfflineDownloads.Job audio = store.start(URL, true, 720, null);
         store.title(audio.id, "Saved title");
+        store.mediaFacts(audio.id, 0, 128);
         this.complete(store, audio);
         OfflineDownloads.Job video = store.start(URL, false, 1080, null);
+        store.mediaFacts(video.id, 720, 128);
         this.complete(store, video);
         OfflineDownloads restarted = new OfflineDownloads(root);
         String sourceId = YouTubeSource.parse(URL).id;
@@ -47,6 +49,8 @@ public final class OfflineDownloadsTest {
         assertEquals(video.id, restarted.ready(sourceId, true, null).id);
         assertEquals(video.id, restarted.ready(sourceId, false, video.id).id);
         assertEquals("Saved title", restarted.exact(audio.id).title);
+        assertEquals(720, restarted.job(video.id).height);
+        assertEquals(128, restarted.job(audio.id).audioBitrateKbps, 0.01);
         assertNull(restarted.ready("different source", false, video.id));
         assertNull(restarted.ready(sourceId, true, audio.id));
         assertEquals("ready", restarted.start(URL, true, 720, null).status);
@@ -58,6 +62,8 @@ public final class OfflineDownloadsTest {
         assertFalse(visible.has("filename"));
         assertFalse(visible.has("uri"));
         assertEquals(YouTubeSource.parse(URL).url, visible.getString("url"));
+        assertEquals(128, visible.getDouble("audioBitrateKbps"), 0.01);
+        assertEquals(3, visible.getLong("bytes"));
         assertEquals("media.m4a", new JSONObject(index).getJSONArray("items").getJSONObject(0).getString("filename"));
     }
 

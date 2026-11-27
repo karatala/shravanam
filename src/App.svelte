@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AppNotice from "./AppNotice.svelte";
   import { uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
   import { provideSharedUiHost } from "./ui-host";
@@ -73,11 +74,11 @@
 </main>
 {/if}
 
+<AppNotice />
 <UiTooltip delayMs={500} />
 
 <style>
   :global(body) { font-size: 13px; }
-  main { width: 100%; margin: 0; padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(6px, env(safe-area-inset-left)); }
+  main { width: 100%; margin: 0; padding: max(6px, env(safe-area-inset-top)) max(var(--app-page-inset), env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(var(--app-page-inset), env(safe-area-inset-left)); }
   .window-drag-space { flex: 1; }
-  @media (max-width: 540px) { main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); } }
 </style>

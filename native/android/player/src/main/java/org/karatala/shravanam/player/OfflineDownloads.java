@@ -45,6 +45,8 @@ final class OfflineDownloads {
         String error = "";
         String filename = "";
         long bytes;
+        int height;
+        double audioBitrateKbps;
         long total;
         long eta;
         double speed;
@@ -61,7 +63,7 @@ final class OfflineDownloads {
         }
         JSObject snapshot() {
             return new JSObject().put("id", this.id).put("sourceId", this.source.id).put("url", this.source.url).put("title", this.title).put("audioOnly", this.audioOnly).put("quality", this.quality)
-                .put("status", this.status).put("error", this.error).put("percent", this.percent).put("downloaded", this.bytes).put("total", this.total).put("speed", this.speed).put("eta", this.eta).put("part", this.part).put("favorite", this.favorite);
+                .put("status", this.status).put("error", this.error).put("percent", this.percent).put("downloaded", this.bytes).put("bytes", this.bytes).put("height", this.height).put("audioBitrateKbps", this.audioBitrateKbps).put("total", this.total).put("speed", this.speed).put("eta", this.eta).put("part", this.part).put("favorite", this.favorite);
         }
     }
 
@@ -96,6 +98,9 @@ final class OfflineDownloads {
                 job.title = value.getString("title");
                 job.filename = value.getString("filename");
                 job.bytes = Math.max(0, value.optLong("bytes"));
+                job.height = value.optInt("height", 0);
+                job.audioBitrateKbps = value.optDouble("audioBitrateKbps", 0);
+                if (job.height < 0 || job.height > 16384 || !Double.isFinite(job.audioBitrateKbps) || job.audioBitrateKbps < 0 || job.audioBitrateKbps > 100000) throw new IOException("Invalid download format facts");
                 job.favorite = value.optBoolean("favorite", false);
                 job.status = value.getString("status");
                 if (!Arrays.asList("ready", "cancelled", "interrupted", "failed").contains(job.status)) job.status = "interrupted";
@@ -112,7 +117,7 @@ final class OfflineDownloads {
     private void save() throws IOException {
         JSONArray entries = new JSONArray();
         for (Job job : this.jobs.values()) entries.put(new JSObject().put("id", job.id).put("url", job.source.url).put("title", job.title).put("audioOnly", job.audioOnly).put("quality", job.quality)
-            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes).put("favorite", job.favorite));
+            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes).put("height", job.height).put("audioBitrateKbps", job.audioBitrateKbps).put("favorite", job.favorite));
         byte[] data = new JSObject().put("version", 1).put("autoAudio", this.autoAudio).put("items", entries).toString().getBytes(StandardCharsets.UTF_8);
         if (data.length > 2 * 1024 * 1024) throw new IOException("Download index is full");
         FileOutputStream output = this.index.startWrite();
@@ -136,6 +141,8 @@ final class OfflineDownloads {
         job.error = "";
         job.percent = 0;
         job.part = 0;
+        job.height = 0;
+        job.audioBitrateKbps = 0;
         job.format = "";
         this.jobs.put(job.id, job);
         try { this.save(); }
@@ -224,7 +231,7 @@ final class OfflineDownloads {
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
         copy.title = saved.title; copy.status = saved.status; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
-        copy.favorite = saved.favorite;
+        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps;
         return copy;
     }
 
@@ -248,6 +255,13 @@ final class OfflineDownloads {
     }
 
     synchronized void finishing(String id) { Job job = this.jobs.get(id); if (job != null && this.running(id) && !job.status.equals("cancelling")) job.status = "finishing"; }
+
+    synchronized void mediaFacts(String id, int height, double audioBitrateKbps) {
+        Job job = this.jobs.get(id);
+        if (job == null || !this.running(id) || job.status.equals("cancelling")) return;
+        job.height = height > 0 && height <= 16384 ? height : 0;
+        job.audioBitrateKbps = Double.isFinite(audioBitrateKbps) && audioBitrateKbps > 0 && audioBitrateKbps <= 100000 ? audioBitrateKbps : 0;
+    }
 
     synchronized void finish(String id, String status, String error, File file) throws IOException {
         if (!this.running(id)) return;

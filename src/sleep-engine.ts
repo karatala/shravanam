@@ -80,17 +80,17 @@ export class AdaptiveSleepTimer {
     this.speechBucket = null;
   }
   snapshot(): SleepState {
-    return { settings: clone(this.settings), speech: clone(this.speech), phase: this.phase, remainingSeconds: Math.max(0, this.remainingSeconds), totalRemainingSeconds: this.totalRemainingSeconds(), repeatsDone: this.repeatsDone, mediaId: this.mediaId, marker: this.mediaId ? clone(this.markers[this.mediaId] ?? null) : null, timeline: this.mediaId ? clone(this.timelineMarkers[this.mediaId] ?? []) : [], voices: [], error: "", notificationSettingsSupported: true, ...(this.waitingFor ? { waitingFor: this.waitingFor } : {}) };
+    return { settings: clone(this.settings), speech: clone(this.speech), phase: this.phase, remainingSeconds: Math.max(0, this.remainingSeconds), totalRemainingSeconds: this.totalRemainingSeconds(), repeatsDone: this.repeatsDone, mediaId: this.mediaId, marker: this.mediaId ? clone(this.markers[this.mediaId] ?? null) : null, timeline: this.mediaId ? clone(this.timelineMarkers[this.mediaId] ?? []) : [], voices: [], error: "", notificationSettingsSupported: true, notificationPatternSupported: true, ...(this.waitingFor ? { waitingFor: this.waitingFor } : {}) };
   }
   clockNotificationsEnabled() { const setting = notificationPreferences(this.settings, this.speech).clock; return setting.sound || setting.speech; }
   private notify(event: NotificationEvent, date: Date, seconds = 0.2): SleepEffect[] {
     const setting = notificationPreferences(this.settings, this.speech)[event];
     const effects: SleepEffect[] = [];
-    const sound = setting.soundId === "brown" ? {} : { sound: setting.soundId };
+    const sound = { ...(setting.soundId === "brown" ? {} : { sound: setting.soundId }), ...(setting.pattern ? { pattern: clone(setting.pattern) } : {}) };
     if (setting.sound) {
       if (event === "reset") effects.push({ type: "reset-signal", seconds: 0.12, gapSeconds: 0.12, gain: this.settings.signalGain, ...sound });
       else if (event === "signal") effects.push({ type: "signal-start", seconds, gain: this.settings.signalGain, ...sound });
-      else effects.push({ type: "notification-sound", seconds, gain: this.settings.signalGain, sound: setting.soundId });
+      else effects.push({ type: "notification-sound", seconds, gain: this.settings.signalGain, sound: setting.soundId, ...(setting.pattern ? { pattern: clone(setting.pattern) } : {}) });
     }
     if (setting.speech) effects.push({ type: "speech", text: notificationText(setting.text, { minutes: Math.ceil(this.totalRemainingSeconds() / 60), hour: this.speech.hourFormat === 12 ? date.getHours() % 12 || 12 : date.getHours(), minute: date.getMinutes() }), voice: this.speech.voice, ...(this.speech.language ? { language: this.speech.language } : {}) });
     return effects;
@@ -191,6 +191,8 @@ export class AdaptiveSleepTimer {
   command(command: SleepCommand, context: SleepContext, now: number, wallDate: Date): SleepEffect[] {
     if (!validSleepCommand(command)) throw badSettings();
     switch (command.type) {
+      case "stop-notification": return [{ type: "notification-stop" }, { type: "speech-stop" }];
+      case "test-notification": return this.notify(command.event, wallDate, command.event === "signal" ? this.settings.signalSeconds : 0.2).map(effect => effect.type === "signal-start" ? { ...effect, type: "notification-sound", sound: effect.sound ?? "brown" } : effect.type === "reset-signal" ? { ...effect, independent: true } : effect);
       case "notifications": {
         const previous = notificationPreferences(this.settings, this.speech).signal;
         this.settings.notifications = clone(command.notifications);
@@ -199,9 +201,9 @@ export class AdaptiveSleepTimer {
         this.speech.phrase = command.notifications.clock.text.trim() || defaultSpeechSettings.phrase;
         this.speechBucket = null;
         const signal = command.notifications.signal;
-        if (this.phase === "signal" && this.canCount(context) && (previous.sound !== signal.sound || previous.soundId !== signal.soundId)) {
+        if (this.phase === "signal" && this.canCount(context) && (previous.sound !== signal.sound || previous.soundId !== signal.soundId || JSON.stringify(previous.pattern) !== JSON.stringify(signal.pattern))) {
           const effects: SleepEffect[] = [{ type: "signal-stop" }];
-          if (signal.sound) effects.push({ type: "signal-start", seconds: Math.max(0.1, this.remainingSeconds), gain: this.settings.signalGain, ...(signal.soundId === "brown" ? {} : { sound: signal.soundId }) });
+          if (signal.sound) effects.push({ type: "signal-start", seconds: Math.max(0.1, this.remainingSeconds), gain: this.settings.signalGain, ...(signal.soundId === "brown" ? {} : { sound: signal.soundId }), ...(signal.pattern ? { pattern: clone(signal.pattern) } : {}) });
           return effects;
         }
         return [];
