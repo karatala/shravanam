@@ -1,3 +1,4 @@
+import { createDesktopWebUpdates } from "./web-updates.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -9,6 +10,7 @@ import { createDesktopTray } from "./tray.js";
 import { createWindowState } from "./window-state.js";
 import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { createSystemControls } from "./system-controls.js";
+import { createDataFolder, startFolderPublishing } from "./data-folder.js";
 
 export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
@@ -28,6 +30,8 @@ export async function runDesktop(assets, { development = false } = {}) {
   let acceptPaths = paths => { pendingBatches.push(paths); };
   let focusWindow = () => {};
   let server;
+  let updates;
+  let updateWatchdog;
   try {
     server = Bun.serve({ hostname: "127.0.0.1", port: 47870, maxRequestBodySize: 65536, async fetch(request) {
       const url = new URL(request.url);
@@ -43,7 +47,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       }
       if (url.origin !== origin || !["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 403 });
       const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
-      const asset = assets[pathname];
+      const asset = (updates?.files() ?? assets)[pathname];
       if (!asset) return new Response("Not found", { status: 404 });
       const file = Bun.file(asset);
       if (pathname === "/index.html") {
@@ -63,6 +67,7 @@ export async function runDesktop(assets, { development = false } = {}) {
   }
   try {
     await mkdir(profile, { recursive: true, mode: 0o700 });
+    const folder = await createDataFolder(profile);
     await writeFile(sessionPath, JSON.stringify({ token }), { mode: 0o600 });
     const windowState = await createWindowState(profile);
     const { Application } = await import("@webviewjs/webview");
@@ -73,7 +78,17 @@ export async function runDesktop(assets, { development = false } = {}) {
     if (process.platform === "darwin") app.setDockIcon(Buffer.from(icon));
     else window.setWindowIcon(Buffer.from(icon));
     let systemControls;
+    let stopFolderPublishing = async () => {};
     const mediaReady = createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() });
+    updates = await createDesktopWebUpdates(join(profile, "web-updates"), await Bun.file(assets["/app-build.json"]).json(), !development, async () => {
+      const media = await mediaReady;
+      if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Pause playback before applying the update. / Перед обновлением поставьте воспроизведение на паузу.");
+      await media.libraryRequest({type:"export"});
+      const sources = await sourcesReady.catch(() => null);
+      if (sources) await sources.bridge.command({type:"close-browser"});
+      if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Playback resumed. Pause it and retry the update. / Воспроизведение продолжилось. Поставьте его на паузу и повторите обновление.");
+    });
+    void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
     const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, getApplication: async () => app }));
     void sourcesReady.catch(() => {});
     let closing = false;
@@ -91,6 +106,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     async function requestWindowClose() {
       if (closing) return null;
       closing = true;
+      await stopFolderPublishing();
       clearImmediate(backgroundTimer);
       await windowState.flush(window);
       tray?.dispose();
@@ -140,7 +156,19 @@ export async function runDesktop(assets, { development = false } = {}) {
         if (!validLibraryRequest(request)) throw new Error(libraryFailure(null));
         try { return await (await mediaReady).libraryRequest(request); } catch (error) { throw new Error(libraryFailure(error)); }
       },
+      async dataFolderRequest(request) { return folder.request(request); },
+      async webUpdateRequest(action) {
+        if (!updates || !["ready","prepare","apply"].includes(action)) return {kind:"current"};
+        const result = await updates.request(action);
+        if (action === "ready") clearTimeout(updateWatchdog);
+        if (action === "apply" && result.kind === "available") armUpdateWatchdog();
+        return result;
+      },
     };
+    function armUpdateWatchdog() {
+      clearTimeout(updateWatchdog);
+      updateWatchdog = setTimeout(() => { void updates?.rollback().then(rolledBack => { if (rolledBack && content && !closing) content.webview.evaluateScript("location.reload()"); }).catch(error => console.error("Cannot roll back the interface update", error)); }, 60000);
+    }
     function createContent() {
       if (content || closing) return;
       const context = app.createWebContext({ dataDirectory: join(profile, "webview") });
@@ -157,6 +185,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         webview.expose("shravanamDesktop", desktopBridge);
         webview.expose("shravanamSources", { async getState() { return (await sourcesReady).bridge.getState(); }, async command(command) { return (await sourcesReady).bridge.command(command); } });
         if (development) webview.openDevtools();
+        if (updates) armUpdateWatchdog();
       } catch (error) {
         content = null;
         try { webview?.dispose(); } finally { context.dispose(); }
@@ -193,7 +222,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     const media = await mediaReady;
     let sources;
     void sourcesReady.then(value => { sources = value; }).catch(() => {});
-    process.once("exit", () => { systemControls?.terminate(); sources?.terminate(); media.terminate(); });
+    process.once("exit", () => { if (!closing) void stopFolderPublishing().catch(error=>console.error("Cannot finish folder publication",error)); systemControls?.terminate(); sources?.terminate(); media.terminate(); });
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void requestWindowClose().finally(() => process.exit(0)); });
     app.run();
   } catch (error) {

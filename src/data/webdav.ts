@@ -1,9 +1,10 @@
+import { publicationChanges, conflictChoices } from "./causal";
 import { canonical, DataError, MAX_BYTES, type Library, type LibraryRecord } from "./model";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./archive";
 
 export type DavSettings = { url: string; username: string; lastSync: number | null };
 type Preview = { added: number; conflicts: number; autoConflicts: number; duplicates: number; incoming: Library; progress: Map<string, LibraryRecord>; published: Set<string>; base: string; ownName: string; ownEtag: string | null; devices: number; token: string };
-type Store = { snapshot(): Library; deviceId(): string; importLibrary(incoming: Library, preferIncoming: boolean, exact?: boolean): Promise<unknown> };
+type Store = { snapshot(): Library; deviceId(): string; importLibrary(incoming: Library, preferIncoming: boolean, exact?: boolean): Promise<unknown>; pendingChanges?(): number; acknowledge?(changes: string[]): Promise<unknown> };
 export type DavTransport = (url: URL, options: RequestInit) => Promise<Response>;
 const message = (english: string, russian: string) => new Error(`${english} / ${russian}`);
 const failure = () => message("Cannot synchronize with WebDAV. Check the address, login, network, and folder permissions, then retry.", "Не удалось выполнить синхронизацию WebDAV. Проверьте адрес, логин, сеть и права на папку, затем повторите попытку.");
@@ -85,7 +86,13 @@ async function automaticMerge(owner: string, local: Library, incoming: Library, 
     if (!emitted.has(record.id)) { ordered.push(chosen); emitted.add(record.id); }
     if (!authoritative.has(record.id) && canonical(record) !== canonical(chosen)) ordered.push(record);
   }
-  return { library: { schemaVersion: 1 as const, records: ordered }, conflicts: conflicts.size };
+  const known = new Set([...local.records, ...(local.tombstones ?? [])].map(canonical));
+  for (const id of new Set([...(merged.tombstones ?? []).map(marker => marker.id), ...local.records.map(record => record.id)])) {
+    if (authoritative.has(id)) continue;
+    const choices = conflictChoices(merged, id);
+    if (choices.length > 1 && choices.some(choice => !known.has(canonical(choice)) && !published.has(canonical(choice)))) conflicts.add(id);
+  }
+  return { library: { ...merged, records: ordered }, conflicts: conflicts.size };
 }
 
 export function webDavSession(saved: DavSettings, persist: (value: DavSettings) => Promise<void>, library: Store, fetcher: DavTransport) {
@@ -94,7 +101,7 @@ export function webDavSession(saved: DavSettings, persist: (value: DavSettings) 
   let password: string | null = null;
   let preview: Preview | null = null;
   let busy = false;
-  const state = () => ({ ...saved, connected: password !== null, busy, preview: preview ? { added: preview.added, conflicts: preview.conflicts, autoConflicts: preview.autoConflicts, duplicates: preview.duplicates, devices: preview.devices, token: preview.token } : null });
+  const state = () => ({ ...saved, connected: password !== null, pendingChanges: library.pendingChanges?.() ?? 0, offline: typeof navigator !== "undefined" && !navigator.onLine, busy, preview: preview ? { added: preview.added, conflicts: preview.conflicts, autoConflicts: preview.autoConflicts, duplicates: preview.duplicates, devices: preview.devices, token: preview.token } : null });
   async function request(url: URL, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
     let response;
     try { response = await fetcher(url, { ...options, redirect: "error", signal: AbortSignal.timeout(30000), headers: { ...options.headers, Authorization: `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${saved.username}:${password}`)))}` } }); }
@@ -171,6 +178,7 @@ export function webDavSession(saved: DavSettings, persist: (value: DavSettings) 
         if (!response.ok) throw failure();
         if (onlyConflictFree && canonical(library.snapshot()) !== canonical(current)) { preview = null; throw new DataError("changed"); }
         await library.importLibrary(onlyConflictFree ? merged.library : selected.incoming, preferIncoming, onlyConflictFree);
+        await library.acknowledge?.(publicationChanges(merged.library));
         const next = { ...saved, lastSync: Date.now() };
         preview = null;
         await persist(next);

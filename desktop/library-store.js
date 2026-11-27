@@ -1,3 +1,4 @@
+import { stampLocalChanges, newSyncState, validSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "../src/data/causal.ts";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { isAbsolute, join } from "node:path";
@@ -13,10 +14,11 @@ const keyValid = key => typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test
 const pathValid = path => typeof path === "string" && isAbsolute(path) && !path.includes("\0");
 
 function validateStore(value) {
-  if (!value || Object.keys(value).sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
+  if (!value || Object.keys(value).filter(key => key !== "sync").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
   const identity = value.identity;
   if (!identity || Object.keys(identity).sort().join(",") !== "counter,generation,prefix,revision" || !/^d[a-f0-9]{32}$/.test(identity.prefix) || ![identity.counter, identity.generation, identity.revision].every(number => Number.isSafeInteger(number) && number >= 0)) throw new DataError("format");
   validateLibrary(value.library);
+  if (value.sync !== undefined && !validSyncState(value.sync)) throw new DataError("format");
   if (value.previous !== null) {
     if (!value.previous || Object.keys(value.previous).sort().join(",") !== "createdAt,library" || !Number.isSafeInteger(value.previous.createdAt) || value.previous.createdAt < 0) throw new DataError("format");
     validateLibrary(value.previous.library);
@@ -119,15 +121,21 @@ export async function createLibraryStore(profile) {
     putRecord(store, "settings", defaultSettings);
     created = true;
   }
+  if (!store.sync) {
+    store.sync = newSyncState();
+    store.library = stampLocalChanges({schemaVersion:1,records:[]}, store.library, store.identity.prefix, store.sync);
+    created = true;
+  }
   if (created) {
     await writeFile(`${filename}.pending`, JSON.stringify(store), { mode: 0o600 });
     await rename(`${filename}.pending`, filename);
   }
   let serial = Promise.resolve();
-  function transaction(action) {
+  function transaction(action, local = true) {
     const result = serial.then(async () => {
       const draft = clone(store);
       const value = await action(draft);
+      if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
       validateStore(draft);
       if (canonical(draft) !== canonical(store)) {
         draft.identity.revision++;
@@ -145,6 +153,27 @@ export async function createLibraryStore(profile) {
   }
   const api = {
     snapshot: () => clone(store.library),
+    pendingChanges: () => store.sync.pending.length,
+    bindMediaAsset(mediaId,entry,expected) {
+      return transaction(draft=>{
+        const media=draft.library.records.find(record=>record.id===mediaId&&record.kind==="media");
+        if(!media||canonical(media)!==expected||!validFile(entry.file)||!entry.file.sha256||!pathValid(entry.path)||(!media.value.sourceId&&media.value.mediaType!==entry.kind)||!keyValid(entry.key))throw new DataError("changed");
+        putRecord(draft,"media",{...media.value,file:entry.file},mediaId);
+        for(const binding of Object.values(draft.bindings))if(binding.mediaId===mediaId&&binding.path)binding.path=entry.path;
+        return bindMedia(draft,entry.key,mediaId,{path:entry.path,...(media.value.sourceId?{source:draft.library.records.find(record=>record.id===media.value.sourceId&&record.kind==="source")?.value.url}:{})});
+      });
+    },
+    relinkFile(mediaId, entry, generation, expected) {
+      return transaction(draft => {
+        const media = draft.library.records.find(record => record.id === mediaId && record.kind === "media");
+        if (!media || media.value.sourceId || draft.identity.generation !== generation || canonical(media) !== expected || !validFile(entry.file) || !entry.file.sha256 || !pathValid(entry.path) || !keyValid(entry.key) || media.value.mediaType !== entry.kind) throw new DataError("changed");
+        putRecord(draft, "media", {...media.value,file:entry.file}, mediaId);
+        for (const binding of Object.values(draft.bindings)) if (binding.mediaId === mediaId && binding.path) binding.path = entry.path;
+        return bindMedia(draft,entry.key,mediaId,{path:entry.path});
+      });
+    },
+    resolveConflict(id, index, expected) { return transaction(draft => { if (canonical(conflictChoices(draft.library, id)) !== expected) throw new DataError("changed"); draft.previous = {createdAt:Date.now(),library:clone(draft.library)}; draft.library = resolveConflict(draft.library, id, index); advanceGeneration(draft); }); },
+    acknowledge: changes => transaction(draft => { acknowledgeChanges(draft.sync, changes); }, false),
     generation: () => store.identity.generation,
     deviceId: () => store.identity.prefix,
     revision: () => store.identity.revision,
@@ -163,7 +192,11 @@ export async function createLibraryStore(profile) {
         return bindMedia(draft, key, mediaId, path ? { path } : {});
       });
     },
-    put: (kind, value, id) => transaction(draft => putRecord(draft, kind, value, id)),
+    put: (kind, value, id, expectedGeneration, expectedSource) => transaction(draft => {
+      if (expectedGeneration !== undefined && draft.identity.generation !== expectedGeneration) throw new DataError("changed");
+      if(expectedSource){const media=draft.library.records.find(record=>record.id===expectedSource.mediaId&&record.kind==="media");if(!media||canonical(media.value.file)!==canonical(expectedSource.file)||!Object.values(draft.bindings).some(binding=>binding.mediaId===expectedSource.mediaId&&binding.path===expectedSource.path))throw new DataError("changed");}
+      return putRecord(draft, kind, value, id);
+    }),
     removeBookmarks(ids) {
       return transaction(draft => {
         const next = removeUnnamedBookmarks(draft.library, ids);
@@ -193,7 +226,7 @@ export async function createLibraryStore(profile) {
       });
     },
     importLibrary(incoming, preferIncoming = false, exact = false) {
-      if (exact) return api.replaceLibrary(incoming);
+      if (exact) return api.replaceLibrary(incoming, false);
       const checked = clone(validateLibrary(incoming));
       return transaction(draft => {
         const merged = mergeLibraries(draft.library, checked, preferIncoming);
@@ -203,7 +236,7 @@ export async function createLibraryStore(profile) {
           advanceGeneration(draft);
         }
         return merged;
-      });
+      }, false);
     },
     restorePrevious(expected) {
       return transaction(draft => {
@@ -215,14 +248,14 @@ export async function createLibraryStore(profile) {
         advanceGeneration(draft);
       });
     },
-    replaceLibrary(snapshot) {
+    replaceLibrary(snapshot, local = true) {
       const checked = clone(validateLibrary(snapshot));
       return transaction(draft => {
         if (canonical(draft.library) === canonical(checked)) return;
         draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
         draft.library = checked;
         advanceGeneration(draft);
-      });
+      }, local);
     },
     exportArchive: async () => { await serial; return encodeArchive(store.library); },
     importArchive: async (text, preferIncoming = false) => api.importLibrary((await decodeArchive(text)).payload, preferIncoming),

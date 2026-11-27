@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 import { youtubeCommentRecord } from "../src/youtube-library.ts";
+import { hashText } from "../src/data/archive.ts";
+import { canonical } from "../src/data/model.ts";
 
 async function fixture(check, dependencies = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -103,9 +105,11 @@ test("native data replacement pauses playback and cannot overwrite imported prog
   const progress = incoming.records.find(record => record.kind === "progress" && record.value.mediaId === media.snapshot().libraryMediaId);
   progress.value.position = 10;
   progress.updatedAt++;
+  delete progress.revision; // Simulate an edited legacy archive without causal metadata.
   const settings = incoming.records.find(record => record.kind === "settings");
   settings.value.speed = 1.5;
   settings.updatedAt++;
+  delete settings.revision;
   const preview = await media.libraryRequest({ type: "preview-import", archive: await encodeArchive(incoming) });
   await media.libraryRequest({ type: "import", preferIncoming: true, token: preview.token });
   expect(engine.state.paused).toBe(true);
@@ -125,6 +129,7 @@ test("a different window cannot replace an archive that is already being reviewe
   const first = await media.libraryRequest({ type: "preview-import", archive: exported.archive });
   const secondLibrary = (await decodeArchive(exported.archive)).payload;
   secondLibrary.records.find(record => record.kind === "settings").value.speed = 2;
+  delete secondLibrary.records.find(record => record.kind === "settings").revision;
   const second = await media.libraryRequest({ type: "preview-import", archive: await encodeArchive(secondLibrary) });
   const currentId = media.snapshot().currentId;
   await expect(media.libraryRequest({ type: "import", preferIncoming: true, token: first.token })).rejects.toMatchObject({ code: "changed" });
@@ -132,3 +137,48 @@ test("a different window cannot replace an archive that is already being reviewe
   await media.libraryRequest({ type: "import", preferIncoming: true, token: second.token });
   expect(media.snapshot().speed).toBe(2);
 }));
+
+test("folder merge keeps a paused loaded recording and refreshes its progress binding", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths);
+  const currentId = media.snapshot().currentId;
+  let current = await media.libraryRequest({ type: "state" });
+  const incoming = structuredClone(current.library);
+  incoming.records.push({ id: "folder-note", kind: "note", updatedAt: 1, value: { targetId: current.mediaId, time: null, text: "From another device" } });
+  await expect(media.libraryRequest({ type: "folder-merge", expected: await hashText(canonical(current.library)), archive: await encodeArchive(incoming) })).rejects.toMatchObject({ code: "changed" });
+  await media.command({ type: "toggle" });
+  await media.command({ type: "seek", time: 40 });
+  current = await media.libraryRequest({ type: "state" });
+  const result = await media.libraryRequest({ type: "folder-merge", expected: await hashText(canonical(current.library)), archive: await encodeArchive(incoming) });
+  expect(result.library.records.some(record => record.id === "folder-note")).toBe(true);
+  expect(media.snapshot().currentId).toBe(currentId); expect(engine.state.paused).toBe(true); expect(engine.state.time).toBe(40);
+  await media.command({ type: "seek", time: 30 });
+  const exported = await media.libraryRequest({ type: "export" });
+  expect((await decodeArchive(exported.archive)).payload.records.some(record => record.kind === "progress" && record.value.position === 30)).toBe(true);
+}));
+
+test("local transcription continues independently of playback and captures its source", async () => {
+  const recognition = Promise.withResolvers();
+  let entered = false;
+  await fixture(async ({ media, profile, paths }) => {
+    const model = join(profile, "model.bin"); await writeFile(model, "local model");
+    await media.openPaths(paths);
+    const sourceId = media.snapshot().libraryMediaId;
+    await media.libraryRequest({ type: "transcription", command: { type: "configure", config: { executable: process.execPath, ffmpeg: process.execPath, model, language: "en" } } });
+    await media.libraryRequest({ type: "transcription", command: { type: "start", mediaId: sourceId } });
+    for (let idx = 0; idx < 100 && !entered; idx++) await Bun.sleep(5);
+    expect(entered).toBe(true);
+    await media.command({ type: "speed", value: 1.5 });
+    await media.openPaths([paths[1]]);
+    expect(media.snapshot().libraryMediaId).not.toBe(sourceId);
+    recognition.resolve();
+    let job;
+    for (let idx = 0; idx < 100; idx++) { job = (await media.libraryRequest({ type: "transcription", command: { type: "state" } })).job; if (job.phase === "complete") break; await Bun.sleep(5); }
+    expect(job.phase).toBe("complete");
+    const result = await media.libraryRequest({ type: "state" });
+    expect(result.library.records.find(record => record.id === job.recordId).value).toMatchObject({ targetId: sourceId, role: "transcript" });
+  }, { transcription: { run: async (executable, args, options) => {
+    if (args.includes("-i")) { await writeFile(args.at(-1), "PCM"); return; }
+    entered = true; await recognition.promise;
+    await writeFile(args[args.indexOf("-of") + 1] + ".vtt", "WEBVTT\n\n00:01.000 --> 00:03.000\nCaptured text\n");
+  } } });
+});

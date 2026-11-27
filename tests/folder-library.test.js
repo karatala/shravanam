@@ -1,0 +1,50 @@
+import { test, expect } from "bun:test";
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { createLibraryStore } from "../desktop/library-store.js";
+import { createDataFolder } from "../desktop/data-folder.js";
+import { publishFolder, inspectFolder } from "../src/data/folder-sync.ts";
+import { canonical } from "../src/data/model.ts";
+import { conflictChoices } from "../src/data/causal.ts";
+
+test("two library owners converge through a user folder after deletion, restore and explicit conflict resolution", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const root = await mkdtemp(join(resolve("tmp"), "folder-library-"));
+  const cloud = join(root, "synced-folder");
+  await mkdir(cloud);
+  async function owner(name) {
+    const profile = join(root, name);
+    const store = await createLibraryStore(profile);
+    const folder = await createDataFolder(profile, async () => cloud);
+    await folder.request({ type: "choose" });
+    const bridge = { list: () => folder.request({ type: "list" }), read: input => folder.request({ type: "read", ...input }), write: input => folder.request({ type: "write", ...input }) };
+    return { store, bridge, publish: async () => publishFolder(bridge, store.deviceId(), await store.exportArchive()) };
+  }
+  const first = await owner("desktop"), second = await owner("phone-store");
+  await first.store.put("media", { title: "Same recording", mediaType: "audio", file: null, sourceId: null }, "media-one");
+  await first.store.put("bookmark", { mediaId: "media-one", time: 12.5, label: "" }, "bookmark-one");
+  await first.publish();
+  await second.store.importLibrary((await inspectFolder(second.bridge, second.store.snapshot())).incoming, false);
+  expect(second.store.snapshot().records.find(record => record.id === "bookmark-one").value.time).toBe(12.5);
+  await first.store.removeBookmarks(["bookmark-one"]);
+  await first.publish();
+  await second.store.importLibrary((await inspectFolder(second.bridge, second.store.snapshot())).incoming, false);
+  expect(second.store.snapshot().records.some(record => record.id === "bookmark-one")).toBe(false);
+  await first.store.restorePrevious();
+  await first.publish();
+  await second.store.importLibrary((await inspectFolder(second.bridge, second.store.snapshot())).incoming, false);
+  expect(second.store.snapshot().records.some(record => record.id === "bookmark-one")).toBe(true);
+  await first.store.put("bookmark", { mediaId: "media-one", time: 12.5, label: "Left edit" }, "bookmark-one");
+  await second.store.put("bookmark", { mediaId: "media-one", time: 12.5, label: "Right edit" }, "bookmark-one");
+  await first.publish(); await second.publish();
+  const preview = await inspectFolder(first.bridge, first.store.snapshot());
+  expect(preview.conflicts).toBe(1);
+  await first.store.importLibrary(preview.incoming, false);
+  const choices = conflictChoices(first.store.snapshot(), "bookmark-one");
+  await first.store.resolveConflict("bookmark-one", choices.findIndex(choice => choice.value?.label === "Right edit"), canonical(choices));
+  await first.publish();
+  const final = await inspectFolder(second.bridge, second.store.snapshot());
+  expect(final.conflicts).toBe(0);
+  expect(final.library.records.filter(record => record.id === "bookmark-one")).toHaveLength(1);
+  expect(final.library.records.find(record => record.id === "bookmark-one").value.label).toBe("Right edit");
+});

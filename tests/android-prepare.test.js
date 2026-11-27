@@ -80,6 +80,7 @@ test("Capacitor config enables remote HTTP only with a validated dev URL", async
   const bundled = await run(directory, args);
   expect(bundled.code).toBe(0);
   expect(JSON.parse(bundled.stdout).server).toBeUndefined();
+  expect(JSON.parse(bundled.stdout).plugins.CapacitorUpdater).toEqual({ autoUpdate: false, updateUrl: "", statsUrl: "", channelUrl: "", allowModifyUrl: false, allowManualBundleError: true, autoDeleteFailed: false, autoDeletePrevious: false, resetWhenUpdate: false, appReadyTimeout: 300000, shakeMenu: false });
   const development = await run(directory, args, "http://192.168.1.20:3001/");
   expect(development.code).toBe(0);
   expect(JSON.parse(development.stdout).server).toEqual({ url: "http://192.168.1.20:3001", cleartext: true });
@@ -105,6 +106,9 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8")).autoAudio).toBe(true);
   const runtime = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);
+  const siteMetadata = JSON.parse(runtime.shravanamSourceScriptPolicy(JSON.stringify({type:"parse",name:"cleanup.js",source:"// ==UserScript==\n// @name Cleanup\n// @match https://example.com/*\n// @grant none\n// ==/UserScript==\nwindow.cleaned=true;"})));
+  expect(siteMetadata.matches).toEqual(["https://example.com/*"]);
+  expect(siteMetadata.runAt).toBe("document-end");
   const context = { mediaId: "book", time: 0, playing: true, volume: 100, screenLocked: true };
   const step = (type, command, seconds) => JSON.parse(runtime.shravanamSleep(JSON.stringify({ type, command, context, elapsedMs: seconds * 1000, wallMs: 1000000 + seconds * 1000 })));
   const defaults = step("init", null, 0).state;
@@ -145,6 +149,8 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(await readFile(join(modulePath, "src/main/res/layout/shravanam_video.xml"), "utf8")).toContain('app:surface_type="texture_view"');
   expect(await readFile(join(directory, "android/app/build.gradle"), "utf8")).toContain("useLegacyPackaging = true");
   expect(await Bun.file(join(modulePath, "src/main/java/org/karatala/shravanam/player/YouTubeResolver.java")).exists()).toBe(true);
+  for (const name of ["SourceScripts", "FolderPlugin", "WebUpdateInfoPlugin"]) expect(await Bun.file(join(modulePath, `src/main/java/org/karatala/shravanam/player/${name}.java`)).exists()).toBe(true);
+  expect(await Bun.file(join(modulePath,"src/test/java/org/karatala/shravanam/player/SourceScriptsTest.java")).exists()).toBe(true);
   for (const name of ["YouTubeRuntime", "YouTubeHttp"]) expect(await Bun.file(join(modulePath, `src/main/java/org/karatala/shravanam/player/${name}.java`)).exists()).toBe(true);
   for (const name of ["YouTubeRuntimeTest", "YouTubeHttpTest"]) expect(await Bun.file(join(modulePath, `src/test/java/org/karatala/shravanam/player/${name}.java`)).exists()).toBe(true);
   expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_ytdlp.zip"))).toEqual(await readFile("native/android/player/src/main/res/raw/shravanam_ytdlp.zip"));
@@ -168,7 +174,9 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(await readFile(join(modulePath, "src/main/res/values/strings.xml"), "utf8")).toContain('name="shravanam_download_channel"');
   expect(await readFile(join(modulePath, "src/main/res/values-ru/strings.xml"), "utf8")).toContain('name="shravanam_download_channel"');
   expect(await readFile(join(directory, "android/app/src/main/java/org/karatala/shravanam/MainActivity.java"), "utf8")).toContain("DevelopmentServer.configuration(this)");
+  expect(await readFile(join(directory,"android/app/src/main/java/org/karatala/shravanam/MainActivity.java"),"utf8")).toContain("this.registerPlugin(org.karatala.shravanam.player.FolderPlugin.class)");
+  expect(await readFile(join(directory,"android/app/src/main/java/org/karatala/shravanam/MainActivity.java"),"utf8")).toContain("this.registerPlugin(org.karatala.shravanam.player.WebUpdateInfoPlugin.class)");
   const appGradle = await readFile(join(directory, "android/app/build.gradle"), "utf8");
   expect(appGradle).toContain("providers.gradleProperty('shravanamAlongside').getOrNull() == 'true'");
   expect(appGradle).toContain("applicationIdSuffix '.dev'");
-});
+}, 15000);

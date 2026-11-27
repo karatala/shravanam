@@ -8,9 +8,12 @@ export type ListeningSpan = { id: string; file: NativeFile; value: Values["histo
 export type PlaybackFacts = { currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings; bookmarks?: { file: NativeFile; marker: SleepTimelineMarker }[] };
 type Document = { version: number; data: string | null };
 interface DataBridge {
+  pickRelink(): Promise<{cancelled?:boolean; token:string; key:string; kind:"audio"|"video"; file:FileIdentity}>;
+  acceptRelink(options:{token:string}): Promise<{saved:boolean}>;
   read(options: { name: string }): Promise<Document>;
   write(options: { name: string; version: number; data: string }): Promise<{ version: number }>;
   saveArchive(options: { archive: string; filename: string }): Promise<{ saved: boolean }>;
+  saveDocument(options: { text: string; filename: string; mime: "application/json" | "text/markdown" | "text/vtt" | "application/x-subrip" }): Promise<{ saved: boolean }>;
   sha256(options: { text: string }): Promise<{ hash: string }>;
   dav(options: { url: string; method: string; headers: Record<string,string>; body: string }): Promise<{status:number; body:string; etag?:string}>;
 }

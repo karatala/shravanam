@@ -1,5 +1,5 @@
 import {validAudioEffects, type AudioEffectsSettings} from "../audio-effects";
-export type FileIdentity = { name: string; size: number; lastModified: number };
+export type FileIdentity = { name: string; size: number; lastModified: number; sha256?: string };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
@@ -18,8 +18,10 @@ export type Values = {
   settings: PlaybackSettings;
 };
 export type RecordKind = keyof Values;
-export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; updatedAt: number; value: Values[Kind] } }[RecordKind];
-export type Library = { schemaVersion: 1; records: LibraryRecord[] };
+export type Revision = { changeId: string; clock: Record<string, number> };
+export type Tombstone = { id: string; kind: RecordKind; revision: Revision; deletedAt: number };
+export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; updatedAt: number; value: Values[Kind]; revision?: Revision } }[RecordKind];
+export type Library = { schemaVersion: 1; records: LibraryRecord[]; tombstones?: Tombstone[] };
 export const MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_RECORDS = 20000;
 export const MAX_IMAGE_BYTES = 256 * 1024;
@@ -56,7 +58,7 @@ const id = (value: unknown): value is string => typeof value === "string" && /^[
 export function validFile(value: unknown): value is FileIdentity {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const file = value as FileIdentity;
-  return Object.keys(file).sort().join(",") === "lastModified,name,size" && string(file.name, 1024) && file.name.length > 0 && !/[\\/\0]/.test(file.name) && Number.isSafeInteger(file.size) && file.size >= 0 && Number.isSafeInteger(file.lastModified) && file.lastModified >= 0;
+  return Object.keys(file).every(key => ["name", "size", "lastModified", "sha256"].includes(key)) && (file.sha256 === undefined || /^[a-f0-9]{64}$/.test(file.sha256)) && string(file.name, 1024) && file.name.length > 0 && !/[\\/\0]/.test(file.name) && Number.isSafeInteger(file.size) && file.size >= 0 && Number.isSafeInteger(file.lastModified) && file.lastModified >= 0;
 }
 export function validSettings(value: unknown): value is PlaybackSettings {
   if (!value || typeof value !== "object") return false;
@@ -64,15 +66,28 @@ export function validSettings(value: unknown): value is PlaybackSettings {
   return Object.keys(settings).sort().join(",") === "backward,forward,speed" && number(settings.speed) && settings.speed >= 0.25 && settings.speed <= 3 && [settings.backward, settings.forward].every(interval => Number.isInteger(interval) && interval >= 1 && interval <= 600);
 }
 export function validateLibrary(input: unknown): Library {
-  object(input, "schemaVersion records");
+  object(input, "schemaVersion records", "tombstones");
   assert(input.schemaVersion === 1, "version");
   assert(Array.isArray(input.records));
   assert(input.records.length <= MAX_RECORDS, "size");
+  const changes = new Map<string, string>();
+  const registerChange = (revision: Revision, value: unknown) => { const key = canonical(value); assert(!changes.has(revision.changeId) || changes.get(revision.changeId) === key, "identity"); changes.set(revision.changeId, key); };
+  if (input.tombstones !== undefined) {
+    assert(Array.isArray(input.tombstones) && input.tombstones.length <= MAX_RECORDS, "size");
+    const seen = new Set<string>();
+    for (const marker of input.tombstones) {
+      object(marker, "id kind revision deletedAt");
+      assert(id(marker.id) && ["audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"].includes(String(marker.kind)) && Number.isSafeInteger(marker.deletedAt) && number(marker.deletedAt));
+      validateRevision(marker.revision); registerChange(marker.revision, marker);
+      const signature = canonical(marker); assert(!seen.has(signature)); seen.add(signature);
+    }
+  }
   const kinds = new Map<string, RecordKind>();
   const variants = new Set<string>();
   const references: { target: string; allowed: RecordKind[] }[] = [];
   for (const record of input.records) {
-    object(record, "id kind updatedAt value");
+    object(record, "id kind updatedAt value", "revision");
+    if (record.revision !== undefined) validateRevision(record.revision);
     assert(id(record.id) && Number.isSafeInteger(record.updatedAt) && number(record.updatedAt));
     assert(record.id !== "playback-settings" || record.kind === "settings", "identity");
     const value = record.value;
@@ -140,10 +155,22 @@ export function validateLibrary(input: unknown): Library {
     const kind = record.kind as RecordKind;
     assert(!kinds.has(record.id) || kinds.get(record.id) === kind, "identity");
     kinds.set(record.id, kind);
+    if (record.revision) registerChange(record.revision, record);
     const signature = canonical(record);
     assert(!variants.has(signature)); variants.add(signature);
   }
   for (const reference of references) assert(reference.allowed.includes(kinds.get(reference.target)!), "reference");
   assert(new TextEncoder().encode(JSON.stringify(input)).length <= MAX_BYTES, "size");
   return input as Library;
+}
+
+export function validateRevision(input: unknown): asserts input is Revision {
+  object(input, "changeId clock");
+  assert(typeof input.changeId === "string" && /^[bd][a-f0-9]{32}-[1-9][0-9]*$/.test(input.changeId));
+  assert(input.clock !== null && typeof input.clock === "object" && !Array.isArray(input.clock));
+  const entries = Object.entries(input.clock as Record<string, unknown>);
+  assert(entries.length > 0 && entries.length <= 128, "size");
+  for (const [device, counter] of entries) assert(/^[bd][a-f0-9]{32}$/.test(device) && Number.isSafeInteger(counter) && Number(counter) > 0);
+  const split = input.changeId.lastIndexOf("-");
+  assert((input.clock as Record<string, number>)[input.changeId.slice(0, split)] === Number(input.changeId.slice(split + 1)));
 }

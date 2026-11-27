@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import AudioEffects from "./AudioEffects.svelte";
+  import TranscriptionPanel from "./TranscriptionPanel.svelte";
+  import RelinkFile from "./RelinkFile.svelte";
   import { notifyError } from "./notices";
   import type { PlaybackState, PlaybackCommand } from "./playback";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -48,6 +51,7 @@
     mode?: "read" | "edit";
   } = $props();
   const russian = document.documentElement.lang === "ru";
+  const transcriptionSupported = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
   const text = (english: string, translation: string) => russian ? translation : english;
   const histories = new Map<string, DraftHistory>();
   let historyVersion = $state(0);
@@ -55,18 +59,21 @@
   let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before updating.", "Завершите или сохраните правки редактора перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);
   let failure = $state("");
   let view = $state("description");
   const editing = $derived(mode === "edit");
-  const editableView = $derived(!["history", "positions", "playlists", "effects"].includes(view));
+  const editableView = $derived(!["history", "positions", "playlists", "effects", "transcription"].includes(view));
   let timelineHeight = $state(0);
   let toolbarHeight = $state(0);
   let subtitleToolsHeight = $state(0);
   let textDraft = $state("");
   let textEditId = $state<string | undefined>();
+  const descriptionIdPrefix = "text-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("") + "-";
+  let descriptionSequence = 0;
   let textTargetId = $state<string | null>(null);
   let bookmarkDrafts = $state<Record<string, string>>({});
   let commentMediaId = $state<string | null>(null);
@@ -129,7 +136,7 @@
   const matchingPositions = $derived(matchingFilePositions(records, currentMediaId));
   const playlists = $derived(records.filter(record => record.kind === "playlist"));
   const playlist = $derived(playlists.find(record => record.id === playlistId));
-  const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && record.value.role === "subtitle"));
+  const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && ["subtitle", "transcript"].includes(record.value.role)));
   const subtitleTracks = $derived(preferredSubtitleTracks(subtitles, $subtitlePreferences.preferred, allSubtitleLanguages, subtitleId));
   const subtitle = $derived(subtitles.find(record => record.id === subtitleId) ?? subtitleTracks[0]);
   const subtitleLanguages = $derived(languageOptions($subtitlePreferences.preferred, subtitles.map(item => item.value.language), russian));
@@ -147,6 +154,7 @@
     { value: "history", label: text("History", "История"), icon: "history" as const },
     { value: "playlists", label: text("Playlists", "Плейлисты"), icon: "playlist" as const },
     { value: "effects", label: text("Effects", "Эффекты"), icon: "effects" as const },
+    ...(transcriptionSupported ? [{ value: "transcription", label: text("Transcribe", "Распознать"), icon: "microphone" as const }] : []),
     { value: "positions", label: text("Positions", "Позиции"), icon: "clock" as const },
   ]);
   let previousSubtitle = "";
@@ -173,7 +181,7 @@
     previousFocus = key;
     if (record.kind === "text") {
       view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
-      if (record.value.role === "subtitle") subtitleId = record.id;
+      if (record.value.role === "subtitle" || record.value.role === "transcript") subtitleId = record.id;
     } else if (record.kind === "note") view = "notes";
     else if (record.kind === "bookmark") view = "bookmarks";
     else if (record.kind === "chapter") view = "chapters";
@@ -312,7 +320,7 @@
     if (view === "subtitles") { updateSubtitle(value, subtitleLanguage); return; }
     const owner = descriptionOwner, targetId = textTargetId;
     if (!owner || !targetId) return;
-    const id = textEditId ??= "text-" + crypto.randomUUID(), key = owner + ":description";
+    const id = textEditId ??= descriptionIdPrefix + (++descriptionSequence).toString(36), key = owner + ":description";
     recordEdit(key, textDraft, value, draft => {
       descriptionDrafts[owner] = { id, targetId, text: draft };
       if (descriptionOwner === owner) textDraft = draft;
@@ -544,7 +552,7 @@
       {#if editing && subtitleEditId}      <div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
 {/if}
       {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
-        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
+        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
       </UiSelect></div>{/if}
       {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
       <UiButton label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths.upload} />
@@ -569,6 +577,7 @@
   <div class="library-view" hidden={view !== "effects"}>
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
+  {#if transcriptionSupported}<div class="library-view" hidden={view !== "transcription"}><TranscriptionPanel mediaId={currentMediaId} active={active && view === "transcription"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} /></div>{/if}
   <div class="library-view" hidden={view !== "metadata"}>
     {#if currentMedia}<div class="metadata-layout">
       <div class="cover-editor">{#if editing}<UiButton label={text("Replace cover", "Заменить обложку")} variant="text" filled={false} style="width:100%;height:auto" disabled={busy} onclick={() => coverInput?.click()}>{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name="upload" />{/if}</UiButton>{:else if cover?.kind === "image"}<img src={cover.value.dataUrl} alt={text("Recording cover", "Обложка записи")} />{:else}<span class="empty">{text("No cover", "Нет обложки")}</span>{/if}
@@ -577,6 +586,7 @@
       <div class="metadata-fields">
         {#if editing}<form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><UiTextInput aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required maxlength={4096} value={titleDrafts[currentMedia.id] ?? currentMedia.value.title} onfocus={() => focusHistory(currentMedia!.id + ":title")} oninput={event => updateTitle(event.currentTarget.value)} /></form>{:else}<h3>{currentMedia.value.title}</h3>{/if}
         <p class="source-url">{currentSourceUrl || currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>
+        <RelinkFile media={currentMedia} {russian} {onrefresh} />
       </div>
     </div>{/if}
   </div>

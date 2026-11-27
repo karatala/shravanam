@@ -1,0 +1,34 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { DataFolderState, FolderBridge, FolderRequest } from "./data/folder-sync";
+const androidFolder = registerPlugin<FolderBridge>("ShravanamFolder");
+async function request(request: FolderRequest): Promise<any> {
+  if(request.type === "media") return (await import("./media-folder-client")).mediaFolderRequest(request.command);
+  if (Capacitor.getPlatform() === "android") {
+    if (request.type === "dismiss") return androidFolder.dismissSetup();
+    if (request.type === "read") return androidFolder.read({ name: request.name });
+    if (request.type === "write") return androidFolder.write({ name: request.name, text: request.text });
+    if (request.type === "remove") return androidFolder.remove({deviceId:request.deviceId,names:request.names});
+    return androidFolder[request.type]();
+  }
+  if (window.shravanamDesktop?.dataFolderRequest) return window.shravanamDesktop.dataFolderRequest(request);
+  if (window.shravanamBunHost) {
+    const response = await fetch("/__player", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${window.shravanamBunHost.token}` }, body: JSON.stringify({ method: "folder", request }), cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
+  }
+  const { browserFolderRequest } = await import("./browser-data-folder");
+  return browserFolderRequest(request);
+}
+export const dataFolder: FolderBridge = {
+  async state() {
+    if (Capacitor.getPlatform() === "android") {
+      const { androidPlayer } = await import("./android-player");
+      const state = await androidPlayer.getPlaybackState();
+      if (!state.dataFolderSupported) return { supported: false, configured: false, label: null, prompted: true, available: false } as DataFolderState;
+    }
+    return request({ type: "state" });
+  },
+  choose: () => request({ type: "choose" }), dismissSetup: () => request({ type: "dismiss" }), disconnect: () => request({ type: "disconnect" }), list: () => request({ type: "list" }), read: input => request({ type: "read", ...input }), write: input => request({ type: "write", ...input }),
+  remove: input => request({type:"remove",...input}),
+};

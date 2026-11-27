@@ -52,3 +52,25 @@ test("saved filters and full-text search include edited content and language", (
   expect(savedItemGroups(saved, ["bookmark"], "second")[0].mediaId).toBe("media-b");
   expect(savedItemGroups(saved, [], "")).toEqual([]);
 });
+
+test("archive search shows matched excerpts and source times instead of the opening preview", () => {
+  const saved = library([
+    { id: "deep", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "description", language: "ru", original: "Unrelated opening. ".repeat(80) + "Hidden target found at the end", edited: null, cues: [] } },
+    { id: "transcript", kind: "text", updatedAt: 1, value: { targetId: "source-a", role: "transcript", language: "en", original: "", edited: null, cues: Array.from({ length: 20 }, (_, idx) => ({ start: 120 + idx, end: 121 + idx, text: `Target at ${idx}` })) } },
+    { id: "quote", kind: "note", updatedAt: 1, value: { targetId: "media-a", time: 121, text: "Personal annotation", fragment: { textId: "transcript", start: 121, end: 122, quote: "Important quotation" } } }
+  ]);
+  const matches = savedItemGroups(saved, savedKinds, "target")[0].items;
+  expect(matches.find(item => item.id === "deep")!.matches![0].preview).toContain("Hidden target");
+  expect(matches.find(item => item.id === "deep")!.matches![0].preview.length).toBeLessThanOrEqual(222);
+  const timed = matches.find(item => item.id === "transcript")!;
+  expect(timed.matches).toHaveLength(8);
+  expect(timed.matches![0]).toEqual({ time: 120, preview: "Target at 0" });
+  expect(savedItemGroups(saved, savedKinds, "quotation")[0].items[0].matches![0]).toMatchObject({ time: 121, preview: "Personal annotation Important quotation" });
+});
+
+test("imported recordings without materials remain discoverable by their full title", () => {
+  const saved = library([]);
+  expect(savedItemGroups(saved, savedKinds, "").map(group=>group.mediaId)).toEqual(["media-a","media-b"]);
+  expect(savedItemGroups(saved, savedKinds, "second")).toMatchObject([{mediaId:"media-b",items:[]}]);
+  expect(savedItemGroups(saved,["bookmark"],"")).toEqual([]);
+});

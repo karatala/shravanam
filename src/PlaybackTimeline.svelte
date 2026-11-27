@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
@@ -36,6 +37,7 @@
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
   export async function flushNames() { await autosave.finish(); if (autosaveState.error) throw autosaveState.error; }
+  onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before updating.", "Дождитесь завершения действия с маркерами перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   let swipe: { id: string; x: number; y: number } | null = null;
   let swiped = false;

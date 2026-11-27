@@ -9,6 +9,7 @@ import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetad
 import { youtubeLibraryUrl, youtubeCommentPreview } from "../src/youtube-library.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
+import { bindRestoredMedia } from "./media-folder.js";
 import { createWebDav } from "./webdav.js";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
@@ -16,9 +17,11 @@ import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
 import { createSpeechService } from "./speech.js";
 import { validSleepCommand } from "../src/sleep.ts";
-import { DataError } from "../src/data/model.ts";
+import { canonical, DataError } from "../src/data/model.ts";
 import { maintainLibrary } from "../src/data/library-maintenance.ts";
 import { maintenanceStorage } from "./maintenance-storage.js";
+import { createTranscription } from "./transcription.js";
+import { createRelinker } from "./relink.js";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
   const state = initialPlaybackState();
@@ -72,6 +75,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
   const library = await createLibraryStore(profile);
+  const relinker = createRelinker(library, dependencies.chooseRelink);
+  const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let pendingHistory = null;
   await library.migrateLegacy({ recent, links: [...links.values()], positions, sourceBindings, speed: state.speed, backward: state.backward, forward: state.forward });
@@ -324,7 +329,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (source) return selectLink(youtubeSource(source.value.url), true, position);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
-  const libraryState = () => ({ library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id ?? null });
+  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id ?? null });
   async function saveSettings() {
     rememberPosition();
     const binding = library.binding(currentId);
@@ -376,6 +381,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       });
     },
     libraryRequest(request) {
+      if (request.type === "relink") return relinker(request.command);
+      if (request.type === "transcription") return transcription.command(request.command);
       if (request.type === "youtube-comments") {
         const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
         const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
@@ -403,6 +410,21 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const result = serial.then(async () => {
         if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
         if (request.type === "state") return libraryState();
+        if (request.type === "media-bind") { await bindRestoredMedia(library, request); return libraryState(); }
+        if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
+        if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
+        if (request.type === "folder-merge") {
+          if (resolving || player.state.loading || currentId && !player.state.paused) throw new DataError("changed");
+          if (!await saveSettings()) throw new DataError("storage");
+          const local = library.snapshot();
+          if (request.expected !== createHash("sha256").update(canonical(local)).digest("hex")) throw new DataError("changed");
+          const incoming = (await decodeArchive(request.archive)).payload;
+          if (mergeLibraries(local, incoming).conflicts) throw new DataError("changed");
+          await library.importLibrary(incoming, false);
+          rememberedProgress = null; rememberPosition();
+          await applyLibrarySettings();
+          return libraryState();
+        }
         if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile), request.command, async () => {
           if (!await saveSettings()) throw new DataError("storage");
           return library.exportArchive();
@@ -596,6 +618,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     },
     async close() {
       closing = true;
+      await transcription.close();
       resolverAbort.abort();
       cancelVideo();
       clearInterval(interval);
@@ -607,6 +630,6 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await saveSettings();
       await player.close();
     },
-    terminate() { resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
+    terminate() { transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

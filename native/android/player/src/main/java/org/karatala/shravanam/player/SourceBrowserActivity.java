@@ -145,6 +145,20 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        try {
+            String preload = SourceScripts.get(this).preload();
+            if (!preload.isEmpty()) {
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) throw new IllegalStateException("Document-start scripts are unavailable");
+                WebViewCompat.addDocumentStartJavaScript(this.page, preload, SourceScripts.get(this).originRules());
+            }
+        } catch (Exception failure) {
+            this.page.destroy();
+            this.page = null;
+            this.updateActions();
+            this.status.setText(text("Cannot load site scripts. Check them in Settings or update Android System WebView, then reopen the browser.", "Не удалось загрузить скрипты сайтов. Проверьте их в настройках или обновите Android System WebView, затем откройте браузер снова."));
+            PlaybackDiagnostics.record("browser.scripts.load.failed", "Cannot attach site scripts", failure);
+            return;
+        }
         this.page.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message result) { return false; }
         });

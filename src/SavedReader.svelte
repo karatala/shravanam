@@ -1,5 +1,6 @@
 <script lang="ts">
   import ErrorNotice from "./ErrorNotice.svelte";
+  import RelinkFile from "./RelinkFile.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -9,7 +10,7 @@
   import { formatTime } from "./playback";
   import { preferredSubtitleTracks, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, focusedRecordId = null, russian, onseek }: { library: Library; currentMediaId: string | null; focusedRecordId?: string | null; russian: boolean; onseek: (time: number) => void | Promise<void> } = $props();
+  let { library, currentMediaId, focusedRecordId = null, russian, onseek, onrefresh }: { library: Library; currentMediaId: string | null; focusedRecordId?: string | null; russian: boolean; onrefresh?: () => Promise<unknown> | void; onseek: (time: number) => void | Promise<void> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let selectedId = $state<string | null>(null);
   let variant = $state("edited");
@@ -20,7 +21,7 @@
   const media = $derived(records.find(record => record.kind === "media" && record.id === currentMediaId));
   const sourceId = $derived(media?.kind === "media" ? media.value.sourceId : null);
   const materials = $derived(records.filter(record => record.kind === "bookmark" || record.kind === "chapter" ? record.value.mediaId === currentMediaId : record.kind === "note" || record.kind === "text" ? record.value.targetId === currentMediaId || record.value.targetId === sourceId : false));
-  const firstSubtitle = $derived(preferredSubtitleTracks(materials.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "subtitle"), $subtitlePreferences.preferred)[0]);
+  const firstSubtitle = $derived(preferredSubtitleTracks(materials.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && ["subtitle", "transcript"].includes(record.value.role)), $subtitlePreferences.preferred)[0]);
   const selected = $derived(materials.find(record => record.id === selectedId) ?? materials.find(record => record.kind === "text" && record.value.role === "description") ?? firstSubtitle ?? materials[0]);
   $effect(() => {
     const key = `${currentMediaId ?? ""}:${focusedRecordId ?? ""}`;
@@ -45,6 +46,7 @@
 </script>
 
 <section data-ui-owner="SavedReader" class="saved-reader" aria-label={text("Recording materials", "Материалы записи")}>
+  {#if media?.kind === "media"}<RelinkFile {media} {russian} {onrefresh} />{/if}
   {#if selected}
     <div class="reader-toolbar"><div class="material-choice"><UiSelect label={text("Recording material", "Материал записи")} value={selected.id} onchange={event => select(event.currentTarget.value)}>{#each materials as record (record.id)}<option value={record.id}>{title(record)}{record.kind === "bookmark" ? ` · ${formatTime(record.value.time)}` : ""}</option>{/each}</UiSelect></div></div>
     {#if selected.kind === "text"}

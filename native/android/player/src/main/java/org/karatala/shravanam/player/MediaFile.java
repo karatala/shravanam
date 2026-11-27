@@ -61,10 +61,7 @@ final class MediaFile {
         try (AssetFileDescriptor descriptor = resolver.openAssetFileDescriptor(uri, "r", cancellation)) {
             if (descriptor == null) throw new IOException("Cannot read selected media");
         }
-        boolean temporary = true;
-        for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
-            if (permission.isReadPermission() && permission.getUri().equals(uri)) { temporary = false; break; }
-        }
+        boolean temporary = !persistedRead(resolver, uri);
         byte[] digest = MessageDigest.getInstance("SHA-256").digest((uri.toString() + "\0" + size).getBytes(StandardCharsets.UTF_8));
         StringBuilder id = new StringBuilder();
         for (byte value : digest) {
@@ -91,6 +88,17 @@ final class MediaFile {
     JSObject stored() { return this.snapshot().put("uri", this.uri.toString()).put("byteSize", this.byteSize).put("modified", this.modified); }
 
     boolean youtube() { return "https".equals(this.uri.getScheme()); }
+
+    static boolean persistedRead(ContentResolver resolver, Uri uri) {
+        for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
+            if (!permission.isReadPermission()) continue;
+            Uri granted = permission.getUri();
+            if (granted.equals(uri)) return true;
+            try { if (DocumentsContract.isTreeUri(granted) && DocumentsContract.isTreeUri(uri) && java.util.Objects.equals(granted.getAuthority(), uri.getAuthority()) && DocumentsContract.getTreeDocumentId(granted).equals(DocumentsContract.getTreeDocumentId(uri))) return true; }
+            catch (IllegalArgumentException failure) { /* A non-document grant has no tree identity. */ }
+        }
+        return false;
+    }
 
     static MediaFile youtube(YouTubeSource source, String title) { return new MediaFile(source.id, Uri.parse(source.url), title, "video", false); }
 

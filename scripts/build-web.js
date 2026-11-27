@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { compile } from "svelte/compiler";
 import { startupMarkup } from "@karatala/ui-bootstrap";
 import { startupBrand, startupMessages } from "../src/startup-config.ts";
+import { webUpdateMetadata } from "./web-update-metadata.ts";
 
 export async function buildWeb(development = false, directory = development ? "tmp/web" : "dist") {
   const outputDirectory = resolve(directory);
@@ -49,6 +50,10 @@ export async function buildWeb(development = false, directory = development ? "t
   const html = (await readFile("index.html", "utf8")).replace("<!-- APP_STYLES -->", () => styles).replace("<!-- STARTUP_STYLES -->", () => `<style>${startupStyles}</style>`).replace("<!-- STARTUP_UI -->", () => startupHtml).replace("/* STARTUP_SCRIPT */", () => startupScript).replace("__APP_ENTRY__", `./${entry.path.slice(outputDirectory.length + 1).replaceAll("\\", "/")}`).replace("__OFFLINE_ENABLED__", JSON.stringify(!development));
   await writeFile(resolve(outputDirectory, "index.html"), html);
   files.push("index.html");
+  const version = process.env.SHRAVANAM_RELEASE_TAG || (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : null) || JSON.parse(await readFile("package.json", "utf8")).version;
+  const build = webUpdateMetadata(version);
+  await writeFile(resolve(outputDirectory, "app-build.json"), JSON.stringify(development ? { ...build, revision: "", sequence: 0 } : build));
+  files.push("app-build.json");
   if (!development) {
     const template = listedShellWorkerSource({ namespace: "shravanam-shell", revision: "__REVISION__", files: [] });
     const revision = createHash("sha256").update(template);

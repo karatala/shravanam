@@ -11,11 +11,15 @@ import { validSleepCommand } from "../src/sleep.ts";
 import { desktopShortcuts } from "../src/playback.ts";
 import { createSystemControls } from "./system-controls.js";
 import { execFile } from "node:child_process";
+import { createDataFolder, startFolderPublishing } from "./data-folder.js";
+import { validFolderRequest } from "../src/data/folder-sync.ts";
 
-export function createBrowserHost(origin) {
+export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
-  const profile = desktopProfile("Shravanam-dev");
+  const profile = options.profile ?? desktopProfile("Shravanam-dev");
+  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder));
   let systemControls;
+  let stopFolderPublishing = async () => {};
   const mediaReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() }));
   let mediaInstance;
   let application;
@@ -33,6 +37,7 @@ export function createBrowserHost(origin) {
     void systemControls.ready().catch(error => console.error("Could not start system media controls", error));
     return media.restoreLast();
   }).catch(error => console.error("Cannot restore local player", error));
+  void Promise.all([folderReady,mediaReady]).then(([folder,media])=>{ if (!closing) stopFolderPublishing = startFolderPublishing(folder,media); }).catch(error=>console.error("Cannot start folder publication",error));
   const pickerAbort = new AbortController();
   let choosing = false;
   let closing = false;
@@ -53,6 +58,10 @@ export function createBrowserHost(origin) {
         catch (error) { if (body.method === "command") console.error("Source command failed", error); return json({ error: sourceFailure(error) }, 500); }
       }
       try {
+        if (body.method === "folder" && validFolderRequest(body.request)) {
+          try { return json(await (await folderReady).request(body.request)); }
+          catch (error) { return json({ error: error.message }, 400); }
+        }
         const media = await mediaReady;
         if (body.method === "library" && validLibraryRequest(body.request)) {
           try { return json(await media.libraryRequest(body.request)); }
@@ -79,10 +88,10 @@ export function createBrowserHost(origin) {
       } catch (error) { console.error("Local player request failed", error); return json({ error: "host" }, 500); }
     },
     async close() {
-      closing = true; pickerAbort.abort();
+      closing = true; await stopFolderPublishing(); pickerAbort.abort();
       await systemControls?.close();
       try { await (await sourcesReady).close(); } finally { application?.exit(); await (await mediaReady).close(); }
     },
-    terminate() { pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
+    terminate() { closing = true; stopFolderPublishing(); pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
   };
 }

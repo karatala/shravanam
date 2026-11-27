@@ -1,0 +1,127 @@
+import { spawn, execFile } from "node:child_process";
+import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
+
+const activePhases = ["preparing", "transcribing", "saving"];
+function terminate(child) {
+  if (!child?.pid || child.exitCode !== null) return;
+  if (process.platform === "win32") { execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 1000 }, () => { try { child.kill("SIGKILL"); } catch {} }); return; }
+  try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+}
+export function runTranscriptionProcess(executable, args, options) {
+  return new Promise((resolveRun, reject) => {
+    if (options.signal.aborted) { reject(new Error("cancelled")); return; }
+    const child = spawn(executable, args, { windowsHide: true, shell: false, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+    let bytes = 0;
+    let failure;
+    const abort = () => { failure = new Error("cancelled"); terminate(child); };
+    options.signal.addEventListener("abort", abort, { once: true });
+    child.once("spawn", () => { if (options.signal.aborted) abort(); });
+    const timer = setTimeout(() => { failure ??= new Error("timeout"); terminate(child); }, options.timeout);
+    const consume = chunk => {
+      bytes += chunk.length;
+      if (bytes > transcriptionLimits.processOutputBytes) { failure = new Error("output-limit"); terminate(child); return; }
+      options.output?.(chunk.toString("utf8"));
+    };
+    child.stdout.on("data", consume); child.stderr.on("data", consume);
+    child.once("error", error => { failure = error; });
+    child.once("close", code => {
+      clearTimeout(timer); options.signal.removeEventListener("abort", abort);
+      if (failure || code !== 0) reject(failure ?? new Error("process-failed")); else resolveRun();
+    });
+  });
+}
+
+export async function createTranscription(profile, owner, dependencies = {}) {
+  const filename = join(profile, "transcription.json");
+  let config = { ...transcriptionDefaults };
+  let job = null;
+  let sequence = 0;
+  let active = null;
+  let closed = false;
+  let writes = Promise.resolve();
+  const run = dependencies.run ?? runTranscriptionProcess;
+  try {
+    const saved = JSON.parse(await readFile(filename, "utf8"));
+    if (!validTranscriptionConfig(saved.config)) throw new Error("invalid-config");
+    config = saved.config;
+    if (saved.job && Number.isSafeInteger(saved.job.id) && typeof saved.job.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(saved.job.mediaId)) {
+      sequence = saved.job.id;
+      job = { id: sequence, mediaId: saved.job.mediaId, phase: activePhases.includes(saved.job.phase) ? "interrupted" : ["complete", "cancelled", "failed", "interrupted"].includes(saved.job.phase) ? saved.job.phase : "interrupted", percent: 0, error: "", ...(typeof saved.job.recordId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(saved.job.recordId) ? { recordId: saved.job.recordId } : {}) };
+      if (job.phase === "interrupted") job.error = "Transcription was interrupted. Start it again when ready. / Расшифровка была прервана. Запустите её снова, когда будете готовы.";
+    }
+  } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
+  const snapshot = () => structuredClone({ config, job });
+  function persist() {
+    const data = JSON.stringify(snapshot());
+    const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFile(filename + ".tmp", data); await rename(filename + ".tmp", filename); });
+    writes = next.catch(() => {}); return next;
+  }
+  async function executable(value, binary, message) {
+    const candidate = value || Bun.which(process.platform === "win32" ? `${binary}.exe` : binary);
+    try { if (!candidate || !isAbsolute(candidate) || !(await stat(candidate)).isFile()) throw new Error(); await access(candidate, constants.X_OK); return await realpath(candidate); }
+    catch { throw new Error(message); }
+  }
+  async function execute(current) {
+    let directory;
+    try {
+      await persist();
+      const source = await owner.resolveMedia(current.mediaId);
+      if (!source?.path || !isAbsolute(source.path)) throw new Error("Transcription needs a local file. Download this recording first or open its file on this computer. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом компьютере.");
+      const path = await realpath(source.path);
+      const original = await stat(path);
+      if (!original.isFile() || !original.size || original.size > transcriptionLimits.sourceBytes) throw new Error("Choose a readable recording below 20 GB. / Выберите доступную запись размером до 20 ГБ.");
+      const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.");
+      const ffmpeg = await executable(config.ffmpeg, "ffmpeg", "ffmpeg was not found. Install it and enter its path or add it to PATH. / ffmpeg не найден. Установите его и укажите путь либо добавьте в PATH.");
+      try { if (!config.model || !(await stat(config.model)).isFile()) throw new Error(); await access(config.model, constants.R_OK); }
+      catch { throw new Error("Choose a readable local whisper.cpp model (.bin). No model is downloaded automatically. / Выберите доступную локальную модель whisper.cpp (.bin). Модели автоматически не скачиваются."); }
+      const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true }); directory = await mkdtemp(join(root, "job-"));
+      const wave = join(directory, "audio.wav"), output = join(directory, "transcript");
+      if (current.cancelled || closed) throw new Error("cancelled");
+      await run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", String(transcriptionLimits.seconds + 1), "-y", wave], { signal: current.abort.signal, timeout: transcriptionLimits.prepareTimeoutMs });
+      if ((await stat(wave)).size > transcriptionLimits.seconds * 32000 + 1024) throw new Error("Choose a recording shorter than six hours. / Выберите запись короче шести часов.");
+      if (current.cancelled || closed) throw new Error("cancelled");
+      job.phase = "transcribing"; await persist();
+      let progressBuffer = "";
+      await run(whisper, transcriptionArguments(config, wave, output), { signal: current.abort.signal, timeout: transcriptionLimits.runTimeoutMs, output: chunk => { progressBuffer = (progressBuffer + chunk).slice(-1024); const percent = transcriptionProgress(progressBuffer); if (percent !== null && job.id === current.id) job.percent = Math.max(job.percent, percent); } });
+      if (current.cancelled || closed) throw new Error("cancelled");
+      const produced = join(directory, "transcript.vtt");
+      if ((await stat(produced)).size > transcriptionLimits.outputBytes) throw new Error("The transcript exceeds 1 MB. Transcribe a shorter recording. / Расшифровка превышает 1 МБ. Выберите более короткую запись.");
+      const value = transcriptionText(await readFile(produced, "utf8"), current.mediaId, config.language);
+      const latest = await stat(path), binding = await owner.resolveMedia(current.mediaId);
+      if (owner.generation() !== current.generation || binding?.path !== source.path || latest.size !== original.size || latest.mtimeMs !== original.mtimeMs) throw new Error("The library or source file changed during transcription. Review the file and start again. / Библиотека или исходный файл изменились во время распознавания. Проверьте файл и запустите заново.");
+      job.phase = "saving"; await persist();
+      const record = await owner.saveResult(current.mediaId, value, current.generation, {mediaId:current.mediaId,path:source.path,file:source.file??null});
+      job.phase = "complete"; job.percent = 100; job.recordId = record.id;
+    } catch (error) {
+      job.phase = current.cancelled || closed ? "cancelled" : "failed";
+      job.error = current.cancelled || closed ? "" : error.message?.includes(" / ") ? error.message : error.code === "changed" ? "The library changed. Start transcription again for the current recording. / Библиотека изменилась. Запустите распознавание для нужной записи заново." : "Cannot transcribe this file. Check whisper.cpp, its model, language, ffmpeg and free disk space, then retry. / Не удалось распознать файл. Проверьте whisper.cpp, модель, язык, ffmpeg и свободное место, затем повторите попытку.";
+    } finally {
+      if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {});
+      await persist().catch(() => { job.phase = "failed"; job.error = "Cannot save transcription state. Check free space and folder access. / Не удалось сохранить состояние распознавания. Проверьте свободное место и доступ к папке."; });
+      if (active === current) active = null;
+    }
+  }
+  return {
+    snapshot,
+    async command(command) {
+      if (!validTranscriptionCommand(command)) throw new Error("Use local executable/model paths and a language such as ru, en or auto. / Укажите локальные пути к программе и модели и язык, например ru, en или auto.");
+      if (closed) throw new Error("Reopen Shravanam before transcribing. / Откройте Shravanam заново перед распознаванием.");
+      if (command.type === "configure") {
+        if (active) throw new Error("Wait for transcription to finish or cancel it before changing settings. / Дождитесь завершения распознавания либо отмените его перед изменением настроек.");
+        const previous = config; config = structuredClone(command.config);
+        try { await persist(); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
+      } else if (command.type === "start") {
+        if (active) throw new Error("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените.");
+        const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: null };
+        job = { id: current.id, mediaId: current.mediaId, phase: "preparing", percent: 0, error: "" }; active = current;
+        current.done = execute(current);
+      } else if (command.type === "cancel" && active && job.phase !== "saving") { active.cancelled = true; active.abort.abort(); }
+      return snapshot();
+    },
+    async close() { closed = true; if (active) { active.cancelled = true; active.abort.abort(); await active.done; } await writes; },
+    terminate() { closed = true; if (active) { active.cancelled = true; active.abort.abort(); } },
+  };
+}

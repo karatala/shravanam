@@ -3,12 +3,19 @@ import { execFile } from "node:child_process";
 // Same OS-dialog pattern as Rachana's project-folder-picker, without a WebView.
 function runPicker(command, args, signal) {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024, signal }, (error, stdout, stderr) => {
+    execFile(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024, signal, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) { resolve(stdout.replace(/\r?\n$/, "")); return; }
       if (["zenity", "kdialog"].includes(command) && [1, 130].includes(error.code) || command === "osascript" && stderr.includes("(-128)")) resolve("");
       else reject(error);
     });
   });
+}
+
+export async function chooseSystemDataFolder(signal) {
+  if (process.platform === "darwin") return await runPicker("osascript", ["-e", 'POSIX path of (choose folder with prompt "Choose the Shravanam library folder")'], signal) || null;
+  if (process.platform === "win32") return await runPicker("powershell.exe", ["-NoProfile", "-STA", "-Command", '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog; $folderDialog.Description = "Choose the Shravanam library folder"; if ($folderDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $folderDialog.SelectedPath }; $folderDialog.Dispose()'], signal) || null;
+  try { return await runPicker("zenity", ["--file-selection", "--directory", "--title=Choose the Shravanam library folder"], signal) || null; }
+  catch (error) { if (error.code !== "ENOENT") throw error; return await runPicker("kdialog", ["--getexistingdirectory", ".", "--title", "Choose the Shravanam library folder"], signal) || null; }
 }
 
 export async function chooseSystemMedia(signal) {

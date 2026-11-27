@@ -1,3 +1,4 @@
+import { validSyncState, type SyncState } from "./causal";
 import { hashText } from "./archive";
 import { canonical, DataError, validFile, validSettings, validateLibrary, type Library, type LibraryRecord, type Values } from "./model";
 import type { NativeFile, PlaybackFacts } from "../android-data";
@@ -5,7 +6,7 @@ import type { NativeFile, PlaybackFacts } from "../android-data";
 type Binding = { mediaId: string; progressId: string };
 type Progress = Omit<Values["progress"], "mediaId">;
 export type PlayerValues = { positions: Record<string, Progress>; settings?: Values["settings"] };
-export type AndroidRecords = { deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: Record<string, Binding>; pending: PlayerValues | null; omitted: Record<string, string> };
+export type AndroidRecords = { preferred?: Record<string,string>; sync?: SyncState; deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: Record<string, Binding>; pending: PlayerValues | null; omitted: Record<string, string> };
 
 export function newAndroidRecords(): AndroidRecords {
   const deviceId = "d" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
@@ -16,6 +17,7 @@ export function readAndroidRecords(text: string): AndroidRecords {
   const store = JSON.parse(text) as AndroidRecords;
   if (!store || !/^d[a-f0-9]{32}$/.test(store.deviceId) || !store.bindings || typeof store.bindings !== "object") throw new DataError("format");
   validateLibrary(store.library);
+  if (store.sync !== undefined && !validSyncState(store.sync)) throw new DataError("format");
   if (store.previous) validateLibrary(store.previous.library);
   store.omitted ??= {};
   return store;
@@ -50,9 +52,11 @@ async function bind(store: AndroidRecords, file: NativeFile, now: number): Promi
   }
   mediaId ??= "m-" + await hashText(store.deviceId + ":" + file.id);
   const existing = store.library.records.find(record => record.id === mediaId && record.kind === "media");
-  const identity = validFile(file.file) ? file.file : existing?.kind === "media" ? existing.value.file : null;
+  let identity = validFile(file.file) ? file.file : existing?.kind === "media" ? existing.value.file : null;
+  if (identity && existing?.kind === "media" && existing.value.file?.sha256 && identity.name === existing.value.file.name && identity.size === existing.value.file.size && identity.lastModified === existing.value.file.lastModified) identity = {...identity,sha256:existing.value.file.sha256};
+  if(existing?.kind === "media" && !file.url && existing.value.sourceId) sourceId = existing.value.sourceId;
   const title = existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle) ? existing.value.title : file.name;
-  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: file.kind } });
+  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: sourceId && existing?.kind === "media" ? existing.value.mediaType : file.kind } });
   if (!binding || binding.mediaId !== mediaId) {
     binding = { mediaId, progressId: "p-" + await hashText(store.deviceId + ":" + mediaId) };
     store.bindings[file.id] = binding;
@@ -67,7 +71,7 @@ export async function collectPlayback(store: AndroidRecords, facts: PlaybackFact
     const { mediaId } = await bind(store, file, now);
     const id = "b-" + await hashText(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
-    if (!existing) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
+    if (!existing && !store.library.tombstones?.some(marker => marker.id === id)) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
   }
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
@@ -78,7 +82,7 @@ export async function collectPlayback(store: AndroidRecords, facts: PlaybackFact
     putPrimary(store.library, { id, kind: "history", updatedAt: span.value.endedAt, value: { ...span.value, mediaId } });
     ack[span.id] = span.value.endedAt;
   }
-  for (const file of facts.files) {
+  for (const file of [...facts.files.filter(file => file.id !== facts.currentId), ...facts.files.filter(file => file.id === facts.currentId)]) {
     if (store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
     const binding = await bind(store, file, now);

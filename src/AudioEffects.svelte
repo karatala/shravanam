@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -20,6 +21,7 @@
   let pending = $state(false);
   let failure = $state("");
   const autosave = new EditorAutosave(status => { pending = !!status.pending; if (status.error) { failure = text("Cannot save effects. Retry.", "Не удалось сохранить эффекты. Повторите."); onerror(failure); } });
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (pending || drafts.size) throw new Error(text("Save effects before updating.", "Сохраните эффекты перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   const current = $derived((playback.libraryMediaId ?? playback.currentId) === mediaId && !!playback.currentId);
   const looping = $derived(current && !!playback.audioLoop);

@@ -6,11 +6,13 @@
       "name": "shravanam",
       "dependencies": {
         "@capacitor/core": "8.6.0",
+        "@capgo/capacitor-updater": "8.54.0",
         "@karatala/browser-files": "file:vendor/shared/packages/browser-files",
         "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
         "@karatala/offline-shell": "file:vendor/shared/packages/offline-shell",
         "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
         "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
+        "@karatala/web-updater": "file:vendor/shared/packages/web-updater",
         "@mdi/js": "7.4.47",
         "svelte": "5.57.1",
       },
@@ -32,6 +34,8 @@
     "@capacitor/core": ["@capacitor/core@8.6.0", "", { "dependencies": { "tslib": "^2.1.0" } }, "sha512-9F2zzuGYTJu+wqmQSEmqnFBfGrhC/njjMCfmxbvg9mq8xJT4wNh5pxbMFZxvW/yDhYJWPEBFQxeqzfo1gKrvxg=="],
 
     "@capacitor/ios": ["@capacitor/ios@8.6.0", "", { "peerDependencies": { "@capacitor/core": "^8.6.0" } }, "sha512-Y2PE4zoBqMrSTWoVMJmX2byBznjn6egmATzoEUJiGVbVubkNpAvkF/tl0SBKDyP67ngyedTx1tQq5IGYIhby1A=="],
+
+    "@capgo/capacitor-updater": ["@capgo/capacitor-updater@8.54.0", "", { "peerDependencies": { "@capacitor/core": "^8.0.0" } }, "sha512-943wFpm+Bwe5hF/fWrjQ6RoZZ8fmVd9r+XpdMEaaqYU1KxXff4blwCw+/kf9UR7nXYWKwf/V0bmff5LbiaNFxQ=="],
 
     "@ionic/cli-framework-output": ["@ionic/cli-framework-output@2.2.8", "", { "dependencies": { "@ionic/utils-terminal": "2.3.5", "debug": "^4.0.0", "tslib": "^2.0.1" } }, "sha512-TshtaFQsovB4NWRBydbNFawql6yul7d5bMiW1WYYf17hd99V6xdDdk3vtF51bw6sLkxON3bDQpWsnUc9/hVo3g=="],
 
@@ -70,6 +74,8 @@
     "@karatala/ui-bootstrap": ["@karatala/ui-bootstrap@file:vendor/shared/packages/ui-bootstrap", { "dependencies": { "@karatala/dom-input": "file:../dom-input" }, "devDependencies": { "happy-dom": "20.14.5" } }],
 
     "@karatala/ui-rachana": ["@karatala/ui-rachana@file:vendor/shared/packages/ui-rachana", { "dependencies": { "@karatala/dom-input": "file:../dom-input" }, "peerDependencies": { "svelte": "^5.46.4" } }],
+
+    "@karatala/web-updater": ["@karatala/web-updater@file:vendor/shared/packages/web-updater", { "peerDependencies": { "@capacitor/core": "^8.0.0", "@capgo/capacitor-updater": "8.54.0" }, "optionalPeers": ["@capacitor/core", "@capgo/capacitor-updater"] }],
 
     "@mdi/js": ["@mdi/js@7.4.47", "", {}, "sha512-KPnNOtm5i2pMabqZxpUz7iQf+mfrYZyKCZ8QNz85czgEt7cuHcGorWfdzUMWYA0SD+a6Hn4FmJ+YhzzzjkTZrQ=="],
 

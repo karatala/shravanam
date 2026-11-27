@@ -1,5 +1,6 @@
+import { stampLocalChanges, newSyncState, acknowledgeChanges, resolveConflict, conflictChoices, type SyncState } from "./causal";
 import { recordingAudioEffects, type AudioEffectsSettings, validAudioEffects } from "../audio-effects";
-import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
+import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type Tombstone, type PlaybackSettings, type Values } from "./model";
 import { mergeLibraries, hashText } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection, validTapeRate } from "../playback";
@@ -10,9 +11,9 @@ export type Binding = { mediaId: string; progressId: string; generation: number 
 export type BrowserRecent = { id: string; file: FileIdentity; kind: "audio" | "video"; handle?: BrowserFileHandle };
 type Recovery = { createdAt: number; library: Library };
 const fileKey = (file: FileIdentity) => JSON.stringify([file.name, file.size, file.lastModified]);
-const documentFrom = (rows: Row[]): Library => validateLibrary({ schemaVersion: 1, records: rows.map(row => row.record) });
+const documentFrom = (rows: Row[], tombstones?: Tombstone[]): Library => validateLibrary({ schemaVersion: 1, records: rows.map(row => row.record), ...(tombstones?.length ? {tombstones} : {}) });
 
-function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (tx: IDBTransaction, read: <Value>(request: IDBRequest<Value>, handler: (value: Value) => void) => void, finish: (result: Result) => void) => void): Promise<Result> {
+function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (tx: IDBTransaction, read: <Value>(request: IDBRequest<Value>, handler: (value: Value) => void) => void, finish: (result: Result) => void) => void, local = true): Promise<Result> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, mode);
     let result: Result;
@@ -23,7 +24,23 @@ function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransac
     };
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(failure ?? tx.error ?? new DataError("storage"));
-    try { body(tx, read, value => { result = value; }); } catch (error) { fail(error); }
+    let baseline: Row[] = [];
+    let baselineMarkers: Tombstone[] | undefined;
+    const stamps = mode === "readwrite" && stores.includes("records") && stores.includes("meta");
+    if (stamps) {read(tx.objectStore("records").getAll(), rows => { baseline = rows; });read(tx.objectStore("meta").get("tombstones"), markers => {baselineMarkers=markers;});}
+    try { body(tx, read, value => {
+      result = value;
+      if (!stamps || !local) return;
+      const meta = tx.objectStore("meta");
+      read(tx.objectStore("records").getAll(), (rows: Row[]) => read(meta.get("identity"), (identity: Identity) => read(meta.get("sync"), (saved: SyncState | undefined) => read(meta.get("tombstones"), (tombstones: Tombstone[] | undefined) => {
+        const state = saved ?? newSyncState();
+        const before = saved ? documentFrom(baseline, baselineMarkers) : {schemaVersion:1 as const,records:[]};
+        const next = stampLocalChanges(before, documentFrom(rows, tombstones), identity.prefix, state);
+        tx.objectStore("records").clear();
+        for (const record of next.records) tx.objectStore("records").add({record});
+        meta.put(state, "sync"); meta.put(next.tombstones ?? [], "tombstones");
+      }))));
+    }); } catch (error) { fail(error); }
   });
 }
 function nextId(identity: Identity) {
@@ -125,6 +142,44 @@ async function connect() {
   }
 
   return {
+    resolveConflict(id:string,index:number,expected:string) {
+      return transaction<void>(db,["records","meta","recovery"],"readwrite",(tx,read,finish)=>read(tx.objectStore("records").getAll(),(rows:Row[])=>read(tx.objectStore("meta").get("tombstones"),(markers:Tombstone[]|undefined)=>{
+        const before=documentFrom(rows,markers);
+        if(canonical(conflictChoices(before,id))!==expected)throw new DataError("changed");
+        const next=resolveConflict(before,id,index);
+        read(tx.objectStore("meta").get("identity"),(identity:Identity)=>{
+          tx.objectStore("recovery").put({createdAt:Date.now(),library:before},"previous");
+          tx.objectStore("records").clear();for(const record of next.records)tx.objectStore("records").add({record});
+          tx.objectStore("meta").put(next.tombstones ?? [],"tombstones");tx.objectStore("meta").put(advanceIdentity(identity,next),"identity");finish();
+        });
+      })));
+    },
+    relinkFile(mediaId: string, file: FileIdentity, kind:"audio"|"video", generation:number, expected:string, handle?:BrowserFileHandle, allowSource=false) {
+      if(!validFile(file) || !file.sha256) return Promise.reject(new DataError("format"));
+      return transaction<void>(db,["records","bindings","meta"],"readwrite",(tx,read,finish)=>{
+        const records=tx.objectStore("records"), meta=tx.objectStore("meta");
+        read(meta.get("identity"),(identity:Identity)=>{
+          if(identity.generation !== generation) throw new DataError("changed");
+          read(records.index("id").getAll(mediaId),(rows:Row[])=>{
+            const row=rows[0], media=row?.record;
+            if(media?.kind !== "media" || (media.value.sourceId && !allowSource) || (!media.value.sourceId && media.value.mediaType !== kind) || canonical(media) !== expected) throw new DataError("changed");
+            records.put({...row,record:{...media,updatedAt:Date.now(),value:{...media.value,file}}});
+            read(tx.objectStore("bindings").getAll(),(bindings:Binding[])=>{
+              const existing=bindings.find(binding=>binding.mediaId===mediaId), progressId=existing?.progressId ?? nextId(identity);
+              if(!existing) records.add({record:makeRecord(progressId,"progress",{mediaId,position:0,duration:0,completed:false})});
+              tx.objectStore("bindings").put({mediaId,progressId},fileKey(file));
+              read(meta.get("recent"),(recent:BrowserRecent[]|undefined)=>{
+                meta.put([{id:mediaId,file,kind,...(handle?{handle}:{})},...(recent??[]).filter(entry=>entry.id!==mediaId)].slice(0,20),"recent");
+                meta.put(identity,"identity");finish();
+              });
+            });
+          });
+        });
+      });
+    },
+    deviceId: () => transaction<string>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("identity"), (identity: Identity) => finish(identity.prefix))),
+    pendingChanges: () => transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("sync"), (state: SyncState | undefined) => finish(state?.pending.length ?? 0))),
+    acknowledge: (changes: string[]) => transaction<void>(db, ["meta"], "readwrite", (tx, read, finish) => read(tx.objectStore("meta").get("sync"), (state: SyncState | undefined) => { if (state) { acknowledgeChanges(state, changes); tx.objectStore("meta").put(state, "sync"); } finish(); })),
     recentFiles: () => transaction<BrowserRecent[]>(db, ["meta", "records"], "readonly", (tx, read, finish) => {
       read(tx.objectStore("meta").get("recent"), (recent: BrowserRecent[] | undefined) => {
         read(tx.objectStore("records").index("kind").getAll("media"), (rows: Row[]) => {
@@ -156,7 +211,7 @@ async function connect() {
         });
       });
     },
-    snapshot: () => transaction<Library>(db, ["records"], "readonly", (tx, read, finish) => read(tx.objectStore("records").getAll(), rows => finish(documentFrom(rows)))),
+    snapshot: () => transaction<Library>(db, ["records", "meta"], "readonly", (tx, read, finish) => read(tx.objectStore("records").getAll(), rows => read(tx.objectStore("meta").get("tombstones"), markers => finish(documentFrom(rows, markers))))),
     recovery: () => transaction<Recovery | undefined>(db, ["recovery"], "readonly", (tx, read, finish) => read(tx.objectStore("recovery").get("previous"), finish)),
     migrationWarnings: () => transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("identity"), (identity: Identity) => finish(identity.skippedLegacy))),
     playbackDefaults: () => transaction<{ settings: PlaybackSettings; generation: number }>(db, ["records", "meta"], "readonly", (tx, read, finish) => read(tx.objectStore("records").index("id").get("playback-settings"), (row: Row | undefined) => {
@@ -228,6 +283,17 @@ async function connect() {
         });
       });
     },
+    rebindPlayback: (binding: Binding, expectedSource: string) => transaction<Binding | undefined>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
+      const records = tx.objectStore("records");
+      read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
+        read(records.index("id").get(binding.mediaId), (media: Row | undefined) => {
+          if (media?.record.kind !== "media" || canonical({ file: media.record.value.file, mediaType: media.record.value.mediaType, sourceId: media.record.value.sourceId }) !== expectedSource) { finish(undefined); return; }
+          read(records.index("id").get(binding.progressId), (progress: Row | undefined) => {
+            finish(progress?.record.kind === "progress" && progress.record.value.mediaId === binding.mediaId ? { ...binding, generation: identity.generation } : undefined);
+          });
+        });
+      });
+    }),
     position: (binding: Binding) => transaction<number>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
       read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
         if (identity.generation !== binding.generation) throw new DataError("changed");
@@ -245,18 +311,21 @@ async function connect() {
       validateLibrary(incoming);
       return transaction<boolean>(db, ["records", "meta", "recovery"], "readwrite", (tx, read, finish) => {
         read(tx.objectStore("records").getAll(), (rows: Row[]) => {
-          const local = documentFrom(rows);
+          read(tx.objectStore("meta").get("tombstones"), (markers: Tombstone[] | undefined) => {
+          const local = documentFrom(rows, markers);
           const merged = mergeLibraries(local, incoming, preferIncoming);
           if (!merged.changed) { finish(false); return; }
           read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
             tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
             tx.objectStore("records").clear();
             for (const record of merged.library.records) tx.objectStore("records").add({ record });
+            tx.objectStore("meta").put(merged.library.tombstones ?? [], "tombstones");
             tx.objectStore("meta").put(advanceIdentity(identity, merged.library), "identity");
             finish(true);
           });
+          });
         });
-      });
+      }, false);
     },
     restorePrevious(expected: string) {
       return transaction<void>(db, ["records", "meta", "recovery"], "readwrite", (tx, read, finish) => {
@@ -265,13 +334,16 @@ async function connect() {
           if (canonical(recovery) !== expected) throw new DataError("changed");
           validateLibrary(recovery.library);
           read(tx.objectStore("records").getAll(), (rows: Row[]) => {
-            const local = documentFrom(rows);
+            read(tx.objectStore("meta").get("tombstones"), (markers: Tombstone[] | undefined) => {
+            const local = documentFrom(rows, markers);
             read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
               tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
               tx.objectStore("records").clear();
               for (const record of recovery.library.records) tx.objectStore("records").add({ record });
+              tx.objectStore("meta").put([...(markers ?? []), ...(recovery.library.tombstones ?? [])], "tombstones");
               tx.objectStore("meta").put(advanceIdentity(identity, recovery.library), "identity");
               finish();
+            });
             });
           });
         });

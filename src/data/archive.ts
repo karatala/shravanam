@@ -1,3 +1,4 @@
+import { mergeCausal } from "./causal";
 import { canonical, DataError, MAX_BYTES, validateLibrary, type Library } from "./model";
 
 export type Archive = { format: "shravanam-library"; version: 1; createdAt: number; mediaIncluded: false; payload: Library; sha256: string };
@@ -42,12 +43,7 @@ export function mergeLibraries(local: Library, incoming: Library, preferIncoming
     else if (current.has(record.id)) conflicts.add(record.id);
     else added.add(record.id);
   }
-  const seen = new Set<string>();
-  const records = (preferIncoming ? [...incoming.records, ...local.records] : [...local.records, ...incoming.records]).filter(record => {
-    const signature = canonical(record);
-    if (seen.has(signature)) return false;
-    seen.add(signature); return true;
-  });
-  const library = validateLibrary({ schemaVersion: 1, records });
-  return { library, added: added.size, conflicts: conflicts.size, duplicates, changed: canonical(library) !== canonical(local) };
+  const merged = mergeCausal(local, incoming, preferIncoming);
+  const library = merged.library;
+  return { library, added: added.size, conflicts: merged.conflicts, duplicates, changed: canonical(library) !== canonical(local) };
 }

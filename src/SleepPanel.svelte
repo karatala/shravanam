@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -42,6 +43,7 @@
       language = nextSpeech.language ?? "";
     }
   });
+  onDestroy(registerApplicationWriter(async () => { if (dirty) await save(); await commands; if (dirty || busy) throw new Error(text("Save timer settings before updating.", "Сохраните настройки таймера перед обновлением.")); }));
   onDestroy(() => clearTimeout(saveTimer));
   function toggleDay(window: TimeWindow, day: number) { window.days = window.days.includes(day) ? window.days.filter(item => item !== day) : [...window.days, day]; }
   function send(command: SleepCommand) {

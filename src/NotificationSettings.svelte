@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
@@ -34,6 +35,7 @@
   const labels = $derived<Record<NotificationEvent, string>>({ reset: text("Timer reset", "Сброс таймера"), signal: text("Sleep signal", "Проверка сна"), sleep: text("Auto pause", "Автопауза"), countdown: text("Minutes left", "Минут осталось"), clock: text("Time of day", "Текущее время"), bookmark: text("Bookmark", "Закладка"), pause: text("Pause", "Пауза"), rewind: text("Rewind", "Шаг назад") });
   const soundOptions = $derived([{ value: "brown" as const, label: text("Brown noise", "Низкий шум"), path: iconPaths.noise }, { value: "white" as const, label: text("White noise", "Белый шум"), path: iconPaths.whiteNoise }, { value: "tone" as const, label: text("Tone", "Тон"), path: iconPaths.tone }]);
   $effect(() => { if (!dirty && !saving) draft = JSON.parse(savedKey); });
+  onDestroy(registerApplicationWriter(async () => { if (dirty) await save(); await commands; if (dirty || [...patternDrafts.values()].some(pattern => !validNotificationPattern(pattern))) throw new Error(text("Save valid notification settings before updating.", "Сохраните допустимые настройки оповещений перед обновлением.")); }));
   onDestroy(() => { clearTimeout(saveTimer); void stopPreview(); });
   function edited() {
     dirty = true; revision++; failure = "";

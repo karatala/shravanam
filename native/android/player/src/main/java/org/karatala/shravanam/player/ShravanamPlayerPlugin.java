@@ -277,6 +277,16 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void sourceScripts(PluginCall call) {
+            try { call.resolve(SourceScripts.get(this.getContext()).command(call.getObject("command"))); }
+            catch (Exception failure) {
+                PlaybackDiagnostics.record("browser.scripts.failed", "Cannot read or save site scripts", failure);
+                String message = failure.getMessage();
+                call.reject(message != null && message.contains(" / ") ? message : "Cannot read or save site scripts. Check free storage and script metadata, then retry. Existing scripts are kept. / Не удалось прочитать или сохранить скрипты сайтов. Проверьте свободное место и заголовок скрипта, затем повторите. Сохранённые скрипты остаются на месте.");
+            }
+    }
+
+    @PluginMethod
     public void chooseMedia(PluginCall call) {
         this.getActivity().runOnUiThread(() -> {
             if (this.choosing) { call.reject("A file picker is already open. Finish that selection first."); return; }

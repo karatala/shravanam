@@ -3,7 +3,8 @@
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
+  import { registerApplicationWriter } from "./application-writes";
   import { browserLibrary } from "./data/browser-store";
   import { decodeArchive, encodeArchive, mergeLibraries, type Archive } from "./data/archive";
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
@@ -16,6 +17,7 @@
   let dialogOpen = $state(false);
   let message = $state("");
   let failure = $state("");
+  onDestroy(registerApplicationWriter(async()=>{if(busy||dialogOpen)throw new Error(text("Finish the data operation before updating.","Завершите действие с данными перед обновлением."));}));
   let warnings = $state(0);
   let previousDate = $state<number | null>(null);
   let preferIncoming = $state(false);

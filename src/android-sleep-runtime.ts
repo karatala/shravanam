@@ -1,4 +1,5 @@
 import { compileAudioEffects, defaultAudioEffects } from "./audio-effects";
+import { parseSourceScriptMetadata, sourceScriptPreload, sourceScriptOrigins } from "./source-script-policy";
 import { notificationPatternPcmBase64 } from "./notification-pattern";
 import { createListeningHistory } from "./listening-history";
 import { AdaptiveSleepTimer, savedSleepMarkers, savedTimelineMarkers, type SleepContext } from "./sleep-engine";
@@ -46,3 +47,4 @@ function patternAudio(input: string): string {
 Object.assign(globalThis, { shravanamPatternAudio: patternAudio, shravanamSleep: dispatch, shravanamHistory: recordHistory, shravanamVoice: selectVoice });
 
 (globalThis as any).shravanamAudioEffects = (raw: string) => { const input = JSON.parse(raw); return JSON.stringify(compileAudioEffects(input.settings ?? defaultAudioEffects, input.sampleRate)); };
+(globalThis as any).shravanamSourceScriptPolicy = (raw: string) => { const input = JSON.parse(raw); return JSON.stringify(input.type === "parse" ? parseSourceScriptMetadata(input.source, input.name, false) : input.type === "origins" ? { origins: sourceScriptOrigins(input.scripts) } : { source: sourceScriptPreload(input.scripts) }); };

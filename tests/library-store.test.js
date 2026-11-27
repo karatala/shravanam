@@ -62,6 +62,7 @@ test("native imports preserve text variants, repeat safely, and restore with sta
   await library.put("playlist", { title: "My list", mediaIds: [binding.mediaId] });
   const incoming = library.snapshot();
   incoming.records.find(record => record.id === note.id).value.text = "Other device note";
+  delete incoming.records.find(record => record.id === note.id).revision; // A legacy archive has unknown ancestry.
   const result = await library.importLibrary(incoming);
   expect(result.conflicts).toBe(1);
   expect(library.snapshot().records.filter(record => record.id === note.id).map(record => record.value.text)).toEqual(["Local note", "Other device note"]);
@@ -100,10 +101,10 @@ test("restoring an older version replaces later records and retains them in the 
   await library.bindSource(online);
   const newer = library.snapshot();
   await library.replaceLibrary(before);
-  expect(library.snapshot()).toEqual(before);
+  expect(library.snapshot().records.map(({revision, ...record}) => record)).toEqual(before.records.map(({revision, ...record}) => record));
   expect(library.recovery().library).toEqual(newer);
   await library.restorePrevious(canonical(library.recovery()));
-  expect(library.snapshot()).toEqual(newer);
+  expect(library.snapshot().records.map(({revision, ...record}) => record)).toEqual(newer.records.map(({revision, ...record}) => record));
 });
 
 test("native file matching uses complete metadata and never titles alone", async () => {

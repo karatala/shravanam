@@ -1,0 +1,25 @@
+import { test, expect } from "bun:test";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { createDataFolder } from "../desktop/data-folder.js";
+import { encodeArchive } from "../src/data/archive.ts";
+let sequence = 0;
+test("selected data folder survives restart, preserves old files and leaves cancel unchanged", async () => {
+  const root = resolve("tmp", `data-folder-${process.pid}-${++sequence}`);
+  const profile = join(root, "profile"), folder = join(root, "user-cloud");
+  await mkdir(profile, { recursive: true }); await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "user.txt"), "Keep");
+  const owner = await createDataFolder(profile, async () => folder);
+  expect((await owner.request({ type: "state" })).prompted).toBe(false);
+  expect((await owner.request({ type: "choose" })).configured).toBe(true);
+  const name = `d${"c".repeat(32)}-1.json`, text = await encodeArchive({ schemaVersion: 1, records: [] });
+  await owner.request({ type: "write", name, text });
+  await expect(owner.request({ type: "write", name, text })).rejects.toThrow();
+  expect((await owner.request({ type: "read", name })).text).toBe(text);
+  const restarted = await createDataFolder(profile, async () => null);
+  expect((await restarted.request({ type: "choose" })).label).toBe(folder);
+  await restarted.request({ type: "disconnect" });
+  expect(await readFile(join(folder, name), "utf8")).toBe(text);
+  expect(await readFile(join(folder, "user.txt"), "utf8")).toBe("Keep");
+  await expect(owner.request({ type: "read", name: "../user.txt" })).rejects.toThrow();
+});

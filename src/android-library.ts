@@ -1,6 +1,8 @@
+import {compareContent} from "./data/content-identity";
+import { stampLocalChanges, newSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "./data/causal";
 import { recordingAudioEffects, defaultAudioEffects } from "./audio-effects";
 import { androidPlayer } from "./android-player";
-import { androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
+import { androidData, androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
 import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, rememberOmitted, type AndroidRecords } from "./data/android-records";
@@ -13,6 +15,7 @@ let store: AndroidRecords;
 let facts: PlaybackFacts;
 let version = 0;
 let persisted = "";
+let relinkCandidate: {token:string;key:string;kind:"audio"|"video";file:import("./data/model").FileIdentity;mediaId:string;expected:string} | null = null;
 const appliedEffects = new Map<string, string>();
 async function projectEffects() {
   const player = await androidPlayer.getPlaybackState();
@@ -32,7 +35,10 @@ let dav: ReturnType<typeof webDavSession> | undefined;
 let idleSignature: string | null = null;
 let importPreview: { token: string; library: Library } | null = null;
 
-async function persist() {
+async function persist(local = true) {
+  const previous = persisted ? JSON.parse(persisted).library as Library : {schemaVersion:1 as const,records:[]};
+  if (!store.sync) { store.sync = newSyncState(); store.library = stampLocalChanges({schemaVersion:1,records:[]}, store.library, store.deviceId, store.sync); }
+  else if (local) store.library = stampLocalChanges(previous, store.library, store.deviceId, store.sync);
   validateLibrary(store.library);
   const text = JSON.stringify(store);
   if (text === persisted) return;
@@ -47,26 +53,26 @@ async function projectPlayback() {
   await persist();
 }
 
-async function load() {
+async function load(skipCollection = false) {
   const doc = await readAndroidData("library");
   version = doc.version;
   persisted = doc.data ?? "";
   store = doc.data === null ? newAndroidRecords() : readAndroidRecords(doc.data);
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
-  const ack = await collectPlayback(store, facts, Date.now());
+  const ack = skipCollection ? {} : await collectPlayback(store, facts, Date.now());
   await persist();
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
   await projectEffects();
 }
 
-async function replaceLibrary(next: Library) {
+async function replaceLibrary(next: Library, local = false) {
   if (canonical(store.library) === canonical(next)) return;
   store.previous = { createdAt: Date.now(), library: store.library };
   rememberOmitted(store, next, facts);
   store.pending = playerChanges(store, store.library, next);
   store.library = validateLibrary(next);
-  await persist();
+  await persist(local);
   await projectPlayback();
 }
 
@@ -80,6 +86,8 @@ async function session() {
   }, {
     snapshot: () => store.library,
     deviceId: () => store.deviceId,
+    pendingChanges: () => store.sync?.pending.length ?? 0,
+    acknowledge: async changes => { if (store.sync) acknowledgeChanges(store.sync, changes); await persist(false); },
     importLibrary: async (incoming, preferIncoming, exact) => {
       // Playback and other interfaces can advance while WebDAV is responding.
       await load();
@@ -95,15 +103,62 @@ async function session() {
 
 function state(): NativeLibraryState {
   const mediaId = facts.currentId && store.bindings[facts.currentId]?.mediaId;
-  return { library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null, webdav: dav!.state() };
+  return { sync: {deviceId:store.deviceId,pending:store.sync?.pending.length ?? 0}, library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null, webdav: dav!.state() };
 }
 
 async function dispatch(request: LibraryRequest) {
   if (!validLibraryRequest(request)) throw new DataError("format");
-  await load();
+  await load(request.type === "media-bind");
   const sync = await session();
   switch (request.type) {
     case "state": break;
+    case "resolve-conflict": if (canonical(conflictChoices(store.library, request.id)) !== request.expected) throw new DataError("changed"); await replaceLibrary(resolveConflict(store.library, request.id, request.index), true); break;
+    case "media-bind": {
+      const media=store.library.records.find(record=>record.id===request.mediaId&&record.kind==="media"),file=facts.files.find(file=>file.id===request.key);
+      if(!media||media.kind!=="media"||canonical(media)!==request.expected||(!media.value.sourceId&&media.value.mediaType!==request.kind)||!file||file.kind!==request.kind)throw new DataError("changed");
+      const binding=Object.values(store.bindings).find(binding=>binding.mediaId===media.id);
+      store.bindings[request.key]={mediaId:media.id,progressId:binding?.progressId??"p-"+await hashText(store.deviceId+":"+media.id)};
+      store.preferred={...store.preferred,[media.id]:request.key};
+      const progress=binding&&store.library.records.find(record=>record.id===binding.progressId&&record.kind==="progress");
+      if(progress?.kind==="progress")store.pending={...store.pending,positions:{...(store.pending?.positions??{}),[request.key]:{position:progress.value.position,duration:progress.value.duration,completed:progress.value.completed}}};
+      putPrimary(store.library,{...media,updatedAt:Date.now(),value:{...media.value,file:request.file}});
+      await persist();await projectPlayback();break;
+    }
+    case "relink": {
+      if(request.command.type === "choose") {
+        relinkCandidate = null;
+        const selectedId = request.command.mediaId;
+        const media = store.library.records.find(record => record.id === selectedId && record.kind === "media");
+        if(!media || media.kind !== "media" || media.value.sourceId) throw new DataError("changed");
+        const expected = canonical(media), selected = await androidData.pickRelink();
+        if(selected.cancelled) return null;
+        if(selected.kind !== media.value.mediaType) throw new Error("Choose the same media type. / Выберите тот же тип медиа.");
+        const comparison = compareContent(media.value.file,selected.file);
+        relinkCandidate = {...selected,mediaId:media.id,expected};
+        return {token:selected.token,file:selected.file,kind:selected.kind,comparison};
+      }
+      const selected = relinkCandidate;
+      if(!selected || selected.token !== request.command.token) throw new DataError("changed");
+      const media = store.library.records.find(record => record.id === selected.mediaId && record.kind === "media");
+      if(!media || media.kind !== "media" || canonical(media) !== selected.expected) throw new DataError("changed");
+      await androidData.acceptRelink({token:selected.token});
+      const binding = Object.values(store.bindings).find(binding => binding.mediaId === media.id);
+      store.bindings[selected.key] = {mediaId:media.id,progressId:binding?.progressId ?? "p-" + await hashText(store.deviceId + ":" + media.id)};
+      store.preferred = {...store.preferred,[media.id]:selected.key};
+      const progress = binding && store.library.records.find(record => record.id === binding.progressId && record.kind === "progress");
+      if(progress?.kind === "progress") store.pending = {...store.pending,positions:{...(store.pending?.positions ?? {}),[selected.key]:{position:progress.value.position,duration:progress.value.duration,completed:progress.value.completed}}};
+      putPrimary(store.library,{...media,value:{...media.value,file:selected.file},updatedAt:Date.now()});
+      await persist(); await projectPlayback(); relinkCandidate = null; return {saved:true};
+    }
+    case "folder-merge": {
+      const player = await androidPlayer.getPlaybackState();
+      if (!player.paused || player.loading || await hashText(canonical(store.library)) !== request.expected) throw new DataError("changed");
+      const incoming = (await decodeArchive(request.archive)).payload;
+      const merged = mergeLibraries(store.library, incoming);
+      if (merged.conflicts) throw new DataError("changed");
+      await replaceLibrary(merged.library); break;
+    }
+    case "acknowledge": if (store.sync) acknowledgeChanges(store.sync, request.changes); await persist(false); break;
     case "export": return { archive: await encodeArchive(store.library) };
     case "youtube-comments": {
       const url = youtubeLibraryUrl(store.library, request.mediaId);
@@ -122,13 +177,13 @@ async function dispatch(request: LibraryRequest) {
     case "restore-archive": {
       if (!importPreview || request.token !== importPreview.token) throw new DataError("changed");
       const next = request.type === "restore-archive" ? importPreview.library : mergeLibraries(store.library, importPreview.library, "preferIncoming" in request && request.preferIncoming).library;
-      await replaceLibrary(next);
+      await replaceLibrary(next, request.type === "restore-archive");
       importPreview = null;
       break;
     }
     case "restore":
       if (!store.previous || canonical(store.previous) !== request.expected) throw new DataError("changed");
-      await replaceLibrary(store.previous.library);
+      await replaceLibrary(store.previous.library, true);
       break;
     case "sync-configure": await sync.configure(request); break;
     case "sync-disconnect": sync.disconnect(); break;
@@ -182,7 +237,8 @@ async function dispatch(request: LibraryRequest) {
         const time = command.time === undefined ? {} : { time: command.time };
         if (media.value.sourceId) await androidPlayer.playLibrary({ url: youtubeLibraryUrl(store.library, command.mediaId), ...time });
         else {
-          const key = facts.files.find(file => store.bindings[file.id]?.mediaId === media.id)?.id;
+          const preferred = store.preferred?.[media.id];
+          const key = preferred && facts.files.some(file => file.id === preferred) ? preferred : facts.files.find(file => store.bindings[file.id]?.mediaId === media.id)?.id;
           if (!key) throw new Error("Open this local file again on this device, then select its saved position. / Откройте этот файл на устройстве и выберите сохранённую позицию.");
           await androidPlayer.playLibrary({ key, ...time });
         }

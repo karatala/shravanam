@@ -63,6 +63,7 @@ permissionTest("a failed progress flush blocks export and data replacement witho
   const state = await media.libraryRequest({ type: "state" });
   const incoming = structuredClone(state.library);
   incoming.records.find(record => record.kind === "progress").value.position = 10;
+  delete incoming.records.find(record => record.kind === "progress").revision;
   const preview = await media.libraryRequest({ type: "preview-import", archive: await encodeArchive(incoming) });
   engine.state.time = 37;
   engine.onChange();

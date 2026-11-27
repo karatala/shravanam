@@ -1,0 +1,7 @@
+{
+  "appId": "org.karatala.shravanam",
+  "repository": "karatala/shravanam",
+  "runtimeVersion": 1,
+  "archiveName": "shravanam-{tag}-web-update.zip",
+  "manifestName": "shravanam-{tag}-web-update.json"
+}

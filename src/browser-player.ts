@@ -3,10 +3,11 @@ import { browserEffectsSupported, browserAudioEffects } from "./browser-audio-ef
 import { initialPlaybackState, mediaKind, playbackAudioRate, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
 import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser-store";
 import type { BrowserMediaFile } from "./browser-files";
-import { DataError } from "./data/model";
+import { canonical, DataError } from "./data/model";
+import { primaryRecords } from "./library";
 
-export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void) {
-  const library = await browserLibrary();
+export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void, libraryOverride?: Awaited<ReturnType<typeof browserLibrary>>) {
+  const library = libraryOverride ?? await browserLibrary();
   const state = initialPlaybackState();
   state.audioEffectsSupported = browserEffectsSupported();
   let noisePreview: { version: number; time: number; paused: boolean; loop: PlaybackState["audioLoop"] } | null = null;
@@ -20,7 +21,10 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   let effectGraph: Awaited<ReturnType<typeof browserAudioEffects>> | undefined;
   const loopClock = setInterval(() => { if (state.audioLoop && element.currentTime >= state.audioLoop.end) element.currentTime = state.audioLoop.start; }, 30);
   if ("preservesPitch" in element) { state.tapeRate = tapeCorrection.neutral; state.tapeIndependent = false; }
-  const { settings, generation } = await library.playbackDefaults();
+  const { settings, generation: initialGeneration } = await library.playbackDefaults();
+  let generation = initialGeneration;
+  let merging = false;
+  let mergeSources: Map<string,string> | null = null;
   Object.assign(state, settings);
   let recent = await library.recentFiles();
   state.recent = recent.map(entry => ({ id: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
@@ -42,8 +46,8 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     emit();
   };
 
-  function persistPosition(): Promise<void> {
-    if (disposed || !state.currentId || resumeTime !== null || state.loading || element.error || !element.readyState) return Promise.resolve();
+  function persistPosition(beforeMerge = false): Promise<void> {
+    if (disposed || merging && !beforeMerge || !state.currentId || resumeTime !== null || state.loading || element.error || !element.readyState) return Promise.resolve();
     const binding = bindings.get(state.currentId);
     if (!binding) return Promise.resolve();
     lastSave = Date.now();
@@ -142,6 +146,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   emit();
 
   async function addFiles(files: BrowserMediaFile[], autoplay = true, version = ++intakeVersion) {
+    if (merging) throw new DataError("changed");
     let firstId: string | undefined;
     let invalidName: string | undefined;
     const entries: BrowserRecent[] = [];
@@ -195,8 +200,40 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   }
   return {
     addFiles,
+    async beforeFolderMerge() {
+      if (disposed || merging || !element.paused || state.loading) throw new DataError("changed");
+      merging = true; autoplayOnLoad = false;
+      const version = ++loadVersion, intake = ++intakeVersion;
+      try {
+        await persistPosition(true);
+        const records = primaryRecords(await library.snapshot());
+        if (disposed || version !== loadVersion || intake !== intakeVersion || !element.paused || state.loading) throw new DataError("changed");
+        mergeSources = new Map();
+        for (const id of bindings.keys()) { const media = records.find(record=>record.id===id && record.kind==="media"); if (media?.kind==="media") mergeSources.set(id,canonical({file:media.value.file,mediaType:media.value.mediaType,sourceId:media.value.sourceId})); }
+      } catch (error) { merging = false; mergeSources = null; throw error; }
+    },
+    async afterFolderMerge() {
+      if (!merging || !mergeSources || disposed) return;
+      try {
+        const next = await library.playbackDefaults();
+        const refreshed = new Map<string,Binding>();
+        for (const [id,binding] of bindings) { const expected = mergeSources.get(id); if (!expected) continue; const current = await library.rebindPlayback(binding,expected); if (current && current.generation===next.generation) refreshed.set(id,current); }
+        if ((await library.playbackDefaults()).generation !== next.generation || disposed) throw new DataError("changed");
+        generation = next.generation;
+        for (const [id,url] of sources) if (!refreshed.has(id)) { URL.revokeObjectURL(url); sources.delete(id); opened.delete(id); }
+        bindings.clear(); for (const [id,binding] of refreshed) bindings.set(id,binding);
+        state.items = state.items.filter(item=>refreshed.has(item.id));
+        if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.loading=false; resumeTime=null; }
+        Object.assign(state,next.settings); applyAudioRate();
+        recent = await library.recentFiles(); state.recent=recent.map(entry=>({id:entry.id,name:entry.file.name,kind:entry.kind,temporary:!entry.handle}));
+        state.paused=true; state.error=null;
+        emit();
+      } catch (error) { element.pause(); state.error={code:"library-changed"}; emit(); throw error; }
+      finally { merging=false; mergeSources=null; }
+    },
     async restoreLast() { if (recent.length) await openRecent(recent[0].id, true); },
     async command(command: PlaybackCommand) {
+      if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;
       if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "speed", "tape-rate"].includes(command.type)) finishNoisePreview(false);
       if (command.type === "recent") await openRecent(command.id);

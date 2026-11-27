@@ -18,7 +18,8 @@
     "android:deploy": "bun scripts/android-deploy.js",
     "prepare:ios": "bun run build && bun scripts/prepare-mobile.js ios",
     "open:android": "bunx --no-install cap open android",
-    "open:ios": "bunx --no-install cap open ios"
+    "open:ios": "bunx --no-install cap open ios",
+    "prepare:web-update": "bun scripts/prepare-web-update.ts"
   },
   "dependencies": {
     "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
@@ -28,7 +29,9 @@
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@capacitor/core": "8.6.0",
     "@mdi/js": "7.4.47",
-    "svelte": "5.57.1"
+    "svelte": "5.57.1",
+    "@karatala/web-updater": "file:vendor/shared/packages/web-updater",
+    "@capgo/capacitor-updater": "8.54.0"
   },
   "devDependencies": {
     "@capacitor/android": "8.6.0",

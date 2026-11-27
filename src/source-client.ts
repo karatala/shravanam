@@ -1,4 +1,7 @@
 import { sourceFailure, type SourceBridge, type SourceCommand, type SourceState } from "./sources";
+import { Capacitor } from "@capacitor/core";
+import { androidPlayer } from "./android-player";
+import { parseSourceScriptMetadata } from "./source-script-policy";
 
 export function sourceErrorText(error: unknown): string {
   const messages = sourceFailure(error).split(" / ");
@@ -7,6 +10,10 @@ export function sourceErrorText(error: unknown): string {
 
 export function sourceBridge(): SourceBridge | undefined {
   if (window.shravanamSources) return window.shravanamSources;
+  if (Capacitor.getPlatform() === "android") return {
+    getState: () => androidPlayer.sourceScripts({}),
+    command: command => { if (command.type === "import-script") parseSourceScriptMetadata(command.source, command.name); return androidPlayer.sourceScripts({ command }); },
+  };
   const token = window.shravanamBunHost?.token;
   if (!token) return undefined;
   async function request(command?: SourceCommand): Promise<SourceState> {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { downloadFactsLabel } from "./download-facts";
   import RecordingCover from "./RecordingCover.svelte";
@@ -10,7 +11,7 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
   let { view = "downloads", active = true, library = null }: { library?: Library | null; view?: "downloads" | "scripts"; active?: boolean } = $props();
@@ -25,6 +26,8 @@
   let mode = $state("audio");
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
+  let scriptBaseline = $state(template), scriptFilenameBaseline = $state("cleanup.user.js");
+  onDestroy(registerApplicationWriter(async () => { if (busy || scriptSource !== scriptBaseline || scriptName !== scriptFilenameBaseline) throw new Error(text("Save the site script before updating.", "Сохраните скрипт сайта перед обновлением.")); }));
   let scriptId = $state<string | undefined>();
   let scriptInput: HTMLInputElement;
   let mounted = false;
@@ -42,8 +45,8 @@
     busy = true; failure = "";
     try {
       sources = await sourceBridge()!.command(command);
-      if (sources.script) { scriptId = sources.script.id; scriptSource = sources.script.source; scriptName = `${sources.script.name.replace(/\.js$/, "")}.user.js`; }
-      if (command.type === "import-script") { scriptId = undefined; scriptSource = template; scriptName = "cleanup.user.js"; }
+      if (sources.script) { scriptId = sources.script.id; scriptSource = sources.script.source; scriptBaseline = scriptSource; scriptName = `${sources.script.name.replace(/\.js$/, "")}.user.js`; scriptFilenameBaseline = scriptName; }
+      if (command.type === "import-script") { scriptId = undefined; scriptSource = template; scriptBaseline = template; scriptName = "cleanup.user.js"; scriptFilenameBaseline = scriptName; }
     } catch (error) { failure = sourceErrorText(error); }
     finally { busy = false; }
   }
@@ -84,7 +87,7 @@
   </div>
   <div hidden={view !== "scripts"}>
     <p class="capabilities">@match · @exclude-match · @run-at · @grant none</p>
-    <div class="actions"><UiButton label={(text("Import .user.js", "Импорт .user.js"))} data-icon-action title={text("Import .user.js", "Импорт .user.js")} type="button" disabled={busy} onclick={() => scriptInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton label={(text("New script", "Новый скрипт"))} data-icon-action title={text("New script", "Новый скрипт")} type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptName = "cleanup.user.js"; }} variant="icon" path={iconPaths["plus"]} /></div>
+    <div class="actions"><UiButton label={(text("Import .user.js", "Импорт .user.js"))} data-icon-action title={text("Import .user.js", "Импорт .user.js")} type="button" disabled={busy} onclick={() => scriptInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton label={(text("New script", "Новый скрипт"))} data-icon-action title={text("New script", "Новый скрипт")} type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptBaseline = template; scriptName = "cleanup.user.js"; scriptFilenameBaseline = scriptName; }} variant="icon" path={iconPaths["plus"]} /></div>
     <input type="file" hidden accept=".js,text/javascript,application/javascript" bind:this={scriptInput} onchange={() => void loadScript(scriptInput.files?.[0])} />
     <form class="editor" onsubmit={event => { event.preventDefault(); void action({ type: "import-script", id: scriptId, name: scriptName, source: scriptSource }); }}>
       <label>{text("Filename", "Имя файла")}<UiTextInput required maxlength={256} pattern=".+\.js" bind:value={scriptName} disabled={busy} /></label>

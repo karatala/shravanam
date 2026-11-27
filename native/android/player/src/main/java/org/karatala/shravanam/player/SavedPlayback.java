@@ -3,7 +3,6 @@ package org.karatala.shravanam.player;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.UriPermission;
 import android.view.KeyEvent;
 import androidx.core.content.IntentCompat;
 import org.json.JSONArray;
@@ -36,9 +35,8 @@ final class SavedPlayback {
     static boolean readable(Context context, MediaFile file) {
         if (file == null) return false;
         if (file.youtube()) return true;
-        try { for (UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) if (permission.isReadPermission() && permission.getUri().equals(file.uri)) return true; }
+        try { return MediaFile.persistedRead(context.getContentResolver(), file.uri); }
         catch (SecurityException failure) { return false; }
-        return false;
     }
 
     static boolean playRequest(Intent intent) {

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import {onDestroy} from "svelte";
+  import {registerApplicationWriter} from "./application-writes";
+  import ConflictReview from "./ConflictReview.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
@@ -28,6 +31,7 @@
   let view = $state("backup");
   let archiveInput: HTMLInputElement;
   const unavailable = $derived(busy || scheduleBusy || libraryState.webdav.busy);
+  onDestroy(registerApplicationWriter(async()=>{if(unavailable||dialogOpen)throw new Error(text("Finish the data operation before updating.","Завершите действие с данными перед обновлением."));}));
   $effect(() => { if (!settingsDirty) { webdavUrl = libraryState.webdav.url; username = libraryState.webdav.username; } });
 
   function report(error: unknown) {
@@ -126,6 +130,7 @@
     <p role="status">{libraryState.webdav.connected ? text("Connected for this session", "Подключено на время работы") : text("Disconnected", "Отключено")}{libraryState.webdav.busy ? text(" · synchronizing", " · синхронизация") : ""}</p>
     {#if libraryState.webdav.lastSync !== null}<p>{text("Last synchronization", "Последняя синхронизация")}: {date(libraryState.webdav.lastSync)}</p>{/if}
   </div>
+  <ConflictReview library={libraryState.library} {russian} onresolve={async(id,index,expected)=>{await requestLibrary({type:"resolve-conflict",id,index,expected});await onrefresh();}} />
   <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
   {#if message}<p role="status">{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}

@@ -44,6 +44,10 @@ public final class LibraryPlugin extends Plugin {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final OkHttpClient client = new OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     private boolean saving;
+    private boolean choosingRelink;
+    private int relinkSequence;
+    private String relinkToken;
+    private MediaFile relinkMedia;
 
     private AtomicFile file(PluginCall call) throws IOException {
         String name = call.getString("name", "");
@@ -60,6 +64,16 @@ public final class LibraryPlugin extends Plugin {
             output.write(buffer, 0, count);
         }
         return output.toByteArray();
+    }
+
+    static String libraryDeviceId(android.content.Context context) throws Exception {
+        return portableLibrary(context).getString("deviceId");
+    }
+    static JSONObject portableLibrary(android.content.Context context) throws Exception {
+        synchronized (fileLock) {
+            AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-library"));
+            try (DataInputStream input = new DataInputStream(file.openRead())) { input.readLong(); return new JSONObject(new String(readBounded(input, MAX_STORE), StandardCharsets.UTF_8)); }
+        }
     }
 
     private static long version(AtomicFile file) throws IOException {
@@ -147,11 +161,24 @@ public final class LibraryPlugin extends Plugin {
 
     @PluginMethod
     public void saveArchive(PluginCall call) {
+        this.prepareDocument(call, call.getString("archive", "").getBytes(StandardCharsets.UTF_8), "application/json", call.getString("filename", "shravanam-library.json"));
+    }
+
+    @PluginMethod
+    public void saveDocument(PluginCall call) {
+        String mime = call.getString("mime", "");
+        String filename = call.getString("filename", "");
+        String extension = "application/json".equals(mime) ? "json" : "text/markdown".equals(mime) ? "md" : "text/vtt".equals(mime) ? "vtt" : "application/x-subrip".equals(mime) ? "srt" : "";
+        if (extension.isEmpty() || !filename.matches("[A-Za-z0-9_-]{1,100}\\." + extension)) { call.reject("Choose JSON, Markdown, SRT or VTT for text export"); return; }
+        this.prepareDocument(call, call.getString("text", "").getBytes(StandardCharsets.UTF_8), mime, filename);
+    }
+
+    private void prepareDocument(PluginCall call, byte[] bytes, String mime, String filename) {
         if (this.saving) { call.reject("Finish the open file dialog first"); return; }
-        byte[] bytes = call.getString("archive", "").getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_ARCHIVE) { call.reject("Archive too large"); return; }
         // Capacitor saves picker call arguments in the Activity bundle. Keep only the cache filename there.
         call.getData().remove("archive");
+        call.getData().remove("text");
         File staged = null;
         try {
             staged = File.createTempFile("shravanam-export-", ".json", this.getContext().getCacheDir());
@@ -163,8 +190,8 @@ public final class LibraryPlugin extends Plugin {
             return;
         }
         this.saving = true;
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
-        intent.putExtra(Intent.EXTRA_TITLE, call.getString("filename", "shravanam-library.json"));
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
+        intent.putExtra(Intent.EXTRA_TITLE, filename);
         try { this.startActivityForResult(call, intent, "destinationSelected"); }
         catch (Exception failure) { this.saving = false; staged.delete(); call.reject("Cannot open the file picker"); }
     }
@@ -187,6 +214,66 @@ public final class LibraryPlugin extends Plugin {
             } catch (Exception failure) { call.reject("Cannot write the selected file"); return; }
             finally { staged.delete(); }
             call.resolve(new JSObject().put("saved", true));
+        });
+    }
+
+    @PluginMethod
+    public void pickRelink(PluginCall call) {
+        if (this.choosingRelink) {call.reject("Finish the open file selection first"); return;}
+        this.choosingRelink = true;
+        this.relinkMedia = null;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*"});
+        try {this.startActivityForResult(call,picker,"relinkSelected");}
+        catch(Exception failure) {this.choosingRelink=false; call.reject("Cannot open the file picker");}
+    }
+
+    @ActivityCallback
+    private void relinkSelected(PluginCall call, ActivityResult result) {
+        this.choosingRelink = false;
+        if(call == null) return;
+        Uri uri = result.getData() == null ? null : result.getData().getData();
+        if(result.getResultCode() != Activity.RESULT_OK || uri == null) {call.resolve(new JSObject().put("cancelled",true));return;}
+        try {this.getContext().getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);} catch(SecurityException failure) { /* The selected document may have a temporary grant. */ }
+        this.network.execute(() -> {
+            try {
+                JSONObject types;
+                try(InputStream input=this.getContext().getResources().openRawResource(R.raw.shravanam_media_types)) {types=new JSONObject(new String(readBounded(input,128*1024),StandardCharsets.UTF_8));}
+                MediaFile media=MediaFile.read(this.getContext().getContentResolver(),uri,types,new android.os.CancellationSignal());
+                MessageDigest digest=MessageDigest.getInstance("SHA-256"); long size=0; long deadline=android.os.SystemClock.elapsedRealtime()+600000;
+                try(InputStream input=this.getContext().getContentResolver().openInputStream(uri)) {
+                    if(input == null) throw new IOException("Cannot read selected document");
+                    byte[] buffer=new byte[65536];int count;
+                    while((count=input.read(buffer))!=-1) {if(Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime()>deadline) throw new IOException("File check timed out");digest.update(buffer,0,count);size+=count;}
+                }
+                MediaFile after=MediaFile.read(this.getContext().getContentResolver(),uri,types,new android.os.CancellationSignal());
+                if(!media.stored().toString().equals(after.stored().toString())) throw new IOException("File changed while reading");
+                StringBuilder hash=new StringBuilder();for(byte value:digest.digest()) {hash.append(Character.forDigit((value>>>4)&15,16)).append(Character.forDigit(value&15,16));}
+                JSONObject metadata=after.portable().optJSONObject("file");
+                long modified=metadata == null ? 0 : metadata.optLong("lastModified",0);
+                this.relinkMedia=after; this.relinkToken="relink-"+(++this.relinkSequence);
+                JSObject identity=new JSObject().put("name",after.name).put("size",size).put("lastModified",modified).put("sha256",hash.toString());
+                call.resolve(new JSObject().put("token",this.relinkToken).put("key",after.id).put("kind",after.kind).put("file",identity));
+            }catch(Exception failure) {call.reject("Cannot check selected file. Select a readable audio/video file and try again.");}
+        });
+    }
+
+    @PluginMethod
+    public void acceptRelink(PluginCall call) {
+        if(this.relinkMedia == null || !call.getString("token", "").equals(this.relinkToken)) {call.reject("Select the file again");return;}
+        MediaFile file=this.relinkMedia;
+        this.getActivity().runOnUiThread(() -> {
+            try {
+                if(PlaybackService.instance != null) PlaybackService.instance.registerRelink(file);
+                else {
+                    android.content.SharedPreferences settings=this.getContext().getSharedPreferences("shravanam.playback",android.content.Context.MODE_PRIVATE);
+                    org.json.JSONArray saved=new org.json.JSONArray();saved.put(file.stored());
+                    org.json.JSONArray old=new org.json.JSONArray(settings.getString("recent","[]"));
+                    for(int idx=0;idx<old.length() && saved.length()<20;idx++) {JSONObject entry=old.getJSONObject(idx);if(!file.uri.toString().equals(entry.optString("uri"))) saved.put(entry);}
+                    if(!settings.edit().putString("recent",saved.toString()).commit()) throw new IOException("Cannot save file access");
+                }
+                call.resolve(new JSObject().put("saved",true));
+            }catch(Exception failure) {call.reject("Cannot retain selected file access");}
         });
     }
 

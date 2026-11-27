@@ -1,0 +1,167 @@
+<script lang="ts">
+  import { onMount, onDestroy } from "svelte";
+  import { registerApplicationWriter } from "./application-writes";
+  import { Capacitor } from "@capacitor/core";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import { dataFolder } from "./data-folder-client";
+  import { inspectFolder, publishFolder, applyFolder, type DataFolderState } from "./data/folder-sync";
+  import { encodeArchive, decodeArchive, hashText } from "./data/archive";
+  import { canonical } from "./data/model";
+  import { publicationChanges } from "./data/causal";
+  import { requestLibrary, libraryFailure } from "./library-client";
+  import { browserLibrary } from "./data/browser-store";
+  import { iconPaths } from "./icon-paths";
+  import ErrorNotice from "./ErrorNotice.svelte";
+  import FolderCleanup from "./FolderCleanup.svelte";
+  import MediaFolderSettings from "./MediaFolderSettings.svelte";
+
+  let { active = false, playing = false, beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
+  const russian = document.documentElement.lang === "ru";
+  const text = (english: string, translation: string) => russian ? translation : english;
+  const native = Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.isNativePlatform());
+  let folder = $state<DataFolderState | null>(null);
+  let busy = $state(false);
+  let failure = $state("");
+  let message = $state("");
+  let setup = $state(false);
+  let preview = $state.raw<Awaited<ReturnType<typeof inspectFolder>> | null>(null);
+  let reviewOpen = $state(false);
+  let sessionReady = false;
+  let folderEpoch = $state(0);
+  let importDeferred = false;
+  onDestroy(registerApplicationWriter(async () => { if (busy || reviewOpen || setup) throw new Error(text("Finish the folder operation before updating.", "Завершите действие с папкой перед обновлением.")); }));
+  function closeReview() { if (busy) return; importDeferred = true; reviewOpen = false; preview = null; }
+
+  async function local() {
+    await beforeExport();
+    if (native) {
+      const result = await requestLibrary({ type: "export" });
+      const state = await requestLibrary({ type: "state" });
+      return { archive: result.archive as string, library: (await decodeArchive(result.archive)).payload, deviceId: state.sync?.deviceId as string, pending: state.sync?.pending ?? 0 };
+    }
+    const store = await browserLibrary();
+    const library = await store.snapshot();
+    return { archive: await encodeArchive(library), library, deviceId: await store.deviceId(), pending: await store.pendingChanges() };
+  }
+  async function acknowledge(changes: string[]) {
+    if (native) await requestLibrary({ type: "acknowledge", changes });
+    else await (await browserLibrary()).acknowledge(changes);
+  }
+  async function publish() {
+    const current = await local();
+    await publishFolder(dataFolder, current.deviceId, current.archive);
+    await acknowledge(publicationChanges(current.library));
+    message = text("Saved in the folder", "Сохранено в папке");
+  }
+  async function action(operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true; failure = "";
+    try { await operation(); }
+    catch (error) { const label = libraryFailure(error).split(" / "); failure = russian ? label.at(-1)! : label[0]; }
+    finally { busy = false; }
+  }
+  async function choose() {
+    if (busy) return;
+    // dataFolder.choose invokes the browser picker before its first await.
+    const result = dataFolder.choose();
+    await action(async () => { folder = await result; if (folder.configured && folder.available) { folderEpoch++; setup = false; sessionReady = true; importDeferred = false; await publish(); if (!playing) { await inspect(); if (!preview?.changed) { preview = null; reviewOpen = false; } } } });
+  }
+  async function inspect() {
+    const current = await local();
+    preview = await inspectFolder(dataFolder, current.library);
+    reviewOpen = true;
+  }
+  async function apply() {
+    if (!preview || playing) return;
+    const current = await local();
+    const archive = await applyFolder(dataFolder, current.library, preview.token);
+    if (native) {
+      if (!preview.conflicts) await requestLibrary({ type: "folder-merge", archive, expected: await hashText(canonical(current.library)) });
+      else {
+        const inspected = await requestLibrary({ type: "preview-import", archive });
+        await requestLibrary({ type: "import", token: inspected.token, preferIncoming: false });
+      }
+    } else {
+      await beforeChange();
+      try { await (await browserLibrary()).importLibrary((await decodeArchive(archive)).payload, false); } finally { await afterChange(); }
+    }
+    await onrefresh();
+    await publish();
+    reviewOpen = false; preview = null;
+    importDeferred = false;
+    message = text("Folder changes merged. Different edits remain available for review.", "Изменения папки объединены. Разные правки сохранены для выбора.");
+  }
+  async function exchange() {
+    await publish();
+    if (playing || importDeferred) return;
+    const current = await local();
+    const incoming = await inspectFolder(dataFolder, current.library);
+    if (incoming.incomplete) message = text("Some copies are not ready. The last complete copies are kept; wait for your sync app to finish.", "Часть копий ещё не готова. Сохранены последние целые версии; дождитесь завершения работы синхронизатора.");
+    if (!incoming.changed) return;
+    if (incoming.conflicts) { message = text("Different edits arrived. Review the folder changes.", "Пришли разные правки. Посмотрите изменения из папки."); return; }
+    if (native) await requestLibrary({ type: "folder-merge", archive: await encodeArchive(incoming.library), expected: await hashText(canonical(current.library)) });
+    else {
+      await beforeChange();
+      try { await (await browserLibrary()).importLibrary(incoming.library, false); } finally { await afterChange(); }
+    }
+    await onrefresh();
+    await publish();
+  }
+  onMount(() => {
+    let disposed = false;
+    void action(async () => {
+      folder = await dataFolder.state();
+      if (disposed) return;
+      setup = folder.supported && !folder.prompted;
+      sessionReady = folder.configured && folder.available;
+      if (sessionReady) await exchange();
+    });
+    const timer = setInterval(() => {
+      if (disposed || busy || document.hidden || !sessionReady || !folder?.available || reviewOpen) return;
+      void action(exchange);
+    }, 60000);
+    return () => { disposed = true; clearInterval(timer); };
+  });
+</script>
+
+{#if active}
+<section class="folder-settings" aria-label={text("Library folder", "Папка библиотеки")}>
+  <div class="folder-heading"><strong>{text("Library folder", "Папка библиотеки")}</strong><span class="spacer"></span><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></div>
+  {#if folder?.configured}<p class="location">{folder.label}</p>
+    <div class="folder-actions"><UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} disabled={busy || !folder.available} onclick={() => action(publish)} /><UiButton label={text("Review folder changes", "Изменения из папки")} text={text("Review changes", "Посмотреть изменения")} path={iconPaths.refresh} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} /><span class="spacer"></span><UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} /></div>
+    {#if !folder.available}<p>{text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.")}</p>{/if}
+    <FolderCleanup {russian} disabled={busy || !folder.available} />
+  {:else}<p>{text("Choose a folder in your sync app, such as Google Drive or Syncthing. Each device keeps separate checked copies. Playback caches and credentials stay on this device.", "Выберите папку вашего синхронизатора, например Google Drive или Syncthing. У каждого устройства свои проверенные копии. Кэш воспроизведения и пароли остаются на устройстве.")}</p>{/if}
+  {#if !folder?.supported}<p>{text("Folder access needs an updated APK or a browser with folder selection.", "Для доступа к папке нужен обновлённый APK или браузер с выбором папок.")}</p>{/if}
+  {#if message}<small role="status">{message}</small>{/if}
+</section>
+{/if}
+{#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
+<ErrorNotice message={failure} />
+{#if setup}
+<ModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
+  <ErrorNotice message={failure} />
+  <p>{text("Choose a library folder. Your Google Drive, Syncthing or another sync app can transfer it between devices. You can change it in Settings → Data.", "Выберите папку библиотеки. Google Drive, Syncthing или другой синхронизатор сможет переносить её между устройствами. Изменить выбор можно в Настройки → Данные.")}</p>
+  {#snippet actions()}<UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} onclick={choose} /><UiButton label={text("Keep on this device", "Пока на устройстве")} text={text("Later", "Позже")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} />{/snippet}
+</ModalDialog>
+{/if}
+{#if reviewOpen && preview}
+<ModalDialog layoutKey="data-folder-review" title={text("Folder changes", "Изменения из папки")} onclose={closeReview}>
+  <ErrorNotice message={failure} />
+  <p>{text(`Devices: ${preview.devices}. New records: ${preview.added}. Conflicts: ${preview.conflicts}.`, `Устройств: ${preview.devices}. Новых записей: ${preview.added}. Конфликтов: ${preview.conflicts}.`)}</p>
+  {#if preview.incomplete}<p role="status">{text("Some copies are incomplete. Only the last complete versions are shown.", "Часть копий ещё не загружена целиком. Показаны только последние целые версии.")}</p>{/if}
+  <p>{text("Both versions of conflicting edits are kept. No media files are included in these snapshots.", "Обе версии конфликтующих правок сохранятся. Медиафайлы в эти снимки не входят.")}</p>
+  {#snippet actions()}<UiButton label={text("Merge", "Объединить")} text={text("Merge", "Объединить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(apply)} /><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={closeReview} />{/snippet}
+</ModalDialog>
+{/if}
+
+<style>
+  .folder-settings { margin-bottom: 12px; min-width: 0; }
+  .folder-heading, .folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .spacer { flex: 1; }
+  p { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+  .location { overflow-wrap: anywhere; color: var(--ui-text-muted); }
+  strong { font-size: 13px; font-weight: 500; }
+  small { color: var(--ui-text-muted); }
+</style>

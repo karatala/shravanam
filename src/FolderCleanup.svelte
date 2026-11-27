@@ -1,0 +1,36 @@
+<script lang="ts">
+  import { Capacitor } from "@capacitor/core";
+  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import ErrorNotice from "./ErrorNotice.svelte";
+  import { iconPaths } from "./icon-paths";
+  import { dataFolder } from "./data-folder-client";
+  import { requestLibrary, libraryFailure } from "./library-client";
+  import { browserLibrary } from "./data/browser-store";
+  import { inspectFolderCleanup, applyFolderCleanup, type FolderCleanup } from "./data/folder-cleanup";
+  let { russian = false, disabled = false }: { russian?: boolean; disabled?: boolean } = $props();
+  const text = (english: string, translation: string) => russian ? translation : english;
+  const native = Capacitor.isNativePlatform() || Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  let busy = $state(false), failure = $state(""), message = $state("");
+  let preview = $state.raw<FolderCleanup | null>(null);
+  async function action(operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true; failure = "";
+    try { await operation(); }
+    catch (error) { failure = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); }
+    finally { busy = false; }
+  }
+  async function inspect() {
+    const deviceId = native ? (await requestLibrary({type:"state"})).sync?.deviceId : await (await browserLibrary()).deviceId();
+    preview = await inspectFolderCleanup(dataFolder, deviceId);
+  }
+  async function remove() {
+    if (!preview) return;
+    const count = await applyFolderCleanup(dataFolder, preview);
+    preview = null; message = text(`Removed old copies: ${count}`, `Удалено старых копий: ${count}`);
+  }
+</script>
+<div class="cleanup"><UiButton label={text("Clean up old folder copies", "Очистить старые копии в папке")} text={text("Old copies", "Старые копии")} path={iconPaths.delete} disabled={disabled || busy} onclick={() => action(inspect)} />{#if message}<small role="status">{message}</small>{/if}</div>
+<ErrorNotice message={failure} />
+{#if preview}<ModalDialog layoutKey="folder-cleanup" title={text("Remove old copies?", "Удалить старые копии?")} onclose={() => { if (!busy) preview = null; }}><p>{text(`${preview.names.length} copies · ${(preview.bytes / 1000000).toFixed(1)} MB`, `${preview.names.length} копий · ${(preview.bytes / 1000000).toFixed(1)} МБ`)}</p><p>{text("Keep the latest three verified copies from this device. Copies from other devices, personal files and local backups stay untouched. The folder synchronizer may also remove these old copies in the cloud.", "Три последние проверенные копии этого устройства останутся. Копии других устройств, личные файлы и локальные резервные копии сохранятся. Синхронизатор папки может удалить старые копии и в облаке.")}</p>{#if !preview.names.length}<p>{text("No old copies to remove. Three verified copies are required before cleanup.", "Нет старых копий для удаления. Для очистки нужны три проверенные копии.")}</p>{/if}<ErrorNotice message={failure} />{#snippet actions()}<UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => { preview = null; }} /><UiButton label={text("Remove old copies", "Удалить старые копии")} text={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy || !preview?.names.length} onclick={() => action(remove)} />{/snippet}</ModalDialog>{/if}
+<style>.cleanup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } small { color: var(--ui-text-muted); } p { font-size: 12px; line-height: 1.5; }</style>

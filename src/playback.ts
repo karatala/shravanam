@@ -19,6 +19,8 @@ export type PlaybackState = {
   youtubeSupported?: boolean;
   videoSupported?: boolean;
   sourceBrowserSupported?: boolean;
+  sourceScriptsSupported?: boolean;
+  dataFolderSupported?: boolean;
   diagnosticsSupported?: boolean;
   downloadsSupported?: boolean;
   librarySupported?: boolean;

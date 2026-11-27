@@ -20,6 +20,7 @@ interface AndroidPlayerPlugin {
   getPlaybackState(): Promise<PlaybackState>;
   playbackCommand(options: { command: PlaybackCommand }): Promise<PlaybackState>;
   openBrowser(options: { url?: string }): Promise<void>;
+  sourceScripts(options: { command?: import("./sources").SourceCommand }): Promise<import("./sources").SourceState>;
   showDiagnostics(): Promise<void>;
   interfaceReady(): Promise<void>;
   showDevelopmentServer(): Promise<void>;

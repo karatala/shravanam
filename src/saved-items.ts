@@ -3,7 +3,8 @@ import { primaryRecords } from "./library";
 import { youtubeCover } from "./youtube-library";
 
 export type SavedKind = "bookmark" | "note" | "description" | "subtitle" | "comment" | "chapter";
-export type SavedItem = { id: string; kind: SavedKind; preview: string; signature: string; time?: number; language?: string; updatedAt: number };
+export type SavedMatch = { preview: string; time?: number };
+export type SavedItem = { id: string; kind: SavedKind; preview: string; signature: string; time?: number; language?: string; updatedAt: number; matches?: SavedMatch[] };
 export type SavedGroup = { mediaId: string; title: string; items: SavedItem[]; listenedSeconds: number; updatedAt: number; cover?: string; video?: boolean };
 export const savedKinds: SavedKind[] = ["bookmark", "note", "description", "subtitle", "comment", "chapter"];
 
@@ -50,7 +51,7 @@ function matchesWords(record: LibraryRecord, title: string, language: string | u
   const heading = `${title} ${language ?? ""}`.toLocaleLowerCase();
   let missing = words.filter(word => !heading.includes(word));
   if (!missing.length) return true;
-  const chunks = record.kind === "text" ? textChunks(record.value) : record.kind === "note" ? [record.value.text] : record.kind === "bookmark" ? [record.value.label] : record.kind === "chapter" ? [record.value.title] : [];
+  const chunks = record.kind === "text" ? textChunks(record.value) : record.kind === "note" ? [record.value.text, record.value.fragment?.quote ?? ""] : record.kind === "bookmark" ? [record.value.label] : record.kind === "chapter" ? [record.value.title] : [];
   for (const chunk of chunks) {
     if (typeof chunk !== "string") continue;
     const content = chunk.toLocaleLowerCase();
@@ -58,6 +59,29 @@ function matchesWords(record: LibraryRecord, title: string, language: string | u
     if (!missing.length) return true;
   }
   return false;
+}
+
+function excerpt(content: string, words: string[]) {
+  const normalized = content.replace(/\s+/g, " ").trim();
+  const lower = normalized.toLocaleLowerCase();
+  const positions = words.map(word => lower.indexOf(word)).filter(position => position >= 0);
+  const start = Math.max(0, (positions.length ? Math.min(...positions) : 0) - 60);
+  return `${start ? "…" : ""}${normalized.slice(start, start + 220)}${start + 220 < normalized.length ? "…" : ""}`;
+}
+
+function searchMatches(record: LibraryRecord, item: SavedItem, title: string, words: string[]): SavedMatch[] {
+  const contentWords = words.filter(word => !`${title} ${item.language ?? ""}`.toLocaleLowerCase().includes(word));
+  if (record.kind === "text" && ["subtitle", "transcript"].includes(record.value.role) && record.value.cues.length) {
+    const matches: SavedMatch[] = [];
+    for (const cue of record.value.cues) {
+      if (contentWords.length && !contentWords.some(word => cue.text.toLocaleLowerCase().includes(word))) continue;
+      matches.push({ time: cue.start, preview: excerpt(cue.text, contentWords) });
+      if (matches.length === 8) break;
+    }
+    if (matches.length) return matches;
+  }
+  const content = record.kind === "text" ? record.value.edited ?? record.value.original : record.kind === "note" ? `${record.value.text}\n${record.value.fragment?.quote ?? ""}` : item.preview;
+  return [{ preview: excerpt(content || item.preview, contentWords), ...(item.time === undefined ? {} : { time: item.time }) }];
 }
 
 export function savedItemGroups(library: Library, selected: readonly SavedKind[], query: string): SavedGroup[] {
@@ -72,7 +96,12 @@ export function savedItemGroups(library: Library, selected: readonly SavedKind[]
   for (const record of records) {
     if (record.kind === "history") listened.set(record.value.mediaId, (listened.get(record.value.mediaId) ?? 0) + Math.max(0, record.value.endedAt - record.value.startedAt) / 1000);
   }
-  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const words = [...new Set(query.trim().slice(0, 300).toLocaleLowerCase().split(/\s+/).filter(Boolean))].slice(0, 32);
+  if (savedKinds.every(kind => selected.includes(kind))) for (const owner of media) {
+    if (!words.every(word => owner.value.title.toLocaleLowerCase().includes(word))) continue;
+    groups.set(owner.id, {mediaId:owner.id,title:owner.value.title,items:[],listenedSeconds:listened.get(owner.id) ?? 0,updatedAt:owner.updatedAt,cover:youtubeCover(library,owner.id),video:owner.value.mediaType === "video"});
+    seenItems.set(owner.id,new Set());
+  }
   for (const record of records) {
     const item = savedItem(record);
     if (!item || !selected.includes(item.kind)) continue;
@@ -80,6 +109,7 @@ export function savedItemGroups(library: Library, selected: readonly SavedKind[]
     const owner = mediaById.get(target) ?? mediaById.get(sourceOwners.get(target) ?? "");
     if (!owner) continue;
     if (!matchesWords(record, owner.value.title, item.language, words)) continue;
+    if (words.length) item.matches = searchMatches(record, item, owner.value.title, words);
     let group = groups.get(owner.id);
     if (!group) {
       group = { mediaId: owner.id, title: owner.value.title, items: [], listenedSeconds: listened.get(owner.id) ?? 0, updatedAt: 0, cover: youtubeCover(library, owner.id), video: owner.value.mediaType === "video" };
