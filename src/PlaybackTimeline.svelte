@@ -12,7 +12,9 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime } from "./playback";
-  import { combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
+  import { bookmarkTimeline, combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
+  import { activityMergeSeconds } from "./timeline-preferences";
+  import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
@@ -43,7 +45,7 @@
   let swiped = false;
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
-  const groups = $derived(groupTimelinePositions(marks));
+  const groups = $derived(groupTimelinePositions(bookmarkTimeline(marks), $activityMergeSeconds));
   const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
   const resumes = $derived(resumeMarkers(allMarks, sleepMarker));
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
@@ -104,7 +106,8 @@
   <span>{formatTime(time)}</span>
   <div class="track">
     <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} oncommit={value => onseek(value)} />
-    {#if duration > 0 && marks.length}
+    <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
+    {#if duration > 0 && groups.length}
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
         {#each groups.filter(group => group.marker.time <= duration) as group (group.marker.id)}
           {@const mark = group.marker}
@@ -122,7 +125,7 @@
     {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
   </div>{/if}
   {#if allMarks.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
-    <div class="marker-filter"><SegmentedFilter label={text("Marker filter", "Фильтр маркеров")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
+    <div class="marker-filter"><SegmentedFilter label={text("Timeline filter", "Фильтр шкалы")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
   {#if pendingDelete.length}
@@ -137,7 +140,7 @@
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names. Open Marker actions and select Retry saving names.", "Не удалось сохранить названия маркеров. Откройте меню маркеров и выберите повторное сохранение.") : ""} />
-  <div class="marker-groups">{#each markerKinds.filter(kind => filters.includes(kind)) as kind}
+  <div class="marker-groups">{#each markerKinds.filter(kind => kind === "bookmark" && filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
@@ -149,14 +152,12 @@
               <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
             {:else if marker.label}<span class="marker-name">{marker.label}</span>{/if}
             <div class="marker-actions">
-            {#if group.entries.length > 1}<small>×{group.entries.length}</small>{/if}
             {#if ondelete && !marker.label?.trim()}<UiButton label={text("Remove unnamed marker", "Удалить безымянный маркер")} type="button" title={text("Swipe left to remove", "Смахните влево для удаления")} disabled={busy || !!marker.label?.trim() || hasNameDraft(marker)} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}</div>
           </form>
         </article>
       {/each}
     </div></section>{/if}
   {/each}</div>
-  {#if !groups.length}<p class="empty">{text("No markers", "Маркеров нет")}</p>{/if}
 </section>
 </UiContextMenu>
 
@@ -180,6 +181,4 @@
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .name-field { flex: 1; min-width: 0; }
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
-  small, .empty { color: var(--ui-text-muted); font-size: 10px; }
-  .empty { margin: 5px 0; }
 </style>

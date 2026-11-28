@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { combineTimeline, groupTimelinePositions, resumeMarkers } from "../src/timeline";
+import { activityHeatmap, bookmarkTimeline, combineTimeline, groupTimelinePositions, resumeMarkers } from "../src/timeline";
+import { activityMergeSeconds, defaultActivityMergeSeconds, setActivityMergeSeconds, validActivityMergeSeconds } from "../src/timeline-preferences";
+import { get } from "svelte/store";
 import { collectPlayback, newAndroidRecords } from "../src/data/android-records";
 import { defaultSettings } from "../src/data/model";
 import type { SleepTimelineMarker } from "../src/sleep";
@@ -25,6 +27,57 @@ test("position cards group repeated events while retaining their IDs and protect
   const combined = combineTimeline([mark("native", "bookmark", 10)], [mark("unnamed", "bookmark", 10), { ...mark("library", "bookmark", 10), label: "Important" }]);
   expect(combined).toHaveLength(1);
   expect(combined[0].label).toBe("Important");
+});
+
+test("bookmark cards merge nearby duplicates within a bounded window without joining different names", () => {
+  const marks = [mark("first", "bookmark", 50, 100), mark("near", "bookmark", 54, 200), mark("next", "bookmark", 58, 300), { ...mark("named", "bookmark", 52, 400), label: "Important" }, { ...mark("other-name", "bookmark", 52, 500), label: "Different" }];
+  const before = JSON.stringify(marks), groups = groupTimelinePositions(marks);
+  expect(groups).toHaveLength(4);
+  expect(groups.find(group => group.marker.id === "first")?.entries.map(entry => entry.id)).toEqual(["first", "near"]);
+  expect(groupTimelinePositions(marks, 2)).toHaveLength(5);
+  expect(groupTimelinePositions(marks, 60).find(group => group.marker.id === "first")?.entries).toHaveLength(3);
+  expect(JSON.stringify(marks)).toBe(before);
+});
+
+test("native bookmark projection keeps separate named bookmarks at the same source position", () => {
+  const marks = combineTimeline([mark("native", "bookmark", 10)], [{ ...mark("first", "bookmark", 10), label: "First" }, { ...mark("second", "bookmark", 10), label: "Second" }, mark("empty-copy", "bookmark", 10)]);
+  expect(marks.map(marker => marker.label)).toEqual(["First", "Second"]);
+});
+
+test("pause and rewind remain statistical events instead of editable bookmark cards", () => {
+  const marks = [{ ...mark("pause", "pause", 52), label: "Old pause name" }, mark("rewind", "rewind", 53), mark("signal", "signal", 54), mark("sleep", "sleep", 55), { ...mark("bookmark", "bookmark", 52), label: "Real bookmark" }];
+  const before = JSON.stringify(marks);
+  expect(bookmarkTimeline(marks).map(marker => marker.id)).toEqual(["bookmark"]);
+  const bins = activityHeatmap(marks, 100);
+  expect(bins.reduce((total, bin) => total + bin.count, 0)).toBe(4);
+  expect(bins.flatMap(bin => bin.labels)).toContain("Old pause name");
+  expect(bins.some(bin => bin.kinds.bookmark)).toBe(false);
+  expect(JSON.stringify(marks)).toBe(before);
+});
+
+test("activity density is bounded for long recordings and keeps counts, filter input and endpoints", () => {
+  const marks = Array.from({ length: 1000 }, (_, idx) => mark(`pause-${idx}`, "pause", idx * 10));
+  marks.push(mark("rewind", "rewind", 500), mark("end", "pause", 10000), mark("outside", "pause", 10001), marks[0]);
+  const bins = activityHeatmap(marks, 10000);
+  expect(bins.length).toBeLessThanOrEqual(160);
+  expect(bins.reduce((total, bin) => total + bin.count, 0)).toBe(1002);
+  expect(bins.at(-1)?.end).toBe(10000);
+  expect(bins.every(bin => bin.start >= 0 && bin.end <= 10000 && bin.end > bin.start && bin.intensity > 0 && bin.intensity <= 1)).toBe(true);
+  expect(activityHeatmap(marks.filter(marker => marker.kind === "rewind"), 10000).reduce((total, bin) => total + bin.count, 0)).toBe(1);
+  expect(activityHeatmap(marks, 0)).toEqual([]);
+  expect(activityHeatmap(marks, NaN)).toEqual([]);
+});
+
+test("the same merge preference controls short-file density resolution and rejects invalid settings", () => {
+  const marks = [mark("first", "pause", 11), mark("second", "pause", 14)];
+  expect(activityHeatmap(marks, 60, 5)).toHaveLength(1);
+  expect(activityHeatmap(marks, 60, 2)).toHaveLength(2);
+  expect(activityHeatmap(marks, 60, 0)).toEqual(activityHeatmap(marks, 60, 5));
+  expect(defaultActivityMergeSeconds).toBe(5);
+  for (const value of [0, 61, -1, NaN, Infinity, 1.5, "5", null]) expect(validActivityMergeSeconds(value)).toBe(false);
+  const previous = get(activityMergeSeconds);
+  try { setActivityMergeSeconds(8); expect(get(activityMergeSeconds)).toBe(8); setActivityMergeSeconds(0); expect(get(activityMergeSeconds)).toBe(8); }
+  finally { setActivityMergeSeconds(previous); }
 });
 test("notification bookmarks project once into the portable Android library while the service keeps its event", async () => {
   const store = newAndroidRecords();

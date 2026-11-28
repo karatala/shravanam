@@ -26,7 +26,7 @@
   onDestroy(() => { void autosave.finish(); });
   const current = $derived((playback.libraryMediaId ?? playback.currentId) === mediaId && !!playback.currentId);
   const looping = $derived(current && !!playback.audioLoop);
-  const audition = $derived(current && playback.audioEffectsSupported === true && !playback.loading);
+  const audition = $derived(current && playback.audioEffectsSupported === true && playback.audioAuditionReady !== false && !playback.loading);
   $effect(() => {
     const target = mediaId, saved = recordingAudioEffects(library.records, target), signature = JSON.stringify(saved);
     if (owner !== target) {

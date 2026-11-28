@@ -42,6 +42,7 @@ export type PlaybackState = {
   tapeRate?: number;
   tapeIndependent?: boolean;
   audioEffectsSupported?: boolean;
+  audioAuditionReady?: boolean;
   audioEffects?: AudioEffectsSettings | null;
   audioLoop?: { start: number; end: number } | null;
   noiseLearning?: boolean;

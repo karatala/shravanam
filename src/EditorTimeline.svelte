@@ -2,11 +2,15 @@
   import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
   import { formatTime } from "./playback";
   import { type EditorPoint } from "./editor-timeline";
-  let { time, duration, points, disabled = false, onseek, russian }: { time: number; duration: number; points: EditorPoint[]; disabled?: boolean; onseek: (time: number) => unknown; russian: boolean } = $props();
+  import ActivityHeatmap from "./ActivityHeatmap.svelte";
+  import { activityMergeSeconds } from "./timeline-preferences";
+  import type { SleepTimelineMarker } from "./sleep";
+  let { time, duration, points, activity = [], disabled = false, onseek, russian }: { time: number; duration: number; points: EditorPoint[]; activity?: SleepTimelineMarker[]; disabled?: boolean; onseek: (time: number) => unknown; russian: boolean } = $props();
 </script>
 
 <section class="editor-timeline" aria-label={russian ? "Материалы на шкале времени" : "Materials on timeline"}>
   <div class="position"><span>{formatTime(time)}</span><div class="track"><UiPositionSlider label={russian ? "Позиция в редакторе" : "Editor position"} min={0} max={duration || 1} value={duration ? Math.min(time, duration) : 0} disabled={disabled || !duration} step={0.1} oncommit={onseek} />
+    <ActivityHeatmap timeline={activity} {duration} seconds={$activityMergeSeconds} {russian} />
     {#if duration > 0}<svg class="ticks" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">{#each points.filter(point => point.time <= duration).slice(0, 3000) as point (point.id)}<rect class={point.kind} x={Math.max(0, point.time / duration * 1000)} y="0" width={point.end ? Math.max(2, (point.end - point.time) / duration * 1000) : 3} height="10" />{/each}</svg>{/if}
   </div><span>{duration ? formatTime(duration) : "--:--"}</span></div>
 

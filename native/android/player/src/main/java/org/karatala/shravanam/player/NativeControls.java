@@ -4,13 +4,20 @@ import android.content.Context;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.content.res.ColorStateList;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.Button;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.content.ContextCompat;
 
 final class NativeControls {
     private static final java.util.WeakHashMap<Activity, Notice> notices = new java.util.WeakHashMap<>();
@@ -36,6 +43,41 @@ final class NativeControls {
         button.setBackground(background);
         button.setOnClickListener(view -> { button.clearFocus(); action.onClick(view); });
         return button;
+    }
+
+    static ImageButton iconButton(Context context, String name, String label, View.OnClickListener action) {
+        ImageButton button = new ImageButton(context);
+        button.setContentDescription(label);
+        if (android.os.Build.VERSION.SDK_INT >= 26) button.setTooltipText(label);
+        int resource = context.getResources().getIdentifier("shravanam_browser_" + name, "drawable", context.getPackageName());
+        button.setImageDrawable(ContextCompat.getDrawable(context, resource));
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setImageTintList(new ColorStateList(new int[][] { new int[] { -android.R.attr.state_enabled }, new int[] {} }, new int[] { Color.rgb(110, 110, 110), Color.rgb(245, 245, 245) }));
+        button.setMinimumWidth(0); button.setMinimumHeight(0);
+        StateListDrawable background = new StateListDrawable();
+        background.addState(new int[] { android.R.attr.state_selected }, surface(context, Color.rgb(132, 97, 175)));
+        background.addState(new int[] { android.R.attr.state_pressed }, surface(context, Color.rgb(67, 60, 73)));
+        background.addState(new int[] {}, surface(context, Color.rgb(38, 37, 35)));
+        button.setBackground(background);
+        button.setOnClickListener(view -> { button.clearFocus(); action.onClick(view); });
+        return button;
+    }
+
+    private static GradientDrawable surface(Context context, int color) {
+        GradientDrawable background = new GradientDrawable(); background.setColor(color); background.setCornerRadius(pixels(context, 4)); return background;
+    }
+
+    static LinearLayout iconGroup(Context context) {
+        LinearLayout group = new LinearLayout(context); group.setOrientation(LinearLayout.HORIZONTAL); group.setGravity(Gravity.CENTER_VERTICAL);
+        group.setPadding(pixels(context, 2), 0, pixels(context, 2), 0); group.setBackground(surface(context, Color.rgb(38, 37, 35))); return group;
+    }
+
+    static void iconSize(ImageButton button, int width, int height, int glyph) {
+        LinearLayout.LayoutParams layout = (LinearLayout.LayoutParams) button.getLayoutParams();
+        if (layout == null) layout = new LinearLayout.LayoutParams(width, height);
+        if (layout.width != width || layout.height != height || button.getLayoutParams() == null) { layout.width = width; layout.height = height; button.setLayoutParams(layout); }
+        int horizontal = Math.max(0, (width - glyph) / 2), vertical = Math.max(0, (height - glyph) / 2);
+        button.setPadding(horizontal, vertical, horizontal, vertical);
     }
 
     static void label(TextView view, String value) { if (!value.contentEquals(view.getText())) view.setText(value); }

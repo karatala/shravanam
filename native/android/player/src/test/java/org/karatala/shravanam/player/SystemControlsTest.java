@@ -65,6 +65,8 @@ public final class SystemControlsTest {
         ReflectionHelpers.setField(this.service, "player", this.audio);
         ReflectionHelpers.setField(this.service, "settings", RuntimeEnvironment.getApplication().getSharedPreferences("test.playback", Context.MODE_PRIVATE));
         ReflectionHelpers.setField(this.service, "listeningLog", RuntimeEnvironment.getApplication().getSharedPreferences("test.listening", Context.MODE_PRIVATE));
+        String runtime = System.getProperty("shravanam.effectsRuntime", "src/main/res/raw/shravanam_sleep.js");
+        ReflectionHelpers.setField(this.service, "recordingEffects", new RecordingEffectsProcessor(new String(Files.readAllBytes(new File(runtime).toPath()), java.nio.charset.StandardCharsets.UTF_8)));
         ReflectionHelpers.setField(this.service, "backward", 17);
         ReflectionHelpers.setField(this.service, "forward", 42);
         ReflectionHelpers.setField(this.service, "current", MediaFile.fromStored(new JSONObject().put("id", id).put("uri", "content://test/book").put("name", "Book").put("kind", "audio").put("temporary", false)));
@@ -80,6 +82,44 @@ public final class SystemControlsTest {
             ((ExecutorService) ReflectionHelpers.getField(this.service, "fileWorker")).shutdownNow();
             ((ExecutorService) ReflectionHelpers.getField(this.service, "youtubeWorker")).shutdownNow();
         }
+    }
+
+    @Test public void interfaceStartupPublishesLastYouTubePausedWithoutOpeningAStream() throws Exception {
+        android.content.SharedPreferences settings = ReflectionHelpers.getField(this.service, "settings");
+        settings.edit().clear().commit();
+        MediaFile saved = MediaFile.youtube(YouTubeSource.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "Last YouTube recording");
+        settings.edit().putString("last-media", saved.id).putString("recent-youtube", new org.json.JSONArray().put(saved.stored()).toString()).putLong("position." + saved.id, 18250).putLong("duration." + saved.id, 120000).commit();
+        ReflectionHelpers.setField(this.service, "current", null);
+        this.audio.clearMediaItems();
+        ReflectionHelpers.callInstanceMethod(this.service, "restoreForInterface");
+        assertEquals(saved.id, this.service.snapshot().getString("currentId"));
+        assertEquals(18.25, this.service.snapshot().getDouble("time"), 0.0001);
+        assertEquals(120, this.service.snapshot().getDouble("duration"), 0.0001);
+        assertTrue(this.service.snapshot().getBool("paused"));
+        assertFalse(this.service.snapshot().getBool("loading"));
+        assertFalse(this.service.snapshot().getBool("audioAuditionReady"));
+        assertEquals(0, this.audio.getMediaItemCount());
+        assertEquals(null, ReflectionHelpers.getField(this.service, "youtubeTask"));
+        this.service.command(new JSObject().put("type", "seek").put("time", 11.5));
+        assertEquals(11.5, this.service.snapshot().getDouble("time"), 0.0001);
+        assertEquals(11500, SavedPlayback.position(settings, saved));
+        assertEquals(null, ReflectionHelpers.getField(this.service, "youtubeTask"));
+        assertTrue(this.service.canApplyLibraryValues());
+        this.service.applyLibraryValues(new JSObject().put("positions", new JSONObject().put(saved.id, new JSONObject().put("position", 7.25).put("duration", 120).put("completed", false))));
+        assertEquals(7.25, this.service.snapshot().getDouble("time"), 0.0001);
+        assertEquals(saved.id, this.service.libraryFacts().getString("currentId"));
+    }
+
+    @Test public void interfaceStartupDoesNotSubstituteAnotherFileForAMissingLastSource() throws Exception {
+        android.content.SharedPreferences settings = ReflectionHelpers.getField(this.service, "settings");
+        settings.edit().clear().putString("last-media", "missing").commit();
+        ReflectionHelpers.setField(this.service, "current", null);
+        java.util.ArrayList<MediaFile> recents = ReflectionHelpers.getField(this.service, "recent");
+        recents.add(MediaFile.fromStored(new JSONObject().put("id", "a".repeat(64)).put("uri", "content://test/another").put("name", "Another book").put("kind", "audio").put("temporary", false)));
+        ReflectionHelpers.callInstanceMethod(this.service, "restoreForInterface");
+        assertEquals(null, ReflectionHelpers.getField(this.service, "pendingRead"));
+        assertEquals(null, ReflectionHelpers.getField(this.service, "resuming"));
+        assertEquals(null, ReflectionHelpers.getField(this.service, "youtubeTask"));
     }
 
     @Test public void cassetteCorrectionChangesPitchAndKeepsListeningSpeedIndependent() throws Exception {

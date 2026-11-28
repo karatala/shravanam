@@ -3,6 +3,8 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promi
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { tapeCorrection } from "../src/playback.ts";
+import { sourceToolbar } from "../src/source-toolbar.ts";
+import { iconPaths } from "../src/icon-paths.ts";
 
 async function fixture() {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -105,6 +107,11 @@ test("standard Android preparation includes runtime server settings and the debu
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_source_toolbar.json"), "utf8"))).toEqual(sourceToolbar);
+  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", folder_open: "folderOpen", volume: "volume", video: "watch", download: "download", settings: "settings", help: "help", close: "close" })) {
+    const vector = await readFile(join(modulePath, `src/main/res/drawable/shravanam_browser_${name}.xml`), "utf8");
+    expect(vector).toContain('android:viewportWidth="24"'); expect(vector).toContain('android:viewportHeight="24"'); expect(vector).toContain(`android:pathData="${iconPaths[icon]}"`);
+  }
   expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_media.js"), "utf8")).toContain("shravanamMedia");
   expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_feeds.js"), "utf8")).toContain("shravanamSourceFeeds");
   expect(await readFile(join(directory, "android/app/src/main/java/org/karatala/shravanam/MainActivity.java"), "utf8")).toContain("SourceFeedsPlugin.class");

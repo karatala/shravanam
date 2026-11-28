@@ -3,8 +3,10 @@ import { sourceAddress, sourceFailure, validSourceCommand } from "../src/sources
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
 import { createDownloads } from "./downloads.js";
+import { chooseSystemMedia } from "./system-file-picker.js";
+import { sourceToolbar } from "../src/source-toolbar.ts";
 
-export async function createSourceBrowser({ profile, origin, media, getApplication }) {
+export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia }) {
   const scripts = await createSourceScripts(profile);
   const downloads = await createDownloads(profile, media);
   media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
@@ -14,6 +16,13 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let closing = false;
   let scriptQueue = Promise.resolve();
   let lastUrl = "https://www.youtube.com/";
+  let picker = null;
+  function layout() {
+    if (!browser) return;
+    const size = browser.window.getInnerSize(true), height = browser.overlay ? size.height : sourceToolbar.height;
+    browser.toolbar.setBounds({ x: 0, y: 0, width: size.width, height });
+    browser.page?.setBounds({ x: 0, y: sourceToolbar.height, width: size.width, height: Math.max(1, size.height - sourceToolbar.height) });
+  }
   function currentUrl() {
     if (browser) {
       const value = browser.page?.url();
@@ -23,18 +32,25 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   }
   function disposeBrowser() {
     if (!browser) return;
+    picker?.abort();
     const previous = browser;
     currentUrl();
     browser = null;
     previous.window.hide();
     previous.page?.dispose();
-    previous.toolbar.dispose();
+    previous.toolbar?.dispose();
     previous.context.dispose();
   }
   function createPage() {
     const selected = browser;
-    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: 112, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - 112), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => { try { const target = new URL(url); return target.protocol === "https:" && !target.username && !target.password; } catch { return false; } }, newWindowHandler: () => false });
+    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => { try { const target = new URL(url); return target.protocol === "https:" && !target.username && !target.password; } catch { return false; } }, newWindowHandler: () => false });
     selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = title.slice(0, 300); });
+  }
+  function createToolbar() {
+    const selected = browser, window = selected.window;
+    selected.toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, transparent: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: sourceToolbar.height, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
+    selected.toolbar.expose("shravanamSources", bridge);
+    selected.toolbar.expose("shravanamDesktop", { minimizeWindow() { window.setMinimized(true); return null; }, toggleMaximized() { window.setMaximized(!window.isMaximized()); return null; }, requestWindowClose() { disposeBrowser(); return null; } });
   }
   async function openBrowser() {
     if (closing) throw new Error("The app is closing. Reopen Shravanam to browse. / Приложение закрывается. Откройте Shravanam снова.");
@@ -45,24 +61,20 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       if (closing) return;
       if (!sourceWindow) {
         sourceWindow = app.createBrowserWindow({ title: "Shravanam · YouTube", width: 1000, height: 800, decorations: false, resizable: true });
-        sourceWindow.setMinSize(760, 480, true);
+        sourceWindow.setMinSize(320, 360, true);
         const window = sourceWindow;
         window.on("resize", () => {
           if (browser?.window !== window) return;
-          const size = window.getInnerSize(true);
-          browser.toolbar.setBounds({ x: 0, y: 0, width: size.width, height: 112 });
-          browser.page.setBounds({ x: 0, y: 112, width: size.width, height: Math.max(1, size.height - 112) });
+          layout();
         });
         window.on("close", event => { event.preventDefault(); setImmediate(disposeBrowser); });
       }
       const window = sourceWindow;
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
-      const toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: 112, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
-      browser = { window, context, toolbar, page: null, title: "YouTube" };
+      browser = { window, context, toolbar: null, page: null, title: "YouTube", overlay: false };
       try {
-        toolbar.expose("shravanamSources", bridge);
-        toolbar.expose("shravanamDesktop", { minimizeWindow() { window.setMinimized(true); return null; }, toggleMaximized() { window.setMaximized(!window.isMaximized()); return null; }, requestWindowClose() { disposeBrowser(); return null; } });
         createPage();
+        createToolbar();
         window.setMinimized(false);
         window.show();
         window.focus();
@@ -75,7 +87,9 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     currentUrl();
     browser.page.dispose();
     browser.page = null;
+    browser.toolbar.dispose(); browser.overlay = false;
     createPage();
+    createToolbar();
   }
   const bridge = {
     async getState() { return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), downloads: downloads.snapshot() }; },
@@ -83,6 +97,13 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
       if (command.type === "close-browser") disposeBrowser();
+      if (command.type === "toolbar-overlay" && browser) { browser.overlay = command.value; layout(); }
+      if (command.type === "open-files") {
+        if (picker) throw new Error("Finish the open file dialog first. / Сначала закройте диалог выбора файла.");
+        const current = new AbortController(); picker = current;
+        try { const paths = await chooseFiles(current.signal); if (!closing && !current.signal.aborted && paths.length) { const result = await media.openPaths(paths); if (result.error) throw new Error("Cannot open these files. Select a supported audio or video file and retry. / Не удалось открыть файлы. Выберите поддерживаемое аудио или видео и повторите."); } }
+        finally { if (picker === current) picker = null; }
+      }
       if (command.type === "navigate") { lastUrl = sourceAddress(command.address); if (browser) browser.page.loadUrl(lastUrl); else await openBrowser(); }
       if (command.type === "back") browser?.page.evaluateScript("history.back()");
       if (command.type === "forward") browser?.page.evaluateScript("history.forward()");
@@ -115,7 +136,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   };
   return {
     bridge,
-    async close() { closing = true; media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
-    terminate() { media.attachFeedDownloads?.(null); downloads.terminate(); },
+    async close() { closing = true; picker?.abort(); media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
+    terminate() { picker?.abort(); media.attachFeedDownloads?.(null); downloads.terminate(); },
   };
 }

@@ -9,6 +9,8 @@ import { webUpdateMetadata } from "./web-update-metadata.ts";
 
 export async function buildWeb(development = false, directory = development ? "tmp/web" : "dist") {
   const outputDirectory = resolve(directory);
+  const worker = await Bun.build({ entrypoints: ["src/editor-worker.ts"], outdir: outputDirectory, target: "browser", format: "esm", minify: !development, naming: "editor-worker.js" });
+  if (!worker.success) throw new AggregateError(worker.logs, "Cannot prepare the text editor worker. Fix the source errors above and retry.");
   const result = await Bun.build({
     entrypoints: ["src/main.ts"],
     outdir: outputDirectory,
@@ -31,7 +33,13 @@ export async function buildWeb(development = false, directory = development ? "t
     } }],
   });
   if (!result.success) throw new AggregateError(result.logs, "Cannot build Shravanam. Fix the source errors above and run the command again.");
-  const files = result.outputs.filter(output => development || !output.path.endsWith(".map")).map(output => output.path.slice(outputDirectory.length + 1).replaceAll("\\", "/"));
+  const files = [...result.outputs, ...worker.outputs].filter(output => development || !output.path.endsWith(".map")).map(output => output.path.slice(outputDirectory.length + 1).replaceAll("\\", "/"));
+  await mkdir(resolve(outputDirectory, "licenses"), { recursive: true });
+  for (const name of ["LICENSE", "ThirdPartyNotices.txt"]) {
+    const filename = `licenses/monaco-editor-${name === "LICENSE" ? "LICENSE.txt" : name}`;
+    await writeFile(resolve(outputDirectory, filename), await readFile(new URL(`../../${name}`, import.meta.resolve("monaco-editor"))));
+    files.push(filename);
+  }
   for await (const filename of new Bun.Glob("**/*").scan({ cwd: "public", onlyFiles: true })) {
     if (filename === "AGENTS.md") continue;
     const destination = resolve(outputDirectory, filename);

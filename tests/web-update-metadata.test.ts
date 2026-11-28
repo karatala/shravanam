@@ -11,6 +11,7 @@ test("the runtime fingerprint follows native and packaged TS changes while UI-on
   await file("src/android-background-runtime.ts", 'import { policy } from "./data/background-policy";\n'); await file("src/data/background-policy.ts", "export const policy = 1;\n");
   await file("src/android-transfer-runtime.ts", 'import { policy } from "./transfer-queue";\n'); await file("src/transfer-queue.ts", "export const policy = 1;\n");
   await file("scripts/prepare-video.js", "initial\n");
+  await file("src/source-toolbar.ts", "initial\n"); await file("src/icon-paths.ts", "initial\n");
   await file("src/android-media-runtime.ts", 'import { policy } from "./video-captions";\n'); await file("src/video-captions.ts", "export const policy = 1;\n");
   await file("src/android-source-feeds-runtime.ts", 'import { policy } from "./source-feed-engine";\n'); await file("src/source-feed-engine.ts", "export const policy = 1;\n");
   await file("package.json", JSON.stringify({ dependencies: { "@capacitor/core": "8.6.0" } })); await file("bun.lock", "fixture\n");

@@ -1,6 +1,7 @@
 <script lang="ts">
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
+  import { activityMergeSeconds, setActivityMergeSeconds } from "./timeline-preferences";
   import type { ClipboardMarker } from "./marker-clipboard";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiZoomSelect from "@karatala/ui-rachana/UiZoomSelect.svelte";
@@ -276,7 +277,7 @@
     materialsLoading = true;
     materialsError = "";
     try { await requestLibrary({ type: "command", command: { type: "import-youtube", mediaId, language } }); await refreshLibrary(); }
-    catch { if (request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot load subtitles and cover. Retry in the recording tools.", "Не удалось загрузить субтитры и обложку. Повторите в материалах записи."); }
+    catch { if (request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot load subtitles or cover. In Editor, open Description and press Refresh materials to retry.", "Не удалось загрузить субтитры или обложку. Откройте «Редактор → Описание» и нажмите «Обновить материалы»."); }
     finally { if (request === materialRequest) materialsLoading = false; }
   }
   async function sleepCommand(action: SleepCommand) {
@@ -574,6 +575,7 @@
       </form>
     {/if}
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
+    <label class="activity-window">{text("Combine activity within", "Объединять активность за")}<UiNumberStepper label={text("Activity grouping, seconds", "Группировка активности, секунды")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></label>
     <div class="intervals seek-settings">
       <label>{text("Back", "Назад")}<UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></label>
       <label>{text("Forward", "Вперёд")}<UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></label>
@@ -654,7 +656,8 @@
   .page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   .record-title { color: var(--ui-text-muted); font-size: 12px; min-width: 0; overflow-wrap: anywhere; flex: 1; }
   .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; }
-  .settings-caption { flex: 0 0 7ch; font-size: 11px; color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .activity-window { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .source-panel { margin-top: 6px; }
   .saved-nav { width: max-content; max-width: 100%; margin-bottom: 6px; }

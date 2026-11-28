@@ -294,12 +294,12 @@ async function connect() {
         });
       });
     }),
-    position: (binding: Binding) => transaction<number>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
+    position: (binding: Binding, pausedStartup = false) => transaction<number>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
       read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
         if (identity.generation !== binding.generation) throw new DataError("changed");
         read(tx.objectStore("records").index("id").get(binding.progressId), (row: Row | undefined) => {
           if (row?.record.kind !== "progress") throw new DataError("changed");
-          finish(row.record.value.completed ? 0 : row.record.value.position);
+          finish(row.record.value.completed ? pausedStartup ? row.record.value.duration : 0 : row.record.value.position);
         });
       });
     }),

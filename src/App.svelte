@@ -56,7 +56,7 @@
   });
 </script>
 
-{#if desktop}
+{#if desktop && !window.shravanamSourceTools}
 <header class="page-header" data-webview-drag-region="deep" aria-label={text("Window", "Окно")}>
   <span class="window-drag-space"></span>
     <div class="window-controls" data-webview-drag-region="false">

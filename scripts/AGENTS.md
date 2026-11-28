@@ -27,6 +27,9 @@
 - `prepare-android.js` applies the versioned Android player library and MainActivity after sync, including debug server recovery, the user-selected SAF data-folder plugin and private video/browser Activities. Generate media types/correction limits from `src/playback.ts`, download defaults in `shravanam_download_policy.json` from `src/offline-downloads.ts`, and bounded description/caption/comment extraction options from `src/youtube-library.ts`. Add Gradle links once. `prepare-sleep.js` bundles shared timer/history/site-script rules for Rhino and generates brown/white/tone PCM resources from shared TypeScript for checks and configurable event alerts. Debug APKs retain the native Server fallback while the working interface exposes Server in Settings.
 - Android preparation also sets app-level `jniLibs.useLegacyPackaging = true` for the packaged YouTube extractor runtime and offline FFmpeg dependency. Keep that separate marker idempotent. The library manifest sets `extractNativeLibs`. Streaming needs no FFmpeg; explicit offline audio extraction/video merging uses the packaged library. No external-storage permission or installed executable is needed.
 
+- `build-web.js` separately bundles the local Monaco editor worker and includes its CSS, emitted font assets, lazy editor chunks, LICENSE and ThirdPartyNotices in the complete asset map. TextEditor initializes only when visible; it must not load worker code, fonts or editor services from a CDN. Keep this graph out of the bootstrap failure UI.
+- `prepare-android.js` generates `shravanam_source_toolbar.json` and MDI vector assets from `src/source-toolbar.ts` and `src/icon-paths.ts`. Keep geometry, size breakpoints, mode/quality defaults and icon paths in TypeScript rather than duplicate native constants. The immutable runtime fingerprint includes these policy/icon sources and the pinned MDI dependency. Native toolbar/service changes require a new APK; a LAN/UI reload cannot update them.
+
 ## Local Contracts
 
 - Use Bun without Vite. Keep desktop/web development output in `tmp/web`, Android LAN development output in `tmp/android-web`, production output in `dist`, and native output in `release`.
@@ -42,6 +45,8 @@
 ## Work Guidance
 
 ## Verification
+
+- `tests/text-editor-assets.test.ts` verifies that the current asset list contains the local worker, Monaco styles, emitted font and license notices, excludes stale output and resolves each listed file. Preparation tests cover generated native toolbar policy/vectors; neither check installs or verifies an APK.
 
 - `tests/application-updates.test.ts` checks complete-map staging/activation, failed-save barriers, exact ZIP bytes, trial rollback and failed-bundle retention. `tests/web-update-metadata.test.ts` checks native/packaged-policy invalidation, UI-only compatibility and line-ending normalization. These checks do not establish Capgo or device behavior.
 - `bun test tests/android-gradle.test.js` checks retry/backoff and immediate failure with injected process results, plus workflow cache/order and paused targets. It does not run a native build or access Maven.

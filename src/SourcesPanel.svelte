@@ -7,7 +7,7 @@
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
+  import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
@@ -91,7 +91,7 @@
     <input type="file" hidden accept=".js,text/javascript,application/javascript" bind:this={scriptInput} onchange={() => void loadScript(scriptInput.files?.[0])} />
     <form class="editor" onsubmit={event => { event.preventDefault(); void action({ type: "import-script", id: scriptId, name: scriptName, source: scriptSource }); }}>
       <label>{text("Filename", "Имя файла")}<UiTextInput required maxlength={256} pattern=".+\.js" bind:value={scriptName} disabled={busy} /></label>
-      <UiTextArea aria-label={text("Site JavaScript", "JavaScript для сайтов")} rows={12} spellcheck="false" maxlength={128 * 1024} bind:value={scriptSource} disabled={busy} />
+      <TextEditor language="javascript" label={text("Site JavaScript", "JavaScript для сайтов")} rows={12} maxLength={128 * 1024} bind:value={scriptSource} disabled={busy} />
       <UiButton label={(text("Save and enable", "Сохранить и включить"))} data-icon-action title={text("Save and enable", "Сохранить и включить")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
     </form>
     <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>

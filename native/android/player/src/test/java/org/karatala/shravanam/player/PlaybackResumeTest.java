@@ -55,6 +55,17 @@ public final class PlaybackResumeTest {
         assertEquals(0, SavedPlayback.position(this.settings, this.youtube));
     }
 
+    @Test public void pausedStartupKeepsTheCompletedEndButExplicitResumptionCanRestart() {
+        this.settings.edit().putLong("position." + this.youtube.id, 0).putLong("duration." + this.youtube.id, 120000).putBoolean("ended." + this.youtube.id, true).commit();
+        assertEquals(120000, SavedPlayback.pausedPosition(this.settings, this.youtube));
+        assertEquals(120000, SavedPlayback.duration(this.settings, this.youtube));
+        assertEquals(0, SavedPlayback.position(this.settings, this.youtube));
+        this.settings.edit().putBoolean("ended." + this.youtube.id, false).putLong("position." + this.youtube.id, 18250).commit();
+        assertEquals(18250, SavedPlayback.pausedPosition(this.settings, this.youtube));
+        this.settings.edit().putBoolean("ended." + this.youtube.id, true).putString("duration." + this.youtube.id, "broken").commit();
+        assertEquals(18250, SavedPlayback.pausedPosition(this.settings, this.youtube));
+    }
+
     @Test public void aStoredTemporaryFlagCannotReplaceAnActualPersistentReadGrant() {
         assertFalse(SavedPlayback.readable(RuntimeEnvironment.getApplication(), this.local));
         assertTrue(SavedPlayback.readable(RuntimeEnvironment.getApplication(), this.youtube));

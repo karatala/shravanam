@@ -6,12 +6,20 @@ import { dirname } from "node:path";
 import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
 import { metadataOptions } from "../src/youtube-library.ts";
 import { defaultDownloadPreferences } from "../src/offline-downloads.ts";
+import { sourceToolbar } from "../src/source-toolbar.ts";
+import { iconPaths } from "../src/icon-paths.ts";
 
 export async function applyAndroidPlayer() {
   const modulePath = "android/shravanam-player";
   await cp("native/android/player", modulePath, { recursive: true });
   const mediaTypes = `${modulePath}/src/main/res/raw/shravanam_media_types.json`;
   await mkdir(dirname(mediaTypes), { recursive: true });
+  await writeFile(`${modulePath}/src/main/res/raw/shravanam_source_toolbar.json`, JSON.stringify(sourceToolbar));
+  const drawables = `${modulePath}/src/main/res/drawable`;
+  await mkdir(drawables, { recursive: true });
+  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", folder_open: "folderOpen", volume: "volume", video: "watch", download: "download", settings: "settings", help: "help", close: "close" })) {
+    await writeFile(`${drawables}/shravanam_browser_${name}.xml`, `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="${iconPaths[icon]}" /></vector>\n`);
+  }
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_download_policy.json`, JSON.stringify(defaultDownloadPreferences));
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_youtube_metadata.json`, JSON.stringify(metadataOptions));
   await prepareSleepAssets(dirname(mediaTypes));

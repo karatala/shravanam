@@ -39,6 +39,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const settingsPath = join(profile, "playback.json");
   const playerSettingsPath = join(profile, "player.json");
   let currentId = null;
+  let lastId = null;
   let serial = Promise.resolve();
   let closing = false;
   let positions = {};
@@ -59,6 +60,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.backward = settings.backward;
     state.forward = settings.forward;
     if (typeof settings.audioOnly === "boolean") audioOnly = settings.audioOnly;
+    if (typeof settings.lastId === "string" && /^[a-f0-9]{64}$/.test(settings.lastId)) lastId = settings.lastId;
     if (settings.positions && typeof settings.positions === "object" && !Array.isArray(settings.positions)) positions = Object.fromEntries(Object.entries(settings.positions).filter(([id, time]) => /^[a-f0-9]{64}$/.test(id) && Number.isFinite(time) && time >= 0));
     if (settings.tapeRates && typeof settings.tapeRates === "object" && !Array.isArray(settings.tapeRates)) tapeRates = Object.fromEntries(Object.entries(settings.tapeRates).filter(([id, value]) => /^[a-f0-9]{64}$/.test(id) && validTapeRate(value)));
     if (settings.sourceBindings && typeof settings.sourceBindings === "object" && !Array.isArray(settings.sourceBindings)) sourceBindings = Object.fromEntries(Object.entries(settings.sourceBindings).filter(([id, sourceId]) => /^[a-f0-9]{64}$/.test(id) && typeof sourceId === "string" && /^[a-f0-9]{64}$/.test(sourceId)));
@@ -116,7 +118,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
-      audioEffectsSupported: true, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
+      audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
@@ -239,6 +241,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     endedHandled = false;
     audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
     await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate(), effects());
+    lastId = id;
     await readChapters(binding.mediaId);
     remember([entry]);
     await saveSettings();
@@ -271,6 +274,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       endedHandled = false;
       audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
       await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate(), effects());
+      lastId = source.id;
       if (!audioOnly && player.audioMaster !== false) startVideo(source);
       await readChapters(binding.mediaId, stream.chapters);
       if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
@@ -346,7 +350,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (heard) pendingHistory = heard;
     const temporary = `${settingsPath}.pending`;
     try {
-      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
       await rename(temporary, settingsPath);
       if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
       if (pendingHistory) {
@@ -514,7 +518,24 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         await select(entry.id);
       });
     },
-    restoreLast() { return queue(async () => { if (!openedExplicitly && !currentId && recent.length) await openRecent(recent[0].id, false); }); },
+    restoreLast() { return queue(async () => {
+      if (openedExplicitly || currentId) return;
+      const id = lastId ?? recent[0]?.id ?? [...links.keys()].at(-1);
+      if (!id) return;
+      const source = links.get(id), binding = library.binding(id);
+      const progress = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value : null;
+      const position = progress ? progress.completed && progress.duration > 0 ? progress.duration : progress.position : 0;
+      if (source && binding) {
+        const record = library.snapshot().records.find(record => record.id === binding.mediaId && record.kind === "media");
+        state.items = [{ id, name: record?.value.title ?? source.name, kind: source.kind }];
+        currentId = id;
+        Object.assign(player.state, { time: position, duration: progress?.duration ?? 0, paused: true, loading: false });
+        lastId = id;
+        return;
+      }
+      const entry = recent.find(entry => entry.id === id);
+      if (entry) { Object.assign(player.state, { time: position, duration: progress?.duration ?? 0, paused: true, loading: false }); register(entry); await select(id, false, position); }
+    }); },
     openPaths(incoming) {
       if (incoming.length) openedExplicitly = true;
       return queue(async () => {
@@ -589,6 +610,16 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           await player.request(["seek", time, "absolute+exact"]);
           player.state.time = time;
           await saveSettings();
+        }
+        if (command.type === "seek" && !player.loaded && currentId) {
+          const binding = library.binding(currentId), duration = player.state.duration || 0;
+          if (binding) {
+            const time = duration > 0 ? Math.min(command.time, duration) : command.time;
+            await library.saveProgress(binding, time, duration, false);
+            player.state.time = time;
+            positions[sourceBindings[currentId] ?? currentId] = time;
+            await saveSettings();
+          }
         }
         if (command.type === "audio-loop" && command.id === currentId && player.loaded) {
           if (command.end > player.state.duration && player.state.duration) throw new Error("Choose a loop inside the recording. / Выберите фрагмент внутри записи.");

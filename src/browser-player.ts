@@ -10,6 +10,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   const library = libraryOverride ?? await browserLibrary();
   const state = initialPlaybackState();
   state.audioEffectsSupported = browserEffectsSupported();
+  state.audioAuditionReady = false;
   let noisePreview: { version: number; time: number; paused: boolean; loop: PlaybackState["audioLoop"] } | null = null;
   function finishNoisePreview(restore: boolean) {
     const previous = noisePreview; noisePreview = null; state.noiseLearning = false;
@@ -85,8 +86,9 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   }
   function loaded() {
     state.loading = false;
+    state.audioAuditionReady = true;
     applyAudioRate();
-    if (resumeTime !== null && Number.isFinite(element.duration)) element.currentTime = resumeTime < element.duration ? resumeTime : 0;
+    if (resumeTime !== null && Number.isFinite(element.duration)) element.currentTime = autoplayOnLoad ? resumeTime < element.duration ? resumeTime : 0 : Math.min(resumeTime, element.duration);
     resumeTime = null;
     synchronize();
     if (autoplayOnLoad) void play();
@@ -95,6 +97,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     resumeTime = null;
     state.loading = false;
     state.paused = true;
+    state.audioAuditionReady = false;
     state.error = { code: "play", name: state.items.find(item => item.id === state.currentId)?.name };
     emit();
   }
@@ -115,6 +118,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     await persistPosition();
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;
     state.loading = true;
+    state.audioAuditionReady = false;
     autoplayOnLoad = false;
     element.pause();
     element.removeAttribute("src");
@@ -124,9 +128,10 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     state.duration = 0;
     state.paused = true;
     resumeTime = 0;
-    const [savedPosition, tapeRate, effects] = await Promise.all([library.position(binding), state.tapeRate === undefined ? undefined : library.tapeRate(binding), library.audioEffects(binding)]);
+    const [savedPosition, tapeRate, effects] = await Promise.all([library.position(binding, !autoplay), state.tapeRate === undefined ? undefined : library.tapeRate(binding), library.audioEffects(binding)]);
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;
     resumeTime = savedPosition;
+    state.time = savedPosition;
     state.tapeRate = effects?.tapeRate ?? tapeRate;
     state.audioEffects = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
     state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined;
@@ -224,7 +229,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         for (const [id,url] of sources) if (!refreshed.has(id)) { URL.revokeObjectURL(url); sources.delete(id); opened.delete(id); }
         bindings.clear(); for (const [id,binding] of refreshed) bindings.set(id,binding);
         state.items = state.items.filter(item=>refreshed.has(item.id));
-        if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.loading=false; resumeTime=null; }
+        if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.loading=false; state.audioAuditionReady=false; resumeTime=null; }
         Object.assign(state,next.settings); applyAudioRate();
         recent = await library.recentFiles(); state.recent=recent.map(entry=>({id:entry.id,name:entry.file.name,kind:entry.kind,temporary:!entry.handle}));
         state.paused=true; state.error=null;
@@ -232,7 +237,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       } catch (error) { element.pause(); state.error={code:"library-changed"}; emit(); throw error; }
       finally { merging=false; mergeSources=null; }
     },
-    async restoreLast() { if (recent.length) await openRecent(recent[0].id, true); },
+    async restoreLast() { if (!state.currentId && !intakeVersion && recent.length) await openRecent(recent[0].id, true); },
     async command(command: PlaybackCommand) {
       if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;

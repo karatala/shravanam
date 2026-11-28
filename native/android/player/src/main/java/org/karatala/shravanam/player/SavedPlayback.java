@@ -32,6 +32,17 @@ final class SavedPlayback {
         catch (ClassCastException failure) { return 0; }
     }
 
+    static long duration(SharedPreferences settings, MediaFile file) {
+        try { return Math.max(0, settings.getLong("duration." + file.id, 0)); }
+        catch (ClassCastException failure) { return 0; }
+    }
+
+    static long pausedPosition(SharedPreferences settings, MediaFile file) {
+        long position = position(settings, file);
+        try { return settings.getBoolean("ended." + file.id, false) ? Math.max(position, duration(settings, file)) : position; }
+        catch (ClassCastException failure) { return position; }
+    }
+
     static boolean readable(Context context, MediaFile file) {
         if (file == null) return false;
         if (file.youtube()) return true;
