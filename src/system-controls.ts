@@ -1,20 +1,44 @@
 import { tapeCorrection, type PlaybackCommand } from "./playback";
 
 export type SystemShortcut = { action: string; key: string; modifiers: number; virtualKey: number };
+export const systemShortcutActions = ["toggle", "back", "forward", "open"] as const;
+export type SystemShortcutAction = typeof systemShortcutActions[number];
+export type SystemControlSettings = { mediaEnabled: boolean; shortcuts: { action: SystemShortcutAction; key: string }[] };
+export const defaultSystemControlSettings = (): SystemControlSettings => ({ mediaEnabled: true, shortcuts: [] });
 export type SystemCapabilities = { media: boolean; shortcuts: "native" | "portal" | "none"; screenLock: boolean; displayPower: boolean; activity: boolean };
 type SystemPlayback = { currentId: string | null; loading: boolean; paused: boolean; time: number; duration: number; backward: number; forward: number; tapeRate?: number; tapeIndependent?: boolean };
-const actions = ["toggle", "back", "forward", "open"];
 const keyCodes: Record<string, number> = { Space: 0x20, Left: 0x25, Up: 0x26, Right: 0x27, Down: 0x28, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22 };
 const modifierCodes: Record<string, number> = { Ctrl: 2, Control: 2, Alt: 1, Shift: 4, Super: 8, Win: 8, Meta: 8 };
 export function systemShortcut(shortcut: { action: string; key: string }): SystemShortcut | null {
-  if (!shortcut || !actions.includes(shortcut.action) || typeof shortcut.key !== "string" || shortcut.key.length > 100) return null;
+  if (!shortcut || !systemShortcutActions.includes(shortcut.action as SystemShortcutAction) || typeof shortcut.key !== "string" || shortcut.key.length > 100) return null;
   const parts = shortcut.key.split("+").map(part => part.trim());
   const key = parts.pop()!;
   let modifiers = 0;
   for (const modifier of parts) { const code = Object.hasOwn(modifierCodes, modifier) ? modifierCodes[modifier] : 0; if (!code || modifiers & code) return null; modifiers |= code; }
   if (!(modifiers & (1 | 2 | 8))) return null;
   const virtualKey = Object.hasOwn(keyCodes, key) ? keyCodes[key] : /^[A-Z0-9]$/.test(key) ? key.charCodeAt(0) : /^F(?:[1-9]|1[0-9]|2[0-4])$/.test(key) ? 111 + Number(key.slice(1)) : 0;
-  return virtualKey ? { action: shortcut.action, key: shortcut.key, modifiers, virtualKey } : null;
+  const canonical = [modifiers & 2 ? "Ctrl" : "", modifiers & 1 ? "Alt" : "", modifiers & 4 ? "Shift" : "", modifiers & 8 ? "Super" : "", key].filter(Boolean).join("+");
+  return virtualKey ? { action: shortcut.action, key: canonical, modifiers, virtualKey } : null;
+}
+export function validSystemControlSettings(value: unknown): value is SystemControlSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const input = value as SystemControlSettings;
+  if (typeof input.mediaEnabled !== "boolean" || !Array.isArray(input.shortcuts) || input.shortcuts.length > systemShortcutActions.length) return false;
+  const actions = new Set<string>(), keys = new Set<string>();
+  for (const entry of input.shortcuts) {
+    const shortcut = systemShortcut(entry);
+    if (!shortcut || actions.has(shortcut.action) || keys.has(shortcut.key)) return false;
+    actions.add(shortcut.action); keys.add(shortcut.key);
+  }
+  return true;
+}
+export function normalizedSystemControlSettings(value: SystemControlSettings): SystemControlSettings {
+  return { mediaEnabled: value.mediaEnabled, shortcuts: value.shortcuts.map(entry => { const shortcut = systemShortcut(entry)!; return { action: shortcut.action as SystemShortcutAction, key: shortcut.key }; }) };
+}
+export function capturedSystemShortcut(event: Pick<KeyboardEvent, "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">): string | null {
+  const key = ({ Space: "Space", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown" } as Record<string, string>)[event.code] ?? (/^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : event.code);
+  const combination = [event.ctrlKey ? "Ctrl" : "", event.altKey ? "Alt" : "", event.shiftKey ? "Shift" : "", event.metaKey ? "Super" : "", key].filter(Boolean).join("+");
+  return systemShortcut({ action: "toggle", key: combination })?.key ?? null;
 }
 export function systemActionCommand(action: unknown, state: SystemPlayback): PlaybackCommand | null {
   if (!state?.currentId || state.loading) return null;

@@ -22,6 +22,6 @@
   {#if check?.kind === "available"}<UiButton label={text("Apply update now", "Применить обновление сейчас")} text={text("Apply", "Применить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(true)} />{/if}</div>
   <p role="status">{busy ? text("Checking…", "Проверка…") : check?.kind === "available" ? playing ? text("Downloaded. Pause playback to apply, or leave it for the next launch.", "Скачано. Поставьте на паузу для применения или оставьте до следующего запуска.") : text("Downloaded. Apply now or on the next launch.", "Скачано. Можно применить сейчас или при следующем запуске.") : check?.kind === "native-required" ? text("Install a new APK/application package for this update.", "Для этого обновления установите новый APK или полную версию приложения.") : check?.kind === "current" ? text("No newer interface is available.", "Нового интерфейса пока нет.") : ""}</p>
   {#if check?.kind === "native-required"}<UiButton label={text("Copy release link", "Скопировать ссылку на версию")} text={text("Release link", "Ссылка на версию")} path={iconPaths.copy} onclick={copyRelease} />{/if}
-  <ErrorNotice message={failure} />
+  <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => action()}} />
 </section>{/if}
 <style>section { margin-top: 8px; } .actions { display: flex; flex-wrap: wrap; gap: 6px; } p { min-height: 16px; color: var(--ui-text-muted); font-size: 11px; margin: 4px 0; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }</style>

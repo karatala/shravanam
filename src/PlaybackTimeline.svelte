@@ -107,14 +107,12 @@
   <div class="track">
     <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} oncommit={value => onseek(value)} />
     <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
-    {#if duration > 0 && groups.length}
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
-        {#each groups.filter(group => group.marker.time <= duration) as group (group.marker.id)}
+        {#each groups.filter(group => duration > 0 && group.marker.time <= duration) as group (group.marker.id)}
           {@const mark = group.marker}
           <span class="pin" style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={loading} onclick={() => onseek(mark.time)} /></span>
         {/each}
       </div>
-    {/if}
   </div>
   <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
 </div>
@@ -139,14 +137,14 @@
     </ModalDialog>
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
-  <ErrorNotice message={autosaveState.error ? text("Cannot save marker names. Open Marker actions and select Retry saving names.", "Не удалось сохранить названия маркеров. Откройте меню маркеров и выберите повторное сохранение.") : ""} />
+  <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
   <div class="marker-groups">{#each markerKinds.filter(kind => kind === "bookmark" && filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article data-marker-id={marker.id} onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
           <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-            {#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{/if}
+            {#if ondelete}<span class="marker-select" class:inactive={!selecting} inert={!selecting}><UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" /></span>{/if}
             <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
             {#if onname}
               <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
@@ -181,4 +179,6 @@
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .name-field { flex: 1; min-width: 0; }
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  .marker-select { display: flex; flex: 0 0 26px; }
+  .inactive { visibility: hidden; }
 </style>

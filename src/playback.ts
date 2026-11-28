@@ -1,8 +1,8 @@
 import { validAudioEffects, type AudioEffectsSettings, type NoiseProfile } from "./audio-effects";
+import { validSystemControlSettings, type SystemControlSettings } from "./system-controls";
 export const mediaExtensions = ["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav", "mp4", "m4v", "webm", "mkv", "mov"];
 export const mediaAccept = mediaExtensions.map(extension => `.${extension}`).join(",");
-export const desktopShortcuts = [{ action: "toggle", key: "Ctrl+Alt+Space" }, { action: "back", key: "Ctrl+Alt+Left" }, { action: "forward", key: "Ctrl+Alt+Right" }, { action: "open", key: "Ctrl+Alt+Home" }];
-export type SystemControlsState = { supported: boolean; available: boolean; error: string; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
+export type SystemControlsState = { supported: boolean; available: boolean; error: string; settings: SystemControlSettings; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
 
 export function mediaKind(name: string): "audio" | "video" | null {
   const extension = name.split(".").at(-1)?.toLowerCase() ?? "";
@@ -57,7 +57,7 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -77,6 +77,7 @@ export function initialPlaybackState(): PlaybackState {
 
 export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (!command || typeof command !== "object") return false;
+  if (command.type === "system-controls") return validSystemControlSettings(command.value);
   if (command.type === "select" || command.type === "recent") return typeof command.id === "string";
   if (command.type === "toggle") return true;
   if (command.type === "open-youtube") return typeof command.url === "string" && command.url.length <= 2048 && (command.audioOnly === undefined || typeof command.audioOnly === "boolean");

@@ -50,6 +50,7 @@ test("native source uses public media APIs, read-only device state and user-appr
  const swift=await readFile("native/macos/SystemControls.swift","utf8"),linux=await readFile("native/linux/system-controls.py","utf8");
  for(const name of["MPRemoteCommandCenter","MPNowPlayingInfoCenter","RegisterEventHotKey","CGDisplayIsAsleep","AudioObjectAddPropertyListenerBlock"])expect(swift).toContain(name);
  expect(swift).toContain('"sessionLocked": NSNull()');expect(swift).not.toContain("CGSSessionScreenIsLocked");expect(swift).not.toContain("CGEvent.tapCreate");
+ const mpv=await readFile("desktop/mpv.js","utf8");expect(mpv).toContain('"-useMediaKeys", "NO"');expect(mpv).toContain('"-useAppleRemote", "NO"');
  for(const name of["LockedHint","DPMSInfo","PowerSaveMode","XGrabKey","CreateSession","BindShortcuts","org.freedesktop.host.portal.Registry","session == self.portal_session"])expect(linux).toContain(name);
  for(const name of["SetLockedHint","DPMSForceLevel","xinput","xdotool"])expect(linux).not.toContain(name);
 });
@@ -67,7 +68,7 @@ glib=types.SimpleNamespace(Variant=Variant,VariantType=types.SimpleNamespace(new
 gio=types.SimpleNamespace(DBusSignalFlags=types.SimpleNamespace(NONE=0),DBusCallFlags=types.SimpleNamespace(NONE=0))
 sys.modules['gi']=gi;sys.modules['gi.repository']=types.SimpleNamespace(Gio=gio,GLib=glib)
 loaded=runpy.run_path('native/linux/system-controls.py',run_name='fixture')
-helper=loaded['Helper'].__new__(loaded['Helper']);helper.state={'available':True,'id':'private source','title':'Book','position':4,'duration':90,'speed':1,'volume':60,'volumeSupported':True,'paused':False}
+helper=loaded['Helper'].__new__(loaded['Helper']);helper.media_enabled=True;helper.state={'available':True,'id':'private source','title':'Book','position':4,'duration':90,'speed':1,'volume':60,'volumeSupported':True,'paused':False}
 actions=[];helper.action=lambda action,**values:actions.append((action,values))
 class Invocation:
  def return_value(self,value): self.value=value
@@ -84,6 +85,10 @@ assert not helper.set_property(None,None,None,loaded['PLAYER'],'Rate',Variant('d
 assert not helper.set_property(None,None,None,loaded['PLAYER'],'Rate',Variant('d',4),None)
 assert set(helper.properties(loaded['PLAYER'])['Metadata'].unpack())=={'mpris:trackid','xesam:title','mpris:length'}
 assert 'private source' not in helper.track()
+helper.media_enabled=False;before=len(actions);assert hasattr(call('Play',()),'error');assert len(actions)==before
+assert not helper.set_property(None,None,None,loaded['PLAYER'],'Volume',Variant('d',0.5),None)
+assert helper.properties(loaded['PLAYER'])['Metadata'].unpack()=={}
+helper.media_enabled=True
 class Connection:
  def __init__(self): self.steps=[];self.signals=[]
  def emit_signal(self,*args): self.signals.append(args)
@@ -105,6 +110,8 @@ helper.portal_activated(None,None,None,None,None,Variant('',('/session','toggle'
 helper.closed=False;helper.portal_session=None;helper.portal_sequence=0;helper.portal_generation=0;helper.shortcuts=[];helper.capabilities={'shortcuts':'portal'}
 connection.call_sync=lambda *args:None
 pending=[];helper.portal_request=lambda method,parameters,token,callback:pending.append(callback)
+helper.setup_portal();assert not pending
+helper.shortcuts=[{'action':'toggle','virtualKey':80,'modifiers':3}]
 helper.setup_portal();helper.setup_portal()
 pending[0]({'session_handle':'/stale'});assert helper.portal_session is None
 pending[1]({'session_handle':'/current'});assert helper.portal_session=='/current'

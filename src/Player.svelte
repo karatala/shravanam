@@ -1,5 +1,6 @@
 <script lang="ts">
   import DataFolderSettings from "./DataFolderSettings.svelte";
+  import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
   import { activityMergeSeconds, setActivityMergeSeconds } from "./timeline-preferences";
   import type { ClipboardMarker } from "./marker-clipboard";
@@ -253,6 +254,21 @@
     panel = next;
     if (next === "saved" || (!nativePlayer && next === "editor")) void refreshLibrary().catch(browserFailure);
   }
+  function openNoticeSource(event: Event) {
+    if (!(event.target instanceof HTMLElement)) return;
+    const source = event.target.closest<HTMLElement>("[data-notice-page]");
+    const section = event.target.closest<HTMLElement>("[data-notice-settings]");
+    if (section?.dataset.noticeSettings) settingsPage = section.dataset.noticeSettings;
+    if (source?.dataset.noticePage) navigate(source.dataset.noticePage);
+  }
+  function openPlayerSettings() { settingsPage = "player"; navigate("settings"); }
+  async function repairPlayback() {
+    if (playerPathFailure) { openPlayerSettings(); return; }
+    if ((interfaceError ?? playback.error)?.code === "offline") { savedView = "downloads"; navigate("saved"); return; }
+    if (!current) { navigate("saved"); return; }
+    if (playback.videoError) await command({ type: "audio-only", value: false });
+    else await command({ type: "pause", value: false });
+  }
   async function openSaved(mediaId: string, time?: number) {
     if (nativePlayer) await libraryCommand({ type: "play", mediaId, ...(time === undefined ? {} : { time }) });
     else {
@@ -277,7 +293,7 @@
     materialsLoading = true;
     materialsError = "";
     try { await requestLibrary({ type: "command", command: { type: "import-youtube", mediaId, language } }); await refreshLibrary(); }
-    catch { if (request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot load subtitles or cover. In Editor, open Description and press Refresh materials to retry.", "Не удалось загрузить субтитры или обложку. Откройте «Редактор → Описание» и нажмите «Обновить материалы»."); }
+    catch { if (request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot load subtitles or cover.", "Не удалось загрузить субтитры или обложку."); }
     finally { if (request === materialRequest) materialsLoading = false; }
   }
   async function sleepCommand(action: SleepCommand) {
@@ -437,6 +453,7 @@
       else void command({ type: "seek", time: Math.max(0, playback.time + (event.code === "ArrowLeft" ? -playback.backward : playback.forward)) });
     };
     window.addEventListener("dragenter", enter);
+    window.addEventListener("notice-source", openNoticeSource);
     window.addEventListener("dragover", over);
     window.addEventListener("dragleave", leave);
     window.addEventListener("drop", drop);
@@ -453,6 +470,7 @@
       document.removeEventListener("visibilitychange", visibilityChanged);
       void browserPlayer?.dispose().catch(error => console.error(error));
       window.removeEventListener("dragenter", enter);
+      window.removeEventListener("notice-source", openNoticeSource);
       window.removeEventListener("dragover", over);
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
@@ -477,7 +495,7 @@
   </div></div><span class="nav-end" aria-hidden="true"></span>
 </nav>
 
-<section data-ui-owner="Player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
+<section data-ui-owner="Player" data-notice-page="player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
   <div class="track-heading">
@@ -501,19 +519,19 @@
   </div>
   {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} />{/key}
   <div class="player-status" role="status" title={playbackStatus}>{playbackStatus}</div>
-  {#if errorText}<ErrorNotice message={errorText} />{/if}
-  {#if bookmarkError}<ErrorNotice message={bookmarkError} />{/if}
-  {#if diagnosticsError}<ErrorNotice message={diagnosticsError} />{/if}
-  {#if backgroundError}<ErrorNotice message={backgroundError} />{/if}
-  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} />{/if}
-  {#if materialsTarget === currentLibraryId && materialsError}<ErrorNotice message={materialsError} />{/if}
+  {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
+  {#if bookmarkError}<ErrorNotice message={bookmarkError} action={{label: text("Retry", "Повторить"), run: addBookmark}} />{/if}
+  {#if diagnosticsError}<ErrorNotice message={diagnosticsError} action={{label: text("Retry", "Повторить"), run: openDiagnostics}} />{/if}
+  {#if backgroundError}<ErrorNotice message={backgroundError} action={{label: text("Retry", "Повторить"), run: backgroundWindow}} />{/if}
+  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} action={{label: text("Retry", "Повторить"), run: openSourceBrowser}} />{/if}
+  {#if materialsTarget === currentLibraryId && materialsError}<ErrorNotice message={materialsError} action={{label: text("Retry", "Повторить"), run: () => currentLibraryId && loadMaterials(currentLibraryId, primarySubtitleLanguage($subtitlePreferences))}} />{/if}
 </section>
 
 <section data-ui-owner="Player" class="workspace" class:editor-page={panel === "editor"} hidden={panel === "player"} aria-label={text("Library and tools", "Библиотека и инструменты")}>
   {#if panel === "editor"}<header class="page-heading" bind:clientHeight={readerHeadingHeight}>
     {#if panel === "editor"}<span class="record-title">{readerTitle?.kind === "media" ? readerTitle.value.title : ""}</span>{#if readerMediaId}<UiButton label={text("Current recording", "Текущая запись")} path={iconPaths.refresh} variant="icon" onclick={() => { readerMediaId = null; focusedRecordId = null; }} />{/if}{/if}
   </header>{/if}
-  <div class="workspace-panel reader-content" hidden={panel !== "editor"}>
+  <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
       <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
@@ -521,7 +539,7 @@
     {/if}
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
-  <div class="workspace-panel" hidden={panel !== "saved"}>
+  <div class="workspace-panel" data-notice-page="saved" hidden={panel !== "saved"}>
     <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} iconOnly options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []), ...(feedsSupported ? [{ value: "feeds", label: text("Sources", "Источники"), icon: "playlist" as const }] : [])]} onchange={value => savedView = value} /></div>
   <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds"}>
     <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
@@ -557,12 +575,12 @@
   </div>
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads library={savedLibrary} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} onrefresh={refreshLibrary} onplay={(mediaId, playlistId) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}) })} /></div>{/if}
-  <div class="workspace-panel settings" hidden={panel !== "settings"}>
+  <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"}>
     <div class="settings-nav"><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => settingsPage = section.value} />{/each}</UiSegmentedGroup></div></div>
 
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div class="general-settings" hidden={settingsPage !== "player"}>
+    <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
       <UpdateSettings playing={!playback.paused || playback.loading} {russian} beforeActivate={async () => { await playbackCommands; if (!playback.paused || playback.loading) throw new Error("Pause playback before applying an update. / Поставьте воспроизведение на паузу перед обновлением."); await browserPlayer?.flush(); if (nativePlayer) await requestLibrary({ type: "export" }); }} />
     <div class="scale-setting"><label>{text("Interface scale", "Масштаб интерфейса")}<UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></label></div>
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} /><UiButton label={text("Server", "Сервер")} variant="icon" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} path={iconPaths.settings} />{/if}</div>{/if}
@@ -581,15 +599,11 @@
       <label>{text("Forward", "Вперёд")}<UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></label>
     </div>
     {#if playback.systemControls?.supported}
-      <h3>{text("System controls", "Системное управление")}</h3>
-      {#if playback.systemControls.capabilities && (!playback.systemControls.capabilities.screenLock || !playback.systemControls.capabilities.displayPower)}<UiHelp label={text("System timer limits", "Ограничения системного таймера")} sections={[{ title: text("Sleep countdown", "Отсчёт сна"), text: text("The timer counts only while playback runs and the system confirms both a locked screen and a powered-off display. This desktop session cannot report both states reliably, so the timer waits. Media keys and available shortcuts still work. On Wayland, allow the system shortcut request when it appears.", "Таймер считает только при воспроизведении, когда система подтверждает блокировку и выключенный экран. Эта сессия компьютера не может надёжно сообщить оба состояния, поэтому таймер ждёт. Медиаклавиши и доступные сочетания работают. В Wayland разрешите системный запрос сочетаний клавиш, когда он появится.") }]} />{/if}
-      <p class="system-status" role="status">{playback.systemControls.available ? text("Connected", "Подключено") : playback.systemControls.error ? text("Unavailable", "Недоступно") : text("Connecting…", "Подключение…")}</p>
-      <div class="shortcuts">{#each playback.systemControls.shortcuts as shortcut}<span><kbd>{shortcut.key}</kbd>{({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") } as Record<string, string>)[shortcut.action]}{playback.systemControls.available && !shortcut.registered ? text(" · occupied", " · занято") : ""}</span>{/each}</div>
-      {#if playback.systemControls.error}<ErrorNotice message={playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error} />{/if}
+      <SystemControlsSettings state={playback.systemControls} {russian} onsave={value => command({ type: "system-controls", value })} />
     {/if}
     </div>
-    <div hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
-    <div hidden={settingsPage !== "data"}>
+    <div data-notice-settings="subtitles" hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
+    <div data-notice-settings="data" hidden={settingsPage !== "data"}>
     <DataFolderSettings active={panel === "settings" && settingsPage === "data"} playing={!playback.paused || playback.loading} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={async () => { await browserPlayer?.beforeFolderMerge(); }} afterChange={async () => { await browserPlayer?.afterFolderMerge(); }} onrefresh={refreshLibrary} />
     <p class="hint">{online ? text("Online", "В сети") : text("Offline", "Нет сети")} · {connectionStatus}</p>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
@@ -597,8 +611,8 @@
     </div>
   </div>
   {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
-  {#if libraryError}<ErrorNotice message={libraryError} />{/if}
-  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} />{/if}
+  {#if libraryError}<ErrorNotice message={libraryError} action={{label: text("Retry", "Повторить"), run: refreshLibrary}} />{/if}
+  {#if androidBrowserError}<ErrorNotice message={androidBrowserError} action={{label: text("Retry", "Повторить"), run: openSourceBrowser}} />{/if}
 </section>
 
 {#if panel !== "player" && current}<div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div><div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}><div class="mini-artwork"><RecordingCover src={recordingCover(savedLibrary, {mediaId: currentLibraryId, title: currentTitle ?? current.name})} video={current.kind === "video"} /><div class="mini-actions"><UiButton label={(text("Back", "Назад"))} type="button" class="action" data-icon-action disabled={playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} variant="control" filled={false} path={iconPaths["rewind"]} /><UiButton label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="control" filled={false} path={iconPaths[playback.paused ? "play" : "pause"]} /></div></div><div class="mini-info"><span class="mini-title">{currentTitle ?? current.name}</span><small class="mini-position">{formatTime(playback.time)}</small></div></div>{/if}
@@ -607,7 +621,6 @@
   .player, .workspace { padding: 0; }
   .player-status { height: 20px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-muted); font-size: 11px; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
-  .system-status { height: 20px; margin: 0; line-height: 20px; color: var(--ui-text-muted); font-size: 11px; }
   .player.dragging { background: #322a18; }
   .source-row[hidden] { display: none; }
   .source-row { margin-bottom: 8px; }
@@ -676,6 +689,7 @@
   .mini-title { display: block; overflow-wrap: anywhere; font-size: 12px; }
   .mini-position { display: block; color: var(--ui-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel { min-width: 0; }
+  .workspace-panel.settings { max-width: 760px; }
   .interval-value { font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel[hidden] { display: none; }
   .record-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
@@ -684,9 +698,6 @@
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
   h3 span { color: #6f6f6f; margin-left: 4px; font-size: 11px; }
   .path-field { flex: 1; min-width: 180px; }
-  .shortcuts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 11px; color: var(--ui-text-muted); }
-  .shortcuts span { display: inline-flex; align-items: center; gap: 6px; }
-  kbd { padding: 3px 5px; background: var(--ui-control-surface); border-radius: 4px; font-family: inherit; font-size: 11px; color: #ccc; }
   ul { padding: 0; list-style: none; margin: 0; }
   .file-row { display: flex; align-items: start; gap: 8px; padding: 8px; margin-bottom: 6px; background: var(--ui-subtle-surface); border-radius: 5px; }
   .file-copy { flex: 1; min-width: 0; }

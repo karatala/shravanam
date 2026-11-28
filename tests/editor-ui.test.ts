@@ -16,6 +16,14 @@ describe("recording editor draft history", () => {
     first.record("A edited", 1000); second.record("B edited", 1000);
     expect(first.undo()).toBe("A"); expect(second.undo()).toBe("B"); expect(first.redo()).toBe("A edited");
   });
+  test("formatting stays separate from fast typing before and after the command", () => {
+    const history = new DraftHistory("word");
+    history.record("word typed", 1000); history.breakGroup();
+    history.record("**word typed**", 1100); history.breakGroup();
+    history.record("**word typed** after", 1200);
+    expect(history.undo()).toBe("**word typed**"); expect(history.undo()).toBe("word typed"); expect(history.undo()).toBe("word");
+    expect(history.redo()).toBe("word typed"); expect(history.redo()).toBe("**word typed**");
+  });
 });
 
 test("editor timeline includes only the recording and selected subtitle track", () => {

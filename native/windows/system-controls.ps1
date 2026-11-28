@@ -55,6 +55,7 @@ public sealed class ShravanamSystemControls : Form {
     private readonly SystemMediaTransportControls controls;
     private string lastTitle = null;
     private bool disposing = false;
+    private bool mediaEnabled = true;
     private bool? sessionLocked = null;
     private bool? displayOff = null;
     private bool sessionNotificationsRegistered = false;
@@ -153,7 +154,7 @@ public sealed class ShravanamSystemControls : Form {
             if (type == "configure") { this.Configure(input); return; }
             if (type != "state") return;
             this.RefreshSessionLocked();
-            bool available = input.ContainsKey("available") && Convert.ToBoolean(input["available"]);
+            bool available = this.mediaEnabled && input.ContainsKey("available") && Convert.ToBoolean(input["available"]);
             this.controls.IsEnabled = available;
             if (!available) {
                 this.controls.PlaybackStatus = MediaPlaybackStatus.Closed;
@@ -186,6 +187,8 @@ public sealed class ShravanamSystemControls : Form {
     }
 
     private void Configure(Dictionary<string, object> input) {
+        this.mediaEnabled = !input.ContainsKey("mediaEnabled") || Convert.ToBoolean(input["mediaEnabled"]);
+        if (!this.mediaEnabled) { this.controls.IsEnabled = false; this.controls.PlaybackStatus = MediaPlaybackStatus.Closed; this.lastTitle = null; }
         foreach (int id in this.shortcuts.Keys) UnregisterHotKey(this.Handle, id);
         this.shortcuts.Clear();
         var registered = new List<object>();
@@ -230,7 +233,7 @@ public sealed class ShravanamSystemControls : Form {
         }
         if (message.Msg == 0x0312) {
             string action;
-            if (this.shortcuts.TryGetValue(message.WParam.ToInt32(), out action)) Emit(new { type = "action", action = action });
+            if (this.shortcuts.TryGetValue(message.WParam.ToInt32(), out action)) Emit(new { type = "action", origin = "shortcut", action = action });
             return;
         }
         base.WndProc(ref message);

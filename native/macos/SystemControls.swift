@@ -11,6 +11,7 @@ final class SystemControls {
     private let outputLock = NSLock()
     private var closed = false
     private var available = false
+    private var mediaEnabled = true
     private var shortcuts: [UInt32: String] = [:]
     private var hotKeys: [EventHotKeyRef] = []
     private var eventHandler: EventHandlerRef?
@@ -58,7 +59,7 @@ final class SystemControls {
     }
     private func register(_ command: MPRemoteCommand, _ action: String) {
         command.addTarget { [weak self] _ in
-            guard let helper = self, helper.available else { return .noSuchContent }
+            guard let helper = self, helper.available, helper.mediaEnabled else { return .noSuchContent }
             helper.action(action)
             return .success
         }
@@ -73,13 +74,13 @@ final class SystemControls {
         self.register(self.center.skipBackwardCommand, "back")
         self.register(self.center.skipForwardCommand, "forward")
         self.center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let helper = self, helper.available, let position = event as? MPChangePlaybackPositionCommandEvent else { return .noSuchContent }
+            guard let helper = self, helper.available, helper.mediaEnabled, let position = event as? MPChangePlaybackPositionCommandEvent else { return .noSuchContent }
             helper.action("seek", extra: ["position": position.positionTime])
             return .success
         }
         self.center.changePlaybackRateCommand.supportedPlaybackRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map { NSNumber(value: $0) }
         self.center.changePlaybackRateCommand.addTarget { [weak self] event in
-            guard let helper = self, helper.available, let speed = event as? MPChangePlaybackRateCommandEvent else { return .noSuchContent }
+            guard let helper = self, helper.available, helper.mediaEnabled, let speed = event as? MPChangePlaybackRateCommandEvent else { return .noSuchContent }
             helper.action("speed", extra: ["value": speed.playbackRate])
             return .success
         }
@@ -132,7 +133,7 @@ final class SystemControls {
         }
     }
     private func hotKey(_ identifier: UInt32) {
-        if let action = self.shortcuts[identifier] { self.action(action) }
+        if let action = self.shortcuts[identifier] { self.action(action, extra: ["origin": "shortcut"]) }
     }
     private func keyCode(_ virtual: Int) -> UInt32? {
         let fixed: [Int: UInt32] = [32: UInt32(kVK_Space), 37: UInt32(kVK_LeftArrow), 38: UInt32(kVK_UpArrow), 39: UInt32(kVK_RightArrow), 40: UInt32(kVK_DownArrow), 36: UInt32(kVK_Home), 35: UInt32(kVK_End), 33: UInt32(kVK_PageUp), 34: UInt32(kVK_PageDown)]
@@ -169,8 +170,8 @@ final class SystemControls {
     }
     private func update(_ state: [String: Any]) {
         self.available = state["available"] as? Bool ?? false
-        self.commands(self.available)
-        guard self.available else { self.nowPlaying.nowPlayingInfo = nil; self.nowPlaying.playbackState = .stopped; return }
+        self.commands(self.available && self.mediaEnabled)
+        guard self.available && self.mediaEnabled else { self.nowPlaying.nowPlayingInfo = nil; self.nowPlaying.playbackState = .stopped; return }
         let paused = state["paused"] as? Bool ?? true
         let rate = state["speed"] as? Double ?? 1
         self.nowPlaying.nowPlayingInfo = [MPMediaItemPropertyTitle: state["title"] as? String ?? "Shravanam", MPMediaItemPropertyPlaybackDuration: state["duration"] as? Double ?? 0, MPNowPlayingInfoPropertyElapsedPlaybackTime: state["position"] as? Double ?? 0, MPNowPlayingInfoPropertyPlaybackRate: paused ? 0 : rate, MPNowPlayingInfoPropertyDefaultPlaybackRate: rate, MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue]
@@ -181,7 +182,10 @@ final class SystemControls {
     func receive(_ message: [String: Any]) {
         switch message["type"] as? String {
         case "quit": self.close()
-        case "configure": self.configure(message["shortcuts"] as? [[String: Any]] ?? [])
+        case "configure":
+            self.mediaEnabled = message["mediaEnabled"] as? Bool ?? true
+            if !self.mediaEnabled { self.commands(false); self.nowPlaying.nowPlayingInfo = nil; self.nowPlaying.playbackState = .stopped }
+            self.configure(message["shortcuts"] as? [[String: Any]] ?? [])
         case "state": self.update(message)
         default: self.close()
         }

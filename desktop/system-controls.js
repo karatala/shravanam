@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import windowsScript from "../native/windows/system-controls.ps1" with { type: "text" };
 import linuxScript from "../native/linux/system-controls.py" with { type: "text" };
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { writeFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { systemShortcut, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue } from "../src/system-controls.ts";
+import { systemShortcut, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue, defaultSystemControlSettings, validSystemControlSettings, normalizedSystemControlSettings } from "../src/system-controls.ts";
 export { systemShortcut, systemActionCommand, systemScreenLocked } from "../src/system-controls.ts";
 
 export function systemHelperCommand(platform, { executable = process.execPath, exists = existsSync, which = name => Bun.which(name), sourceRoot = fileURLToPath(new URL("../native", import.meta.url)) } = {}) {
@@ -19,13 +20,22 @@ export function systemHelperCommand(platform, { executable = process.execPath, e
   return null;
 }
 
-export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = () => {}, onVolume, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions } = {}) {
+export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = () => {}, onVolume, profile, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions } = {}) {
   const supported = ["win32", "darwin", "linux"].includes(platform);
   let available = false;
   let screenLocked;
   let disposed = false;
   let updating = false;
   let error = "";
+  let settingsError = "";
+  let preferences = defaultSystemControlSettings();
+  const settingsPath = profile ? join(profile, "system-controls.json") : null;
+  try {
+    const saved = settingsPath && existsSync(settingsPath) ? statSync(settingsPath).size <= 8192 ? JSON.parse(readFileSync(settingsPath, "utf8")) : null : { mediaEnabled: true, shortcuts };
+    if (!validSystemControlSettings(saved)) throw new Error("Invalid system controls settings");
+    preferences = normalizedSystemControlSettings(saved);
+  } catch { settingsError = "Cannot read system controls settings. Choose media keys and shortcuts in Settings and apply them again. / Не удалось прочитать настройки системного управления. Выберите медиаклавиши и сочетания в Настройках и сохраните их снова."; }
+  let saving = Promise.resolve();
   let child;
   let timer;
   let startupTimer;
@@ -35,16 +45,20 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   let resolveReady;
   let capabilities = { media: false, shortcuts: "none", screenLock: false, displayPower: false, activity: false };
   let mediaOwner = false;
-  function ownership(value) { if (platform === "win32" || mediaOwner === value) return; mediaOwner = value; void Promise.resolve().then(() => onMediaOwner(value)).catch(failure => console.warn("Cannot change native media ownership", failure)); }
+  function ownership(value) { if (mediaOwner === value) return; mediaOwner = value; void Promise.resolve().then(() => onMediaOwner(value)).catch(failure => console.warn("Cannot change native media ownership", failure)); }
   const ready = new Promise(resolve => { resolveReady = resolve; });
-  const normalized = shortcuts.slice(0, 16).map(systemShortcut).filter(Boolean);
-  let registered = shortcuts.slice(0, 16).map(shortcut => ({ action: shortcut.action, key: shortcut.key, registered: false }));
+  let registered = preferences.shortcuts.map(shortcut => ({ ...shortcut, registered: false }));
+  function configureHelper() {
+    ownership(!preferences.mediaEnabled || capabilities.media);
+    send({ type: "configure", mediaEnabled: preferences.mediaEnabled, shortcuts: preferences.shortcuts.map(systemShortcut) });
+    void update();
+  }
   function finishReady(value) { clearTimeout(startupTimer); resolveReady(value); }
   function fail(failure) {
     if (disposed || failed) return;
     failed = true;
     available = false;
-    ownership(false);
+    ownership(!preferences.mediaEnabled);
     screenLocked = undefined;
     clearInterval(timer);
     registered = registered.map(shortcut => ({ ...shortcut, registered: false }));
@@ -68,6 +82,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   }
   async function action(message) {
     if (disposed || !available) return;
+    if (message.origin === "shortcut" ? !preferences.shortcuts.some(shortcut => shortcut.action === message.action) : !preferences.mediaEnabled) return;
     try {
       if (message.action === "open") await openWindow();
       else if (message.action === "volume" && typeof onVolume === "function" && systemVolumeValue(message.value)) { await onVolume(message.value); await update(); }
@@ -81,12 +96,12 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   }
   function receive(message) {
     if (disposed || failed || !message || typeof message !== "object") return;
-    if (message.type === "ready") { available = true; capabilities = systemCapabilities(message.capabilities) ?? { media: true, shortcuts: "native", screenLock: platform === "win32", displayPower: platform === "win32", activity: platform === "win32" }; ownership(capabilities.media); send({ type: "configure", shortcuts: normalized }); void update(); }
-    else if (message.type === "capabilities") { const next = systemCapabilities(message.capabilities); if (next) { capabilities = next; ownership(next.media); } }
+    if (message.type === "ready") { available = true; capabilities = systemCapabilities(message.capabilities) ?? { media: true, shortcuts: "native", screenLock: platform === "win32", displayPower: platform === "win32", activity: platform === "win32" }; configureHelper(); }
+    else if (message.type === "capabilities") { const next = systemCapabilities(message.capabilities); if (next) { capabilities = next; ownership(!preferences.mediaEnabled || next.media); } }
     else if (message.type === "configured" && Array.isArray(message.shortcuts)) {
       registered = registered.map(shortcut => { const selected = message.shortcuts.find(selected => selected.action === shortcut.action && selected.key === shortcut.key && typeof selected.registered === "boolean"); return selected ? { ...shortcut, registered: selected.registered } : { ...shortcut, registered: false }; });
       const conflicts = registered.filter(shortcut => !shortcut.registered).map(shortcut => shortcut.key).join(", ");
-      error = conflicts ? message.cause === "portal" ? "Global shortcuts need desktop portal support and your permission. Install/register the app's desktop entry, allow its shortcut request, then restart Shravanam. Media controls remain available. / Глобальным сочетаниям нужны поддержка портала и ваше разрешение. Зарегистрируйте приложение на рабочем столе, разрешите сочетания и перезапустите Shravanam. Медиакнопки остаются доступны." : message.cause === "pending" ? "Choose the global shortcuts in the system dialog. Media controls remain available. / Выберите глобальные сочетания в системном диалоге. Медиакнопки остаются доступны." : `Cannot register global shortcuts: ${conflicts}. Another app may use them. Close that app and restart Shravanam. / Не удалось включить глобальные сочетания: ${conflicts}. Возможно, их использует другое приложение. Закройте его и перезапустите Shravanam.` : "";
+      error = conflicts ? message.cause === "portal" ? "Global shortcuts need desktop portal support and permission. Register the app's desktop entry, then apply your shortcuts in Settings. / Глобальным сочетаниям нужны поддержка портала и разрешение. Зарегистрируйте приложение на рабочем столе, затем примените сочетания в Настройках." : message.cause === "pending" ? "Choose the requested shortcuts in the system dialog. / Выберите запрошенные сочетания в системном диалоге." : `Cannot register global shortcuts: ${conflicts}. Choose other combinations or clear them in Settings. / Не удалось включить глобальные сочетания: ${conflicts}. Выберите другие сочетания или очистите их в Настройках.` : "";
       finishReady(true);
     } else if (message.type === "device") {
       const previous = screenLocked;
@@ -124,9 +139,25 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   return {
     ready: () => ready,
     screenLocked: () => !disposed && available ? screenLocked : undefined,
-    snapshot: () => ({ supported, available: !disposed && available, error, shortcuts: registered.map(shortcut => ({ ...shortcut })), capabilities: { ...capabilities } }),
+    snapshot: () => ({ supported, available: !disposed && available, error: settingsError || error, settings: normalizedSystemControlSettings(preferences), shortcuts: registered.map(shortcut => ({ ...shortcut })), capabilities: { ...capabilities } }),
+    configure(value) {
+      if (!validSystemControlSettings(value) || disposed) return Promise.reject(new Error("Invalid system controls settings"));
+      const selected = normalizedSystemControlSettings(value);
+      const apply = async () => {
+        try {
+          if (settingsPath) { await writeFile(`${settingsPath}.pending`, JSON.stringify(selected), { mode: 0o600 }); await rename(`${settingsPath}.pending`, settingsPath); }
+          if (disposed) return;
+          preferences = selected; settingsError = ""; error = "";
+          registered = preferences.shortcuts.map(shortcut => ({ ...shortcut, registered: false }));
+          if (available) configureHelper(); else ownership(!preferences.mediaEnabled);
+        } catch (failure) { settingsError = "Cannot save system controls settings. Check the private app folder access, then apply again. / Не удалось сохранить системное управление. Проверьте доступ к личной папке приложения и повторите сохранение."; console.warn("Cannot save system controls settings", failure); }
+      };
+      saving = saving.then(apply, apply);
+      return saving;
+    },
     async close() {
       if (disposed) return;
+      await saving;
       send({ type: "quit" });
       disposed = true; available = false; ownership(false); clearInterval(timer); finishReady(false);
       if (!child || child.exitCode !== null || child.signalCode !== null) return;

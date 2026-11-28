@@ -1,7 +1,7 @@
 <script lang="ts">
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
-  import { noticeQueue, dismissNotice } from "./notices";
+  import { noticeQueue, dismissNotice, runNoticeAction, notifyError } from "./notices";
   let { ownerId }: { ownerId?: number } = $props();
   const notice = $derived(ownerId ? $noticeQueue.find(item => item.ownerId === ownerId) : $noticeQueue[0]);
   const russian = document.documentElement.lang === "ru";
@@ -10,6 +10,7 @@
 {#if notice}
   <aside class="app-notice ui-notice ui-toast has-close is-error" class:dialog-notice={!!ownerId} role="alert">
     <p>{notice.message}{#if $noticeQueue.length > 1}<small> · +{$noticeQueue.length - 1}</small>{/if}</p>
+    {#if notice.action}<UiButton label={notice.action.label} text={notice.action.label} path={iconPaths.refresh} disabled={notice.busy} onclick={() => { void runNoticeAction(notice).catch(() => notifyError(russian ? "Не удалось выполнить действие." : "Cannot complete this action.", notice.ownerId, notice.action)); }} />{/if}
     <UiButton class="ui-notice-close" variant="icon" tone="close" path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} onclick={() => dismissNotice(notice.id)} />
   </aside>
 {/if}

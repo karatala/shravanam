@@ -74,7 +74,7 @@
 
 <section class="effects" aria-label={text("Recording effects", "Эффекты записи")}>
   <ErrorNotice message={current ? playback.audioEffectsError : ""} />
-  <ErrorNotice message={failure} />
+  <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
   <div class="effects-heading"><span>{text("Add an effect", "Добавить эффект")}</span><small role="status">{pending ? text("Saving…", "Сохранение…") : ""}</small><div class="retry-slot" class:inactive={!failure} aria-hidden={!failure}><UiButton label={text("Retry saving effects", "Повторить сохранение эффектов")} path={iconPaths.refresh} variant="icon" disabled={!failure} onclick={() => { void autosave.retry(); }} /></div></div>
   <div class="effect-card">
     <div class="effect-title"><UiCheckboxButton label={text("Cassette correction", "Коррекция кассеты")} checked={draft.tapeRate !== 100} onchange={enabled => update({ ...draft, tapeRate: enabled ? 95 : 100 })} />

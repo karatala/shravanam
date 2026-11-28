@@ -8,7 +8,6 @@ import { validSourceCommand, sourceFailure } from "../src/sources.ts";
 import { createSourceBrowser } from "./source-browser.js";
 import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { validSleepCommand } from "../src/sleep.ts";
-import { desktopShortcuts } from "../src/playback.ts";
 import { createSystemControls } from "./system-controls.js";
 import { execFile } from "node:child_process";
 import { createDataFolder, startFolderPublishing } from "./data-folder.js";
@@ -33,7 +32,7 @@ export function createBrowserHost(origin, options = {}) {
   void mediaReady.then(media => {
     mediaInstance = media;
     if (closing) return;
-    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), shortcuts: desktopShortcuts, openWindow: () => new Promise((resolve, reject) => execFile(process.platform === "darwin" ? "/usr/bin/open" : process.platform === "linux" ? "xdg-open" : "rundll32.exe", process.platform === "win32" ? ["url.dll,FileProtocolHandler", origin] : [origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
+    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), profile, openWindow: () => new Promise((resolve, reject) => execFile(process.platform === "darwin" ? "/usr/bin/open" : process.platform === "linux" ? "xdg-open" : "rundll32.exe", process.platform === "win32" ? ["url.dll,FileProtocolHandler", origin] : [origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
     void systemControls.ready().catch(error => console.error("Could not start system media controls", error));
     return media.restoreLast();
   }).catch(error => console.error("Cannot restore local player", error));
@@ -69,7 +68,7 @@ export function createBrowserHost(origin, options = {}) {
         }
         if (body.method === "state") return json(playbackSnapshot(media));
         if (body.method === "sleep" && validSleepCommand(body.command)) { await media.sleepCommand(body.command); return json(playbackSnapshot(media)); }
-        if (body.method === "command" && validPlaybackCommand(body.command)) { await media.command(body.command); return json(playbackSnapshot(media)); }
+        if (body.method === "command" && validPlaybackCommand(body.command)) { if (body.command.type === "system-controls") await systemControls?.configure(body.command.value); else await media.command(body.command); return json(playbackSnapshot(media)); }
         if (body.method === "choose" || body.method === "choose-mpv") {
           if (choosing) return json({ error: "picker" }, 409);
           choosing = true;

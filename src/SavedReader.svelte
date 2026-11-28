@@ -5,6 +5,7 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import TextEditor from "./TextEditor.svelte";
   import type { Library, LibraryRecord } from "./data/model";
   import { primaryRecords } from "./library";
   import { formatTime } from "./playback";
@@ -54,11 +55,11 @@
       {#if selected.value.cues.length && (selected.value.edited === null || variant === "edited")}
         <div class="cues">{#each selected.value.cues.slice(0, cueLimit) as cue, idx (`${selected.id}-${idx}`)}<div class="cue"><UiButton label={String(formatTime(cue.start))} type="button" class="position" onclick={() => seek(cue.start)} text={String(formatTime(cue.start))} /><p>{cue.text}</p></div>{/each}</div>
         {#if selected.value.cues.length > cueLimit}<UiButton label={String(text("Show more", "Показать ещё"))} type="button" onclick={() => { cueLimit += 100; }} text={String(text("Show more", "Показать ещё"))} />{/if}
-      {:else}<div class="text-content">{variant === "edited" ? selected.value.edited ?? selected.value.original : selected.value.original}</div>{/if}
+      {:else}<TextEditor class="text-content" fill readOnly language={["description", "comment"].includes(selected.value.role) ? "markdown" : "plaintext"} label={title(selected)} value={variant === "edited" ? selected.value.edited ?? selected.value.original : selected.value.original} />{/if}
     {:else if selected.kind === "note"}
       {#if selected.value.time !== null}<UiButton label={String(formatTime(selected.value.time))} type="button" class="position" onclick={() => seek(selected.value.time!)} text={String(formatTime(selected.value.time))} />{/if}
       {#if selected.value.fragment}<blockquote>{selected.value.fragment.quote}</blockquote>{/if}
-      <div class="text-content">{selected.value.text}</div>
+      <TextEditor class="text-content" fill readOnly language="markdown" label={text("Note", "Заметка")} value={selected.value.text} />
     {:else if selected.kind === "bookmark" || selected.kind === "chapter"}
       <UiButton label={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} path={iconPaths["play"]} text={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} />
     {/if}
@@ -74,7 +75,7 @@
   .cues { display: grid; gap: 4px; max-height: calc(100dvh - 250px); min-height: 160px; overflow: auto; }
   .cue { display: flex; align-items: start; gap: 8px; }
   .cue p { flex: 1; min-width: 0; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .text-content { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; user-select: text; max-height: calc(100dvh - 250px); min-height: 160px; overflow: auto; }
+  :global([data-ui-owner="SavedReader"]) :global(.text-content) { --ui-text-editor-height: max(160px, calc(100dvh - 250px)); }
   blockquote { margin: 0; padding: 8px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .hint { margin: 0; padding: 12px 0; color: var(--ui-text-muted); }
 </style>

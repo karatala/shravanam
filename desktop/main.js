@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "./media.js";
-import { mediaExtensions, desktopShortcuts } from "../src/playback.ts";
+import { mediaExtensions, validPlaybackCommand } from "../src/playback.ts";
 import { desktopProfile } from "./profile.js";
 import { createSourceBrowser } from "./source-browser.js";
 import { createDesktopTray } from "./tray.js";
@@ -150,7 +150,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         return { path: paths[0] ?? null };
       },
       async getPlaybackState() { return playbackSnapshot(await mediaReady); },
-      async playbackCommand(command) { const media = await mediaReady; await media.command(command); return playbackSnapshot(media); },
+      async playbackCommand(command) { const media = await mediaReady; if (!validPlaybackCommand(command)) throw new Error("Invalid playback command"); if (command.type === "system-controls") await systemControls?.configure(command.value); else await media.command(command); return playbackSnapshot(media); },
       async sleepCommand(command) { const media = await mediaReady; await media.sleepCommand(command); return playbackSnapshot(media); },
       async libraryRequest(request) {
         if (!validLibraryRequest(request)) throw new Error(libraryFailure(null));
@@ -200,7 +200,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     };
     void mediaReady.then(media => {
       if (closing) return;
-      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), openWindow: focusWindow, shortcuts: desktopShortcuts });
+      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), openWindow: focusWindow, profile });
       return systemControls.ready();
     }).catch(error => console.error("Could not start system media controls", error));
     window.on("resize", () => {

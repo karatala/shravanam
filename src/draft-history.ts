@@ -6,6 +6,7 @@ export class DraftHistory {
   public constructor(initial: string) { this.entries = [initial]; }
   public get canUndo() { return this.index > 0; }
   public get canRedo() { return this.index < this.entries.length - 1; }
+  public breakGroup() { this.lastInput = -Infinity; }
   public record(value: string, now = Date.now()) {
     if (value === this.entries[this.index]) return;
     const coalesce = now - this.lastInput < 750 && !this.canRedo && this.index > 0;

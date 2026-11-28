@@ -1,12 +1,21 @@
 <script lang="ts">
   import AppNotice from "./AppNotice.svelte";
-  import { onDestroy } from "svelte";
-  import { notifyError, noticeOwner, dismissNoticeOwner } from "./notices";
-  let { message }: { message?: string | null } = $props();
+  import { onDestroy, tick, untrack } from "svelte";
+  import { notifyError, noticeOwner, dismissNoticeOwner, updateNoticeAction, noticeSummary, type NoticeAction } from "./notices";
+  let { message, action }: { message?: string | null; action?: NoticeAction } = $props();
   const ownerId = noticeOwner();
   let anchor = $state<HTMLElement>();
   let insideDialog = $state(false);
   let reportedMessage = "";
+  const openSource: NoticeAction = { label: document.documentElement.lang === "ru" ? "Открыть" : "Open", dismissOnSuccess: true, run: async () => {
+    if (!anchor) return;
+    anchor.dispatchEvent(new CustomEvent("notice-source", { bubbles: true }));
+    await tick();
+    const scope = anchor.closest("form, section, [role=dialog]") ?? anchor.parentElement;
+    scope?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    Array.from(scope?.querySelectorAll<HTMLElement>('input:invalid, textarea:invalid, input:not(:disabled):not([type=hidden]), button:not(:disabled)') ?? []).find(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden")?.focus({ preventScroll: true });
+  } };
+  function recoveryAction(): NoticeAction { return action ? { ...action, dismissOnSuccess: action.dismissOnSuccess ?? false } : openSource; }
   $effect(() => {
     if (!anchor) return;
     insideDialog = !!anchor.closest('[role="dialog"]');
@@ -14,8 +23,9 @@
     if (next === reportedMessage) return;
     reportedMessage = next;
     dismissNoticeOwner(ownerId);
-    if (next) notifyError(next, ownerId);
+    if (next) notifyError(noticeSummary(next), ownerId, untrack(recoveryAction));
   });
+  $effect(() => { updateNoticeAction(ownerId, recoveryAction()); });
   onDestroy(() => dismissNoticeOwner(ownerId));
 </script>
 

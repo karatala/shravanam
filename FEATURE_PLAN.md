@@ -224,7 +224,7 @@ Stage verification: open a supported source, change speed, seek, reopen at the s
 - ✅ Persist desktop normal window coordinates, size, and maximized state locally. Restore before showing; fit saved geometry to an available monitor after display changes. Keep normal geometry when hidden, minimized, or fullscreen. Startup does not request focus; explicit tray Open and incoming files still do.
 - ✅ Check saved normal coordinates and size through a full native macOS host restart. The restored host kept the same geometry and logged no startup error.
 - [ ] Verify changed display layout and macOS fullscreen/RDP use. Geometry does not save a Space. Current WebviewJS cannot select a Space; user-controlled Dock assignment and Mission Control settings apply separately. Do not imply that stored coordinates prevent all fullscreen/Space transitions.
-- ✅ Add Windows SMTC playback/timeline controls and global Ctrl+Alt+Space, Left/Right, and Home shortcuts for play/pause, time jumps, and opening the interface. Verify software transport requests, shortcut conflicts, and release on shutdown/failure. Controls stay owned by Bun outside the app WebView.
+- ✅ Desktop global shortcuts start empty. Users can enter or capture modified combinations for Play/Pause, Back, Forward and Open. Private system-controls.json retains these choices and the independent media-key switch. Lock/display/volume observation stays active when media keys are disabled; native platform acceptance remains separate.
 - [ ] Verify real headset/media-key hardware, locked-screen behavior, and full native background use on Windows. Add adapters for other desktop systems. System-volume responses remain separate from app/mpv volume observation; packaged Windows media-session identity remains pending.
 - [ ] Compare memory, CPU, and energy use for the same media, codec, resolution, and output mode. Check hardware video decoding and avoid duplicate decoders. Lower resource use is a goal to measure, not a guarantee from choosing a native wrapper.
 - [ ] In audio-only mode, avoid video decoding and video transfer when the source provides a usable separate audio stream. Record behavior when it does not.
@@ -419,3 +419,12 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Show only true bookmarks as editable cards, without multiplication badges. Retain pause/rewind/signal/sleep history as a density strip below Player/Editor timelines, with at most 160 bins and named tooltip details. Keep a device-local grouping window of 1 to 60 seconds, default 5, and explicit sleep-resume choices.
 - ✅ Give subtitle/cover acquisition errors an exact Editor, Description, Refresh materials retry path. Keep failures in notices without moving controls.
 - [ ] Check the updated APK browser buttons/dialogs, grant forwarding, cold paused restoration, metadata seeking, editor keyboard/autosave and activity density on a phone. Native policy/service changes require a new APK. Source/host/browser checks do not establish native hardware behavior.
+
+## ✅ Review follow-up: stable controls and compact browser
+
+- ✅ Keep timeline pin/selection space stable when filtering or selecting, and bound wide application/settings content while preserving phone insets.
+- ✅ Add Markdown formatting actions and use the same editor for read-only text. Preserve string storage, formatting undo boundaries and editor position across Read/Edit. Match gutter/background colors without side strips.
+- ✅ Give short floating errors a recovery action, including direct material/autosave retry and navigation to the owning controls.
+- ✅ Start desktop shortcuts empty, retain user-configured bindings privately and make system media buttons independently optional.
+- ✅ Show browser address inline on wide screens; on narrow screens replace the complete icon row temporarily with address/Search/Close. Bound spacers, select Watch by default and use a mini popup for quality.
+- [ ] Check native Android address entry, mini popup placement and mode selection in an updated APK. Check actual macOS/Linux custom shortcut registration on those systems.

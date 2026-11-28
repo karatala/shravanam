@@ -75,6 +75,8 @@
   let timelineHeight = $state(0);
   let toolbarHeight = $state(0);
   let subtitleToolsHeight = $state(0);
+  let panelElement: HTMLElement;
+  let subtitleEditor: ReturnType<typeof TextEditor> | undefined = $state();
   let textDraft = $state("");
   let textEditId = $state<string | undefined>();
   const descriptionIdPrefix = "text-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("") + "-";
@@ -330,6 +332,11 @@
   const points = $derived(editorPoints(library, currentMediaId, subtitle?.id));
   const timelineDuration = $derived(duration || positions.find(position => position.value.duration > 0)?.value.duration || 0);
   function focusHistory(key: string) { historyFocus = { key, mediaId: currentMediaId, view }; }
+  function breakEditGroup() { histories.get(historyKey)?.breakGroup(); }
+  function focusInvalidDraft() {
+    if (view === "subtitles") { subtitleEditor?.focus(); return; }
+    panelElement.querySelector<HTMLElement>('.view-tools:not([hidden]) input:invalid, .view-tools:not([hidden]) input.clock, .library-view:not([hidden]) input:invalid, .view-tools:not([hidden]) input')?.focus();
+  }
   function recordEdit(key: string, before: string, after: string, apply: (value: string) => void) {
     focusHistory(key);
     let history = histories.get(key);
@@ -516,7 +523,7 @@
 
 <svelte:document onvisibilitychange={flushHidden} />
 
-<section data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "subtitles" ? subtitleToolsHeight + 8 : 0}px`}>
+<section bind:this={panelElement} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "subtitles" ? subtitleToolsHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
@@ -535,7 +542,7 @@
     <UiButton label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
     {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
       {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
-      <TextEditor label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
+      <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} onformat={breakEditGroup} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
       <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => updateNote("timed", checked)} />
         {#if noteTimed}<UiTextInput class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} value={noteTime} oninput={event => updateNote("time", event.currentTarget.value)} />{/if}
         {#if !noteId}<UiButton label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
@@ -602,7 +609,7 @@
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
-  {#if autosaveState.error}<ErrorNotice message={autosaveError} />{/if}
+  {#if autosaveState.error}<ErrorNotice message={autosaveError} action={autosaveState.error instanceof TimedTextError ? { label: text("Edit", "Исправить"), run: focusInvalidDraft } : { label: text("Retry", "Повторить"), run: () => autosave.retry() }} />{/if}
   <div class="library-view" hidden={view !== "effects"}>
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
@@ -620,14 +627,14 @@
     </div>{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if editing && textTargetId}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-      <TextEditor class="document-editor" fill label={text("Description", "Описание")} maxLength={1000000} value={textDraft} oninput={value => updateDraft(value)} />
-      {#if textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId)}</span>{/if}
-    </form>{:else if description}<article class="recording-text">{descriptionOwner === currentMediaId && textTargetId ? textDraft : description.value.edited ?? description.value.original}</article>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
+    {#if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+      <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
+      {#if editing && textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId!)}</span>{/if}
+    </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks"}>
     <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row"><UiButton label={formatTime(mark.value.time)} disabled={busy || loading} onclick={() => action(() => onseek(mark.value.time))} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
-      {#if editing}<form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><TextEditor label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxLength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={value => updateBookmark(mark, value)} /></form>{:else}<span class="bookmark-label">{mark.value.label}</span>{/if}
+      <form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><TextEditor readOnly={!editing} label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxLength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={value => updateBookmark(mark, value)} /></form>
     </li>{/each}</ul>
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
@@ -677,14 +684,14 @@
 
   <div class="library-view subtitle-workspace" hidden={view !== "subtitles"}>
     {#if editing && subtitleEditId}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-      <TextEditor class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
+      <TextEditor bind:this={subtitleEditor} class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
     </form>
     {:else if subtitle}
       {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={time >= cue.start && time < cue.end}>
         <UiCheckboxButton compact label={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} checked={selectedCues.includes(idx)} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
         <UiButton label={formatTime(cue.start)} class="cue-time" disabled={busy || loading} onclick={() => action(() => onseek(cue.start))} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
       </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
-      {:else}<pre class="reader-scroll subtitle-original">{subtitle.value.original}</pre>{/if}
+      {:else}<TextEditor class="document-editor" fill readOnly label={text("Original subtitles", "Исходные субтитры")} value={subtitle.value.original} />{/if}
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "comments"}>
@@ -695,9 +702,9 @@
       </div><p class="recording-text">{comment.text}</p>
     </article>{/each}
     {#each savedComments as comment (comment.id)}<article>
-      {#if editing}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-        <TextEditor label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} maxLength={1000000} value={commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} oninput={value => updateComment(comment, value)} />
-      </form>{:else}<p class="recording-text">{comment.value.edited ?? comment.value.original}</p>{/if}
+      <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+        <TextEditor language="markdown" readOnly={!editing} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} maxLength={1000000} value={commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, value)} />
+      </form>
       <UiButton label={(text("Copy saved comment", "Копировать сохранённый комментарий"))} data-icon-action title={text("Copy saved comment", "Копировать сохранённый комментарий")} onclick={() => action(() => copyText(comment.value.edited ?? comment.value.original))} variant="icon" path={iconPaths["copy"]} /><small>{text("Saved", "Сохранён")}</small>
     </article>{/each}</div>
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No comments loaded", "Комментарии не загружены")}</p>{/if}
@@ -743,9 +750,9 @@
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { scrollbar-width: thin; scrollbar-gutter: stable both-edges; --ui-text-editor-height: max(160px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(160px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
   .editor .actions { margin: 0; }
-  .reader-scroll, article.recording-text { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
+  .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
   .cover-editor { display: grid; justify-items: start; gap: 6px; }
   .cover-editor img { max-width: 100%; max-height: 280px; object-fit: contain; }
@@ -760,7 +767,6 @@
   .cards li, .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--ui-subtle-surface); }
   .bookmark-cards > li.bookmark-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 4px; }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
-  .bookmark-label { overflow-wrap: anywhere; }
   .history-groups details { margin-top: 6px; }
   summary { padding: 6px 0; cursor: pointer; font-size: 12px; }
   small { color: var(--ui-text-muted); font-size: 10px; font-weight: normal; }
@@ -772,9 +778,7 @@
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
   .cue-text { flex: 1; min-width: 120px; white-space: pre-wrap; }
-  pre { font-size: 12px; }
-  .subtitle-original { margin: 0; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
-  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } :global([data-ui-owner="LibraryPanel"]) :global(.document-editor), .reader-scroll, article.recording-text { scrollbar-gutter: auto; } }
+  @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

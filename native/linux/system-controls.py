@@ -183,6 +183,7 @@ class Helper:
         self.connection.connect("closed", lambda *args: self.close())
         self.state = {"available": False, "position": 0, "duration": 0, "paused": True, "speed": 1, "volume": 100, "title": "Shravanam", "id": ""}
         self.shortcuts = []
+        self.media_enabled = True
         self.portal_session = None
         self.portal_sequence = 0
         self.portal_generation = 0
@@ -192,7 +193,7 @@ class Helper:
         self.display_proxy = None
         self.capabilities = {"media": True, "shortcuts": "none", "screenLock": False, "displayPower": False, "activity": True}
         self.connection.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus", PORTAL, Gio.DBusSignalFlags.NONE, self.portal_owner_changed)
-        self.x11 = X11(self.action)
+        self.x11 = X11(lambda action: self.action(action, origin="shortcut"))
         for interface in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
             self.connection.register_object(PATH, interface, self.method, self.get_property, self.set_property)
         self.name = Gio.bus_own_name_on_connection(self.connection, "org.mpris.MediaPlayer2.shravanam.instance" + str(os.getpid()), Gio.BusNameOwnerFlags.NONE, None, None)
@@ -221,7 +222,7 @@ class Helper:
     def properties(self, interface):
         if interface == ROOT:
             return {"CanQuit": GLib.Variant("b", False), "CanRaise": GLib.Variant("b", True), "HasTrackList": GLib.Variant("b", False), "Identity": GLib.Variant("s", "Shravanam"), "DesktopEntry": GLib.Variant("s", APP_ID), "SupportedUriSchemes": GLib.Variant("as", []), "SupportedMimeTypes": GLib.Variant("as", [])}
-        available = self.state.get("available", False)
+        available = self.media_enabled and self.state.get("available", False)
         metadata = {"mpris:trackid": GLib.Variant("o", self.track()), "xesam:title": GLib.Variant("s", self.state.get("title", "Shravanam")), "mpris:length": GLib.Variant("x", int(self.state.get("duration", 0) * 1000000))} if available else {}
         result = {"PlaybackStatus": GLib.Variant("s", "Stopped" if not available else "Paused" if self.state.get("paused") else "Playing"), "Rate": GLib.Variant("d", float(self.state.get("speed", 1))), "Metadata": GLib.Variant("a{sv}", metadata), "Volume": GLib.Variant("d", float(self.state.get("volume", 100)) / 100), "Position": GLib.Variant("x", int(self.state.get("position", 0) * 1000000)), "MinimumRate": GLib.Variant("d", 0.25), "MaximumRate": GLib.Variant("d", 3.0)}
         for name in ["CanGoNext", "CanGoPrevious", "CanPlay", "CanPause", "CanSeek", "CanControl"]:
@@ -233,7 +234,7 @@ class Helper:
 
     def set_property(self, connection, sender, path, interface, name, value, *unused):
         number = value.unpack()
-        if not self.state.get("available") or not isinstance(number, (int, float)) or not math.isfinite(number):
+        if not self.media_enabled or not self.state.get("available") or not isinstance(number, (int, float)) or not math.isfinite(number):
             return False
         if name == "Rate" and 0.25 <= number <= 3:
             self.action("speed", value=number)
@@ -245,6 +246,9 @@ class Helper:
 
     def method(self, connection, sender, path, interface, method, parameters, invocation, *unused):
         values = parameters.unpack()
+        if not self.media_enabled:
+            invocation.return_dbus_error("org.mpris.MediaPlayer2.Error.NotSupported", "Media controls are disabled in Shravanam.")
+            return
         if method == "Raise":
             self.action("open")
         elif method in ["Next", "Previous", "Pause", "PlayPause", "Stop", "Play"]:
@@ -281,14 +285,19 @@ class Helper:
         emit({"type": "configured", "shortcuts": registered, "cause": cause})
 
     def configure(self, shortcuts):
+        self.portal_generation += 1
+        self.close_portal()
         self.shortcuts = shortcuts[:16]
         if self.x11.display:
             self.capabilities["shortcuts"] = "native"
             self.configured(self.x11.configure(self.shortcuts))
-        else:
+        elif self.shortcuts:
             self.capabilities["shortcuts"] = "portal"
             self.configured([dict(shortcut, registered=False) for shortcut in self.shortcuts], "pending")
             GLib.idle_add(self.setup_portal)
+        else:
+            self.capabilities["shortcuts"] = "portal"
+            self.configured([])
         emit({"type": "capabilities", "capabilities": self.capabilities})
 
     def portal_request(self, method, parameters, token, callback):
@@ -324,6 +333,8 @@ class Helper:
         GLib.timeout_add_seconds(120, timeout)
 
     def setup_portal(self):
+        if not self.shortcuts:
+            return False
         self.portal_generation += 1
         generation = self.portal_generation
         self.close_portal()
@@ -370,7 +381,7 @@ class Helper:
     def portal_activated(self, connection, sender, path, interface, signal, parameters, *unused):
         session, action, timestamp, options = parameters.unpack()
         if session == self.portal_session and any(shortcut["action"] == action for shortcut in self.shortcuts):
-            self.action(action)
+            self.action(action, origin="shortcut")
 
     def portal_failed(self):
         self.capabilities["shortcuts"] = "none"
@@ -437,6 +448,14 @@ class Helper:
         if message.get("type") == "quit":
             self.close()
         elif message.get("type") == "configure":
+            enabled = message.get("mediaEnabled", True) is True
+            if enabled != self.media_enabled:
+                self.media_enabled = enabled
+                if self.name:
+                    Gio.bus_unown_name(self.name)
+                    self.name = None
+                if enabled:
+                    self.name = Gio.bus_own_name_on_connection(self.connection, "org.mpris.MediaPlayer2.shravanam.instance" + str(os.getpid()), Gio.BusNameOwnerFlags.NONE, None, None)
             self.configure(message.get("shortcuts", []))
         elif message.get("type") == "state":
             self.update(message)
@@ -448,7 +467,8 @@ class Helper:
         self.closed = True
         self.close_portal()
         self.x11.close()
-        Gio.bus_unown_name(self.name)
+        if self.name:
+            Gio.bus_unown_name(self.name)
         self.loop.quit()
         return False
 
