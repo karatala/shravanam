@@ -7,6 +7,7 @@ import { createDownloads } from "./downloads.js";
 export async function createSourceBrowser({ profile, origin, media, getApplication }) {
   const scripts = await createSourceScripts(profile);
   const downloads = await createDownloads(profile, media);
+  media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
   let browser = null;
   let sourceWindow = null;
   let opening = null;
@@ -114,7 +115,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   };
   return {
     bridge,
-    async close() { closing = true; try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
-    terminate() { downloads.terminate(); },
+    async close() { closing = true; media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
+    terminate() { media.attachFeedDownloads?.(null); downloads.terminate(); },
   };
 }

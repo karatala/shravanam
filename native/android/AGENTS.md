@@ -77,7 +77,15 @@
 
 ## Work Guidance
 
+- `MediaToolsPlugin`, `LocalChapterReader` and `MediaRuntime` expose bounded sparse local metadata reads and shared TS parsing. Open only known granted local media, read at most 4 MiB under a 15-second deadline, and close descriptors on cancellation. Never copy a full recording or pass untrusted paths/descriptors to an external extractor. `LibraryPlugin.documentVersion` supplies cheap private-data change checks.
+- `VideoCaptions` supplies saved edited subtitle/transcript cues to NativeVideoActivity's Media3 SubtitleView using the service source clock. Refresh only changed library versions, retain per-recording Auto/Off/track selection and honor shared preferred languages. This overlay adds no audio player.
+- `SourceFeedsPlugin` delegates to `SourceFeedBackend` and the existing BackgroundTransfers owner. Shared Rhino owns collection parsing, IDs, pagination, subscription policy, CAS and download outbox. Native code supplies pinned yt-dlp I/O, a 60-second deadline, bounded merged output and process-specific cancellation. Extraction runs outside the library lock. Persist each claim and pending intent before I/O; reread/CAS before completion and acknowledge only durable download enqueue. Do not create another JobService or foreground owner. Subscriptions schedule independently of selected-folder exchange; metadata-only is the default.
+- A damaged private feed journal must not stop ordinary downloads, folder exchange or playback. Isolate automatic feed recovery/maintenance failures and keep the journal intact. Explicit feed actions still report the failure; OS interruption must propagate to the worker owner.
+- `SpectralNoiseProcessor` is the fast PCM/FFT adapter for shared spectral coefficients, windows, profile mapping and gains. Keep linked stereo, streaming measurement, chunk-boundary state and the complete EOS tail. Empty drains preserve Media3's EMPTY_BUFFER rules. Shared TS merges measured settings into the per-recording cache.
+
 ## Verification
+
+- `MediaRuntimeTest` runs the prepared ES5 metadata runtime in real Rhino and checks captions, chapter parsing and language preference validation. `SourceFeedsRuntimeTest` checks imports, durable outbox acknowledgement, warning framing, SHA parity, cancellation, explicit retry and network-required queue records. `SpectralNoiseProcessorTest` checks simultaneous signal/noise, stereo chunk boundaries and EOS output. Source-level Java compilation and these host tests do not verify Activities, headset routing or document-provider behavior on a phone.
 
 - `RecordingEffectsProcessorTest.java` runs the real Media3 pipeline with the packaged TS coefficient runtime. It checks startup/empty drains, pending PCM retention, PCM16/float output, active limiting, noise measurement and repeated end/reset/reconfigure cycles. Unit-test configuration points at the prepared raw runtime; direct host checks may pass the same script through `shravanam.effectsRuntime`. These checks establish buffer behavior, not a full phone/codec playback test.
 

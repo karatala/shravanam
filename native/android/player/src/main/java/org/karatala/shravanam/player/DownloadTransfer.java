@@ -145,7 +145,7 @@ final class DownloadTransfer {
         new Thread(() -> {
             try { YoutubeDL.INSTANCE.destroyProcessById(process); }
             catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.process.cancel.failed", "The worker will still be interrupted", failure); }
-            finally { worker.interrupt(); }
+            finally { if (this.task == worker) worker.interrupt(); }
         }, "shravanam-cancel-download").start();
     }
 

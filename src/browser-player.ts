@@ -15,6 +15,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     const previous = noisePreview; noisePreview = null; state.noiseLearning = false;
     if (!previous || previous.version !== loadVersion) return;
     state.audioLoop = restore ? previous.loop : null;
+    applyAudioRate();
     if (restore) { element.currentTime = previous.time; if (previous.paused) element.pause(); else void play(); }
     else effectGraph?.cancelLearning();
   }
@@ -80,7 +81,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   }
   async function applyEffects() {
     if (!state.audioEffectsSupported) return;
-    effectGraph = await browserAudioEffects(element, state.audioEffects ?? structuredClone(defaultAudioEffects), level => { if (!noisePreview || noisePreview.version !== loadVersion) return; finishNoisePreview(true); state.noiseLearnedDb = level; emit(); });
+    effectGraph = await browserAudioEffects(element, state.audioEffects ?? structuredClone(defaultAudioEffects), (level, profile) => { if (!noisePreview || noisePreview.version !== loadVersion) return; finishNoisePreview(true); state.noiseLearnedDb = level; state.noiseLearnedProfile = profile; emit(); });
   }
   function loaded() {
     state.loading = false;
@@ -128,7 +129,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     resumeTime = savedPosition;
     state.tapeRate = effects?.tapeRate ?? tapeRate;
     state.audioEffects = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
-    state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined;
+    state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined;
     if (effects || hasBrowserAudioEffects(element)) await applyEffects();
     const entry = opened.get(id);
     if (entry) await remember([entry]);
@@ -138,7 +139,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     element.load();
     emit();
   }
-  const events = { timeupdate: synchronize, durationchange: synchronize, play: synchronize, pause: paused, ended: paused, ratechange: synchronize, seeked: paused, loadedmetadata: loaded, error: failed };
+  const events = { timeupdate: synchronize, durationchange: synchronize, play: synchronize, pause: paused, ended: paused, ratechange: synchronize, seeked: paused, seeking: () => effectGraph?.reset(), loadedmetadata: loaded, error: failed };
   for (const [name, handler] of Object.entries(events)) element.addEventListener(name, handler);
   window.addEventListener("pagehide", savePosition);
   const visibilityChanged = () => { if (document.hidden) savePosition(); };
@@ -235,7 +236,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     async command(command: PlaybackCommand) {
       if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;
-      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "speed", "tape-rate"].includes(command.type)) finishNoisePreview(false);
+      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
       if (command.type === "recent") await openRecent(command.id);
       if (command.type === "select") { intakeVersion++; await select(command.id); }
       if (command.type === "toggle" && state.currentId) {
@@ -259,11 +260,11 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
           await applyEffects();
           if (disposed || loadVersion !== version || state.audioLoop !== loop || command.type === "audio-noise-learn" && noisePreview !== preview) return;
           element.currentTime = command.start;
-          if (command.type === "audio-noise-learn") { state.noiseLearning = true; state.noiseLearnedDb = undefined; effectGraph?.learn(command.end - command.start); }
+          if (command.type === "audio-noise-learn") { element.playbackRate = 1; state.noiseLearning = true; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined; effectGraph?.learn(command.end - command.start); }
           await play();
         }
       }
-      if (command.type === "speed") { state.speed = command.value; applyAudioRate(); }
+      if (command.type === "speed") { state.speed = command.value; applyAudioRate(); if (state.audioEffects?.noise.profile) await applyEffects(); }
       if (command.type === "tape-rate" && state.tapeRate !== undefined && command.id === state.currentId && !state.loading) {
         const binding = bindings.get(command.id);
         const version = loadVersion;
@@ -272,6 +273,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         if (disposed || version !== loadVersion) return;
         state.tapeRate = command.value;
         applyAudioRate();
+        if (state.audioEffects?.noise.profile) await applyEffects();
       }
       if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; }
       if (command.type === "speed" || command.type === "intervals") {

@@ -179,6 +179,20 @@ export async function createDownloads(profile, media) {
   }
   return {
     snapshot: () => records.map(({ filename, ...record }) => ({ ...record })),
+    async enqueueFeed({ url, audioOnly, quality }) {
+      const source = youtubeSource(url);
+      downloadFormat(audioOnly, quality);
+      if (closing) return false;
+      const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
+      if (existing) { await persist(); return true; }
+      if (active) return false;
+      const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
+      const record = { id, url: source.url, name: source.videoId, audioOnly, quality };
+      records.unshift(record);
+      start(record);
+      await persist();
+      return true;
+    },
     download(url, audioOnly, quality) {
       const source = youtubeSource(url);
       downloadFormat(audioOnly, quality);

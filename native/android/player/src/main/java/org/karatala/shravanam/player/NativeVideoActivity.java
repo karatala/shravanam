@@ -48,6 +48,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     private Player audio;
     private ExoPlayer video;
     private PlayerView picture;
+    private VideoCaptions captions;
     private TextView status;
     private TextView time;
     private SeekBar position;
@@ -113,6 +114,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         this.status.setPadding(12, 8, 12, 8);
         root.addView(this.status);
         this.picture = (PlayerView) this.getLayoutInflater().inflate(R.layout.shravanam_video, root, false);
+        this.captions = new VideoCaptions(this, this.picture);
         root.addView(this.picture, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.time = new TextView(this);
         this.time.setTextColor(Color.LTGRAY);
@@ -136,6 +138,8 @@ public final class NativeVideoActivity extends AppCompatActivity {
         controls.addView(NativeControls.button(this, "+", view -> { if (this.audio != null) this.audio.seekForward(); }));
         controls.addView(NativeControls.button(this, text("Listen", "Звук"), view -> { if (this.service != null) this.service.command(new JSObject().put("type", "audio-only").put("value", true)); this.finish(); }));
         controls.addView(NativeControls.button(this, text("Browser", "Браузер"), view -> SourceBrowserActivity.open(this, "")));
+        controls.addView(this.captions.button());
+        for (int index = 0; index < controls.getChildCount(); index++) controls.getChildAt(index).setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(controls);
         this.retry = NativeControls.button(this, text("Retry video", "Повторить видео"), view -> { this.resetVideo(); this.loadedId = ""; });
         this.retry.setVisibility(View.GONE);
@@ -177,6 +181,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
 
     @Override protected void onPause() {
         this.resumed = false;
+        if (this.captions != null) this.captions.update("", 0, false);
         this.handler.removeCallbacks(this.update);
         this.resetVideo();
         if (this.service != null) this.service.releaseVideo(this.owner, this.revision, this.isFinishing() && !this.isChangingConfigurations());
@@ -189,6 +194,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
+        if (this.captions != null) this.captions.close();
         if (this.isFinishing() && this.lastService != null) this.lastService.releaseVideo(0, this.revision, true);
         this.worker.shutdownNow();
         if (visible.get() == this) visible.clear();
@@ -292,6 +298,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         if (PlaybackService.instance != this.service || !this.service.wantsVideo()) { this.finish(); return; }
         NativeControls.label(this.toggle, this.service.paused() ? text("Play", "Пуск") : text("Pause", "Пауза"));
         MediaFile file = this.service.currentMedia();
+        if (this.captions != null) this.captions.update(file == null ? "" : file.id, this.audio.getCurrentPosition(), file != null && this.picture.getAlpha() > 0.99f && !this.service.openingMedia() && !this.service.failed());
         if (file != null && !this.service.openingMedia() && !this.service.failed() && this.expectedId != null && !this.expectedId.equals(file.id)) this.expectedId = file.id;
         if (file == null || (this.expectedId != null && !this.expectedId.equals(file.id))) {
             if (this.video != null) this.video.pause();

@@ -24,8 +24,8 @@ export function webUpdateMetadata(version: string, root = join(import.meta.dirna
     const source = readFileSync(path, "utf8").replaceAll("\r\n", "\n"); hash.update(relative(root, path).replaceAll("\\", "/") + "\0").update(source).update("\0");
     for (const match of source.matchAll(/from\s+["'](\.[^"']+)["']/g)) includeRuntime(resolve(dirname(path), match[1] + (match[1].endsWith(".ts") ? "" : ".ts")));
   }
-  for (const entry of ["android-sleep-runtime", "android-background-runtime", "android-transfer-runtime"]) includeRuntime(join(root, `src/${entry}.ts`));
-  for (const path of ["capacitor.config.ts", "scripts/prepare-android.js", "scripts/prepare-sleep.js", "scripts/prepare-background.js", "scripts/build-desktop.js", "src/data/model.ts", "src/data/causal.ts", "src/data/media-folder.ts", "src/playback.ts", "src/android-sleep-runtime.ts"]) hash.update(path + "\0").update(readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n"));
+  for (const entry of ["android-sleep-runtime", "android-background-runtime", "android-transfer-runtime", "android-media-runtime", "android-source-feeds-runtime"]) includeRuntime(join(root, `src/${entry}.ts`));
+  for (const path of ["capacitor.config.ts", "scripts/prepare-android.js", "scripts/prepare-sleep.js", "scripts/prepare-background.js", "scripts/prepare-video.js", "scripts/build-desktop.js", "src/data/model.ts", "src/data/causal.ts", "src/data/media-folder.ts", "src/playback.ts", "src/system-controls.ts", "src/android-sleep-runtime.ts"]) hash.update(path + "\0").update(readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n"));
   const packages = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   hash.update(JSON.stringify(Object.entries({ ...packages.dependencies, ...packages.devDependencies }).filter(([name]) => /^@(capacitor|capgo|webviewjs)\//.test(name)).sort()));
   hash.update(readFileSync(join(root, "bun.lock"), "utf8").split(/\r?\n/).filter(line => /^\s+"@(capacitor|capgo|webviewjs)\//.test(line) && line.includes(": [")).sort().join("\n"));

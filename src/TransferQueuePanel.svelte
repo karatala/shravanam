@@ -25,11 +25,12 @@
   onDestroy(() => { void autosave.finish(); });
   function title(job: TransferJob) {
     if (job.request.type === "folder-sync") return text("Library sync", "Синхронизация библиотеки");
+    if (job.request.type === "feed") return job.request.title || text("Source update", "Обновление источника");
     const custom = titleFor?.(job); if (custom) return custom;
     if (job.request.type === "media") { const target = job.request.mediaId; const record = library?.records.find(item => item.id === target && item.kind === "media"); return record?.kind === "media" ? record.value.title : text("Media copy", "Копия медиафайла"); }
     return job.request.url;
   }
-  function cover(job: TransferJob) { return job.request.type === "folder-sync" ? undefined : recordingCover(library, job.request.type === "download" ? { url: job.request.url, title: title(job) } : { mediaId: job.request.mediaId, title: title(job) }); }
+  function cover(job: TransferJob) { return ["folder-sync", "feed"].includes(job.request.type) ? undefined : job.request.type === "download" ? recordingCover(library, { url: job.request.url, title: title(job) }) : job.request.type === "media" ? recordingCover(library, { mediaId: job.request.mediaId, title: title(job) }) : undefined; }
   function status(job: TransferJob) {
     if (job.status === "waiting" && job.reason) return ({ network: text("Waiting for network", "Ожидание сети"), wifi: text("Waiting for Wi-Fi", "Ожидание Wi-Fi"), storage: text("Storage limit", "Недостаточно места"), "job-limit": text("File size limit", "Лимит размера файла"), "metered-budget": text("Daily traffic limit", "Дневной лимит трафика"), retry: text("Retry scheduled", "Ожидание повтора"), interrupted: text("Resuming later", "Продолжится позже"), transient: text("Retry scheduled", "Ожидание повтора"), permission: text("Folder access needed", "Нужен доступ к папке"), validation: text("Source changed", "Исходный файл изменился"), permanent: text("Cannot transfer", "Передача невозможна") })[job.reason];
     return ({ queued: text("Queued", "В очереди"), running: text("Transferring", "Передача"), paused: text("Paused", "Пауза"), cancelled: text("Cancelled", "Отменено"), failed: text("Failed", "Ошибка"), interrupted: text("Interrupted", "Прервано"), ready: text("Complete", "Готово"), waiting: text("Waiting", "Ожидание") })[job.status];

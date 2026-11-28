@@ -1,6 +1,6 @@
 export type TransferStatus = "queued" | "running" | "waiting" | "paused" | "ready" | "cancelled" | "failed" | "interrupted";
 export type TransferReason = "network" | "wifi" | "storage" | "job-limit" | "metered-budget" | "retry" | "permission" | "validation" | "permanent" | "transient" | "interrupted";
-export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" };
+export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
 export type TransferLimits = { storageBytes: number; maxJobBytes: number; reserveBytes: number; wifiOnly: boolean; meteredBudgetBytes: number; maxRetries: number };
 export type TransferJob = { id: string; request: TransferRequest; origin: "manual" | "auto"; resumePolicy: "automatic" | "explicit"; requiresNetwork: boolean; status: TransferStatus; reason: TransferReason | null; bytes: number; total: number; transferred: number; generation: number; attempts: number; retries: number; retryAt: number; createdAt: number; updatedAt: number };
 export type TransferQueue = { format: "shravanam-transfers"; version: 1; paused: boolean; nextId: number; limits: TransferLimits; budget: { day: number; bytes: number }; jobs: TransferJob[] };
@@ -52,6 +52,7 @@ export function canonicalTransferUrl(value: string): string {
 
 function normalizeRequest(value: unknown): TransferRequest {
   if (!object(value)) throw fail();
+  if (value.type === "feed" && exact(value, ["type", "operationId", "title"]) && integer(value.operationId) && Number(value.operationId) > 0 && typeof value.title === "string" && value.title.length <= 4096) return { type: "feed", operationId: value.operationId as number, title: value.title };
   if (value.type === "folder-sync" && exact(value, ["type"])) return { type: "folder-sync" };
   if (value.type === "download" && exact(value, ["type", "url", "audioOnly", "quality"]) && typeof value.url === "string" && typeof value.audioOnly === "boolean" && (value.audioOnly ? [0, 480, 720, 1080] : [480, 720, 1080]).includes(value.quality as number)) {
     return { type: "download", url: canonicalTransferUrl(value.url), audioOnly: value.audioOnly, quality: value.audioOnly ? 0 : value.quality as number };
@@ -73,6 +74,7 @@ function normalizeRequest(value: unknown): TransferRequest {
 
 export function transferKey(request: TransferRequest): string {
   const value = normalizeRequest(request);
+  if (value.type === "feed") return `feed:${value.operationId}`;
   return value.type === "download" ? `download:${value.url}:${value.audioOnly ? "audio" : `video:${value.quality}`}` : value.type === "media" ? `media:${value.mediaId}:${value.direction}:${value.sourceRevision || value.manifest || ""}` : "folder-sync";
 }
 export function validTransferLimits(value: unknown): value is TransferLimits {
@@ -93,7 +95,7 @@ export function validTransferQueue(value: unknown): value is TransferQueue {
     let request: TransferRequest;
     try { request = normalizeRequest(job.request); } catch { return false; }
     if (request.type === "download" && (job.request as TransferRequest & { url: string; quality: number }).url !== request.url || request.type === "download" && (job.request as TransferRequest & { quality: number }).quality !== request.quality) return false;
-    if (request.type === "download" && !job.requiresNetwork) return false;
+    if (["download", "feed"].includes(request.type) && !job.requiresNetwork) return false;
     const key = transferKey(request);
     if (keys.includes(key)) return false;
     ids.push(job.id); keys.push(key);
@@ -124,7 +126,7 @@ export function validTransferCommand(command: unknown): command is TransferQueue
   if (command.type === "configure") return exact(command, ["type", "limits"]) && validTransferLimits(command.limits);
   if (command.type === "enqueue") {
     if (!exact(command, ["type", "request", "origin"], ["resumePolicy", "requiresNetwork", "total"]) || !["manual", "auto"].includes(command.origin as string) || command.resumePolicy !== undefined && !["automatic", "explicit"].includes(command.resumePolicy as string) || command.requiresNetwork !== undefined && typeof command.requiresNetwork !== "boolean" || command.total !== undefined && !integer(command.total, maxBytes)) return false;
-    try { return normalizeRequest(command.request).type !== "download" || command.requiresNetwork !== false; } catch { return false; }
+    try { return !["download", "feed"].includes(normalizeRequest(command.request).type) || command.requiresNetwork !== false; } catch { return false; }
   }
   if (!jobId(command.id)) return false;
   if (["pause", "resume", "cancel", "retry", "remove", "start"].includes(command.type as string)) return exact(command, ["type", "id"]);
@@ -201,7 +203,7 @@ export function reduceTransferQueue(input: TransferQueue, command: TransferQueue
       // Dedupe cannot undo an explicit pause/cancel or silently retry a failed job.
     } else {
       if (state.jobs.length >= transferQueueBounds.jobs || state.nextId >= 999999999999999) throw fail();
-      state.jobs.push({ id: `t${state.nextId++}`, request, origin: command.origin, resumePolicy: command.resumePolicy || "automatic", requiresNetwork: command.requiresNetwork ?? request.type === "download", status: "queued", reason: null, bytes: 0, total: command.total || 0, transferred: 0, generation: 0, attempts: 0, retries: 0, retryAt: 0, createdAt: context.now, updatedAt: context.now });
+      state.jobs.push({ id: `t${state.nextId++}`, request, origin: command.origin, resumePolicy: command.resumePolicy || "automatic", requiresNetwork: command.requiresNetwork ?? ["download", "feed"].includes(request.type), status: "queued", reason: null, bytes: 0, total: command.total || 0, transferred: 0, generation: 0, attempts: 0, retries: 0, retryAt: 0, createdAt: context.now, updatedAt: context.now });
     }
   } else if ("id" in command) {
     const job = state.jobs.find(value => value.id === command.id);

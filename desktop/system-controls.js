@@ -1,53 +1,26 @@
 import { spawn } from "node:child_process";
 import windowsScript from "../native/windows/system-controls.ps1" with { type: "text" };
-import { tapeCorrection } from "../src/playback.ts";
+import linuxScript from "../native/linux/system-controls.py" with { type: "text" };
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { systemShortcut, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue } from "../src/system-controls.ts";
+export { systemShortcut, systemActionCommand, systemScreenLocked } from "../src/system-controls.ts";
 
-const actions = new Set(["toggle", "back", "forward", "open"]);
-const keyCodes = { Space: 0x20, Left: 0x25, Up: 0x26, Right: 0x27, Down: 0x28, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22 };
-const modifierCodes = { Ctrl: 2, Control: 2, Alt: 1, Shift: 4, Super: 8, Win: 8, Meta: 8 };
-
-export function systemShortcut(shortcut) {
-  if (!shortcut || !actions.has(shortcut.action) || typeof shortcut.key !== "string" || shortcut.key.length > 100) return null;
-  const parts = shortcut.key.split("+").map(part => part.trim());
-  const key = parts.pop();
-  let modifiers = 0;
-  for (const modifier of parts) {
-    const code = Object.hasOwn(modifierCodes, modifier) ? modifierCodes[modifier] : 0;
-    if (!code || (modifiers & code)) return null;
-    modifiers |= code;
-  }
-  if (!(modifiers & (1 | 2 | 8))) return null;
-  const virtualKey = Object.hasOwn(keyCodes, key) ? keyCodes[key] : /^[A-Z0-9]$/.test(key) ? key.charCodeAt(0) : /^F(?:[1-9]|1[0-9]|2[0-4])$/.test(key) ? 111 + Number(key.slice(1)) : 0;
-  return virtualKey ? { action: shortcut.action, key: shortcut.key, modifiers, virtualKey } : null;
-}
-
-export function systemActionCommand(action, state) {
-  if (!state?.currentId || state.loading) return null;
-  const selected = typeof action === "string" ? { action } : action;
-  if (selected.action === "play") return { type: "pause", value: false };
-  if (selected.action === "pause" || selected.action === "stop") return { type: "pause", value: true };
-  if (selected.action === "toggle") return { type: "toggle" };
-  const time = Number.isFinite(state.time) ? Math.max(0, state.time) : 0;
-  const duration = Number.isFinite(state.duration) && state.duration > 0 ? state.duration : Number.MAX_SAFE_INTEGER;
-  if (["back", "previous", "rewind"].includes(selected.action)) return { type: "seek", time: Math.max(0, time - state.backward) };
-  if (["forward", "next", "fastforward"].includes(selected.action)) return { type: "seek", time: Math.min(duration, time + state.forward) };
-  if (selected.action === "seek" && Number.isFinite(selected.position) && selected.position >= 0) return { type: "seek", time: Math.min(duration, selected.position) };
-  if (selected.action === "speed" && Number.isFinite(selected.value)) {
-    const factor = (state.tapeRate ?? tapeCorrection.neutral) / tapeCorrection.neutral;
-    if (factor !== 1 && state.tapeIndependent === false) return null;
-    const speed = selected.value / factor;
-    if (speed >= 0.25 && speed <= 3) return { type: "speed", value: speed };
+export function systemHelperCommand(platform, { executable = process.execPath, exists = existsSync, which = name => Bun.which(name), sourceRoot = fileURLToPath(new URL("../native", import.meta.url)) } = {}) {
+  if (platform === "linux") { const python = which("python3"); if (!python) throw new Error("linux-dependencies"); return [python, ["-I", "-c", linuxScript]]; }
+  if (platform === "darwin") {
+    const helper = join(dirname(executable), "ShravanamSystemControls");
+    if (exists(helper)) return [helper, []];
+    const source = join(sourceRoot, "macos", "SystemControls.swift");
+    if (exists(source) && exists("/usr/bin/swift")) return ["/usr/bin/swift", [source]];
+    throw new Error("mac-helper");
   }
   return null;
 }
 
-export function systemScreenLocked(message) {
-  if (typeof message?.sessionLocked !== "boolean" || typeof message?.displayOff !== "boolean") return undefined;
-  return message.sessionLocked && message.displayOff;
-}
-
-export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn } = {}) {
-  const supported = platform === "win32";
+export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = () => {}, onVolume, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions } = {}) {
+  const supported = ["win32", "darwin", "linux"].includes(platform);
   let available = false;
   let screenLocked;
   let disposed = false;
@@ -60,6 +33,9 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   let diagnostic = "";
   let failed = false;
   let resolveReady;
+  let capabilities = { media: false, shortcuts: "none", screenLock: false, displayPower: false, activity: false };
+  let mediaOwner = false;
+  function ownership(value) { if (platform === "win32" || mediaOwner === value) return; mediaOwner = value; void Promise.resolve().then(() => onMediaOwner(value)).catch(failure => console.warn("Cannot change native media ownership", failure)); }
   const ready = new Promise(resolve => { resolveReady = resolve; });
   const normalized = shortcuts.slice(0, 16).map(systemShortcut).filter(Boolean);
   let registered = shortcuts.slice(0, 16).map(shortcut => ({ action: shortcut.action, key: shortcut.key, registered: false }));
@@ -68,11 +44,12 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     if (disposed || failed) return;
     failed = true;
     available = false;
+    ownership(false);
     screenLocked = undefined;
     clearInterval(timer);
     registered = registered.map(shortcut => ({ ...shortcut, registered: false }));
-    error = "Cannot use Windows media controls. Restart Shravanam and try again. / Не удалось включить системное управление Windows. Перезапустите Shravanam и повторите попытку.";
-    if (failure) console.warn("Windows system controls unavailable", failure);
+    error = platform === "win32" ? "Cannot use Windows media controls. Restart Shravanam and try again. / Не удалось включить системное управление Windows. Перезапустите Shravanam и повторите попытку." : platform === "linux" ? "Cannot use Linux media controls. Install Python 3 and the system PyGObject/Gio package (for example python3-gi), then restart Shravanam in a desktop session. / Не удалось включить управление Linux. Установите Python 3 и системный пакет PyGObject/Gio (например python3-gi), затем перезапустите Shravanam в сеансе рабочего стола." : "Cannot use macOS media controls. Open the complete app package, or install Xcode Command Line Tools for development, then restart Shravanam. / Не удалось включить управление macOS. Откройте полный пакет приложения или установите Xcode Command Line Tools для разработки, затем перезапустите Shravanam.";
+    if (failure) console.warn("System controls unavailable", failure);
     finishReady(false);
     if (child && child.exitCode === null && child.signalCode === null) child.kill();
   }
@@ -85,7 +62,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     try {
       const state = await getPlaybackState();
       if (disposed) return;
-      send({ type: "state", available: Boolean(state.currentId) && !state.loading, title: state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam", paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed });
+      send({ type: "state", available: Boolean(state.currentId) && !state.loading, id: state.currentId ?? "", title: (state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam").slice(0, 4096), paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed, volume: state.volume ?? 100, volumeSupported: typeof onVolume === "function", backward: state.backward, forward: state.forward });
     } catch (failure) { fail(failure); }
     finally { updating = false; }
   }
@@ -93,21 +70,23 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     if (disposed || !available) return;
     try {
       if (message.action === "open") await openWindow();
+      else if (message.action === "volume" && typeof onVolume === "function" && systemVolumeValue(message.value)) { await onVolume(message.value); await update(); }
       else {
         const playbackCommand = systemActionCommand(message, await getPlaybackState());
         if (disposed || !playbackCommand) return;
         await command(playbackCommand);
         await update();
       }
-    } catch (failure) { console.warn("Windows media action failed", failure); }
+    } catch (failure) { console.warn("System media action failed", failure); }
   }
   function receive(message) {
     if (disposed || failed || !message || typeof message !== "object") return;
-    if (message.type === "ready") { available = true; send({ type: "configure", shortcuts: normalized }); void update(); }
+    if (message.type === "ready") { available = true; capabilities = systemCapabilities(message.capabilities) ?? { media: true, shortcuts: "native", screenLock: platform === "win32", displayPower: platform === "win32", activity: platform === "win32" }; ownership(capabilities.media); send({ type: "configure", shortcuts: normalized }); void update(); }
+    else if (message.type === "capabilities") { const next = systemCapabilities(message.capabilities); if (next) { capabilities = next; ownership(next.media); } }
     else if (message.type === "configured" && Array.isArray(message.shortcuts)) {
-      registered = registered.map(shortcut => message.shortcuts.find(selected => selected.action === shortcut.action && selected.key === shortcut.key) ?? shortcut);
+      registered = registered.map(shortcut => { const selected = message.shortcuts.find(selected => selected.action === shortcut.action && selected.key === shortcut.key && typeof selected.registered === "boolean"); return selected ? { ...shortcut, registered: selected.registered } : { ...shortcut, registered: false }; });
       const conflicts = registered.filter(shortcut => !shortcut.registered).map(shortcut => shortcut.key).join(", ");
-      if (conflicts) error = `Cannot register global shortcuts: ${conflicts}. Another app may use them. Close that app and restart Shravanam. / Не удалось включить глобальные сочетания: ${conflicts}. Возможно, их использует другое приложение. Закройте его и перезапустите Shravanam.`;
+      error = conflicts ? message.cause === "portal" ? "Global shortcuts need desktop portal support and your permission. Install/register the app's desktop entry, allow its shortcut request, then restart Shravanam. Media controls remain available. / Глобальным сочетаниям нужны поддержка портала и ваше разрешение. Зарегистрируйте приложение на рабочем столе, разрешите сочетания и перезапустите Shravanam. Медиакнопки остаются доступны." : message.cause === "pending" ? "Choose the global shortcuts in the system dialog. Media controls remain available. / Выберите глобальные сочетания в системном диалоге. Медиакнопки остаются доступны." : `Cannot register global shortcuts: ${conflicts}. Another app may use them. Close that app and restart Shravanam. / Не удалось включить глобальные сочетания: ${conflicts}. Возможно, их использует другое приложение. Закройте его и перезапустите Shravanam.` : "";
       finishReady(true);
     } else if (message.type === "device") {
       const previous = screenLocked;
@@ -120,7 +99,8 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   else {
     try {
       const bootstrap = "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))";
-      child = spawnProcess("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const [executable, args] = platform === "win32" ? ["powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")]] : systemHelperCommand(platform, helperOptions);
+      child = spawnProcess(executable, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       child.stdin.on("error", failure => fail(failure));
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", chunk => {
@@ -137,21 +117,21 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       child.once("error", fail);
       child.once("exit", () => { if (!disposed) fail(diagnostic || "System-control helper exited"); });
       timer = setInterval(() => void update(), 1000);
-      startupTimer = setTimeout(() => { fail("System-control helper did not start"); child.kill(); }, 10000);
-      child.stdin.write(Buffer.from(windowsScript, "utf8").toString("base64") + "\n");
+      startupTimer = setTimeout(() => { fail("System-control helper did not start"); child.kill(); }, platform === "darwin" ? 60000 : 10000);
+      if (platform === "win32") child.stdin.write(Buffer.from(windowsScript, "utf8").toString("base64") + "\n");
     } catch (failure) { fail(failure); }
   }
   return {
     ready: () => ready,
     screenLocked: () => !disposed && available ? screenLocked : undefined,
-    snapshot: () => ({ supported, available: !disposed && available, error, shortcuts: registered.map(shortcut => ({ ...shortcut })) }),
+    snapshot: () => ({ supported, available: !disposed && available, error, shortcuts: registered.map(shortcut => ({ ...shortcut })), capabilities: { ...capabilities } }),
     async close() {
       if (disposed) return;
       send({ type: "quit" });
-      disposed = true; available = false; clearInterval(timer); finishReady(false);
+      disposed = true; available = false; ownership(false); clearInterval(timer); finishReady(false);
       if (!child || child.exitCode !== null || child.signalCode !== null) return;
       await new Promise(resolve => { const timeout = setTimeout(() => { child.kill(); resolve(); }, 1500); child.once("exit", () => { clearTimeout(timeout); resolve(); }); });
     },
-    terminate() { if (disposed) return; disposed = true; available = false; clearInterval(timer); finishReady(false); child?.kill(); },
+    terminate() { if (disposed) return; disposed = true; available = false; ownership(false); clearInterval(timer); finishReady(false); child?.kill(); },
   };
 }

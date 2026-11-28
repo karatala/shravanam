@@ -1,0 +1,80 @@
+import { extractFeed } from "./youtube.js";
+import { validFeedCommand } from "../src/source-feeds.ts";
+
+const failureCode = error => ["storage", "changed"].includes(error?.code) ? error.code : ["format", "identity", "size", "missing-downloader"].includes(error?.code) ? "format" : "network";
+
+export async function createSourceFeeds({ library, extract = extractFeed, enqueueDownload = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let closed = false, active = null, timer = null, pumping = null, rerun = false, nextDue = 0, latest = null;
+  let serial = Promise.resolve();
+  function action(command) {
+    const result = serial.then(() => library.feedAction(command, now()));
+    serial = result.catch(() => {});
+    return result;
+  }
+  function schedule(delay = 0) {
+    if (closed) return;
+    clearTimer(timer);
+    timer = setTimer(() => { timer = null; void pump(); }, Math.max(0, delay));
+    timer?.unref?.();
+  }
+  async function execute(current, operation) {
+    try {
+      const raw = await extract(operation.url, operation.offset, current.abort.signal);
+      if (closed || current.abort.signal.aborted || active !== current) return;
+      await action({ type: "complete", id: current.id, raw });
+    } catch (error) {
+      if (!current.abort.signal.aborted && !closed) await action({ type: "fail", id: current.id, code: failureCode(error) });
+    } finally {
+      if (closed) await action({ type: "fail", id: current.id, code: "interrupted", interrupted: true }).catch(() => {});
+      if (active === current) active = null;
+      schedule();
+    }
+  }
+  async function check() {
+    const time = now(), due = time >= nextDue;
+    if (due) nextDue = time + 60000;
+    latest = await action({ type: due ? "due" : "state" });
+    const operation = latest.operation;
+    if (active && (operation?.id !== active.id || operation.status !== "running")) active.abort.abort();
+    if (!active && operation?.status === "queued" && operation.retryAt <= now() && !closed) {
+      try {
+        const claimed = await action({ type: "claim", id: operation.id });
+        latest = claimed;
+        if (!closed) { const current = { id: operation.id, abort: new AbortController(), done: null }; active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
+      } catch (error) { if (error?.code !== "changed") throw error; }
+    }
+    if (!closed && enqueueDownload && latest.pending.length) {
+      const download = latest.pending[0];
+      if (await enqueueDownload(download)) latest = await action({ type: "ack-download", download });
+    }
+  }
+  function pump() {
+    if (closed) return Promise.resolve();
+    if (pumping) { rerun = true; return pumping; }
+    let failed = false;
+    pumping = check().catch(error => { failed = true; console.error("Cannot update source subscriptions", failureCode(error)); }).finally(() => {
+      pumping = null;
+      if (closed) return;
+      if (failed) { schedule(60000); return; }
+      if (rerun) { rerun = false; schedule(); return; }
+      const retry = latest?.operation?.status === "queued" ? Math.max(0, latest.operation.retryAt - now()) : 60000;
+      schedule(Math.min(Math.max(0, nextDue - now()), retry, enqueueDownload && latest?.pending.length ? 1000 : 60000));
+    });
+    return pumping;
+  }
+  await action({ type: "recover" });
+  await pump();
+  return {
+    async command(command) {
+      if (closed || !validFeedCommand(command)) throw new Error("Cannot use this subscription action. Reopen Shravanam and use a YouTube channel or playlist link. / Не удалось изменить подписку. Откройте Shravanam заново и укажите ссылку на канал или плейлист YouTube.");
+      const result = await action({ type: "public", command });
+      if (active && (result.operation?.id !== active.id || result.operation.status !== "running")) active.abort.abort();
+      schedule();
+      return result.state;
+    },
+    async snapshot() { return (await action({ type: "state" })).state; },
+    attachDownloads(callback) { enqueueDownload = callback; schedule(); },
+    async close() { closed = true; clearTimer(timer); active?.abort.abort(); await pumping; await active?.done; await serial; },
+    terminate() { closed = true; clearTimer(timer); active?.abort.abort(); },
+  };
+}

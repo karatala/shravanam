@@ -57,6 +57,37 @@ test("enabling browser effects during playback starts their audio context withou
   expect(nodes[0].messages.at(-1)?.config?.filters).toHaveLength(0);
 }));
 
+test("cancelled or replaced worklet measurements cannot publish a stale noise profile", () => withAudio(async (_, nodes) => {
+  const levels: number[] = [], graph = await browserAudioEffects(new Media() as unknown as HTMLVideoElement, defaultAudioEffects, level => levels.push(level));
+  const node = nodes[0] as unknown as { messages: { generation: number }[]; port: { onmessage: (event: { data: { level: number; generation: number } }) => void } };
+  graph.learn(.1); const oldGeneration = node.messages.at(-1)!.generation; graph.cancelLearning(); node.port.onmessage({ data: { level: -40, generation: oldGeneration } }); expect(levels).toEqual([]);
+  graph.learn(.1); const currentGeneration = node.messages.at(-1)!.generation; node.port.onmessage({ data: { level: -30, generation: currentGeneration } }); expect(levels).toEqual([-30]);
+  graph.reset(); node.port.onmessage({ data: { level: -20, generation: currentGeneration } }); expect(levels).toEqual([-30]);
+}));
+
+test("browser pitch changes map a portable source noise profile to its current output frequencies", () => withAudio(async (_, nodes) => {
+  const media = new Media(); media.preservesPitch = false; media.playbackRate = 2;
+  const settings = structuredClone(defaultAudioEffects); settings.noise.enabled = true; settings.noise.profile = { version: 1, fftSize: 512, sampleRate: 48000, levelDb: -40, power: Array(257).fill(0) }; settings.noise.profile.power[32] = .00001;
+  await browserAudioEffects(media as unknown as HTMLVideoElement, settings, () => {});
+  const powers = () => (nodes[0].messages.at(-1)!.config as unknown as { denoise: { power: number[] } }).denoise.power;
+  expect(powers().indexOf(Math.max(...powers()))).toBe(64);
+  media.preservesPitch = true; await browserAudioEffects(media as unknown as HTMLVideoElement, settings, () => {}); expect(powers().indexOf(Math.max(...powers()))).toBe(32);
+}));
+
+test("browser noise measurement uses source pitch and restores the selected rate on completion or cancellation", () => withAudio(async (_, nodes) => {
+  const media = new Media();
+  const library = { async playbackDefaults() { return { settings: { ...defaultSettings, speed: 1.5 }, generation: 0 }; }, async recentFiles() { return []; }, async rememberRecent() {}, async openMedia() { return { mediaId: "book", progressId: "position", generation: 0 }; }, async position() { return 5; }, async tapeRate() { return 95; }, async audioEffects() { return undefined; }, async saveProgress() {} } as unknown as Awaited<ReturnType<typeof browserLibrary>>;
+  let latest: { currentId: string | null; noiseLearning?: boolean } = { currentId: null };
+  const player = await createBrowserPlayer(media as unknown as HTMLVideoElement, state => { latest = state; }, library);
+  try {
+    await player.addFiles([{ file: new File(["fixture"], "book.mp3") }], false); const id = latest.currentId!, selectedRate = media.playbackRate; expect(selectedRate).not.toBe(1);
+    await player.command({ type: "audio-noise-learn", id, start: 1, end: 1.1 }); expect(media.playbackRate).toBe(1);
+    const node = nodes[0] as unknown as { messages: { generation: number }[]; port: { onmessage: (event: { data: { level: number; generation: number } }) => void } };
+    node.port.onmessage({ data: { level: -40, generation: node.messages.at(-1)!.generation } }); expect(media.playbackRate).toBe(selectedRate); expect(media.currentTime).toBe(5); expect(latest.noiseLearning).toBe(false);
+    await player.command({ type: "audio-noise-learn", id, start: 1, end: 1.1 }); expect(media.playbackRate).toBe(1); await player.command({ type: "pause", value: true }); expect(media.playbackRate).toBe(selectedRate); expect(media.paused).toBe(true);
+  } finally { await player.dispose(); }
+}));
+
 test("a plain recording and a recreated browser player reset and resume the existing media graph", () => withAudio(async (contexts, nodes) => {
   const media = new Media();
   const settings = structuredClone(defaultAudioEffects); settings.equalizer.enabled = true;

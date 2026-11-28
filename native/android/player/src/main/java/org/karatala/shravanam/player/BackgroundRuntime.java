@@ -34,7 +34,7 @@ final class BackgroundRuntime {
         this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
         this.scope = this.factory.call(runtime -> {
             ScriptableObject scope = runtime.initSafeStandardObjects(); ScriptableObject.putProperty(scope, "globalThis", scope);
-            for (int resource : new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers }) {
+            for (int resource : new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers, R.raw.shravanam_feeds }) {
                 try (InputStreamReader reader = new InputStreamReader(application.getResources().openRawResource(resource), StandardCharsets.UTF_8)) { runtime.evaluateReader(scope, reader, "bundled-background.js", 1, null); }
                 catch (Exception failure) { throw new IllegalStateException("Cannot load bundled background policy", failure); }
             }
@@ -44,6 +44,7 @@ final class BackgroundRuntime {
     }
     synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
+    synchronized JSONObject feeds(JSONObject input) throws Exception { return this.call("shravanamSourceFeeds", input, false); }
     synchronized boolean userCommand(JSONObject input) throws Exception { return this.call("shravanamTransferUserCommand", input, false).getBoolean("valid"); }
     private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception {
         this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;

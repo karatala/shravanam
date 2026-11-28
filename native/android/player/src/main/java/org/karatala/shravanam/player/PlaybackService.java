@@ -120,7 +120,14 @@ public final class PlaybackService extends MediaSessionService {
     }
     private final Runnable audioLoopPoll = new Runnable() {
         @Override public void run() {
-            if (PlaybackService.this.noisePreview != null && !PlaybackService.this.recordingEffects.learning() && PlaybackService.this.recordingEffects.learnedDb() != null) { PlaybackService.this.finishNoisePreview(true); return; }
+            if (PlaybackService.this.noisePreview != null && !PlaybackService.this.recordingEffects.learning() && PlaybackService.this.recordingEffects.learnedDb() != null) {
+                NoisePreview captured = PlaybackService.this.noisePreview;
+                if (captured.version == PlaybackService.this.selectionVersion && PlaybackService.this.current != null && captured.id.equals(PlaybackService.this.current.id)) {
+                    try { JSONObject learned = PlaybackService.this.recordingEffects.completedSettings(PlaybackService.this.audioEffects(PlaybackService.this.current)); if (learned != null) PlaybackService.this.settings.edit().putString("audio-effects." + captured.id, learned.toString()).apply(); }
+                    catch (Exception failure) { PlaybackDiagnostics.record("audio.profile.save.failed", "Cannot retain learned noise profile", failure); }
+                }
+                PlaybackService.this.finishNoisePreview(true); return;
+            }
             if (PlaybackService.this.destroyed || PlaybackService.this.audioLoopStart == null || PlaybackService.this.audioLoopEnd == null) return;
             if (PlaybackService.this.player.getCurrentPosition() >= PlaybackService.this.audioLoopEnd * 1000) PlaybackService.this.player.seekTo(Math.round(PlaybackService.this.audioLoopStart * 1000));
             PlaybackService.this.handler.postDelayed(this, 30);
@@ -674,6 +681,13 @@ public final class PlaybackService extends MediaSessionService {
 
     Player sessionPlayer() { return this.controls; }
     MediaFile currentMedia() { return this.current; }
+    MediaFile localMetadataFile(String key) {
+        MediaFile file = this.files.get(key);
+        if (file == null && this.current != null && this.current.id.equals(key)) file = this.current;
+        if (file == null) for (MediaFile recent : this.recent) if (recent.id.equals(key)) { file = recent; break; }
+        return file != null && !file.youtube() ? file : null;
+    }
+    JSONObject metadataTypes() { return this.types; }
     String offlineDownload() { return this.offlineDownload; }
     String audioCacheSource(JSObject command) {
         if (this.videoRequested) return "";
@@ -946,7 +960,7 @@ public final class PlaybackService extends MediaSessionService {
     void command(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
-        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
+        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
         if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
@@ -1150,7 +1164,7 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
         long duration = this.player.getDuration();
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
-            .put("audioEffectsSupported", true).put("audioEffects", this.audioEffects(this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
+            .put("audioEffectsSupported", true).put("audioEffects", this.audioEffects(this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", this.current != null && this.current.youtube() ? this.current.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
             .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("duration", this.resuming == null && duration > 0 ? duration / 1000.0 : 0)

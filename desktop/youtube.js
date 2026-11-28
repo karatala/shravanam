@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } from "../src/youtube-library.ts";
 import { validImageDataUrl } from "../src/data/model.ts";
+import { feedArguments } from "../src/source-feeds.ts";
 
 export function youtubeSource(input) {
   try {
@@ -69,6 +70,13 @@ function installedRuntimeArguments() {
 
 export function downloaderArguments() {
   return ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--socket-timeout", "15", "--retries", "1", "--extractor-retries", "1", ...installedRuntimeArguments()];
+}
+
+export async function extractFeed(url, offset, signal, dependencies = {}) {
+  const options = feedArguments(url, offset);
+  const executable = await (dependencies.findDownloader ?? findDownloader)();
+  const args = [...(dependencies.runtimeArguments ?? installedRuntimeArguments)(), ...options];
+  return new Promise((resolveFeed, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024, windowsHide: true, shell: false }, (error, output) => error ? reject(error) : resolveFeed(output)));
 }
 
 export function resolveYouTube(source, audioOnly, signal) { return resolveStreams(source, audioOnly ? "audio" : "watch", signal); }

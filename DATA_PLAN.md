@@ -115,3 +115,8 @@ Browser verification: reopen a file at its migrated position; export/import an a
 4. [ ] Verify scheduled backups and WebDAV exchange on a desktop and a phone, then evaluate additional providers.
 
 Acceptance: export on desktop and import on Android without losing notes, subtitle timing, playlists, history, or progress; repeat import without duplication; edit the same note on two offline devices and retain both changes; preserve intentional rewinds; retry interrupted transfers; restore after deletion; reject a corrupt archive without changing the current library; keep media and access credentials within the chosen export scope.
+
+## ✅ Source collections and learned audio profiles
+
+- ✅ Channel/playlist source records hold ordered logical media references, a managed playlist and subscription choices. Selected archives follow those references without exporting extraction state, paths or signed URLs. Preserve manual playlist edits, concurrent variants and tombstones. Metadata-only subscriptions are the default; new-media audio/video copies are an explicit choice.
+- ✅ Store the bounded version-1 spectral noise profile in recording effects. It contains sample rate, level and 257 power bins for FFT size 512; it contains no audio PCM. Private adapters keep transient loops/measurement state outside archives.

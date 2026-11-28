@@ -72,6 +72,14 @@ public final class LibraryPlugin extends Plugin {
     static JSONObject portableLibrary(android.content.Context context) throws Exception {
         return new JSONObject(readDocument(context, "library").getString("data"));
     }
+    static long documentVersion(android.content.Context context, String name) throws Exception {
+        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
+        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
+        synchronized (fileLock) {
+            try (DataInputStream input = new DataInputStream(file.openRead())) { return input.readLong(); }
+            catch (FileNotFoundException failure) { if (file.getBaseFile().exists()) throw failure; return 0; }
+        }
+    }
     static JSObject readDocument(android.content.Context context, String name) throws Exception {
         if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
         AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));

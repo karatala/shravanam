@@ -1,8 +1,8 @@
-import { validAudioEffects, type AudioEffectsSettings } from "./audio-effects";
+import { validAudioEffects, type AudioEffectsSettings, type NoiseProfile } from "./audio-effects";
 export const mediaExtensions = ["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav", "mp4", "m4v", "webm", "mkv", "mov"];
 export const mediaAccept = mediaExtensions.map(extension => `.${extension}`).join(",");
 export const desktopShortcuts = [{ action: "toggle", key: "Ctrl+Alt+Space" }, { action: "back", key: "Ctrl+Alt+Left" }, { action: "forward", key: "Ctrl+Alt+Right" }, { action: "open", key: "Ctrl+Alt+Home" }];
-export type SystemControlsState = { supported: boolean; available: boolean; error: string; shortcuts: { action: string; key: string; registered: boolean }[] };
+export type SystemControlsState = { supported: boolean; available: boolean; error: string; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
 
 export function mediaKind(name: string): "audio" | "video" | null {
   const extension = name.split(".").at(-1)?.toLowerCase() ?? "";
@@ -26,6 +26,7 @@ export type PlaybackState = {
   downloadsSupported?: boolean;
   librarySupported?: boolean;
   sourceUrl?: string;
+  volume?: number;
   offline?: boolean;
   currentId: string | null;
   libraryMediaId?: string | null;
@@ -45,6 +46,7 @@ export type PlaybackState = {
   audioLoop?: { start: number; end: number } | null;
   noiseLearning?: boolean;
   noiseLearnedDb?: number | null;
+  noiseLearnedProfile?: NoiseProfile | null;
   audioEffectsError?: string;
   backward: number;
   forward: number;

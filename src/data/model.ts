@@ -1,12 +1,13 @@
 import {validAudioEffects, type AudioEffectsSettings} from "../audio-effects";
 import { utf8Length } from "./utf8";
+import { validSourceFeed, type SourceFeed } from "../source-feed-types";
 export type FileIdentity = { name: string; size: number; lastModified: number; sha256?: string };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
   "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
   media: { title: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
-  source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site" };
+  source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site"; feed?: SourceFeed };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
   note: { targetId: string; text: string; time: number | null; fragment?: TextFragment };
@@ -15,7 +16,7 @@ export type Values = {
   image: { targetId: string; role: "cover"; dataUrl: string };
   "youtube-materials": { mediaId: string; language: string };
   chapter: { mediaId: string; start: number; end: number; title: string };
-  playlist: { title: string; mediaIds: string[] };
+  playlist: { title: string; mediaIds: string[]; sourceId?: string };
   settings: PlaybackSettings;
 };
 export type RecordKind = keyof Values;
@@ -100,11 +101,16 @@ export function validateLibrary(input: unknown): Library {
         if (value.sourceId !== null) reference(value.sourceId, ["source"]);
         break;
       case "source": {
-        object(value, "title url sourceType");
+        object(value, "title url sourceType", "feed");
         assert(string(value.title, 4096) && string(value.url, 8192) && string(value.sourceType, 16) && ["video", "channel", "playlist", "site"].includes(value.sourceType));
         let url: URL;
         try { url = new URL(value.url); } catch { throw new DataError("format"); }
         assert(["http:", "https:"].includes(url.protocol) && !url.username && !url.password);
+        if (value.feed !== undefined) {
+          assert(["channel", "playlist"].includes(value.sourceType) && validSourceFeed(value.feed));
+          reference(value.feed.playlistId, ["playlist"]);
+          for (const item of value.feed.items) reference(item.mediaId, ["media"]);
+        }
         break;
       }
       case "progress":
@@ -147,7 +153,8 @@ export function validateLibrary(input: unknown): Library {
         assert(number(value.start) && number(value.end) && value.end >= value.start && string(value.title, 4096));
         break;
       case "playlist":
-        object(value, "title mediaIds"); assert(string(value.title, 4096) && Array.isArray(value.mediaIds) && value.mediaIds.length <= MAX_RECORDS);
+        object(value, "title mediaIds", "sourceId"); assert(string(value.title, 4096) && Array.isArray(value.mediaIds) && value.mediaIds.length <= MAX_RECORDS);
+        if (value.sourceId !== undefined) reference(value.sourceId, ["source"]);
         for (const mediaId of value.mediaIds) reference(mediaId, ["media"]);
         break;
       case "settings": assert(record.id === "playback-settings" && validSettings(value)); break;

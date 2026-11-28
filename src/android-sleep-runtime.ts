@@ -1,4 +1,4 @@
-import { compileAudioEffects, defaultAudioEffects } from "./audio-effects";
+import { compileAudioEffects, defaultAudioEffects, validAudioEffects } from "./audio-effects";
 import { parseSourceScriptMetadata, sourceScriptPreload, sourceScriptOrigins } from "./source-script-policy";
 import { notificationPatternPcmBase64 } from "./notification-pattern";
 import { createListeningHistory } from "./listening-history";
@@ -46,5 +46,14 @@ function patternAudio(input: string): string {
 }
 Object.assign(globalThis, { shravanamPatternAudio: patternAudio, shravanamSleep: dispatch, shravanamHistory: recordHistory, shravanamVoice: selectVoice });
 
-(globalThis as any).shravanamAudioEffects = (raw: string) => { const input = JSON.parse(raw); return JSON.stringify(compileAudioEffects(input.settings ?? defaultAudioEffects, input.sampleRate)); };
+(globalThis as any).shravanamAudioEffects = (raw: string) => {
+  const input = JSON.parse(raw);
+  if (input.type === "learned-settings") {
+    const saved = input.settings ?? defaultAudioEffects;
+    const settings = { ...saved, noise: { ...saved.noise, floorDb: Math.round(input.level * 10) / 10, profile: input.profile } };
+    if (!validAudioEffects(settings)) throw new Error("Invalid learned noise profile");
+    return JSON.stringify(settings);
+  }
+  return JSON.stringify(compileAudioEffects(input.settings ?? defaultAudioEffects, input.sampleRate));
+};
 (globalThis as any).shravanamSourceScriptPolicy = (raw: string) => { const input = JSON.parse(raw); return JSON.stringify(input.type === "parse" ? parseSourceScriptMetadata(input.source, input.name, false) : input.type === "origins" ? { origins: sourceScriptOrigins(input.scripts) } : { source: sourceScriptPreload(input.scripts) }); };

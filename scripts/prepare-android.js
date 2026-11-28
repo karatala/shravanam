@@ -1,5 +1,6 @@
 import { prepareSleepAssets } from "./prepare-sleep.js";
 import { prepareBackgroundAssets } from "./prepare-background.js";
+import { prepareVideoAssets } from "./prepare-video.js";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
@@ -15,6 +16,7 @@ export async function applyAndroidPlayer() {
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_youtube_metadata.json`, JSON.stringify(metadataOptions));
   await prepareSleepAssets(dirname(mediaTypes));
   await prepareBackgroundAssets(dirname(mediaTypes));
+  await prepareVideoAssets(dirname(mediaTypes));
   await writeFile(mediaTypes, JSON.stringify(Object.fromEntries(mediaExtensions.map(extension => [extension, mediaKind(`media.${extension}`)]))));
   await writeFile(`${modulePath}/src/main/java/org/karatala/shravanam/player/TapeCorrection.java`, `// Generated from src/playback.ts.
 package org.karatala.shravanam.player;

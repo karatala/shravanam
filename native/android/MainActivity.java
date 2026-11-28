@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(org.karatala.shravanam.player.LibraryPlugin.class);
         this.registerPlugin(org.karatala.shravanam.player.FolderPlugin.class);
         this.registerPlugin(org.karatala.shravanam.player.BackgroundPlugin.class);
+        this.registerPlugin(org.karatala.shravanam.player.MediaToolsPlugin.class);
+        this.registerPlugin(org.karatala.shravanam.player.SourceFeedsPlugin.class);
         this.registerPlugin(org.karatala.shravanam.player.WebUpdateInfoPlugin.class);
         this.config = DevelopmentServer.configuration(this);
         super.onCreate(savedInstanceState);

@@ -97,6 +97,7 @@ test("standard Android preparation includes runtime server settings and the debu
   await cp("src", join(directory, "src"), { recursive: true });
   await copyFile("scripts/prepare-sleep.js", join(directory, "scripts/prepare-sleep.js"));
   await copyFile("scripts/prepare-background.js", join(directory, "scripts/prepare-background.js"));
+  await copyFile("scripts/prepare-video.js", join(directory, "scripts/prepare-video.js"));
   await copyFile("scripts/prepare-android.js", join(directory, "scripts/prepare-android.js"));
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
   await mkdir(join(directory, "android/app"));
@@ -104,6 +105,9 @@ test("standard Android preparation includes runtime server settings and the debu
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_media.js"), "utf8")).toContain("shravanamMedia");
+  expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_feeds.js"), "utf8")).toContain("shravanamSourceFeeds");
+  expect(await readFile(join(directory, "android/app/src/main/java/org/karatala/shravanam/MainActivity.java"), "utf8")).toContain("SourceFeedsPlugin.class");
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8")).autoAudio).toBe(true);
   const runtime = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);

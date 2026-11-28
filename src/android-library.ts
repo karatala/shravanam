@@ -10,6 +10,8 @@ import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview } from "./youtube-library";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
 import { removeUnnamedBookmarks, validLibrarySave } from "./library";
+import { androidMediaTools } from "./android-media-tools";
+import { importLocalChapterRecords } from "./local-chapters";
 
 let store: AndroidRecords;
 let facts: PlaybackFacts;
@@ -31,6 +33,36 @@ async function projectEffects() {
   }
 }
 let serial: Promise<unknown> = Promise.resolve();
+let chapterTask: { requestId: string; cancelled: boolean } | null = null;
+function serialized<Value>(work: () => Promise<Value>) { const result = serial.then(work); serial = result.catch(() => {}); return result; }
+
+async function localChapters(mediaId: string, requestId: string) {
+  const previous = chapterTask, task = { requestId, cancelled: false }; chapterTask = task;
+  try {
+    if (previous) { previous.cancelled = true; await androidMediaTools.cancelChapterMetadata({ requestId: previous.requestId }); }
+    if (task.cancelled) return { cancelled: true };
+    const target = await serialized(async () => {
+      await load();
+      const media = store.library.records.find(record => record.id === mediaId && record.kind === "media");
+      if (media?.kind !== "media" || media.value.sourceId) throw new DataError("reference");
+      const preferred = store.preferred?.[mediaId], file = facts.files.find(file => file.id === preferred && store.bindings[file.id]?.mediaId === mediaId) ?? facts.files.find(file => store.bindings[file.id]?.mediaId === mediaId);
+      if (!file) throw new Error("Open the local file on this device first. / Сначала откройте локальный файл на этом устройстве.");
+      return { expected: canonical(media), key: file.id, file: canonical(file.file ?? null), duration: file.duration };
+    });
+    if (task.cancelled) return { cancelled: true };
+    const payload = await androidMediaTools.chapterMetadata({ key: target.key, requestId });
+    if (task.cancelled) return { cancelled: true };
+    return await serialized(async () => {
+      await load(); if (task.cancelled) return { cancelled: true };
+      const media = store.library.records.find(record => record.id === mediaId && record.kind === "media"), file = facts.files.find(file => file.id === target.key);
+      if (payload.key !== target.key || !media || canonical(media) !== target.expected || store.bindings[target.key]?.mediaId !== mediaId || !file || canonical(file.file ?? null) !== target.file) throw new DataError("changed");
+      const records = importLocalChapterRecords(store.library, mediaId, payload.chapters, target.duration);
+      if (records.length) { store.library = validateLibrary({ ...store.library, records: [...store.library.records, ...records] }); await persist(); }
+      await session(); return { ...state(), importedChapters: records.length };
+    });
+  } catch (error) { if (task.cancelled) return { cancelled: true }; throw error; }
+  finally { if (chapterTask === task) chapterTask = null; }
+}
 let dav: ReturnType<typeof webDavSession> | undefined;
 let idleSignature: string | null = null;
 let importPreview: { token: string; library: Library } | null = null;
@@ -251,7 +283,9 @@ async function dispatch(request: LibraryRequest) {
 }
 
 export function androidLibraryRequest(request: LibraryRequest) {
-  const result = serial.then(() => dispatch(request));
-  serial = result.catch(() => {});
-  return result;
+  if (!validLibraryRequest(request)) return Promise.reject(new DataError("format"));
+  if (request.type === "feeds") return import("./source-feed-client").then(client => client.androidFeedCommand(request.command));
+  if (request.type === "local-chapters") return localChapters(request.mediaId, request.requestId);
+  if (request.type === "cancel-local-chapters") { if (chapterTask?.requestId === request.requestId) chapterTask.cancelled = true; return androidMediaTools.cancelChapterMetadata({ requestId: request.requestId }); }
+  return serialized(() => dispatch(request));
 }

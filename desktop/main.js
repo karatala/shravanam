@@ -200,7 +200,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     };
     void mediaReady.then(media => {
       if (closing) return;
-      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), openWindow: focusWindow, shortcuts: desktopShortcuts });
+      systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), openWindow: focusWindow, shortcuts: desktopShortcuts });
       return systemControls.ready();
     }).catch(error => console.error("Could not start system media controls", error));
     window.on("resize", () => {

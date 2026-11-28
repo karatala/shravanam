@@ -30,8 +30,8 @@ export class ContentHash {
   digest() {
     if(this.ended) throw new Error("File hash has already finished");
     this.ended=true;this.block[this.used++]=128;
-    if(this.used>56){this.block.fill(0,this.used);this.compress(this.block);this.used=0;}
-    this.block.fill(0,this.used,56); const view=new DataView(this.block.buffer);view.setUint32(56,Math.floor(this.bytes/0x20000000));view.setUint32(60,(this.bytes*8)>>>0);this.compress(this.block);
+    if(this.used>56){for(let index=this.used;index<64;index++)this.block[index]=0;this.compress(this.block);this.used=0;}
+    for(let index=this.used;index<56;index++)this.block[index]=0; const view=new DataView(this.block.buffer);view.setUint32(56,Math.floor(this.bytes/0x20000000));view.setUint32(60,(this.bytes*8)>>>0);this.compress(this.block);
     return Array.from(this.state,value=>value.toString(16).padStart(8,"0")).join("");
   }
 }

@@ -24,17 +24,18 @@ test("equalizer boosts the selected band and limiter bounds processed peaks", ()
   settings.limiter = { enabled: true, ceilingDb: -6 }; const limited = tone(0.9); new PcmAudioEffects(compileAudioEffects(settings, 8000)).process([limited]);
   expect(Math.max(...limited.map(Math.abs))).toBeLessThanOrEqual(Math.pow(10, -6 / 20) + 1e-6);
 });
-test("compression reduces sustained loud audio and the noise gate suppresses low-level noise", () => {
+test("compression reduces sustained loud audio and learned spectral suppression removes quiet noise", () => {
   const compressed = structuredClone(defaultAudioEffects); compressed.compressor = { enabled: true, thresholdDb: -24, ratio: 4, attackMs: 1, releaseMs: 180 };
   const speech = tone(0.5, 500, 2); new PcmAudioEffects(compileAudioEffects(compressed, 8000)).process([speech]); expect(rms(speech, 8000)).toBeLessThan(0.15);
   const gated = structuredClone(defaultAudioEffects); gated.noise = { ...gated.noise, enabled: true, floorDb: -50, reductionDb: 20 };
+  const learner = new PcmAudioEffects(compileAudioEffects(defaultAudioEffects, 8000)); learner.startLearning(8000); learner.process([tone(0.001, 500)]); gated.noise.profile = learner.learnedProfile!; gated.noise.floorDb = learner.learnedDb!;
   const quiet = tone(0.001, 500, 2); new PcmAudioEffects(compileAudioEffects(gated, 8000)).process([quiet]); expect(rms(quiet, 8000)).toBeLessThan(0.0001);
 });
 test("noise sample learns raw RMS independently of effects and mpv graph stays numeric", () => {
   const processor = new PcmAudioEffects(compileAudioEffects(defaultAudioEffects, 8000)); processor.startLearning(8000); processor.process([tone(0.02, 500)]);
   expect(processor.learnedDb!).toBeCloseTo(20 * Math.log10(0.02 / Math.sqrt(2)), 2);
   const settings = structuredClone(defaultAudioEffects); settings.noise.enabled = true; settings.compressor.enabled = true; settings.limiter.enabled = true;
-  expect(mpvAudioEffectsFilter(settings)).toContain("agate=threshold="); expect(mpvAudioEffectsFilter(settings)).toContain("acompressor=threshold="); expect(mpvAudioEffectsFilter(settings)).toContain("alimiter=limit=");
+  expect(mpvAudioEffectsFilter(settings)).toContain("afftdn=nr="); expect(mpvAudioEffectsFilter(settings)).toContain("acompressor=threshold="); expect(mpvAudioEffectsFilter(settings)).toContain("alimiter=limit=");
 });
 test("packaged Android script compiles identical DSP coefficients", async () => {
   await mkdir("tmp", { recursive: true }); const directory = await mkdtemp(join(resolve("tmp"), "recording-effects-runtime-")); await prepareSleepAssets(directory);

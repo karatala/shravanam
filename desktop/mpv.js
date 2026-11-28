@@ -1,3 +1,4 @@
+import { measureRecordingNoise } from "./noise-measurement.js";
 import { defaultAudioEffects, mpvAudioEffectsFilter } from "../src/audio-effects.ts";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
@@ -25,6 +26,8 @@ export class MpvPlayer {
     this.backend = null;
     this.audioOnly = true;
     this.executablePath = "";
+    this.systemMediaOwner = false;
+    this.mediaKeyDefault = undefined;
     this.mediaGeneration = 0;
     this.videoGeneration = 0;
     this.videoTrackId = null;
@@ -33,6 +36,15 @@ export class MpvPlayer {
     this.independentPitch = undefined;
     this.videoAdding = Promise.resolve();
     this.audioHeaders = [];
+  }
+
+  async setSystemMediaOwner(active, platform = process.platform) {
+    this.systemMediaOwner = Boolean(active);
+    if (platform === "win32" || !this.socket || this.socket.destroyed || this.backend === "iina") return;
+    try {
+      if (this.mediaKeyDefault === undefined) this.mediaKeyDefault = await this.request(["get_property", "options/input-media-keys"]);
+      if (typeof this.mediaKeyDefault === "boolean") await this.request(["set_property", "options/input-media-keys", this.systemMediaOwner ? false : this.mediaKeyDefault]);
+    } catch { /* An older engine can lack this runtime option. Keep playback and its existing input configuration. */ }
   }
 
   async start() {
@@ -145,6 +157,8 @@ export class MpvPlayer {
         } finally { clearTimeout(timer); this.waitForLoad = null; }
       }
       for (const [idx, name] of ["time-pos", "duration", "pause", "speed", "eof-reached", "volume"].entries()) await this.request(["observe_property", idx + 1, name]);
+      this.mediaKeyDefault = undefined;
+      if (this.systemMediaOwner) await this.setSystemMediaOwner(true);
       await this.setAudioOnly(this.audioOnly);
     } catch (error) {
       // Clear the failed process and socket before starting another backend.
@@ -321,58 +335,16 @@ export class MpvPlayer {
   async cancelNoiseMeasurement() {
     const measurement = this.noiseMeasurement;
     if (!measurement) return;
-    this.noiseMeasurement = null;
-    if (this.mediaGeneration !== measurement.generation) return;
-    try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* Filter may already be absent. */ }
-    await this.setAudioLoop(null);
+    this.noiseMeasurement = null; measurement.abort.abort();
   }
   async measureNoise(start, end) {
-    const cancellation = this.cancelNoiseMeasurement(), generation = this.mediaGeneration, measurement = { generation };
-    this.noiseMeasurement = measurement;
-    const owned = () => this.mediaGeneration === generation && this.noiseMeasurement === measurement;
-    let previous, changed = false;
+    await this.cancelNoiseMeasurement();
+    const measurement = { generation: this.mediaGeneration, abort: new AbortController() }; this.noiseMeasurement = measurement;
     try {
-      await cancellation;
-      if (!owned()) return undefined;
-      const [position, paused, loopStart, loopEnd] = await Promise.all([this.request(["get_property", "time-pos"]), this.request(["get_property", "pause"]), this.request(["get_property", "ab-loop-a"]), this.request(["get_property", "ab-loop-b"])]);
-      if (!owned()) return undefined;
-      previous = { position, paused, loop: typeof loopStart === "number" && typeof loopEnd === "number" && loopEnd > loopStart ? { start: loopStart, end: loopEnd } : null };
-      await this.request(["af", "pre", "@shravanam-learn:lavfi=[astats=metadata=1:reset=0]"]);
-      changed = true;
-      if (!owned()) return undefined;
-      await this.setAudioLoop({ start, end });
-      if (!owned()) return undefined;
-      await this.request(["seek", start, "absolute+exact"]);
-      if (!owned()) return undefined;
-      await this.request(["set_property", "pause", false]);
-      if (!owned()) return undefined;
-      this.state.paused = false;
-      await new Promise(resolve => setTimeout(resolve, Math.ceil((end - start) / Math.max(0.1, this.state.speed) * 1000) + 100));
-      if (!owned()) return undefined;
-      const metadata = await this.request(["get_property", "af-metadata/shravanam-learn"]);
-      if (!owned()) return undefined;
-      const level = Number(metadata?.["lavfi.astats.Overall.RMS_level"]);
-      if (!Number.isFinite(level)) throw new Error("Cannot measure this noise sample. Choose a fragment with audible noise and retry.");
-      return Math.max(-90, Math.min(-10, level));
-    } finally {
-      if (owned()) {
-        try {
-          if (changed) {
-            try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* Selection may already release it. */ }
-            if (!owned()) return undefined;
-            await this.request(["set_property", "pause", true]);
-            if (!owned()) return undefined;
-            await this.setAudioLoop(null);
-            if (!owned()) return undefined;
-            if (Number.isFinite(previous.position)) { await this.request(["seek", previous.position, "absolute+exact"]); if (!owned()) return undefined; this.state.time = previous.position; }
-            await this.setAudioLoop(previous.loop);
-            if (!owned()) return undefined;
-            await this.request(["set_property", "pause", previous.paused]);
-            if (owned()) this.state.paused = Boolean(previous.paused);
-          }
-        } finally { if (owned()) this.noiseMeasurement = null; }
-      }
-    }
+      const result = await measureRecordingNoise(this.audioSource, this.audioSourceHeaders ?? [], start, end, measurement.abort.signal);
+      if (this.noiseMeasurement !== measurement || this.mediaGeneration !== measurement.generation) return undefined;
+      return result;
+    } finally { if (this.noiseMeasurement === measurement) this.noiseMeasurement = null; }
   }
   async setAudioRate(speed, tapeRate) {
     if (tapeRate !== tapeCorrection.neutral && this.independentPitch === undefined) {
@@ -397,6 +369,7 @@ export class MpvPlayer {
     this.videoTracks = [];
     this.audioMaster = Boolean(stream && !stream.audio && !stream.hasVideo);
     this.audioHeaders = stream?.headers ?? [];
+    this.audioSource = stream?.audio?.url ?? path; this.audioSourceHeaders = stream?.audio?.headers ?? stream?.headers ?? [];
     this.loaded = false;
     this.ended = false;
     await this.start();
@@ -445,6 +418,7 @@ export class MpvPlayer {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    await this.cancelNoiseMeasurement();
     try { if (this.socket && !this.socket.destroyed) await this.request(["quit"]); }
     catch { /* A quit command can close IPC before its reply. */ }
     this.socket?.destroy();

@@ -5,7 +5,7 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import { onDestroy } from "svelte";
-  import { defaultAudioEffects, recordingAudioEffects, validAudioEffects, type AudioEffectsSettings } from "./audio-effects";
+  import { defaultAudioEffects, recordingAudioEffects, validAudioEffects, validNoiseProfile, type AudioEffectsSettings } from "./audio-effects";
   import { EditorAutosave } from "./editor-autosave";
   import { hashText } from "./data/archive";
   import type { Library } from "./data/model";
@@ -20,6 +20,7 @@
   const drafts = new Map<string, AudioEffectsSettings>();
   let pending = $state(false);
   let failure = $state("");
+  let learningTarget = $state<{ mediaId: string; id: string; start: number; end: number; accepted: boolean } | null>(null);
   const autosave = new EditorAutosave(status => { pending = !!status.pending; if (status.error) failure = text("Cannot save effects. Retry.", "Не удалось сохранить эффекты. Повторите."); else if (!status.pending) failure = ""; });
   onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (pending || drafts.size) throw new Error(text("Save effects before updating.", "Сохраните эффекты перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
@@ -48,13 +49,25 @@
     });
   }
   async function action(command: PlaybackCommand) { try { await oncommand(command); } catch { onerror(text("Cannot preview this fragment. Open the recording in the player and retry.", "Не удалось прослушать фрагмент. Откройте запись в плеере и повторите.")); } }
+  async function measureNoise() {
+    const target = { mediaId, id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, accepted: false };
+    try {
+      await autosave.finish();
+      if (pending || mediaId !== target.mediaId || playback.currentId !== target.id) return;
+      learningTarget = target; learned = "";
+      await oncommand({ type: "audio-noise-learn", id: target.id, start: target.start, end: target.end });
+      if (learningTarget?.id === target.id && learningTarget.start === target.start && learningTarget.end === target.end) learningTarget = { ...target, accepted: true };
+    } catch { learningTarget = null; onerror(text("Cannot measure this fragment. Check access, finish saving effects and retry.", "Не удалось измерить фрагмент. Проверьте доступ, завершите сохранение эффектов и повторите.")); }
+  }
   let learned = "";
   $effect(() => {
-    if (!current || typeof playback.noiseLearnedDb !== "number" || playback.noiseLearning) return;
-    const signature = `${mediaId}:${playback.noiseLearnedDb}:${draft.noise.sampleStart}:${draft.noise.sampleEnd}`;
+    const target = learningTarget;
+    if (!current || !target?.accepted || target.mediaId !== mediaId || target.id !== playback.currentId || target.start !== draft.noise.sampleStart || target.end !== draft.noise.sampleEnd || typeof playback.noiseLearnedDb !== "number" || playback.noiseLearning) return;
+    const signature = `${mediaId}:${playback.noiseLearnedDb}:${JSON.stringify(playback.noiseLearnedProfile)}:${draft.noise.sampleStart}:${draft.noise.sampleEnd}`;
     if (learned === signature) return;
     learned = signature;
-    update({ ...draft, noise: { ...draft.noise, floorDb: Math.round(playback.noiseLearnedDb * 10) / 10 } });
+    learningTarget = null;
+    update({ ...draft, noise: { ...draft.noise, floorDb: Math.round(playback.noiseLearnedDb * 10) / 10, ...(validNoiseProfile(playback.noiseLearnedProfile) ? { profile: playback.noiseLearnedProfile } : {}) } });
   });
 
 </script>
@@ -75,10 +88,10 @@
     {#if draft.compressor.enabled}<div class="fields"><label>{text("Threshold", "Порог")}<UiNumberStepper label={text("Compressor threshold", "Порог компрессора")} value={draft.compressor.thresholdDb} min={-60} max={0} step={1} suffix="dB" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, thresholdDb: value } }))} /></label><label>{text("Ratio", "Сжатие")}<UiNumberStepper label={text("Compression ratio", "Степень сжатия")} value={draft.compressor.ratio} min={1} max={20} step={0.5} suffix=":1" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, ratio: value } }))} /></label><label>{text("Attack", "Атака")}<UiNumberStepper label={text("Compressor attack", "Атака компрессора")} value={draft.compressor.attackMs} min={1} max={100} step={1} suffix="ms" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, attackMs: value } }))} /></label><label>{text("Release", "Спад")}<UiNumberStepper label={text("Compressor release", "Спад компрессора")} value={draft.compressor.releaseMs} min={20} max={2000} step={20} suffix="ms" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, releaseMs: value } }))} /></label></div>{/if}
   </div>
   <div class="effect-card"><div class="effect-title"><UiCheckboxButton label={text("Limiter", "Лимитер")} checked={draft.limiter.enabled} onchange={enabled => update({ ...draft, limiter: { ...draft.limiter, enabled } })} />{#if draft.limiter.enabled}<UiNumberStepper label={text("Limiter ceiling", "Предел лимитера")} value={draft.limiter.ceilingDb} min={-20} max={0} step={0.5} suffix="dB" field={numberField(value => update({ ...draft, limiter: { ...draft.limiter, ceilingDb: value } }))} />{/if}</div></div>
-  <div class="effect-card"><UiCheckboxButton label={text("Noise gate", "Подавление шума в паузах")} checked={draft.noise.enabled} onchange={enabled => update({ ...draft, noise: { ...draft.noise, enabled } })} />
+  <div class="effect-card"><UiCheckboxButton label={text("Noise suppression", "Подавление шума")} checked={draft.noise.enabled} onchange={enabled => update({ ...draft, noise: { ...draft.noise, enabled } })} />
     {#if draft.noise.enabled}<div class="fields"><label>{text("Noise floor", "Уровень шума")}<UiNumberStepper label={text("Noise floor", "Уровень шума")} value={draft.noise.floorDb} min={-90} max={-10} step={0.1} suffix="dB" field={numberField(value => update({ ...draft, noise: { ...draft.noise, floorDb: value } }))} /></label><label>{text("Reduction", "Подавление")}<UiNumberStepper label={text("Noise reduction", "Подавление шума")} value={draft.noise.reductionDb} min={0} max={40} step={1} suffix="dB" field={numberField(value => update({ ...draft, noise: { ...draft.noise, reductionDb: value } }))} /></label></div>
     <div class="sample"><label>{text("From", "От")}<UiNumberStepper label={text("Noise sample start", "Начало образца шума")} value={draft.noise.sampleStart} min={0} max={playback.duration || 10000000} step={0.1} suffix={text("sec", "сек")} field={numberField(value => update({ ...draft, noise: { ...draft.noise, sampleStart: Math.round(value * 10) / 10, sampleEnd: Math.max(Math.round(value * 10) / 10 + 0.1, Math.min(draft.noise.sampleEnd, value + 30)) } }))} /></label><label>{text("To", "До")}<UiNumberStepper label={text("Noise sample end", "Конец образца шума")} value={draft.noise.sampleEnd} min={draft.noise.sampleStart + 0.1} max={Math.min(draft.noise.sampleStart + 30, playback.duration || 10000030)} step={0.1} suffix={text("sec", "сек")} field={numberField(value => update({ ...draft, noise: { ...draft.noise, sampleEnd: Math.round(value * 10) / 10 } }))} /></label></div>
-    <div class="sample-actions"><UiButton label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { learned = ""; void action({ type: "audio-noise-learn", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd }); }} /></div>
+    <div class="sample-actions"><UiButton label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { void measureNoise(); }} /></div>
     {/if}
   </div>
   {#if !playback.audioEffectsSupported}<small>{text("Saved for this recording. Update the app to apply these effects.", "Сохранено для этой записи. Обновите приложение, чтобы применять эффекты.")}</small>{:else if !current}<small>{text("Saved for this recording. Open it in the player to preview.", "Сохранено для этой записи. Откройте её в плеере для прослушивания.")}</small>{/if}

@@ -66,4 +66,11 @@ public final class RecordingEffectsProcessorTest {
         float[] samples = new float[96]; java.util.Arrays.fill(samples, .1f); pipeline.queueInput(this.floats(samples)); this.bytes(pipeline.getOutput());
         assertFalse(processor.learning()); assertEquals(-20, processor.learnedDb(), .00001); processor.cancelLearning(); assertNull(processor.learnedDb());
     }
+    @Test public void spectralOutputDrainsItsFullTailBeforeEndOfStream() throws Exception {
+        RecordingEffectsProcessor processor = this.processor(); processor.setSettings(new JSONObject("{\"tapeRate\":100,\"equalizer\":{\"enabled\":false,\"low\":0,\"mid\":0,\"high\":0},\"compressor\":{\"enabled\":false,\"thresholdDb\":-24,\"ratio\":3,\"attackMs\":10,\"releaseMs\":180},\"limiter\":{\"enabled\":false,\"ceilingDb\":-1},\"noise\":{\"enabled\":true,\"floorDb\":-50,\"reductionDb\":18,\"sampleStart\":0,\"sampleEnd\":1}}"));
+        AudioProcessingPipeline pipeline = this.pipeline(processor, C.ENCODING_PCM_FLOAT);
+        float[] samples = new float[2000]; for (int idx = 0; idx < samples.length; idx++) samples[idx] = (float) (.2 * Math.sin(2 * Math.PI * 500 * (idx / 2) / 48000));
+        pipeline.queueInput(this.floats(samples)); int bytes = this.bytes(pipeline.getOutput()).length; pipeline.queueEndOfStream(); int tailBytes = this.bytes(pipeline.getOutput()).length;
+        assertEquals(8000, bytes); assertEquals(512 * 2 * 4, tailBytes); assertFalse(pipeline.getOutput().hasRemaining()); assertTrue(pipeline.isEnded());
+    }
 }

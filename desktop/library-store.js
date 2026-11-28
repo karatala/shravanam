@@ -6,6 +6,7 @@ import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSetti
 import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { importYouTubeRecords } from "../src/youtube-library.ts";
 import { removeUnnamedBookmarks } from "../src/library.ts";
+import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -14,7 +15,7 @@ const keyValid = key => typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test
 const pathValid = path => typeof path === "string" && isAbsolute(path) && !path.includes("\0");
 
 function validateStore(value) {
-  if (!value || Object.keys(value).filter(key => key !== "sync").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
+  if (!value || Object.keys(value).filter(key => key !== "sync" && key !== "sourceFeeds").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
   const identity = value.identity;
   if (!identity || Object.keys(identity).sort().join(",") !== "counter,generation,prefix,revision" || !/^d[a-f0-9]{32}$/.test(identity.prefix) || ![identity.counter, identity.generation, identity.revision].every(number => Number.isSafeInteger(number) && number >= 0)) throw new DataError("format");
   validateLibrary(value.library);
@@ -152,6 +153,9 @@ export async function createLibraryStore(profile) {
     return result;
   }
   const api = {
+    feedAction(action, now = Date.now()) {
+      return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
+    },
     snapshot: () => clone(store.library),
     pendingChanges: () => store.sync.pending.length,
     bindMediaAsset(mediaId,entry,expected) {

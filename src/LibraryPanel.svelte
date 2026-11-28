@@ -4,6 +4,7 @@
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
   import RelinkFile from "./RelinkFile.svelte";
   import { notifyError } from "./notices";
+  import { Capacitor } from "@capacitor/core";
   import type { PlaybackState, PlaybackCommand } from "./playback";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
@@ -59,10 +60,14 @@
   let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before updating.", "Завершите или сохраните правки редактора перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before updating.", "Завершите или сохраните правки редактора перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);
+  let chapterImport = $state<string | null>(null);
+  let chapterSequence = Date.now();
+  const localChapterSupported = Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamMediaTools");
+  onDestroy(() => { if (chapterImport) void requestLibrary({ type: "cancel-local-chapters", requestId: chapterImport }).catch(console.error); });
   let failure = $state("");
   let view = $state("description");
   const editing = $derived(mode === "edit");
@@ -224,6 +229,25 @@
     const chapterCount = records.filter(record => record.kind === "chapter" && record.value.mediaId === mediaId).length;
     const hasSubtitles = records.some(record => record.kind === "text" && record.value.targetId === mediaId && record.value.role === "subtitle" && record.value.language.toLowerCase() === language.toLowerCase());
     importNotice = { mediaId, message: text(`Loaded · ${chapterCount} chapters · ${language} subtitles ${hasSubtitles ? "available" : "unavailable"}`, `Загружено · глав: ${chapterCount} · субтитры (${language}): ${hasSubtitles ? "есть" : "нет"}`) };
+  }
+  async function importLocalChapters() {
+    const mediaId = currentMediaId;
+    if (!mediaId || chapterImport) return;
+    const requestId = `chapters-${++chapterSequence}`;
+    chapterImport = requestId; failure = "";
+    try {
+      await autosave.finish();
+      if (autosaveState.error || autosaveState.pending) return;
+      const result = await requestLibrary({ type: "local-chapters", mediaId, requestId });
+      if (chapterImport === requestId && !result.cancelled) await onrefresh?.();
+    } catch (error) { if (chapterImport === requestId) failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : text("Cannot read the file chapters. Open this local file again and retry. MP3 CHAP and MP4 chapter tracks are supported.", "Не удалось прочитать главы файла. Откройте локальный файл снова и повторите. Поддерживаются главы CHAP в MP3 и дорожки глав MP4."); }
+    finally { if (chapterImport === requestId) chapterImport = null; }
+  }
+  async function cancelChapterImport() {
+    const requestId = chapterImport;
+    if (!requestId) return;
+    try { await requestLibrary({ type: "cancel-local-chapters", requestId }); chapterImport = null; }
+    catch { failure = text("Cannot cancel chapter import. Wait for it to finish.", "Не удалось отменить импорт глав. Дождитесь его завершения."); }
   }
   function editNote(record: Extract<LibraryRecord, { kind: "note" }>) {
     mode = "edit";
@@ -521,6 +545,7 @@
       <UiButton label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
       <UiButton label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
       <UiButton label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
+      {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<UiButton label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /><UiButton label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
     </div>
     {#if currentMediaId && chapterEditorOpen}
       <form data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>

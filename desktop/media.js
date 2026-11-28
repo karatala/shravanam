@@ -22,6 +22,7 @@ import { maintainLibrary } from "../src/data/library-maintenance.ts";
 import { maintenanceStorage } from "./maintenance-storage.js";
 import { createTranscription } from "./transcription.js";
 import { createRelinker } from "./relink.js";
+import { createSourceFeeds } from "./source-feeds.js";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
   const state = initialPlaybackState();
@@ -75,6 +76,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
   const library = await createLibraryStore(profile);
+  const feeds = await createSourceFeeds({ library, ...dependencies.sourceFeeds }).catch(error => {
+    console.warn("Cannot start subscription tasks", error);
+    return {
+      async command() { throw Object.assign(new Error("Cannot read saved subscription tasks. Playback remains available. Keep your profile for recovery; if you have a valid profile backup, restore it while Shravanam is closed. / Не удалось прочитать сохранённые задачи подписок. Воспроизведение доступно. Сохраните профиль для восстановления; если у вас есть исправная резервная копия профиля, восстановите её при закрытом Shravanam."), { code: "feeds-unavailable" }); },
+      attachDownloads() {}, async close() {}, terminate() {},
+    };
+  });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
@@ -97,7 +105,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
   player.executablePath = mpvPath;
-  let audioLoop = null, noiseLearning = false, noiseLearnedDb, noiseMeasurement = 0;
+  let audioLoop = null, noiseLearning = false, noiseLearnedDb, noiseLearnedProfile, noiseMeasurement = 0;
   let audioEffectsError = "";
   const recordingEffects = () => recordingAudioEffects(library.snapshot().records, library.binding(currentId)?.mediaId ?? null);
   const effects = () => recordingEffects() ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRates[currentId] ?? tapeCorrection.neutral };
@@ -108,10 +116,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
-      audioEffectsSupported: true, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, audioEffectsError,
+      audioEffectsSupported: true, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
+      volume: player.state.volume ?? 100,
       recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind })),
       recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind })),
     };
@@ -228,7 +237,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     currentId = id;
     cancelVideo();
     endedHandled = false;
-    audioLoop = null; noiseLearnedDb = undefined; noiseLearning = false; noiseMeasurement++;
+    audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
     await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate(), effects());
     await readChapters(binding.mediaId);
     remember([entry]);
@@ -260,7 +269,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await saveSettings();
       currentId = source.id;
       endedHandled = false;
-      audioLoop = null; noiseLearnedDb = undefined; noiseLearning = false; noiseMeasurement++;
+      audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
       await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate(), effects());
       if (!audioOnly && player.audioMaster !== false) startVideo(source);
       await readChapters(binding.mediaId, stream.chapters);
@@ -372,6 +381,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   }, 250);
   return {
     snapshot,
+    systemMediaOwner(active) { return queue(async () => { await player.setSystemMediaOwner?.(active); }); },
+    systemVolume(value) {
+      if (!Number.isFinite(value) || value < 0 || value > 100) return Promise.reject(new Error("Use an audio level from 0 to 100. / Укажите громкость от 0 до 100."));
+      return queue(async () => { if (!currentId || !player.loaded) return; await player.request(["set_property", "volume", value]); player.state.volume = value; await sleepActivity("volume"); rememberSleepSample(); });
+    },
     sleepCommand(command) {
       if (!validSleepCommand(command)) return Promise.reject(new Error("Use valid timer and voice settings, then save again. / Проверьте настройки таймера и голоса, затем сохраните снова."));
       return queue(async () => {
@@ -381,6 +395,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       });
     },
     libraryRequest(request) {
+      if (request.type === "feeds") return feeds.command(request.command);
       if (request.type === "relink") return relinker(request.command);
       if (request.type === "transcription") return transcription.command(request.command);
       if (request.type === "youtube-comments") {
@@ -530,7 +545,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       return queue(async () => {
         if (!["toggle", "pause", "seek"].includes(command.type)) await sleepActivity("button");
         if (["select", "recent", "open-youtube"].includes(command.type)) activePlaylist = null;
-        if (noiseLearning && ["select", "recent", "open-youtube", "seek", "toggle", "pause", "audio-loop", "speed", "tape-rate"].includes(command.type)) { noiseMeasurement++; noiseLearning = false; audioLoop = null; await player.cancelNoiseMeasurement(); }
+        if (noiseLearning && ["select", "recent", "open-youtube", "seek", "toggle", "pause", "audio-loop", "speed", "tape-rate", "audio-effects"].includes(command.type)) { noiseMeasurement++; noiseLearning = false; audioLoop = null; await player.cancelNoiseMeasurement(); }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {
@@ -583,9 +598,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "audio-noise-learn" && command.id === currentId && player.loaded && !noiseLearning) {
           const mediaId = currentId, measurement = ++noiseMeasurement, previousLoop = audioLoop;
-          noiseLearning = true; noiseLearnedDb = undefined; audioEffectsError = "";
-          audioLoop = { start: command.start, end: command.end };
-          void player.measureNoise(command.start, command.end).then(level => { if (currentId === mediaId && noiseMeasurement === measurement && Number.isFinite(level)) noiseLearnedDb = level; }).catch(error => { if (currentId === mediaId && noiseMeasurement === measurement) audioEffectsError = error.message; }).finally(() => { if (noiseMeasurement === measurement) { noiseLearning = false; audioLoop = previousLoop; rememberSleepSample(); } });
+          noiseLearning = true; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; audioEffectsError = "";
+          void player.measureNoise(command.start, command.end).then(result => { if (currentId !== mediaId || noiseMeasurement !== measurement) return; const level = typeof result === "number" ? result : result?.level; if (Number.isFinite(level)) { noiseLearnedDb = level; noiseLearnedProfile = typeof result === "object" ? result.profile : undefined; } }).catch(error => { if (currentId === mediaId && noiseMeasurement === measurement) audioEffectsError = error.message; }).finally(() => { if (noiseMeasurement === measurement) { noiseLearning = false; audioLoop = previousLoop; rememberSleepSample(); } });
         }
         if (command.type === "audio-effects" && command.id === currentId && player.loaded) { await player.setAudioEffects(command.value); await player.setAudioRate(state.speed, command.value.tapeRate); }
         if (command.type === "speed") {
@@ -618,6 +632,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     },
     async close() {
       closing = true;
+      await feeds.close();
       await transcription.close();
       resolverAbort.abort();
       cancelVideo();
@@ -630,6 +645,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await saveSettings();
       await player.close();
     },
-    terminate() { transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
+    attachFeedDownloads: callback => feeds.attachDownloads(callback),
+    terminate() { feeds.terminate(); transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

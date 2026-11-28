@@ -38,6 +38,9 @@
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
   import SourcesPanel from "./SourcesPanel.svelte";
   import AndroidDownloads from "./AndroidDownloads.svelte";
+  import SourceFeedsPanel from "./SourceFeedsPanel.svelte";
+  import { sourceFeedsAvailable } from "./source-feed-client";
+  import { androidMediaTools } from "./android-media-tools";
   import SavedItems from "./SavedItems.svelte";
   import SavedReader from "./SavedReader.svelte";
   import NotificationSettings from "./NotificationSettings.svelte";
@@ -57,6 +60,8 @@
   const desktopPlayer = () => bunPlayer ?? window.shravanamDesktop;
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
+  const feedsSupported = sourceFeedsAvailable();
+  $effect(() => { const languages = $subtitlePreferences.preferred; if (android && Capacitor.isPluginAvailable("ShravanamMediaTools")) void androidMediaTools.captionPreferences({ languages }).catch(() => { libraryError = text("Cannot set video subtitle languages. Open Settings Subtitles and select the languages again.", "Не удалось задать языки субтитров видео. Повторно выберите языки в настройках субтитров."); }); });
   let playback: PlaybackState = $state(initialPlaybackState());
   let playbackRevision = 0;
   let playbackPending = 0;
@@ -221,6 +226,7 @@
     androidBrowserError = "";
     interfaceError = null;
     try {
+      if (android && action.type === "audio-only" && !action.value && Capacitor.isPluginAvailable("ShravanamMediaTools")) await androidMediaTools.captionPreferences({ languages: $subtitlePreferences.preferred });
       if (["select", "recent", "open-youtube"].includes(action.type)) await markerEditor?.flushNames();
       if (nativeDesktop) await updatePlayback(() => desktopPlayer()!.playbackCommand(action));
       else if (android) await updatePlayback(() => androidPlayer.playbackCommand({ command: action }));
@@ -515,8 +521,8 @@
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
   <div class="workspace-panel" hidden={panel !== "saved"}>
-    <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : [])]} onchange={value => savedView = value} /></div>
-  <div class="source-row" hidden={savedView === "downloads"}>
+    <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} iconOnly options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []), ...(feedsSupported ? [{ value: "feeds", label: text("Sources", "Источники"), icon: "playlist" as const }] : [])]} onchange={value => savedView = value} /></div>
+  <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds"}>
     <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
     {#if nativeDesktop || android}
       <form class="link-form" onsubmit={openLink}>
@@ -549,6 +555,7 @@
     </div>
   </div>
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads library={savedLibrary} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
+  {#if feedsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} onrefresh={refreshLibrary} onplay={(mediaId, playlistId) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}) })} /></div>{/if}
   <div class="workspace-panel settings" hidden={panel !== "settings"}>
     <div class="settings-nav"><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => settingsPage = section.value} />{/each}</UiSegmentedGroup></div></div>
 
@@ -573,6 +580,7 @@
     </div>
     {#if playback.systemControls?.supported}
       <h3>{text("System controls", "Системное управление")}</h3>
+      {#if playback.systemControls.capabilities && (!playback.systemControls.capabilities.screenLock || !playback.systemControls.capabilities.displayPower)}<UiHelp label={text("System timer limits", "Ограничения системного таймера")} sections={[{ title: text("Sleep countdown", "Отсчёт сна"), text: text("The timer counts only while playback runs and the system confirms both a locked screen and a powered-off display. This desktop session cannot report both states reliably, so the timer waits. Media keys and available shortcuts still work. On Wayland, allow the system shortcut request when it appears.", "Таймер считает только при воспроизведении, когда система подтверждает блокировку и выключенный экран. Эта сессия компьютера не может надёжно сообщить оба состояния, поэтому таймер ждёт. Медиаклавиши и доступные сочетания работают. В Wayland разрешите системный запрос сочетаний клавиш, когда он появится.") }]} />{/if}
       <p class="system-status" role="status">{playback.systemControls.available ? text("Connected", "Подключено") : playback.systemControls.error ? text("Unavailable", "Недоступно") : text("Connecting…", "Подключение…")}</p>
       <div class="shortcuts">{#each playback.systemControls.shortcuts as shortcut}<span><kbd>{shortcut.key}</kbd>{({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") } as Record<string, string>)[shortcut.action]}{playback.systemControls.available && !shortcut.registered ? text(" · occupied", " · занято") : ""}</span>{/each}</div>
       {#if playback.systemControls.error}<ErrorNotice message={playback.systemControls.error.split(" / ")[russian ? 1 : 0] ?? playback.systemControls.error} />{/if}

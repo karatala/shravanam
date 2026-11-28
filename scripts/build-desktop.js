@@ -24,6 +24,8 @@ await mkdir(dirname(executable), { recursive: true });
 const child = Bun.spawn([process.execPath, "build", "--compile", generated, "--outfile", executable, ...(process.platform === "win32" ? ["--windows-hide-console"] : [])], { stdout: "inherit", stderr: "inherit" });
 if (await child.exited !== 0) throw new Error("Cannot build the desktop app. Fix the reported errors and run bun run build:desktop again.");
 if (process.platform === "darwin") {
+  const controls = Bun.spawn(["swiftc", "-swift-version", "5", "native/macos/SystemControls.swift", "-o", resolve(output, "Shravanam.app/Contents/MacOS/ShravanamSystemControls"), "-framework", "AppKit", "-framework", "MediaPlayer", "-framework", "Carbon", "-framework", "CoreAudio"], { stdout: "inherit", stderr: "inherit" });
+  if (await controls.exited !== 0) throw new Error("Cannot build the macOS media-control helper. Install Xcode Command Line Tools and run bun run build:desktop again.");
   const launcher = Bun.spawn(["swiftc", "native/macos/Launcher.swift", "-o", resolve(output, "Shravanam.app/Contents/MacOS/Shravanam"), "-framework", "AppKit"], { stdout: "inherit", stderr: "inherit" });
   if (await launcher.exited !== 0) throw new Error("Cannot build the macOS file-opening launcher. Install Xcode Command Line Tools and run bun run build:desktop again.");
   const { version } = await Bun.file("package.json").json();

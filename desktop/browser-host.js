@@ -33,7 +33,7 @@ export function createBrowserHost(origin, options = {}) {
   void mediaReady.then(media => {
     mediaInstance = media;
     if (closing) return;
-    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), shortcuts: desktopShortcuts, openWindow: () => new Promise((resolve, reject) => execFile("rundll32.exe", ["url.dll,FileProtocolHandler", origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
+    systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), shortcuts: desktopShortcuts, openWindow: () => new Promise((resolve, reject) => execFile(process.platform === "darwin" ? "/usr/bin/open" : process.platform === "linux" ? "xdg-open" : "rundll32.exe", process.platform === "win32" ? ["url.dll,FileProtocolHandler", origin] : [origin], { windowsHide: true }, error => error ? reject(error) : resolve())) });
     void systemControls.ready().catch(error => console.error("Could not start system media controls", error));
     return media.restoreLast();
   }).catch(error => console.error("Cannot restore local player", error));
