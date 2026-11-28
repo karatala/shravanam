@@ -77,7 +77,8 @@
     <UiButton label={audioOnly ? text("Download audio", "Скачать аудио") : text("Download video", "Скачать видео")} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} variant="icon" path={iconPaths.download} />
     </div>
   </div>
-  {#if failure}<ErrorNotice message={failure} />{:else}<p role="status">{busy ? busyText : notice}</p>{/if}
+  <ErrorNotice message={failure} />
+  <p role="status" title={busy ? busyText : notice}>{busy ? busyText : notice}</p>
 </div>
 
 <style>
@@ -88,5 +89,5 @@
   .quality.inactive { visibility: hidden; }
 
   form :global(.ui-text-input) { flex: 1; min-width: 0; }
-  p { margin: 0; line-height: 14px; max-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-text, #bbb); font-size: 11px; }
+  p { margin: 0; height: 14px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-text, #bbb); font-size: 11px; }
 </style>

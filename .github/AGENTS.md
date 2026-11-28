@@ -24,5 +24,6 @@
 
 - `bun test tests/android-gradle.test.js` checks rate-limit backoff, bounded attempts, immediate failure for code/tests/other repositories, and workflow cache/build ordering without running Gradle or downloading dependencies.
 - The active Android job runs `bun run check` before preparation, then `:shravanam-player:testDebugUnitTest` and `assembleDebug`. The debug artifact includes native server settings and its debug-only HTTP manifest overlay. Web and desktop jobs are skipped until their gates are removed. After an updated workflow reaches GitHub, use a run at that updated commit to verify it; rerunning an older run uses its older workflow definition.
+- The active Android job also runs `tests/notice-boundary.test.ts` and `tests/notices.test.ts` before preparation. Feature views must route errors through shared floating notices, without inline error blocks or scrolling status areas.
 
 ## Child DOX Index

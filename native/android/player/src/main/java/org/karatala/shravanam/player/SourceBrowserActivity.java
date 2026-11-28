@@ -89,8 +89,10 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.root.addView(actions);
         this.status = new TextView(this);
         this.status.setTextSize(12);
+        this.status.setLines(2);
+        this.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         this.status.setTextColor(Color.LTGRAY);
-        this.status.setText(text("Open one YouTube video, then select Listen, Watch, or Download.", "Откройте ролик YouTube и выберите «Слушать», «Смотреть» или «Скачать»."));
+        this.status.setText(text("Website muted · use Listen or Watch for sound.", "Сайт без звука · нажмите «Слушать» или «Смотреть»."));
         this.root.addView(this.status);
         this.setContentView(this.root);
         NativeControls.insets(this.root);
@@ -131,7 +133,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             this.page.destroy();
             this.page = null;
             this.updateActions();
-            this.status.setText(text("Update Android System WebView to use the source browser.", "Обновите Android System WebView для встроенного браузера."));
+            NativeControls.notice(this, text("Update Android System WebView to use the source browser.", "Обновите Android System WebView для встроенного браузера."));
             return;
         }
         WebViewCompat.setAudioMuted(this.page, true);
@@ -155,7 +157,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             this.page.destroy();
             this.page = null;
             this.updateActions();
-            this.status.setText(text("Cannot load site scripts. Check them in Settings or update Android System WebView, then reopen the browser.", "Не удалось загрузить скрипты сайтов. Проверьте их в настройках или обновите Android System WebView, затем откройте браузер снова."));
+            NativeControls.notice(this, text("Site scripts unavailable. Check Settings or update Android WebView.", "Скрипты недоступны. Проверьте настройки или обновите Android WebView."));
             PlaybackDiagnostics.record("browser.scripts.load.failed", "Cannot attach site scripts", failure);
             return;
         }
@@ -165,7 +167,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (SourceBrowserUrl.navigable(request.getUrl().toString())) return false;
-                if (request.isForMainFrame()) SourceBrowserActivity.this.status.setText(SourceBrowserActivity.this.text("Only HTTPS pages can open here.", "Здесь можно открывать только HTTPS-страницы."));
+                if (request.isForMainFrame()) NativeControls.notice(SourceBrowserActivity.this, SourceBrowserActivity.this.text("Only HTTPS pages can open here.", "Здесь можно открывать только HTTPS-страницы."));
                 return true;
             }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) { SourceBrowserActivity.this.locationChanged(url); }
@@ -173,7 +175,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
         });
-        this.page.setDownloadListener((url, agent, disposition, type, size) -> this.status.setText(text("Use Download above to save the current YouTube video.", "Для сохранения текущего ролика YouTube нажмите «Скачать» сверху.")));
+        this.page.setDownloadListener((url, agent, disposition, type, size) -> NativeControls.notice(this, text("Use Download above to save the current YouTube video.", "Для сохранения текущего ролика YouTube нажмите «Скачать» сверху.")));
         this.root.addView(this.page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.address.setText(this.currentUrl);
         this.updateActions();
@@ -210,7 +212,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private void chooseDownload() {
         String actual = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
         try { this.downloadUrl = YouTubeSource.parse(actual).url; }
-        catch (IllegalArgumentException failure) { this.status.setText(text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
+        catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
         new AlertDialog.Builder(this).setTitle(text("Save offline", "Сохранить без сети"))
             .setItems(new String[] { text("Audio", "Аудио"), text("Video ≤480p", "Видео ≤480p"), text("Video ≤720p", "Видео ≤720p"), text("Video ≤1080p", "Видео ≤1080p") }, (dialog, which) -> {
                 this.downloadFormat = which;
@@ -223,21 +225,21 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         if (this.downloadUrl == null || this.isFinishing()) return;
         try {
             DownloadService.enqueue(this, this.downloadUrl, this.downloadFormat == 0, this.downloadFormat == 1 ? 480 : this.downloadFormat == 3 ? 1080 : 720, null);
-            this.status.setText(text("Added to Downloads in the main app. Playback is unchanged.", "Добавлено в «Загрузки» на главной странице. Воспроизведение продолжается."));
+            NativeControls.notice(this, text("Added to Downloads.", "Добавлено в «Загрузки»."));
         } catch (Exception failure) {
             PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected YouTube transfer", failure);
-            this.status.setText(failure instanceof IllegalStateException ? text("Another transfer is running or stopping. Return to Downloads to cancel it or retry.", "Другая загрузка ещё идёт или останавливается. Откройте «Загрузки», чтобы отменить её или повторить попытку.") : text("Cannot start the download. Check free storage and retry from Downloads in the main app.", "Не удалось начать загрузку. Проверьте свободное место и повторите попытку в разделе «Загрузки» на главной странице."));
+            NativeControls.notice(this, text("Cannot add download. Check storage and retry in Library.", "Не удалось добавить загрузку. Проверьте память и повторите в библиотеке."));
         }
     }
 
-    private void pageFailed() { this.status.setText(text("Cannot load this page. Check the connection and address, then reload.", "Не удалось загрузить страницу. Проверьте соединение и адрес, затем обновите её.")); }
+    private void pageFailed() { NativeControls.notice(this, text("Cannot load this page. Check the address and connection, then reload.", "Не удалось загрузить страницу. Проверьте соединение и адрес, затем обновите её.")); }
 
     private void navigate() {
         try {
             this.currentUrl = SourceBrowserUrl.address(this.address.getText().toString());
             this.address.clearFocus();
             if (this.page == null) this.createPage(); else this.page.loadUrl(this.currentUrl);
-        } catch (IllegalArgumentException failure) { this.address.setError(text("Enter an HTTPS address, for example https://m.youtube.com, or a search.", "Введите HTTPS-адрес, например https://m.youtube.com, или поисковый запрос.")); }
+        } catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Enter an HTTPS address, for example https://m.youtube.com, or a search.", "Введите HTTPS-адрес, например https://m.youtube.com, или поисковый запрос.")); }
     }
 
     private void back() { if (this.page != null && this.page.canGoBack()) this.page.goBack(); else this.finish(); }
@@ -246,7 +248,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         if (this.handingOff) return;
         String source = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
         try { YouTubeSource.parse(source); }
-        catch (IllegalArgumentException failure) { this.status.setText(text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
+        catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
         this.handingOff = true;
         this.updateActions();
         if (this.connection != null) this.connection.close();
@@ -259,7 +261,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         }, () -> {
             this.handingOff = false;
             this.updateActions();
-            this.status.setText(text("Cannot connect to the player. Return and reopen the browser.", "Не удалось подключиться к плееру. Вернитесь и откройте браузер снова."));
+            NativeControls.notice(this, text("Cannot connect to the player. Return and reopen the browser.", "Не удалось подключиться к плееру. Вернитесь и откройте браузер снова."));
             if (this.resumed && this.page == null) this.createPage();
         });
     }

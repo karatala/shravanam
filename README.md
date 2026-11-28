@@ -221,7 +221,7 @@ In **Settings → WebDAV**, connect both devices to the same HTTPS folder. Revie
 
 ## Next work
 
-The original feature text is in [TODOS.md](TODOS.md). [FEATURE_PLAN.md](FEATURE_PLAN.md) contains the structured backlog, sleep-timer sequence, proposed stages, and open decisions.
+[FEATURE_PLAN.md](FEATURE_PLAN.md) contains requested behavior, the structured backlog, sleep-timer sequence, proposed stages, and open decisions.
 
 - [ ] Verify local playback, saved positions, OS drops, and file associations on target desktops.
 - [ ] Build and check Android native playback, system opening, notification controls, screen lock, and headset actions on a device. See `FEATURE_PLAN.md` for the check list.

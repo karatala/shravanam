@@ -297,9 +297,10 @@ public final class PlaybackService extends MediaSessionService {
                 PlaybackDiagnostics.record("audio.player.failed", "source=" + (PlaybackService.this.current != null && PlaybackService.this.current.youtube() ? "youtube" : "local"), failure);
                 if (PlaybackService.this.current != null && PlaybackService.this.current.youtube()) Log.e("Shravanam", "YouTube playback failed: " + failure.errorCode);
                 else Log.e("Shravanam", "Android playback failed: " + failure.errorCode);
-                PlaybackService.this.error = PlaybackService.failure(failure.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ? "access" : "play", PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
+                String code = failure.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ? "audio-processing" : failure.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ? "access" : "play";
+                PlaybackService.this.error = PlaybackService.failure(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
                 if (PlaybackService.this.current != null && PlaybackService.this.current.youtube()) PlaybackService.this.settings.edit().putLong("position." + PlaybackService.this.current.id, Math.max(0, PlaybackService.this.player.getCurrentPosition())).apply();
-                PlaybackService.this.failResumption("play", PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
+                PlaybackService.this.failResumption(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
             }
             @Override public void onEvents(Player player, Player.Events events) {
                 if (PlaybackService.this.sleepTimer != null && events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.sleepTimer.history(null);

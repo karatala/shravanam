@@ -70,6 +70,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     private float sampleSpeed;
     private String expectedId = "";
     private String loadedId = "";
+    private String lastNoticeState = "";
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!NativeVideoActivity.this.resumed || NativeVideoActivity.this.service == null) return;
@@ -95,6 +96,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     }
 
     private String text(String english, String russian) { return NativeControls.text(this, english, russian); }
+    private void noticeForState(String key, String english, String russian) { if (!key.equals(this.lastNoticeState)) { this.lastNoticeState = key; NativeControls.notice(this, this.text(english, russian)); } }
 
     @Override public void onCreate(Bundle savedState) {
         this.setTheme(com.getcapacitor.android.R.style.AppTheme_NoActionBar);
@@ -107,6 +109,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         this.status = new TextView(this);
         this.status.setTextColor(Color.LTGRAY);
         this.status.setTextSize(12);
+        this.status.setMinLines(2);
         this.status.setPadding(12, 8, 12, 8);
         root.addView(this.status);
         this.picture = (PlayerView) this.getLayoutInflater().inflate(R.layout.shravanam_video, root, false);
@@ -169,7 +172,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
             this.owner = connected.claimVideo();
             this.loadedId = "";
             this.handler.post(this.update);
-        }, () -> this.status.setText(text("Cannot connect to the player. Return and open the media again.", "Не удалось подключиться к плееру. Вернитесь и откройте медиа снова.")));
+        }, () -> { NativeControls.label(this.status, text("Player", "Плеер")); NativeControls.notice(this, text("Cannot connect to the player. Return and open the media again.", "Не удалось подключиться к плееру. Вернитесь и откройте медиа снова.")); });
     }
 
     @Override protected void onPause() {
@@ -203,6 +206,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         this.video = null;
         this.frame = false;
         this.failed = false;
+        this.lastNoticeState = "";
         this.bufferStarted = 0;
         this.bufferTime = 0;
         this.sampleTime = 0;
@@ -267,7 +271,8 @@ public final class NativeVideoActivity extends AppCompatActivity {
         if (this.video != null) this.video.pause();
         this.picture.setAlpha(0);
         this.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        this.status.setText(text("Cannot open video. Audio keeps playing. Retry or select Listen.", "Не удалось открыть видео. Звук продолжает идти. Повторите попытку или выберите «Звук»."));
+        NativeControls.label(this.status, this.service != null && this.service.currentMedia() != null ? this.service.currentMedia().name : text("Player", "Плеер"));
+        NativeControls.notice(this, text("Cannot open video. Retry or select Listen.", "Не удалось открыть видео. Повторите попытку или выберите «Звук»."));
         this.retry.setVisibility(View.VISIBLE);
         if (this.service != null) this.service.videoStatus(this.owner, this.revision, false, true);
     }
@@ -292,10 +297,12 @@ public final class NativeVideoActivity extends AppCompatActivity {
             if (this.video != null) this.video.pause();
             this.picture.setAlpha(0);
             this.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            this.status.setText(this.service.failed() && !this.service.openingMedia() ? text("Cannot open the selected source. Return and try again.", "Не удалось открыть выбранный источник. Вернитесь и повторите попытку.") : text("Opening media. Audio remains in the player…", "Открытие медиа. Звук остаётся в плеере…"));
+            if (this.service.failed() && !this.service.openingMedia()) { NativeControls.label(this.status, text("Player", "Плеер")); this.noticeForState("source:" + this.expectedId, "Cannot open the selected source. Return and try again.", "Не удалось открыть выбранный источник. Вернитесь и повторите попытку."); }
+            else { this.lastNoticeState = ""; NativeControls.label(this.status, text("Opening media. Audio remains in the player…", "Открытие медиа. Звук остаётся в плеере…")); }
             return;
         }
-        if (!file.kind.equals("video")) { this.status.setText(text("This file has no video. Select Listen to return.", "В этом файле нет видео. Выберите «Звук», чтобы вернуться.")); return; }
+        if (!file.kind.equals("video")) { NativeControls.label(this.status, file.name); this.noticeForState("no-video:" + file.id, "This file has no video. Select Listen to return.", "В этом файле нет видео. Выберите «Звук», чтобы вернуться."); return; }
+        this.lastNoticeState = "";
         if (!file.id.equals(this.loadedId)) this.loadVideo(file);
         long duration = this.audio.getDuration();
         if (!this.dragging) { NativeControls.label(this.time, clock(this.audio.getCurrentPosition()) + " / " + clock(duration)); this.position.setProgress(duration > 0 ? (int) (this.audio.getCurrentPosition() * 1000 / duration) : 0); }

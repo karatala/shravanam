@@ -77,6 +77,7 @@
     const paste = onpaste, pasteDuration = duration, toDelete = removable.slice();
     const selected = groups.filter(item => item.entries.some(entry => checked.includes(entry.id))).map(item => ({ time: item.marker.time, label: item.marker.label || markerName(item.marker.kind, russian) }));
     return [
+      ...(autosaveState.error ? [{ label: text("Retry saving names", "Повторить сохранение названий"), path: iconPaths.refresh, disabled: busy, run: () => { void autosave.retry(); } }] : []),
       { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void change(async () => { await navigator.clipboard.writeText(markerClipboardText(selected)); }); } },
       { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !paste, run: () => { void change(async () => { const entries = parseMarkerClipboard(await navigator.clipboard.readText(), pasteDuration); await paste!(entries); }); } },
       { label: text("Delete unnamed", "Удалить безымянные"), path: iconPaths.delete, disabled: busy || !toDelete.length, run: () => pendingDelete = toDelete },
@@ -135,7 +136,7 @@
     </ModalDialog>
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
-  {#if autosaveState.error}<div class="save-error" role="alert"><ErrorNotice message={text("Cannot save marker names. Retry.", "Не удалось сохранить названия маркеров. Повторите.")} /><UiButton label={text("Retry saving names", "Повторить сохранение названий")} variant="icon" path={iconPaths.refresh} onclick={() => { void autosave.retry(); }} /></div>{/if}
+  <ErrorNotice message={autosaveState.error ? text("Cannot save marker names. Open Marker actions and select Retry saving names.", "Не удалось сохранить названия маркеров. Откройте меню маркеров и выберите повторное сохранение.") : ""} />
   <div class="marker-groups">{#each markerKinds.filter(kind => filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
@@ -181,5 +182,4 @@
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
   small, .empty { color: var(--ui-text-muted); font-size: 10px; }
   .empty { margin: 5px 0; }
-  .save-error { display: flex; align-items: center; gap: 4px; color: #ffb3a7; font-size: 11px; }
 </style>

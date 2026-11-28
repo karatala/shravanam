@@ -1,6 +1,7 @@
 import { compileAudioEffects, PcmAudioEffects, type AudioEffectsSettings } from "./audio-effects";
 type Graph = { context: AudioContext; node: AudioWorkletNode; source: MediaElementAudioSourceNode; learned?: (level: number) => void };
 const graphs = new WeakMap<HTMLMediaElement, Promise<Graph>>();
+export const hasBrowserAudioEffects = (element: HTMLMediaElement) => graphs.has(element);
 export const browserEffectsSupported = () => typeof AudioContext !== "undefined" && typeof AudioWorkletNode !== "undefined";
 export async function browserAudioEffects(element: HTMLMediaElement, settings: AudioEffectsSettings, learned: (level: number) => void) {
   let pending = graphs.get(element);
@@ -21,5 +22,6 @@ export async function browserAudioEffects(element: HTMLMediaElement, settings: A
   const graph = await pending;
   graph.learned = learned;
   graph.node.port.postMessage({ config: compileAudioEffects(settings, graph.context.sampleRate) });
+  if (!element.paused) await graph.context.resume();
   return { cancelLearning: () => graph.node.port.postMessage({ cancelLearn: true }), resume: () => graph.context.resume(), learn: (seconds: number) => graph.node.port.postMessage({ learn: Math.round(seconds * graph.context.sampleRate) }), suspend: () => graph.context.suspend() };
 }

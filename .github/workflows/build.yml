@@ -123,6 +123,8 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - name: Check notification placement
+        run: bun test tests/notice-boundary.test.ts tests/notices.test.ts
       - run: bun run prepare:android
       - name: Prepare compatible interface update files
         run: bun run prepare:web-update

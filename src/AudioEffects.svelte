@@ -20,7 +20,7 @@
   const drafts = new Map<string, AudioEffectsSettings>();
   let pending = $state(false);
   let failure = $state("");
-  const autosave = new EditorAutosave(status => { pending = !!status.pending; if (status.error) { failure = text("Cannot save effects. Retry.", "Не удалось сохранить эффекты. Повторите."); onerror(failure); } });
+  const autosave = new EditorAutosave(status => { pending = !!status.pending; if (status.error) failure = text("Cannot save effects. Retry.", "Не удалось сохранить эффекты. Повторите."); else if (!status.pending) failure = ""; });
   onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (pending || drafts.size) throw new Error(text("Save effects before updating.", "Сохраните эффекты перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   const current = $derived((playback.libraryMediaId ?? playback.currentId) === mediaId && !!playback.currentId);
@@ -61,7 +61,8 @@
 
 <section class="effects" aria-label={text("Recording effects", "Эффекты записи")}>
   <ErrorNotice message={current ? playback.audioEffectsError : ""} />
-  <div class="effects-heading"><span>{text("Add an effect", "Добавить эффект")}</span>{#if pending}<small>{text("Saving…", "Сохранение…")}</small>{/if}{#if failure}<UiButton label={text("Retry saving effects", "Повторить сохранение эффектов")} path={iconPaths.refresh} variant="icon" onclick={() => { void autosave.retry(); }} />{/if}</div>
+  <ErrorNotice message={failure} />
+  <div class="effects-heading"><span>{text("Add an effect", "Добавить эффект")}</span><small role="status">{pending ? text("Saving…", "Сохранение…") : ""}</small><div class="retry-slot" class:inactive={!failure} aria-hidden={!failure}><UiButton label={text("Retry saving effects", "Повторить сохранение эффектов")} path={iconPaths.refresh} variant="icon" disabled={!failure} onclick={() => { void autosave.retry(); }} /></div></div>
   <div class="effect-card">
     <div class="effect-title"><UiCheckboxButton label={text("Cassette correction", "Коррекция кассеты")} checked={draft.tapeRate !== 100} onchange={enabled => update({ ...draft, tapeRate: enabled ? 95 : 100 })} />
       {#if draft.tapeRate !== 100}<UiNumberStepper label={text("Cassette correction", "Коррекция кассеты")} value={draft.tapeRate} min={80} max={120} step={1} suffix="%" field={numberField(value => update({ ...draft, tapeRate: value }))} />{/if}
@@ -85,7 +86,10 @@
 <style>
   .effects { display: grid; gap: 8px; min-width: 0; }
   .effects-heading, .effect-title, .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .effects-heading small { margin-left: auto; }
+  .effects-heading { display: grid; grid-template-columns: minmax(0, 1fr) 7ch 26px; min-height: 26px; }
+  .effects-heading small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .retry-slot { display: flex; width: 26px; height: 26px; }
+  .inactive { visibility: hidden; }
   .effect-card { padding: 6px; background: var(--ui-subtle-surface); border-radius: 4px; min-width: 0; }
   .fields, .sample { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px; margin-top: 6px; }
   label { display: grid; gap: 3px; font-size: 11px; color: var(--ui-text-muted); min-width: 0; }

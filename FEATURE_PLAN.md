@@ -1,6 +1,6 @@
 # Shravanam feature plan
 
-This document tracks implemented source and remaining work. ✅ marks completed source or a recorded decision; platform verification is listed separately and is not implied. `TODOS.md` retains the original Russian feature text. Desktop and Android use shared timer, library, and WebDAV rules. The standalone PWA retains its browser archive tools.
+This document tracks requested behavior, implemented source and remaining work. ✅ marks completed source or a recorded decision; platform verification is listed separately and is not implied. Desktop and Android use shared timer, library, and WebDAV rules. The standalone PWA retains its browser archive tools.
 
 ## Common update, offline and browser-file modules
 

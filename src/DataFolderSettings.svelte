@@ -3,6 +3,7 @@
   import { registerApplicationWriter } from "./application-writes";
   import { Capacitor } from "@capacitor/core";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import { dataFolder } from "./data-folder-client";
   import { inspectFolder, publishFolder, applyFolder, type DataFolderState } from "./data/folder-sync";
@@ -94,16 +95,16 @@
     await publish();
     reviewOpen = false; preview = null;
     importDeferred = false;
-    message = text("Folder changes merged. Different edits remain available for review.", "Изменения папки объединены. Разные правки сохранены для выбора.");
+    message = text("Folder changes merged", "Изменения папки объединены");
   }
   async function exchange() {
     await publish();
     if (playing || importDeferred) return;
     const current = await local();
     const incoming = await inspectFolder(dataFolder, current.library);
-    if (incoming.incomplete) message = text("Some copies are not ready. The last complete copies are kept; wait for your sync app to finish.", "Часть копий ещё не готова. Сохранены последние целые версии; дождитесь завершения работы синхронизатора.");
+    if (incoming.incomplete) message = text("Some copies are still downloading", "Часть копий ещё загружается");
     if (!incoming.changed) return;
-    if (incoming.conflicts) { message = text("Different edits arrived. Review the folder changes.", "Пришли разные правки. Посмотрите изменения из папки."); return; }
+    if (incoming.conflicts) { message = text("Different edits need review", "Есть разные правки для выбора"); return; }
     if (native) await requestLibrary({ type: "folder-merge", archive: await encodeArchive(incoming.library), expected: await hashText(canonical(current.library)) });
     else {
       await beforeChange();
@@ -134,14 +135,14 @@
 
 {#if active}
 <section class="folder-settings" aria-label={text("Library folder", "Папка библиотеки")}>
-  <div class="folder-heading"><strong>{text("Library folder", "Папка библиотеки")}</strong><span class="spacer"></span><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></div>
+  <div class="folder-heading"><strong>{text("Library folder", "Папка библиотеки")}</strong><span class="spacer"></span><UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[{ title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder that your Google Drive, Syncthing or another sync app transfers between devices. Each device publishes separate checked copies. Only complete copies are merged; different edits remain available for review. Playback caches and credentials stay on this device.", "Выберите папку, которую Google Drive, Syncthing или другой синхронизатор переносит между устройствами. Каждое устройство сохраняет отдельные проверенные копии. Объединяются только целые копии; разные правки остаются для выбора. Кэш воспроизведения и пароли хранятся на устройстве.") }]} /><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></div>
   {#if folder?.configured}<p class="location">{folder.label}</p>
     <div class="folder-actions"><UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} disabled={busy || !folder.available} onclick={() => action(publish)} /><UiButton label={text("Review folder changes", "Изменения из папки")} text={text("Review changes", "Посмотреть изменения")} path={iconPaths.refresh} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} /><span class="spacer"></span><UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} /></div>
-    {#if !folder.available}<p>{text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.")}</p>{/if}
+    <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
-  {:else}<p>{text("Choose a folder in your sync app, such as Google Drive or Syncthing. Each device keeps separate checked copies. Playback caches and credentials stay on this device.", "Выберите папку вашего синхронизатора, например Google Drive или Syncthing. У каждого устройства свои проверенные копии. Кэш воспроизведения и пароли остаются на устройстве.")}</p>{/if}
-  {#if !folder?.supported}<p>{text("Folder access needs an updated APK or a browser with folder selection.", "Для доступа к папке нужен обновлённый APK или браузер с выбором папок.")}</p>{/if}
-  {#if message}<small role="status">{message}</small>{/if}
+  {:else if folder?.supported}<p>{text("Choose a folder for your library texts and positions.", "Выберите папку для текстов и позиций библиотеки.")}</p>{/if}
+  {#if folder && !folder.supported}<p>{text("Folder access needs an updated APK or a browser with folder selection.", "Для доступа к папке нужен обновлённый APK или браузер с выбором папок.")}</p>{/if}
+  <small class="folder-feedback" role="status" title={message}>{message}</small>
 </section>
 {/if}
 {#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
@@ -172,4 +173,5 @@
   .location { overflow-wrap: anywhere; color: var(--ui-text-muted); }
   strong { font-size: 13px; font-weight: 500; }
   small { color: var(--ui-text-muted); }
+  .folder-feedback { display: block; min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

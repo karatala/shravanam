@@ -24,4 +24,4 @@
   {#if check?.kind === "native-required"}<UiButton label={text("Copy release link", "Скопировать ссылку на версию")} text={text("Release link", "Ссылка на версию")} path={iconPaths.copy} onclick={copyRelease} />{/if}
   <ErrorNotice message={failure} />
 </section>{/if}
-<style>section { margin-top: 8px; } .actions { display: flex; flex-wrap: wrap; gap: 6px; } p { color: var(--ui-text-muted); font-size: 11px; margin: 4px 0; }</style>
+<style>section { margin-top: 8px; } .actions { display: flex; flex-wrap: wrap; gap: 6px; } p { min-height: 16px; color: var(--ui-text-muted); font-size: 11px; margin: 4px 0; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }</style>

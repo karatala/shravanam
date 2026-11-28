@@ -142,13 +142,13 @@
   .timer-fields > label { flex: 1 0 100px; max-width: 112px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
   .option-row { margin-top: 6px; }
   .voice-row { margin-bottom: 5px; }
-  .voice-row > label { display: flex; align-items: center; gap: 6px; }
+  .voice-row > label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
   .voice-field { flex: 1 1 200px; min-width: 0; }
 
   label { font-size: 11px; color: var(--ui-text-muted, #aaa); }
 
-  .time-field { display: inline-flex; align-items: center; gap: 5px; }
-  .days { display: flex; flex-wrap: wrap; gap: 2px; }
+  .time-field { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .days { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 2px; }
 
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
   @media (max-width: 480px) { .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > label { min-width: 0; max-width: none; } }

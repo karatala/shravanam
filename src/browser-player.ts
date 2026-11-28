@@ -1,5 +1,5 @@
 import { defaultAudioEffects, type AudioEffectsSettings } from "./audio-effects";
-import { browserEffectsSupported, browserAudioEffects } from "./browser-audio-effects";
+import { browserEffectsSupported, browserAudioEffects, hasBrowserAudioEffects } from "./browser-audio-effects";
 import { initialPlaybackState, mediaKind, playbackAudioRate, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
 import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser-store";
 import type { BrowserMediaFile } from "./browser-files";
@@ -63,7 +63,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   }
   async function play() {
     const version = loadVersion;
-    try { if (effectGraph) await effectGraph.resume(); await element.play(); }
+    try { await Promise.all([effectGraph?.resume(), element.play()]); }
     catch (error) {
       if (version !== loadVersion || disposed) return;
       console.error("Browser playback failed", error);
@@ -129,7 +129,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     state.tapeRate = effects?.tapeRate ?? tapeRate;
     state.audioEffects = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
     state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined;
-    if (effects) await applyEffects();
+    if (effects || hasBrowserAudioEffects(element)) await applyEffects();
     const entry = opened.get(id);
     if (entry) await remember([entry]);
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;

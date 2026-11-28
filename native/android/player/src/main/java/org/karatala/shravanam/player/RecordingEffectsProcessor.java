@@ -38,6 +38,7 @@ final class RecordingEffectsProcessor extends BaseAudioProcessor {
     RecordingEffectsProcessor(android.content.Context service) throws Exception {
         try (InputStream stream = service.getResources().openRawResource(R.raw.shravanam_sleep)) { ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] buffer = new byte[8192]; int count; while ((count = stream.read(buffer)) != -1) output.write(buffer, 0, count); this.runtimeScript = new String(output.toByteArray(), StandardCharsets.UTF_8); }
     }
+    RecordingEffectsProcessor(String runtimeScript) { this.runtimeScript = runtimeScript; }
     private JSONObject compile(String value, int sampleRate) throws Exception {
         try (Context runtime = Context.enter()) {
             runtime.setOptimizationLevel(-1); runtime.setLanguageVersion(Context.VERSION_ES6);
@@ -76,6 +77,8 @@ final class RecordingEffectsProcessor extends BaseAudioProcessor {
         } catch (Exception failure) { throw new IllegalStateException("Cannot compile recording audio effects", failure); }
     }
     @Override public void queueInput(ByteBuffer input) {
+        // Media3 drains processors with the shared EMPTY_BUFFER, also used by BaseAudioProcessor.
+        if (!input.hasRemaining()) return;
         this.updateSettings(); input.order(ByteOrder.nativeOrder());
         ByteBuffer output = this.replaceOutputBuffer(input.remaining()).order(ByteOrder.nativeOrder());
         if (this.filters.length == 0 && !this.compressor && !this.noise && this.ceiling == 1 && this.learningRequest == 0 && this.learningRemaining == 0) { output.put(input); output.flip(); return; }

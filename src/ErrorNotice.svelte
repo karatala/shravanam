@@ -1,6 +1,7 @@
 <script lang="ts">
   import AppNotice from "./AppNotice.svelte";
-  import { notifyError, noticeOwner } from "./notices";
+  import { onDestroy } from "svelte";
+  import { notifyError, noticeOwner, dismissNoticeOwner } from "./notices";
   let { message }: { message?: string | null } = $props();
   const ownerId = noticeOwner();
   let anchor = $state<HTMLElement>();
@@ -12,8 +13,10 @@
     const next = message ?? "";
     if (next === reportedMessage) return;
     reportedMessage = next;
-    if (next) notifyError(next, insideDialog ? ownerId : undefined);
+    dismissNoticeOwner(ownerId);
+    if (next) notifyError(next, ownerId);
   });
+  onDestroy(() => dismissNoticeOwner(ownerId));
 </script>
 
 <span hidden bind:this={anchor}></span>

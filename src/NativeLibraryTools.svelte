@@ -132,7 +132,7 @@
   </div>
   <ConflictReview library={libraryState.library} {russian} onresolve={async(id,index,expected)=>{await requestLibrary({type:"resolve-conflict",id,index,expected});await onrefresh();}} />
   <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
-  {#if message}<p role="status">{message}</p>{/if}
+  <p class="feedback" role="status" title={message}>{message}</p>
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
 
@@ -167,6 +167,7 @@
   .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .full { grid-column: 1 / -1; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .feedback { min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   @media (max-width: 540px) { .sync-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

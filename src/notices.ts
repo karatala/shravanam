@@ -16,3 +16,4 @@ export function notifyError(message: string, ownerId?: number) {
 }
 
 export function dismissNotice(id: number) { noticeQueue.update(queue => queue.filter(notice => notice.id !== id)); }
+export function dismissNoticeOwner(ownerId: number) { noticeQueue.update(queue => queue.filter(notice => notice.ownerId !== ownerId)); }

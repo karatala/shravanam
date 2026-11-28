@@ -99,8 +99,8 @@
   }
 </script>
 
-{#if stored}
   <div class="row">
+  {#if stored}
   {#if view === "backup"}
     <div class="setting"><span>{text("Local backups", "Локальные копии")}</span><SegmentedControl label={text("Local backups", "Локальные копии")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
     <div class="setting"><span>{text("Keep up to", "Хранить до")}</span><SegmentedControl label={text("Keep up to", "Хранить до")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
@@ -113,17 +113,22 @@
   {:else}
     <div class="setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
   {/if}
+  {/if}
+  <div class="retry-slot" class:inactive={!failure || !!stored} aria-hidden={!failure || !!stored}><UiButton label={(text("Retry loading schedules", "Повторить загрузку расписания"))} data-icon-action disabled={blocked || working || !failure || !!stored} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths.refresh} /></div>
   </div>
+{#if stored}
   {#if view === "backup"}<p>{text("On this device · up to 48 MiB · with the interface open", "На устройстве · до 48 МиБ · при открытом интерфейсе")}</p>
   {:else if stored.settings.sync}<p>{text("With the interface open, on pause and connected", "При открытом интерфейсе, на паузе и с подключённым WebDAV")}</p>
   {/if}
-  {#if view === "sync" && needsReview && webdav.preview?.autoConflicts}<p role="status">{text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».")}</p>{/if}
+  <ErrorNotice message={view === "sync" && needsReview && webdav.preview?.autoConflicts ? text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».") : ""} />
 {/if}
-{#if failure}<div class="retry-row"><ErrorNotice message={failure} />{#if !stored}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={blocked || working} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths["refresh"]} />{/if}</div>{/if}
+<ErrorNotice message={failure} />
 
 <style>
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
   .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .setting > span, p { font-size: 11px; color: var(--ui-text, #bbb); }
+  .retry-slot { display: flex; width: 26px; height: 26px; }
+  .inactive { visibility: hidden; }
 
 </style>

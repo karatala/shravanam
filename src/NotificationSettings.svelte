@@ -63,6 +63,12 @@
     patternDraft = JSON.parse(JSON.stringify(patternDrafts.get(event) ?? draft[event].pattern ?? defaultNotificationPattern(event, draft[event].soundId, sleepState.settings.signalSeconds)));
     patternFailure = "";
   }
+  function chooseSound(event: NotificationEvent, soundId: NotificationStep["soundId"]) {
+    draft[event].soundId = soundId;
+    delete draft[event].pattern;
+    patternDrafts.delete(event);
+    edited();
+  }
   function patternEdited() {
     if (!patternEvent) return;
     patternDrafts.set(patternEvent, $state.snapshot(patternDraft));
@@ -122,7 +128,7 @@
         <tbody>{#each notificationEvents as event (event)}
           <tr>
             <th scope="row">{labels[event]}</th>
-            <td class="sound"><div class="sound-tools"><UiSegmentedGroup label={`${labels[event]}: ${text("sound", "звук")}`} class="is-compact"><UiCheckboxButton compact label={`${labels[event]}: ${text("sound", "звук")}`} title={text("Sound on/off", "Включить звук")} checked={draft[event].sound} disabled={busy} onchange={checked => { draft[event].sound = checked; edited(); }} text="" />{#if !draft[event].pattern}{#each soundOptions as sound (sound.value)}<UiSegmentedButton label={`${labels[event]}: ${sound.label}`} title={sound.label} path={sound.path} text={sound.label} labelMode="icons" active={draft[event].soundId === sound.value} disabled={busy || !draft[event].sound} onclick={() => { draft[event].soundId = sound.value; edited(); }} />{/each}{/if}</UiSegmentedGroup><UiButton label={`${labels[event]}: ${text("Sound pattern", "Звуковой паттерн")}`} path={iconPaths.edit} text={draft[event].pattern ? text("Pattern", "Паттерн") : undefined} variant={draft[event].pattern ? "control" : "icon"} disabled={busy || !draft[event].sound || !sleepState.notificationPatternSupported} onclick={() => openPattern(event)} /></div></td>
+            <td class="sound"><div class="sound-tools"><UiSegmentedGroup label={`${labels[event]}: ${text("sound", "звук")}`} class="is-compact"><UiCheckboxButton compact label={`${labels[event]}: ${text("sound", "звук")}`} title={text("Sound on/off", "Включить звук")} checked={draft[event].sound} disabled={busy} onchange={checked => { draft[event].sound = checked; edited(); }} text="" />{#each soundOptions as sound (sound.value)}<UiSegmentedButton label={`${labels[event]}: ${sound.label}`} title={sound.label} path={sound.path} text={sound.label} labelMode="icons" active={!draft[event].pattern && draft[event].soundId === sound.value} disabled={busy || !draft[event].sound} onclick={() => chooseSound(event, sound.value)} />{/each}</UiSegmentedGroup><UiButton label={`${labels[event]}: ${text("Sound pattern", "Звуковой паттерн")}`} path={iconPaths.edit} active={!!draft[event].pattern} variant="icon" disabled={busy || !draft[event].sound || !sleepState.notificationPatternSupported} onclick={() => openPattern(event)} /></div></td>
             <td class="speech"><UiCheckboxButton compact label={`${labels[event]}: ${text("speech", "озвучивание")}`} title={text("Speech on/off", "Включить озвучивание")} path={iconPaths.microphone} checked={draft[event].speech} disabled={busy} onchange={checked => { draft[event].speech = checked; edited(); }} text="" /></td>
             <td class="phrase"><div class="phrase-field"><UiTextInput aria-label={`${labels[event]}: ${text("phrase", "фраза")}`} type="text" required={draft[event].speech} maxlength={256} bind:value={draft[event].text} disabled={busy} title={text("Use {minutes}, {hour} and {minute}", "Используйте {minutes}, {hour} и {minute}")} /></div></td>
           </tr>
@@ -158,6 +164,7 @@
 
   .sound { white-space: nowrap; }
   .sound-tools, .pattern-header, .step-heading, .pattern-footer { display: flex; align-items: center; gap: 4px; }
+  .pattern-header { flex-wrap: wrap; }
   .pattern-header > span, .step-spacer { flex: 1; }
   .pattern-header label, .step-values label { display: grid; gap: 3px; color: var(--ui-text-muted); font-size: 11px; }
   .pattern-header label { min-width: 90px; max-width: 120px; }
@@ -172,10 +179,11 @@
     table, tbody { display: block; }
     colgroup { display: none; }
     thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; padding: 4px 0; }
-    tbody th { flex-basis: 100%; padding: 0; }
+    tbody tr { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 5px 0; }
+    tbody th { grid-column: 1 / 3; padding: 0; overflow-wrap: anywhere; }
     th, td { min-width: 0; padding: 0; }
-    .speech { align-self: center; }
-    .phrase { flex: 1 1 115px; }
+    .sound { grid-column: 3; }
+    .speech { grid-column: 1; }
+    .phrase { grid-column: 2 / -1; }
   }
 </style>
