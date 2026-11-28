@@ -26,7 +26,7 @@
   let dialog = $state<"address" | "settings" | "help" | null>(null);
   let addressInput = $state<HTMLInputElement>();
   let overlayRequested = false;
-  $effect(() => { const value = !!dialog || $noticeQueue.length > 0; if (value === overlayRequested) return; overlayRequested = value; void sourceBridge()?.command({ type: "toolbar-overlay", value }).catch(console.error); });
+  $effect(() => { if (!window.shravanamSources) return; const value = !!dialog || $noticeQueue.length > 0; if (value === overlayRequested) return; overlayRequested = value; void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error); });
   const size = $derived(sourceControlSize(width).button);
   const iconSize = $derived(sourceControlSize(width).icon);
   const playable = $derived.by(() => {
@@ -43,7 +43,7 @@
   async function openDialog(value: "address" | "settings" | "help") {
     failure = "";
     try {
-      await sourceBridge()!.command({ type: "toolbar-overlay", value: true });
+      await window.shravanamSources?.command({ type: "toolbar-overlay", value: true });
       if (value === "address") address = pageUrl;
       dialog = value; await tick(); addressInput?.focus();
     } catch (error) { failure = sourceErrorText(error); }
