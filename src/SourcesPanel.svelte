@@ -72,7 +72,7 @@
   <div hidden={view !== "downloads"}>
   <form class="download-form" onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
     <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} /></div>
-    <div class="download-options"><SegmentedControl label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `≤${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
+    <div class="download-options"><SegmentedControl iconOnly label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
     <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["download"]} />
     </div>
   </form>

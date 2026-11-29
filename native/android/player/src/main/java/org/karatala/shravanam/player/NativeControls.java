@@ -4,7 +4,6 @@ import android.content.Context;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.content.res.ColorStateList;
 import android.view.View;
 import android.view.Gravity;
@@ -52,24 +51,29 @@ final class NativeControls {
         int resource = context.getResources().getIdentifier("shravanam_browser_" + name, "drawable", context.getPackageName());
         button.setImageDrawable(ContextCompat.getDrawable(context, resource));
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        button.setImageTintList(new ColorStateList(new int[][] { new int[] { -android.R.attr.state_enabled }, new int[] {} }, new int[] { Color.rgb(110, 110, 110), Color.rgb(245, 245, 245) }));
+        button.setImageTintList(browserColors());
         button.setMinimumWidth(0); button.setMinimumHeight(0);
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[] { android.R.attr.state_selected }, surface(context, Color.rgb(132, 97, 175)));
-        background.addState(new int[] { android.R.attr.state_pressed }, surface(context, Color.rgb(67, 60, 73)));
-        background.addState(new int[] {}, surface(context, Color.rgb(38, 37, 35)));
-        button.setBackground(background);
+        button.setBackgroundColor(Color.TRANSPARENT);
         button.setOnClickListener(view -> { button.clearFocus(); action.onClick(view); });
         return button;
     }
 
-    private static GradientDrawable surface(Context context, int color) {
-        GradientDrawable background = new GradientDrawable(); background.setColor(color); background.setCornerRadius(pixels(context, 4)); return background;
+    private static ColorStateList browserColors() {
+        int accent = Color.rgb(196, 171, 232), interaction = Color.rgb(222, 206, 246);
+        return new ColorStateList(new int[][] {
+            new int[] { -android.R.attr.state_enabled, android.R.attr.state_selected }, new int[] { -android.R.attr.state_enabled },
+            new int[] { android.R.attr.state_pressed }, new int[] { android.R.attr.state_focused }, new int[] { android.R.attr.state_hovered },
+            new int[] { android.R.attr.state_selected }, new int[] {}
+        }, new int[] { accent, Color.rgb(110, 110, 110), interaction, interaction, interaction, accent, Color.rgb(245, 245, 245) });
+    }
+
+    static Button browserButton(Context context, String label, View.OnClickListener action) {
+        Button button = button(context, label, action); button.setBackgroundColor(Color.TRANSPARENT); button.setTextColor(browserColors()); button.setStateListAnimator(null); return button;
     }
 
     static LinearLayout iconGroup(Context context) {
         LinearLayout group = new LinearLayout(context); group.setOrientation(LinearLayout.HORIZONTAL); group.setGravity(Gravity.CENTER_VERTICAL);
-        group.setPadding(pixels(context, 2), 0, pixels(context, 2), 0); group.setBackground(surface(context, Color.rgb(38, 37, 35))); return group;
+        group.setPadding(pixels(context, 2), 0, pixels(context, 2), 0); group.setBackgroundColor(Color.TRANSPARENT); return group;
     }
 
     static void iconSize(ImageButton button, int width, int height, int glyph) {

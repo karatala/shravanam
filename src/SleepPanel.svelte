@@ -151,5 +151,5 @@
   .days { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 2px; }
 
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
-  @media (max-width: 480px) { .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > label { min-width: 0; max-width: none; } }
+  @media (max-width: 480px) { .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > label { min-width: 0; max-width: none; } .voice-row > label { display: grid; grid-template-columns: max-content minmax(0, 1fr); flex: 1 1 100%; } .voice-row > label :global(.ui-select) { width: 100%; min-width: 0; } }
 </style>

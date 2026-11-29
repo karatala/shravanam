@@ -10,6 +10,7 @@
   import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
+  import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime } from "./playback";
   import { bookmarkTimeline, combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
@@ -144,8 +145,8 @@
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article data-marker-id={marker.id} onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
           <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-            {#if ondelete}<span class="marker-select" class:inactive={!selecting} inert={!selecting}><UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" /></span>{/if}
-            <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} path={iconPaths[markerIcons[marker.kind]]} text={formatTime(marker.time)} />
+            <span class="marker-select">{#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{:else}<Icon name={markerIcons[marker.kind]} size={16} />{/if}</span>
+            <UiButton label={title(marker)} type="button" class="marker-position" disabled={loading} onclick={() => onseek(marker.time)} text={formatTime(marker.time)} />
             {#if onname}
               <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={text("Name…", "Название…")} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
             {:else if marker.label}<span class="marker-name">{marker.label}</span>{/if}
@@ -179,6 +180,5 @@
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .name-field { flex: 1; min-width: 0; }
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
-  .marker-select { display: flex; flex: 0 0 26px; }
-  .inactive { visibility: hidden; }
+  .marker-select { display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
 </style>

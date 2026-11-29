@@ -16,7 +16,14 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
   const bunHost = Boolean(window.shravanamBunHost);
-  $effect(() => { document.documentElement.style.zoom = window.shravanamSourceTools ? "1" : String($uiScale / 100); });
+  function applyScale(value: number) {
+    const zoom = window.shravanamSourceTools ? 1 : value / 100, root = document.documentElement;
+    root.style.zoom = String(zoom);
+    root.style.setProperty("--app-ui-scale", String(zoom));
+    root.style.setProperty("--app-viewport-height", `${(window.visualViewport?.height ?? window.innerHeight) / zoom}px`);
+    root.style.setProperty("--app-viewport-width", `${(window.visualViewport?.width ?? window.innerWidth) / zoom}px`);
+  }
+  $effect(() => applyScale($uiScale));
   const native = desktop || bunHost || Capacitor.isNativePlatform();
   let offlineStatus = $state(bunHost ? text("Local player controls. Keep the application terminal running.", "Управление локальным плеером. Оставьте терминал приложения запущенным.") : native ? text("Application is stored on this device", "Приложение хранится на этом устройстве") : text("Preparing application for offline use…", "Подготовка приложения к работе без сети…"));
   let online = $state(navigator.onLine);
@@ -24,8 +31,11 @@
     if (Capacitor.getPlatform() === "android") void androidPlayer.interfaceReady().catch(() => {});
     let active = true;
     const updateConnection = () => { online = navigator.onLine; };
+    const updateViewport = () => applyScale($uiScale);
     window.addEventListener("online", updateConnection);
     window.addEventListener("offline", updateConnection);
+    window.addEventListener("resize", updateViewport);
+    window.visualViewport?.addEventListener("resize", updateViewport);
     if (!native) {
       if (!window.shravanamOfflineEnabled) offlineStatus = text("Development mode", "Режим разработки");
       else if (!("serviceWorker" in navigator) || !window.isSecureContext) offlineStatus = text("Offline setup needs HTTPS or localhost. Open the app at a secure address.", "Для офлайн-режима нужен HTTPS или localhost. Откройте приложение по защищённому адресу.");
@@ -52,7 +62,7 @@
         }
       })();
     }
-    return () => { active = false; window.removeEventListener("online", updateConnection); window.removeEventListener("offline", updateConnection); };
+    return () => { active = false; window.removeEventListener("online", updateConnection); window.removeEventListener("offline", updateConnection); window.removeEventListener("resize", updateViewport); window.visualViewport?.removeEventListener("resize", updateViewport); };
   });
 </script>
 

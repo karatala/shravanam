@@ -750,9 +750,9 @@
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(160px, calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(96px, calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
   .editor .actions { margin: 0; }
-  .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(100dvh - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 160px; overflow: auto; }
+  .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
   .metadata-layout { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); align-items: start; gap: 12px; }
   .cover-editor { display: grid; justify-items: start; gap: 6px; }
   .cover-editor img { max-width: 100%; max-height: 280px; object-fit: contain; }
@@ -777,7 +777,7 @@
   .cues { margin-top: 0; }
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
-  .cue-text { flex: 1; min-width: 120px; white-space: pre-wrap; }
+  .cue-text { flex: 1; min-width: 0; white-space: pre-wrap; }
   .empty { color: #888; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .metadata-layout { grid-template-columns: minmax(0, 1fr); } .cover-editor img { max-height: 150px; } .reader-scroll { scrollbar-gutter: auto; } }

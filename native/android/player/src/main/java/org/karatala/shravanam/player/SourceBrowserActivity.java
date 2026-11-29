@@ -30,7 +30,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.graphics.drawable.ColorDrawable;
-import android.content.res.ColorStateList;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AlertDialog;
@@ -270,8 +269,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         JSONArray qualities = this.policy.optJSONArray("qualities");
         for (int index = 0; index < qualities.length(); index++) {
             int value = qualities.optInt(index);
-            Button option = NativeControls.button(this, value + "p", view -> { this.quality = value; this.preferences.edit().putInt("quality", value).apply(); this.qualityPopup.dismiss(); });
-            option.setSelected(value == this.quality); option.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(value == this.quality ? 132 : 38, value == this.quality ? 97 : 37, value == this.quality ? 175 : 35)));
+            Button option = NativeControls.browserButton(this, value + "p", view -> { this.quality = value; this.preferences.edit().putInt("quality", value).apply(); this.qualityPopup.dismiss(); });
+            option.setSelected(value == this.quality);
             options.addView(option, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, this.controlHeight()));
         }
         this.qualityPopup = new PopupWindow(options, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);

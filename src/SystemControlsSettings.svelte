@@ -78,4 +78,5 @@
 
 <style>
   section{min-width:0}.toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}.spacer{flex:1}h3{margin:0;font-size:13px}small{color:var(--ui-text-muted);font-size:11px}.shortcut{display:grid;grid-template-columns:minmax(68px,100px) minmax(0,1fr) auto auto;align-items:center;gap:5px;margin:5px 0}.shortcut label{font-size:12px;overflow-wrap:anywhere}form{max-width:640px}
+  @media (max-width: 540px) { .shortcut { grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 5px; margin: 8px 0; } .shortcut label { grid-column: 1 / -1; } .toolbar:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; } .toolbar:first-child h3 { grid-column: 1 / -1; } .toolbar:first-child .spacer { display: none; } }
 </style>

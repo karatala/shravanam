@@ -72,10 +72,10 @@
 
   .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .material-choice { flex: 1; min-width: 140px; max-width: 440px; }
-  .cues { display: grid; gap: 4px; max-height: calc(100dvh - 250px); min-height: 160px; overflow: auto; }
+  .cues { display: grid; gap: 4px; max-height: calc(var(--app-viewport-height, 100dvh) - 250px); min-height: 160px; overflow: auto; }
   .cue { display: flex; align-items: start; gap: 8px; }
   .cue p { flex: 1; min-width: 0; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  :global([data-ui-owner="SavedReader"]) :global(.text-content) { --ui-text-editor-height: max(160px, calc(100dvh - 250px)); }
+  :global([data-ui-owner="SavedReader"]) :global(.text-content) { --ui-text-editor-height: max(160px, calc(var(--app-viewport-height, 100dvh) - 250px)); }
   blockquote { margin: 0; padding: 8px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .hint { margin: 0; padding: 12px 0; color: var(--ui-text-muted); }
 </style>

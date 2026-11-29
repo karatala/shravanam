@@ -7,7 +7,6 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount, tick } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { sourceToolbar, sourceControlSize } from "./source-toolbar";
@@ -107,7 +106,7 @@
   </form>
   {:else}
   <div class="controls navigation" class:wide={inlineAddress} data-webview-drag-region="false">
-    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")}>
+    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} appearance="plain">
       <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "back" })} />
       <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "forward" })} />
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
@@ -117,7 +116,7 @@
     </UiSegmentedGroup>
   </div>
   <span class="spacer"></span>
-  <div class="controls" data-webview-drag-region="false"><UiSegmentedGroup label={text("Open in player", "Открыть в плеере")}>
+  <div class="controls" data-webview-drag-region="false"><UiSegmentedGroup label={text("Open in player", "Открыть в плеере")} appearance="plain">
     <UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" {size} {iconSize} active={audioOnly} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: true })} />
     <UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" {size} {iconSize} active={!audioOnly} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: false })} />
   </UiSegmentedGroup></div>
@@ -135,7 +134,9 @@
 <ErrorNotice message={helpOpen ? "" : failure} action={failureAction} />
 
 <UiMiniPopup bind:open={qualityOpen} anchorElement={qualityAnchor} label={text("Download video quality", "Качество скачиваемого видео")} width={204} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={qualityKeyboard}>
-  <SegmentedControl label={text("Download video quality", "Качество скачиваемого видео")} value={quality} options={sourceToolbar.qualities.map(value => ({ value, label: `${value}p` }))} onchange={value => { quality = value; qualityOpen = false; if (qualityKeyboard) qualityAnchor?.focus({ preventScroll: true }); }} />
+  <UiSegmentedGroup label={text("Download video quality", "Качество скачиваемого видео")} appearance="plain">
+    {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} active={quality === value} onclick={() => { quality = value; qualityOpen = false; if (qualityKeyboard) qualityAnchor?.focus({ preventScroll: true }); }} />{/each}
+  </UiSegmentedGroup>
 </UiMiniPopup>
 {#if helpOpen}
 <ModalDialog title={text("Browser help", "Справка браузера")} layoutKey="browser-help" onclose={() => helpOpen = false}>

@@ -86,7 +86,7 @@
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
   <div class="saved-toolbar">
     <label class="search"><Icon name="search" size={18} /><UiTextInput type="search" maxlength={300} bind:value={query} placeholder={text("Search the archive", "Поиск по архиву")} aria-label={text("Search the archive", "Поиск по архиву")} /></label>
-    <UiCheckboxButton compact label={text("Select materials", "Выбрать материалы")} text="" path={iconPaths.check} checked={selecting} onchange={checked => { selecting = checked; if (!checked) selectedIds = []; }} />
+    <UiButton variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
     <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
     {#if selecting}<UiButton label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
@@ -159,7 +159,11 @@
     .search { flex: 1 0 100%; min-width: 0; max-width: none; }
     .count { flex-basis: 100%; text-align: right; }
     article { padding: 6px; }
-    .group-heading { gap: 3px 6px; }
+    .group-heading { grid-template-columns: 56px minmax(0, 1fr); gap: 3px 6px; }
+    .card-cover { grid-column: 1; grid-row: 1; }
+    .card-cover :global(.recording-cover) { width: 56px; }
+    .card-actions { grid-column: 2; grid-row: 1; justify-self: end; }
+    .recording-name { grid-column: 1 / -1; grid-row: 2; }
     .material-list { gap: 4px; margin-top: 5px; }
     .preview { -webkit-line-clamp: 1; line-clamp: 1; }
   }
