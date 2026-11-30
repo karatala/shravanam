@@ -1,3 +1,4 @@
 [submodule "vendor/shared"]
 	path = vendor/shared
 	url = https://github.com/karatala/karatala-ts.git
+	branch = dev

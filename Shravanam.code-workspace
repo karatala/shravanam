@@ -1,0 +1,41 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "git.autofetch": true,
+    "git.autorefresh": true,
+    "git.detectSubmodules": true,
+    "git.detectSubmodulesLimit": 50,
+    "actionButtons": {
+      "commands": [
+        {
+          "name": "$(cloud-download) Start",
+          "tooltip": "Karatala: Start: all locally registered projects",
+          "useVsCodeApi": true,
+          "command": "workbench.action.tasks.runTask",
+          "args": [
+            "Karatala: Start"
+          ]
+        },
+        {
+          "name": "$(cloud-upload) Handoff",
+          "tooltip": "Karatala: Handoff: all locally registered projects",
+          "useVsCodeApi": true,
+          "command": "workbench.action.tasks.runTask",
+          "args": [
+            "Karatala: Handoff"
+          ]
+        }
+      ],
+      "inheritGlobalCommands": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "seunlanlege.action-buttons"
+    ]
+  }
+}

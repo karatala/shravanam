@@ -77,6 +77,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - no need for backward compatibility, app is not yet released
 - when writing md plans, mark incomplete items/stages/phases with `[ ]` so user can easily find them using global search
 - when implementing tasks from md todo/fixme/plan document, mark completed sections or steps with ✅ emoji, and when the entire doc is completed, make its main header start with "# ✅ COMPLETED: "
+- Before editing, fetch the project and initialized karatala/* submodules. Inspect branches, upstreams, incoming/outgoing commits and local changes. Fast-forward only clean task branches. Preserve application pins unless dependency adoption is in scope. Do not automatically stash, rebase, reset or switch branches. Before handoff, report local changes and unpublished dependency commits. Never push unless explicitly requested.
 - Commit completed requested changes without another confirmation. Keep unrelated changes out of commits. Never push changes.
 - Before removing or reverting temporary, test, experimental or other uncommitted changes, save the affected changes in a named Git stash so they can be restored and tested again. Do not discard them with restore, checkout, reset or reverse patches. Keep unrelated user changes in place and report the stash name. For test edits inside the running editor, save a separate project copy before undoing them because Git stash does not contain editor data.
 - never hard-wrap text at a fixed line width
@@ -147,6 +148,10 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - Keep controls and document origins stable across toggles. Reserve timeline pin and selection slots even when empty or inactive. Bound the main content on wide screens while retaining the existing phone inset and full-width phone artwork.
 - Notices show a short problem and an adjacent action that retries the captured operation or opens its owning controls. Keep operation ownership, failures and drafts when an action fails. New error flows must provide a specific recovery action; do not ask users to follow navigation instructions in notice text.
 - Desktop global shortcuts start empty and are configured by the user. System media buttons start enabled and can be disabled without losing screen-lock or volume observation. Store these choices privately, outside library archives.
+
+## Repository synchronization
+
+- `Shravanam.code-workspace` owns portable Git auto-fetch/submodule settings and Action Buttons. `.vscode/tasks.json` runs the common synchronization tool from `vendor/shared/tools/repo-sync.ts`. Local project paths and credentials stay outside Git; see `vendor/shared/docs/REPOSITORY_SYNC.md`.
 
 ## Child DOX Index
 

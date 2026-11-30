@@ -6,7 +6,7 @@
 
 ## Ownership
 
-- `tasks.json` calls existing Bun package scripts.
+- `tasks.json` calls existing Bun package scripts and the common Git synchronization tool from vendor/shared/tools/repo-sync.ts. Shravanam.code-workspace owns portable Git settings and the Start/Handoff buttons. Local registration paths and credentials stay outside Git; see vendor/shared/docs/REPOSITORY_SYNC.md.
 - `launch.json` follows Rachana's `node-terminal` pattern and runs the selected Bun script from the workspace root.
 - `Debug Desktop` / `Dev Desktop` run `bun run dev:desktop`: build development assets with source maps, open the system WebView with DevTools, and create the native tray. Use port 47870 and the normal `Shravanam` profile. Close an existing desktop instance first; otherwise single-instance delivery uses that existing host. Restart after source changes.
 - `Debug app` / `Dev` use Bun-owned mpv playback. `Debug Web (PWA)` / `Dev Web (PWA)` run `bun run dev:web` for the standalone browser adapter. Both use port 3000; run only one at a time.
