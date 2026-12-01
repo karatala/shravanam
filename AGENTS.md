@@ -169,3 +169,11 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - Application pointer-focus callers and main.ts import the package; shared controls own their internal pointer handling. The application still owns event timing, hover installation and disposal. Playback and keyboard commands are unchanged.
 - The old src/pointer-input.ts is archived in .deleted/m01-local-input/pointer-input.ts.bak. Shared implementation, provenance and portable tests belong to karatala-ts.
 - Consumer type validation passed with zero errors and warnings. Actual touch/pen, native WebView and device focus checks remain pending.
+
+## Library cards, Trash and operation recovery
+
+- Error notices include an explicit Copy icon for the original problem and the full available bounded, redacted diagnostic report. Preserve nested causes and error codes in the private log before replacing them with short UI text. Do not copy paths, signed links, credentials or personal addresses. Native debug reports are an optional explicit read; unsupported builds still copy available interface history.
+- Keep Library search beside its sub-tabs. Offer compact cards and large covers with full titles, a cover Play/Pause action, and saved resource icons. Count descriptions only after manual save or edit; automatic originals stay searchable. Show matching excerpts below titles with escaped highlighting.
+- Nearly complete left swipes move recordings to recoverable Trash, with a red reveal and delete icon. Use the prepared shared swipe control. Show Undo through the common bottom notice presenter. Keep all linked records, media files and playback positions; Trash has no automatic purge. Serialize trash/restore writes and keep Retry bound to the failed recording.
+- Ordinary recording Play buttons pause the same playing recording and resume the same paused recording without reopening. Exact logical/private bindings or canonical source aliases establish identity, never title text. Explicit timestamp actions still seek.
+- Fine seeking must remain available after coarse movement settles. Show a separate fine region and Cancel seek region while held. Release in Cancel restores the original position without committing.

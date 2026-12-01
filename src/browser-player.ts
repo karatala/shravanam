@@ -29,7 +29,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   let mergeSources: Map<string,string> | null = null;
   Object.assign(state, settings);
   let recent = await library.recentFiles();
-  state.recent = recent.map(entry => ({ id: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
+  state.recent = recent.map(entry => ({ id: entry.id, libraryMediaId: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
   const sources = new Map<string, string>();
   const bindings = new Map<string, Binding>();
   const opened = new Map<string, BrowserRecent>();
@@ -105,7 +105,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   async function remember(entries: BrowserRecent[]) {
     await library.rememberRecent(entries, generation);
     recent = await library.recentFiles();
-    state.recent = recent.map(entry => ({ id: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
+    state.recent = recent.map(entry => ({ id: entry.id, libraryMediaId: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
   }
   async function select(id: string, autoplay = true) {
     const url = sources.get(id);
@@ -169,7 +169,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       entries.push(entry);
       if (!sources.has(id)) {
         sources.set(id, URL.createObjectURL(file));
-        state.items.push({ id, name: file.name, kind });
+        state.items.push({ id, libraryMediaId: binding.mediaId, name: file.name, kind });
       }
       firstId ??= id;
     }
@@ -231,7 +231,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         state.items = state.items.filter(item=>refreshed.has(item.id));
         if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.loading=false; state.audioAuditionReady=false; resumeTime=null; }
         Object.assign(state,next.settings); applyAudioRate();
-        recent = await library.recentFiles(); state.recent=recent.map(entry=>({id:entry.id,name:entry.file.name,kind:entry.kind,temporary:!entry.handle}));
+        recent = await library.recentFiles(); state.recent=recent.map(entry=>({id:entry.id,libraryMediaId:entry.id,name:entry.file.name,kind:entry.kind,temporary:!entry.handle}));
         state.paused=true; state.error=null;
         emit();
       } catch (error) { element.pause(); state.error={code:"library-changed"}; emit(); throw error; }

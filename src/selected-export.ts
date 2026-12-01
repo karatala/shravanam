@@ -9,7 +9,7 @@ export type SelectedExport = { filename: string; mime: string; text: string };
 
 function dependencies(record: LibraryRecord): string[] {
   if (record.kind === "media") return record.value.sourceId ? [record.value.sourceId] : [];
-  if (["progress", "history", "bookmark", "chapter", "audio-effects", "youtube-materials"].includes(record.kind)) return [(record.value as { mediaId: string }).mediaId];
+  if (["recording-state", "progress", "history", "bookmark", "chapter", "audio-effects", "youtube-materials"].includes(record.kind)) return [(record.value as { mediaId: string }).mediaId];
   if (record.kind === "note") return [record.value.targetId, ...(record.value.fragment ? [record.value.fragment.textId] : [])];
   if (record.kind === "text" || record.kind === "image") return [record.value.targetId];
   if (record.kind === "playlist") return [...record.value.mediaIds, ...(record.value.sourceId ? [record.value.sourceId] : [])];

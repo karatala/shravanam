@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { recordException } from "./app-log";
 import { validFeedCommand, type FeedCommand } from "./source-feeds";
 import { DataError, MAX_BYTES, validFile, type FileIdentity, type Library } from "./data/model";
 import { validLibraryCommand, type LibraryCommand } from "./library";
@@ -44,6 +45,10 @@ export function libraryFailure(error: unknown): string {
   return error instanceof Error && error.message.includes(" / ") ? error.message : "Cannot read or save library data. Check the connection and free space, then retry. / Не удалось прочитать или сохранить библиотеку. Проверьте соединение и свободное место, затем повторите попытку.";
 }
 export async function requestLibrary(request: LibraryRequest): Promise<any> {
+  try { return await sendLibraryRequest(request); }
+  catch (problem) { if (request.type !== "log") recordException(`library.${request.type}`, problem); throw problem; }
+}
+async function sendLibraryRequest(request: LibraryRequest): Promise<any> {
   if (request.type === "log" && Capacitor.getPlatform() === "android") return {entries: []};
   if (Capacitor.getPlatform() === "android" && request.type === "feeds") return (await import("./source-feed-client")).androidFeedCommand(request.command);
   if (Capacitor.getPlatform() === "android") return (await import("./android-library")).androidLibraryRequest(request);
@@ -54,6 +59,6 @@ export async function requestLibrary(request: LibraryRequest): Promise<any> {
   try { response = await fetch("/__player", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ method: "library", request }), cache: "no-store" }); }
   catch { throw new Error("Cannot connect to the library. Start bun run dev and reload. / Нет связи с библиотекой. Запустите bun run dev и обновите страницу."); }
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error || "Library request failed"), { code: `HTTP_${response.status}`, cause: new Error(`library.${request.type}: HTTP ${response.status}`) });
   return result;
 }

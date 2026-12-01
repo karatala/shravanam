@@ -64,7 +64,7 @@ export function createBrowserHost(origin, options = {}) {
         const media = await mediaReady;
         if (body.method === "library" && validLibraryRequest(body.request)) {
           try { return json(await media.libraryRequest(body.request)); }
-          catch (error) { console.error("Library action failed", error); return json({ error: libraryFailure(error) }, 400); }
+          catch (error) { media.recordLibraryFailure?.(body.request, error); console.error("Library action failed", error); return json({ error: libraryFailure(error) }, 400); }
         }
         if (body.method === "state") return json(playbackSnapshot(media));
         if (body.method === "sleep" && validSleepCommand(body.command)) { await media.sleepCommand(body.command); return json(playbackSnapshot(media)); }

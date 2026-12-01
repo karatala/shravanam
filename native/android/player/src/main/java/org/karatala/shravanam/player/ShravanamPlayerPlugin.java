@@ -239,6 +239,14 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void readDiagnostics(PluginCall call) {
+        if (!PlaybackDiagnostics.enabled(this.getContext())) { call.reject("Diagnostics require a debug APK."); return; }
+        JSObject result = new JSObject();
+        result.put("report", PlaybackDiagnostics.report(this.getContext()));
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void interfaceReady(PluginCall call) {
         this.getActivity().runOnUiThread(() -> { DevelopmentServer.interfaceReady((com.getcapacitor.BridgeActivity) this.getActivity()); call.resolve(); });
     }

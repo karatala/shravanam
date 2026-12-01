@@ -1,7 +1,8 @@
 import { canonical, validateLibrary, type Library, type LibraryRecord, type Values } from "./data/model";
 import { validSubtitleLanguage } from "./youtube-library";
+import { recordingStateId, trashedRecordingIds } from "./recording-trash";
 
-export type EditableKind = "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
+export type EditableKind = "recording-state" | "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
 export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
 
 export function primaryRecords(library: Library): LibraryRecord[] {
@@ -16,9 +17,10 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
-  if (command.type !== "save" || !["audio-effects", "note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
+  if (command.type !== "save" || !["recording-state", "audio-effects", "note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
   if (!Object.keys(command).every(key => ["type", "kind", "id", "value"].includes(key)) || (command.id !== undefined && !validId(command.id))) return false;
   try {
+    if (command.kind === "recording-state" && command.id !== recordingStateId(command.value.mediaId)) return false;
     if (command.kind === "media") {
       if (!command.id) return false;
       const record = { id: command.id, kind: command.kind, updatedAt: 0, value: command.value } as LibraryRecord;
@@ -39,6 +41,10 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
 }
 
 export function validLibrarySave(library: Library, command: Extract<LibraryCommand, { type: "save" }>) {
+  if (command.kind === "recording-state") {
+    const existing = library.records.find(record => record.id === command.id);
+    return command.id === recordingStateId(command.value.mediaId) && (!existing || existing.kind === "recording-state" && existing.value.mediaId === command.value.mediaId) && library.records.some(record => record.kind === "media" && record.id === command.value.mediaId);
+  }
   if (command.kind !== "media") return true;
   const existing = library.records.find(record => record.id === command.id);
   return existing?.kind === "media" && canonical({ ...existing.value, title: "" }) === canonical({ ...command.value, title: "" });
@@ -68,10 +74,11 @@ export function groupedHistory(library: Library, query: string) {
 
 export function searchHistory(library: Library, query: string) {
   const records = primaryRecords(library);
+  const trashed = trashedRecordingIds(library);
   const titles = new Map(records.filter(record => record.kind === "media").map(record => [record.id, record.value.title]));
   const words = query.toLocaleLowerCase().trim().split(/\s+/);
   return records.filter(record => record.kind === "history").map(record => ({ id: record.id, ...record.value, title: titles.get(record.value.mediaId) || record.value.mediaId }))
-    .filter(item => words.every(word => item.title.toLocaleLowerCase().includes(word))).sort((first, second) => second.endedAt - first.endedAt);
+    .filter(item => !trashed.has(item.mediaId) && words.every(word => item.title.toLocaleLowerCase().includes(word))).sort((first, second) => second.endedAt - first.endedAt);
 }
 
 export function matchingFilePositions(records: LibraryRecord[], mediaId: string | null) {

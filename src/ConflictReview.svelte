@@ -11,9 +11,10 @@
   let selected = $state<Record<string,string>>({});
   let busy = $state<string | null>(null), failure = $state("");
   const conflicts = $derived(conflictGroups(library));
-  const kindNames:Record<string,string> = $derived({media:text("Recording","Запись"),source:text("Source","Источник"),note:text("Note","Заметка"),bookmark:text("Bookmark","Закладка"),chapter:text("Chapter","Глава"),text:text("Text","Текст"),image:text("Cover","Обложка"),playlist:text("Playlist","Плейлист"),progress:text("Position","Позиция"),history:text("History","История"),settings:text("Settings","Настройки"),"audio-effects":text("Effects","Эффекты"),"youtube-materials":text("Materials","Материалы")});
+  const kindNames:Record<string,string> = $derived({media:text("Recording","Запись"),source:text("Source","Источник"),note:text("Note","Заметка"),bookmark:text("Bookmark","Закладка"),chapter:text("Chapter","Глава"),text:text("Text","Текст"),image:text("Cover","Обложка"),playlist:text("Playlist","Плейлист"),progress:text("Position","Позиция"),history:text("History","История"),settings:text("Settings","Настройки"),"recording-state":text("Trash state","Корзина"),"audio-effects":text("Effects","Эффекты"),"youtube-materials":text("Materials","Материалы")});
   function preview(value: LibraryRecord | Tombstone) {
     if (!("value" in value)) return text("Delete this item", "Удалить эту запись");
+    if (value.kind === "recording-state") return value.value.trashed ? text("In Trash", "В корзине") : text("In Library", "В библиотеке");
     const fields = value.value as Record<string,unknown>;
     if (typeof fields.dataUrl === "string") return text("Cover image", "Изображение обложки");
     return String(fields.edited ?? fields.original ?? fields.text ?? fields.label ?? fields.title ?? (value.kind === "progress" ? fields.position : JSON.stringify(fields))).slice(0,1000);

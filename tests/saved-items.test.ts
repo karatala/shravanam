@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { validateLibrary, type LibraryRecord } from "../src/data/model";
-import { savedItemGroups, savedKinds } from "../src/saved-items";
+import { highlightedExcerpt, savedItemGroups, savedKinds, savedResourceCounts } from "../src/saved-items";
 
 const library = (records: LibraryRecord[]) => validateLibrary({ schemaVersion: 1, records: [
   { id: "source-a", kind: "source", updatedAt: 1, value: { title: "Source", url: "https://example.org/recording", sourceType: "video" } },
@@ -73,4 +73,56 @@ test("imported recordings without materials remain discoverable by their full ti
   expect(savedItemGroups(saved, savedKinds, "").map(group=>group.mediaId)).toEqual(["media-a","media-b"]);
   expect(savedItemGroups(saved, savedKinds, "second")).toMatchObject([{mediaId:"media-b",items:[]}]);
   expect(savedItemGroups(saved,["bookmark"],"")).toEqual([]);
+});
+
+test("resource counts omit automatic descriptions while retaining manual edits and searchable originals", () => {
+  const saved = library([
+    { id: "yt-4141414141414141414141-description", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "description", language: "", original: "Automatically retrieved target", edited: null, cues: [] } },
+    { id: "manual-description", kind: "text", updatedAt: 2, value: { targetId: "media-a", role: "description", language: "", original: "Manually saved", edited: null, cues: [] } },
+    { id: "yt-4242424242424242424242-description", kind: "text", updatedAt: 3, value: { targetId: "media-a", role: "description", language: "", original: "Original", edited: "My edited description", cues: [] } },
+  ]);
+  const group = savedItemGroups(saved, savedKinds, "").find(group => group.mediaId === "media-a")!;
+  expect(group.items).toHaveLength(2);
+  expect(savedResourceCounts(group.items).description).toBe(2);
+  const matches = savedItemGroups(saved, savedKinds, "retrieved target")[0].items;
+  expect(matches).toHaveLength(1);
+  expect(matches[0].matches![0].preview).toBe("Automatically retrieved target");
+  expect(savedResourceCounts(matches).description).toBe(0);
+});
+
+test("highlighted excerpts preserve literal text and match punctuation without HTML execution", () => {
+  const content = "<img src=x> Target TARGET foo.* завершение";
+  const parts = highlightedExcerpt(content, "target foo.* ЗАВЕРШЕНИЕ");
+  expect(parts.map(part => part.text).join("")).toBe(content);
+  expect(parts.filter(part => part.matched).map(part => part.text)).toEqual(["Target", "TARGET", "foo.*", "завершение"]);
+  expect(parts[0]).toEqual({ text: "<img src=x> ", matched: false });
+  expect(highlightedExcerpt(content, "   ")).toEqual([{ text: content, matched: false }]);
+});
+
+test("a title-only search does not show unrelated subtitle or note excerpts", () => {
+  const saved = library([
+    { id: "subtitles", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "subtitle", language: "en", original: "", edited: null, cues: [{ start: 5, end: 6, text: "Unrelated opening caption" }] } },
+    { id: "note", kind: "note", updatedAt: 2, value: { targetId: "media-a", time: null, text: "Another body" } },
+  ]);
+  const group = savedItemGroups(saved, savedKinds, "first recording")[0];
+  expect(group.title).toBe("First recording"); expect(group.items).toHaveLength(2);
+  expect(group.items.every(item => !item.matches?.length)).toBe(true);
+});
+
+test("search prefers a manually saved description over an identical automatic copy", () => {
+  const value = { targetId: "media-a", role: "description" as const, language: "", original: "Shared matching description", edited: null, cues: [] };
+  const saved = library([
+    { id: "yt-4141414141414141414141-description", kind: "text", updatedAt: 1, value },
+    { id: "manual-description", kind: "text", updatedAt: 2, value: { ...value } },
+  ]);
+  const group = savedItemGroups(saved, savedKinds, "matching")[0];
+  expect(group.items).toHaveLength(1); expect(group.items[0].id).toBe("manual-description");
+  expect(savedResourceCounts(group.items).description).toBe(1);
+});
+
+test("subtitle search uses edited text and its edited source times instead of stale original cues", () => {
+  const saved = library([{ id: "subtitles", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "subtitle", language: "en", original: "Original", edited: "1\n00:00:12,000 --> 00:00:14,000\nTarget revised caption", cues: [{ start: 5, end: 6, text: "Target old caption" }] } }]);
+  const group = savedItemGroups(saved, savedKinds, "target")[0];
+  expect(group.items[0].matches).toEqual([{ time: 12, preview: "Target revised caption" }]);
+  expect(savedItemGroups(saved, savedKinds, "old caption")).toEqual([]);
 });

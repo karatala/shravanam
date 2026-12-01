@@ -7,7 +7,7 @@ import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, 
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata } from "./youtube.js";
 import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "../src/youtube-library.ts";
-import { createSessionLog } from "../src/local-log.ts";
+import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { bindRestoredMedia } from "./media-folder.js";
@@ -123,10 +123,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100,
-      recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind })),
-      recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind })),
+      recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
+      recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
     };
   };
   function cancelVideo() {
@@ -393,6 +393,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   }, 250);
   return {
     snapshot,
+    recordLibraryFailure(request, error) { if (request.type !== "log") for (const detail of diagnosticErrorLines(error)) diagnostics.add("error", `library.${request.type}${request.command?.type ? "." + request.command.type : ""}`, detail); },
     systemMediaOwner(active) { return queue(async () => { await player.setSystemMediaOwner?.(active); }); },
     systemVolume(value) {
       if (!Number.isFinite(value) || value < 0 || value > 100) return Promise.reject(new Error("Use an audio level from 0 to 100. / Укажите громкость от 0 до 100."));

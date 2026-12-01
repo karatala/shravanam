@@ -45,6 +45,9 @@ test("startup restores the last YouTube recording paused at a deliberate rewind 
   expect(JSON.parse(await readFile(join(fixture.profile, "playback.json"), "utf8")).lastId).toBe(id);
   const second = await fixture.open(), resolved = fixture.resolutions(); await second.restoreLast();
   expect(second.snapshot()).toMatchObject({ currentId: id, libraryMediaId, time: 18.25, paused: true, loading: false, duration: 120, audioAuditionReady: false });
+  expect(second.snapshot().items.find(item => item.id === id)?.libraryMediaId).toBe(libraryMediaId);
+  expect(second.snapshot().recentLinks?.find(item => item.id === id)?.libraryMediaId).toBe(libraryMediaId);
+  expect(second.snapshot().recent[0]?.libraryMediaId).toBeTruthy();
   expect(second.snapshot().items[0].name).toBe("Last YouTube recording"); expect(fixture.engine().loads).toHaveLength(0); expect(fixture.resolutions()).toBe(resolved);
   await second.restoreLast(); expect(fixture.engine().loads).toHaveLength(0);
   await second.command({ type: "seek", time: 11.5 }); expect(second.snapshot().time).toBe(11.5); expect(fixture.resolutions()).toBe(resolved);
@@ -119,6 +122,7 @@ async function browserFixture(position: number, permission = "granted") {
 test("browser startup reuses only an existing read grant and preserves the exact paused position", async () => {
   const fixture = await browserFixture(35.75); expect(fixture.state().audioAuditionReady).toBe(false); await fixture.player.restoreLast();
   expect(fixture.state()).toMatchObject({ currentId: "media", time: 35.75, paused: true, audioAuditionReady: true }); expect(fixture.element.plays).toBe(0); expect(fixture.access()).toEqual({ queries: 1, requests: 0, reads: 1 });
+  expect(fixture.state().items[0].libraryMediaId).toBe("media"); expect(fixture.state().recent[0].libraryMediaId).toBe("media");
   await fixture.player.restoreLast(); expect(fixture.access().queries).toBe(1);
 });
 test("browser startup retains a completed recording's end and does not prompt for revoked access", async () => {

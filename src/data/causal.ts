@@ -125,7 +125,7 @@ export function resolveConflict(library: Library, id: string, index: number): Li
 function recordReferences(record: LibraryRecord): string[] {
   switch (record.kind) {
     case "media": return record.value.sourceId ? [record.value.sourceId] : [];
-    case "progress": case "history": case "bookmark": case "chapter": case "audio-effects": case "youtube-materials": return [record.value.mediaId];
+    case "recording-state": case "progress": case "history": case "bookmark": case "chapter": case "audio-effects": case "youtube-materials": return [record.value.mediaId];
     case "text": case "image": return [record.value.targetId];
     case "note": return [record.value.targetId, ...(record.value.fragment ? [record.value.fragment.textId] : [])];
     case "playlist": return record.value.mediaIds;

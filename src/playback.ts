@@ -10,7 +10,7 @@ export function mediaKind(name: string): "audio" | "video" | null {
   return ["mp4", "m4v", "webm", "mkv", "mov"].includes(extension) ? "video" : "audio";
 }
 
-export type MediaItem = { id: string; name: string; kind: "audio" | "video"; temporary?: boolean };
+export type MediaItem = { id: string; name: string; kind: "audio" | "video"; temporary?: boolean; libraryMediaId?: string };
 export type PlaybackError = { code: "format" | "open" | "play" | "audio-processing" | "storage" | "missing-player" | "player-path" | "player-settings" | "iina-player" | "player" | "player-closed" | "access" | "android-player" | "library-changed" | "recent-access" | "changed-file" | "host" | "picker" | "native-drop" | "youtube-link" | "missing-downloader" | "youtube" | "youtube-live" | "video" | "offline"; name?: string };
 export type PlaybackState = {
   items: MediaItem[];

@@ -442,3 +442,12 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Keep optional caption/cover failures separate from required metadata, preserve partial imports, bound automatic retries and provide manual captured Retry. Add the private redacted Settings Log with filters, refresh, explicit Copy and clear.
 - ✅ Stop an active scheduled sleep cycle at the wake boundary, restore volume and retain completed sleep history without resuming playback.
 - [ ] Verify native Android caption partial recovery, the packaged sleep boundary and narrow touch/keyboard layouts in a new APK. Interface and fixture checks do not prove phone playback or OS lifecycle behavior.
+
+## ✅ Library cards and recording actions
+
+- ✅ Add Copy to floating errors with original messages, nested cause codes, private bounded UI/host logs and optional debug Android diagnostics. Redact paths, encoded addresses and credentials before copying; offer an explicit report dialog when clipboard access fails.
+- ✅ Place Library search beside sub-tabs, add compact/cover views with full titles and cover Play/Pause, summarize saved resources, omit unchanged automatic descriptions from saved counts and highlight matching text excerpts.
+- ✅ Add portable recoverable Trash, nearly complete left-swipe removal with a red reveal, common bottom Undo and a restore tab. Preserve media, texts, notes, history and playback state. Serialize restore/removal and guard stale refreshes.
+- ✅ Add the current-source download action beside Player title, share clipboard/download intake, add immediate playlist clipboard intake and keep failed retries attached to their original URL/format. Ordinary recording Play controls pause/resume the current recording without reopening it.
+- ✅ Tighten seek interval captions and make held fine navigation re-arm after coarse movement. Add a visible cancellation region that restores the original position without committing.
+- [ ] Verify physical Android hold/cancel/swipe, native diagnostics clipboard and background/sync acceptance with an updated APK. The new portable record kind and packaged shared runtime require an updated APK before sharing Trash state with Android.

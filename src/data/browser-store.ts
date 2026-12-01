@@ -4,6 +4,7 @@ import { canonical, DataError, defaultSettings, validFile, validSettings, valida
 import { mergeLibraries, hashText } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection, validTapeRate } from "../playback";
+import { trashRecordingCommand } from "../recording-trash";
 
 type Row = { key?: number; record: LibraryRecord };
 type Identity = { prefix: string; counter: number; generation: number; skippedLegacy: number };
@@ -142,6 +143,25 @@ async function connect() {
   }
 
   return {
+    setRecordingTrashed(mediaId: string, trashed: boolean, generation?: number) {
+      const command = trashRecordingCommand(mediaId, trashed);
+      return transaction<void>(db, ["records", "meta"], "readwrite", (tx, read, finish) => {
+        read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
+          if (generation !== undefined && generation !== identity.generation) throw new DataError("changed");
+          const records = tx.objectStore("records");
+          read(records.getAll(), (rows: Row[]) => {
+            if (!rows.some(row => row.record.kind === "media" && row.record.id === mediaId)) throw new DataError("changed");
+            const existing = rows.find(row => row.record.id === command.id);
+            if (existing && (existing.record.kind !== "recording-state" || existing.record.value.mediaId !== mediaId)) throw new DataError("identity");
+            if (existing?.record.kind === "recording-state" && existing.record.value.trashed === trashed) { finish(); return; }
+            const record = makeRecord(command.id!, "recording-state", command.value);
+            record.updatedAt = Math.max(Date.now(), existing ? existing.record.updatedAt + 1 : 0);
+            records.put(existing ? { key: existing.key, record } : { record });
+            finish();
+          });
+        });
+      });
+    },
     resolveConflict(id:string,index:number,expected:string) {
       return transaction<void>(db,["records","meta","recovery"],"readwrite",(tx,read,finish)=>read(tx.objectStore("records").getAll(),(rows:Row[])=>read(tx.objectStore("meta").get("tombstones"),(markers:Tombstone[]|undefined)=>{
         const before=documentFrom(rows,markers);

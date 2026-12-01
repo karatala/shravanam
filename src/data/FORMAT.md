@@ -26,6 +26,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | Kind | Value fields | References |
 | --- | --- | --- |
 | `media` | `title`, `mediaType` (audio/video), `file` (name/size/lastModified, optional lowercase SHA-256, or null), `sourceId` (ID or null) | Source |
+| `recording-state` | `mediaId`, `trashed` (boolean) | Media; portable soft-trash state |
 | `source` | `title`, `url`, `sourceType` (video/channel/playlist/site) | None; HTTP(S) URLs without embedded username/password |
 | `progress` | `mediaId`, `position`, `duration`, `completed` | Media |
 | `history` | `mediaId`, `startedAt`, `endedAt`, `from`, `to` | Media |
@@ -44,6 +45,8 @@ Playback and cue positions are nonnegative seconds, including fractional values.
 A note's optional `fragment` has exactly `textId`, `start`, `end` and `quote`. It retains the selected subtitle span and up to 50,000 quote characters, even after the current subtitle text is edited. The referenced text record must remain in the library. YouTube descriptions and manually selected comments use existing text records. A saved comment retains its author and public comment/source URL in its original text. Unsaved comment previews are not exported or synchronized.
 
 A cover image uses a `data:image/jpeg;base64,...`, `data:image/png;base64,...` or `data:image/webp;base64,...` value with a matching file signature and at most 256 KiB decoded bytes. Remote image URLs, SVG and other formats are rejected. Cover images stay available offline and count toward the total 16 MiB archive limit; they do not change the envelope's `mediaIncluded: false`, which excludes audio/video files.
+
+A recording's soft-trash state requires the ID `rs-` followed by the lowercase SHA-256 of its ASCII media ID; import and recovery reject an arbitrary ID. `trashed: true` hides the recording from Library and Recent browsing without deleting or changing media, source, progress, history, texts, notes, images, playlists, file bindings or audio/video bytes. Restore saves `trashed: false` as a new causal descendant. Keep the state in complete archives and synchronization; it is not a deletion tombstone and has no automatic expiry or permanent purge. Active playback remains independent of browse visibility. Concurrent states retain the normal review policy.
 
 Automatic YouTube material retrieval stores one `youtube-materials` marker per canonical recording and requested language after a successful import, even when that language had no available subtitles. The marker prevents repeated automatic requests; manual retry can still add missing material. Failure does not create a successful marker. Captions can fall back to English and retain `language: "en"` on their text record while the marker retains the requested language. Stable source-derived IDs prevent repeated imports from duplicating covers, captions, descriptions or markers. Existing original text, local edits and chapters remain intact. Comments are retrieved and saved only through the user's separate actions.
 

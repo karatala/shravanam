@@ -7,6 +7,8 @@ test("local logs remove addresses paths and credentials before retention or disp
   for (const secret of ["abcsecret", "private", "tokensecret", "signedsecret", "provider", "person", "example.com"]) expect(value).not.toContain(secret);
   expect(value).toContain("[address]"); expect(value).toContain("[path]");
   expect(redactLog('Authorization=Bearer hidden-token\nCookie: sid=hidden-cookie; session=hidden-session')).not.toContain("hidden-");
+  const encoded = redactLog("HTTP 403 https%3A%2F%2Fmedia.invalid%2Fvideoplayback%3Fsig%3Dencoded-secret");
+  expect(encoded).toContain("HTTP 403"); expect(encoded).toContain("[address]"); expect(encoded).not.toContain("media.invalid"); expect(encoded).not.toContain("encoded-secret");
 });
 test("local log coalesces repeats and enforces count byte and message bounds", () => {
   let entries = appendLog([], "error", "metadata", "Repeated", "interface", 1000);

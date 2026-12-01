@@ -10,11 +10,13 @@
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount, onDestroy } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import type { SourceCommand, SourceState } from "./sources";
-  let { view = "downloads", active = true, library = null }: { library?: Library | null; view?: "downloads" | "scripts"; active?: boolean } = $props();
+  import type { PlaybackCommand, PlaybackState } from "./playback";
+  import { playbackCardAction } from "./playback-target";
+  import DownloadIntake from "./DownloadIntake.svelte";
+  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "" }: { query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
@@ -22,8 +24,8 @@
   let ready = $state(false);
   let busy = $state(false);
   let failure = $state("");
+  let failureRetry = $state<() => Promise<void>>();
   let url = $state("");
-  let mode = $state("audio");
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
   let scriptBaseline = $state(template), scriptFilenameBaseline = $state("cleanup.user.js");
@@ -32,22 +34,24 @@
   let scriptInput: HTMLInputElement;
   let mounted = false;
   let polling = false;
-  async function refresh() {
+  async function refresh(force = false) {
     const bridge = sourceBridge();
-    if (!mounted || !active || !bridge || polling || document.hidden) return;
+    if (!mounted || !force && !active || !bridge || polling || document.hidden) return;
     polling = true;
     try { const next = await bridge.getState(); if (mounted) { sources = next; ready = true; } }
-    catch (error) { if (mounted) failure = sourceErrorText(error); }
+    catch (error) { if (mounted) { failure = sourceErrorText(error); failureRetry = retryRefresh; } }
     finally { polling = false; }
   }
+  async function retryRefresh() { failure = ""; await refresh(true); }
   $effect(() => { if (active) void refresh(); });
   async function action(command: SourceCommand) {
-    busy = true; failure = "";
+    if (busy) return;
+    busy = true; failure = ""; failureRetry = undefined;
     try {
       sources = await sourceBridge()!.command(command);
       if (sources.script) { scriptId = sources.script.id; scriptSource = sources.script.source; scriptBaseline = scriptSource; scriptName = `${sources.script.name.replace(/\.js$/, "")}.user.js`; scriptFilenameBaseline = scriptName; }
       if (command.type === "import-script") { scriptId = undefined; scriptSource = template; scriptBaseline = template; scriptName = "cleanup.user.js"; scriptFilenameBaseline = scriptName; }
-    } catch (error) { failure = sourceErrorText(error); }
+    } catch (error) { failure = sourceErrorText(error); failureRetry = () => action(command); }
     finally { busy = false; }
   }
   async function loadScript(file?: File) {
@@ -55,8 +59,14 @@
     try {
       if (!file.name.endsWith(".js") || file.size > 128 * 1024) throw new Error("Choose a .js file under 128 KiB, for example cleanup.user.js. / Выберите файл .js размером до 128 КиБ, например cleanup.user.js.");
       scriptSource = await file.text(); scriptName = file.name; scriptId = undefined; failure = "";
-    } catch (error) { failure = sourceErrorText(error); }
+    } catch (error) { failure = sourceErrorText(error); failureRetry = () => loadScript(file); }
     finally { scriptInput.value = ""; }
+  }
+  async function playDownload(item: SourceState["downloads"][number]) {
+    const operation = playbackCardAction(playback, {url:item.url}, library);
+    if (operation === "open" || !onplaybackcommand) { await action({type:"open-download",id:item.id}); return; }
+    busy = true; failure = "";
+    try { await onplaybackcommand({type:"pause",value:operation === "pause"}); } catch (problem) { failure = sourceErrorText(problem); failureRetry = () => playDownload(item); } finally { busy = false; }
   }
   onMount(() => {
     mounted = true;
@@ -68,18 +78,13 @@
 </script>
 
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
-  <ErrorNotice message={failure} />
+  <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
-  <form class="download-form" onsubmit={event => { event.preventDefault(); void action({ type: "download", url, audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
-    <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} /></div>
-    <div class="download-options"><SegmentedControl iconOnly label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
-    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["download"]} />
-    </div>
-  </form>
-  {#if sources.downloads.length}<ul>{#each sources.downloads as item (item.id)}<li>
+  <DownloadIntake bind:url disabled={!ready || busy} {russian} ondownload={(address, choice) => action({type:"download",url:address,...choice})} />
+  {#if sources.downloads.length}<ul>{#each sources.downloads.filter(item => `${item.name} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as item (item.id)}<li>
     <RecordingCover src={recordingCover(library, {url: item.url, title: item.name})} video={!item.audioOnly} />
     <span class="download-name">{item.name}<small class:download-facts={item.status === "ready"}>{#if item.status === "ready"}{downloadFactsLabel(item, russian)}{:else}{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}{/if}</small></span>
-    {#if item.status === "ready"}<UiButton label={(text("Play offline", "Открыть без сети"))} data-icon-action title={text("Play offline", "Открыть без сети")} disabled={busy} onclick={() => action({ type: "open-download", id: item.id })} variant="icon" path={iconPaths["play"]} />
+    {#if item.status === "ready"}<UiButton label={playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести")} disabled={busy || playback?.loading} onclick={() => playDownload(item)} variant="icon" path={iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"]} />
     {:else if item.status === "downloading"}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths["close"]} />
     {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
     {#if item.error}<ErrorNotice message={sourceErrorText(new Error(item.error))} />{/if}
@@ -104,10 +109,6 @@
   form, .actions { margin-top: 4px; }
 
   label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
-  .download-form { margin-top: 0; }
-  .link { display: flex; flex: 1 1 100%; min-width: 0; }
-  .link :global(input) { flex: 1; min-width: 0; width: 100%; }
-  .download-options { display: flex; flex: 1 1 100%; justify-content: space-between; align-items: center; gap: 6px; }
   p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }

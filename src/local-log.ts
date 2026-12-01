@@ -1,17 +1,33 @@
 export type LogLevel = "info" | "warning" | "error";
 export type LogEntry = { id: number; at: number; firstAt: number; level: LogLevel; event: string; message: string; repeats: number; source: "interface" | "host" };
 export const logLimits = { entries: 200, bytes: 98304, message: 512, repeatWindow: 30000 } as const;
-export function redactLog(input: unknown) {
-  return String(input ?? "").slice(0, 16384)
+export function redactDiagnosticText(input: unknown, limit = 98304) {
+  return String(input ?? "").slice(0, 196608)
     .replace(/\b(?:Bearer|Basic)\s+[^\s,;}]+/gi, "[credential]")
     .replace(/^(\s*(?:authorization|proxy-authorization|cookies?|set-cookie)\s*:)[^\r\n]*/gim, "$1 [hidden]")
     .replace(/(["']?(?:authorization|cookies?|set-cookie|password|passwd|secret|token|api[-_]?key|signature|credential|x-amz-signature|x-goog-signature)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, "$1[hidden]")
-    .replace(/\b(?:https?|file|content):\/\/[^\s"'<>]+/gi, "[address]")
+    .replace(/\b(?:(?:https?|file|content):\/\/|https?%3a)[^\s"'<>]+/gi, "[address]")
     .replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\r\n"'<>]+/g, "[path]")
+    .replace(/(["'])\/[^\r\n]*?\1/g, "$1[path]$1")
     .replace(/(^|[\s("'=])\/(?!\s)[^\s"'<>]+/g, "$1[path]")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[account]")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ").trim().slice(0, logLimits.message);
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ").trim().slice(0, Math.max(0, Math.min(196608, limit)));
 }
+export function redactLog(input: unknown) { return redactDiagnosticText(input, logLimits.message); }
+export function diagnosticErrorLines(problem: unknown) {
+  const lines: string[] = [], seen = new Set<unknown>();
+  let cause = problem;
+  while (cause && !seen.has(cause) && seen.size < 8) {
+    seen.add(cause);
+    if (typeof cause !== "object") { lines.push(redactLog(cause)); break; }
+    const value = cause as { name?: unknown; code?: unknown; message?: unknown; diagnostic?: unknown; cause?: unknown };
+    lines.push(redactLog(`${typeof value.name === "string" ? value.name : "Error"}${typeof value.code === "string" || typeof value.code === "number" ? ` [${value.code}]` : ""}: ${typeof value.message === "string" ? value.message : "Operation failed"}`));
+    if (typeof value.diagnostic === "string") for (const detail of redactDiagnosticText(value.diagnostic, 4096).split(/\r?\n/).slice(0, 8)) if (detail) lines.push(redactLog(detail));
+    cause = value.cause;
+  }
+  return lines;
+}
+export function formatLogReport(entries: LogEntry[]) { return boundedLog(entries).map(entry => `${new Date(entry.at).toISOString()} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"); }
 export function boundedLog(input: unknown): LogEntry[] {
   if (!Array.isArray(input)) return [];
   const entries = input.slice(-logLimits.entries).flatMap(entry => {

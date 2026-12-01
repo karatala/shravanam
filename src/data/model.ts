@@ -1,10 +1,12 @@
 import {validAudioEffects, type AudioEffectsSettings} from "../audio-effects";
 import { utf8Length } from "./utf8";
 import { validSourceFeed, type SourceFeed } from "../source-feed-types";
+import { recordingStateId } from "./recording-state-id";
 export type FileIdentity = { name: string; size: number; lastModified: number; sha256?: string };
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
+  "recording-state": { mediaId: string; trashed: boolean };
   "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
   media: { title: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site"; feed?: SourceFeed };
@@ -79,7 +81,7 @@ export function validateLibrary(input: unknown): Library {
     const seen = new Set<string>();
     for (const marker of input.tombstones) {
       object(marker, "id kind revision deletedAt");
-      assert(id(marker.id) && ["audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"].includes(String(marker.kind)) && Number.isSafeInteger(marker.deletedAt) && number(marker.deletedAt));
+      assert(id(marker.id) && ["recording-state", "audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"].includes(String(marker.kind)) && Number.isSafeInteger(marker.deletedAt) && number(marker.deletedAt));
       validateRevision(marker.revision); registerChange(marker.revision, marker);
       const signature = canonical(marker); assert(!seen.has(signature)); seen.add(signature);
     }
@@ -95,6 +97,8 @@ export function validateLibrary(input: unknown): Library {
     const value = record.value;
     const reference = (target: unknown, allowed: RecordKind[]) => { assert(id(target)); references.push({ target, allowed }); };
     switch (record.kind) {
+      case "recording-state":
+        object(value, "mediaId trashed"); reference(value.mediaId, ["media"]); assert(typeof value.trashed === "boolean" && record.id === recordingStateId(value.mediaId as string), "identity"); break;
       case "media":
         object(value, "title mediaType file sourceId");
         assert(string(value.title, 4096) && string(value.mediaType, 16) && ["audio", "video"].includes(value.mediaType) && (value.file === null || validFile(value.file)));

@@ -45,7 +45,7 @@ final class PlaybackDiagnostics {
     }
 
     @SuppressWarnings("deprecation")
-    private static String report(Context context) {
+    static String report(Context context) {
         String app;
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);

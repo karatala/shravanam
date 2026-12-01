@@ -9,24 +9,24 @@
   let pendingRemoval = $state<string[]>([]);
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
+  import DownloadIntake from "./DownloadIntake.svelte";
+  import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
-  import type { PlaybackState } from "./playback";
+  import type { PlaybackCommand, PlaybackState } from "./playback";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
 
-  let { link, sourceUrl, active, onplay, library = null }: { library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void } = $props();
+  let { link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "" }: { query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   let downloads = $state.raw<AndroidDownloadsState>({ items: [], activeId: null });
   let url = $state("");
-  let mode = $state("audio");
   let pending = $state(false);
   let error = $state("");
+  let failureRetry = $state<() => Promise<void>>();
   let loaded = $state(false);
   let queueSupported = false;
   let background = $state.raw<BackgroundWorkState | null>(null);
@@ -38,7 +38,7 @@
     return job.request.type === "download" && canonicalTransferUrl(item.url) === job.request.url && job.request.audioOnly === item.audioOnly && (item.audioOnly || job.request.quality === item.quality);
   }
   const visibleDownloads = $derived(background ? downloads.items.filter(item => item.status === "ready" || !background!.queue.jobs.some(job => job.status !== "ready" && matchingDownload(job, item))) : downloads.items);
-  const groups = $derived(groupDownloads(visibleDownloads));
+  const groups = $derived(groupDownloads(visibleDownloads.filter(item => `${item.title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))));
   const removable = $derived(removableDownloads(downloads.items, downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).slice(0, 100));
 
   const bytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : `${Math.round(value / 1024)} KiB`;
@@ -59,24 +59,26 @@
       const state = await androidPlayer.getDownloads();
       const nextBackground = queueSupported ? await backgroundWork.state() : null;
       if (!disposed && currentVersion === version) { downloads = state; background = nextBackground; loaded = true; }
-    } catch (cause) { if (!disposed && currentVersion === version) error = failure(cause); }
+    } catch (cause) { if (!disposed && currentVersion === version) { error = failure(cause); failureRetry = retryRefresh; } }
     finally { refreshing = false; }
   }
+  async function retryRefresh() { error = ""; await refresh(true); }
   async function queueAction(command: TransferUserCommand) {
     if (pending) return;
     pending = true; error = ""; ++version;
     try { background = await backgroundWork.command({ type: "queue", command }); downloads = await androidPlayer.getDownloads(); }
-    catch (cause) { error = failure(cause); throw cause; }
+    catch (cause) { error = failure(cause); failureRetry = () => queueAction(command); throw cause; }
     finally { pending = false; }
   }
   function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
   async function action(command: AndroidDownloadCommand) {
+    if (pending) return;
     if (!validDownloadCommand(command)) { error = text("Check the download format and link.", "Проверьте формат загрузки и ссылку."); return; }
     pending = true;
-    error = "";
+    error = ""; failureRetry = undefined;
     ++version;
     try { downloads = await androidPlayer.downloadCommand({ command }); }
-    catch (cause) { error = failure(cause); }
+    catch (cause) { error = failure(cause); if (command.type !== "remove") failureRetry = () => action(command); }
     finally { pending = false; }
   }
   function remove(ids: string[]) {
@@ -90,11 +92,12 @@
     if (!error) pendingRemoval = [];
   }
   async function open(id: string, audioOnly: boolean) {
+    if (pending) return;
     pending = true;
     error = "";
     ++version;
-    try { onplay(await androidPlayer.openDownload({ id, audioOnly })); }
-    catch (cause) { error = failure(cause); }
+    try { const item = downloads.items.find(candidate => candidate.id === id), operation = playbackCardAction(playback, {url:item?.url}, library); if (operation !== "open" && onplaybackcommand) { await onplaybackcommand({type:"pause",value:operation === "pause"}); } else onplay(await androidPlayer.openDownload({ id, audioOnly })); }
+    catch (cause) { error = failure(cause); failureRetry = () => open(id,audioOnly); }
     finally { pending = false; }
   }
   onMount(() => {
@@ -109,13 +112,8 @@
 </script>
 
 <section data-ui-owner="AndroidDownloads" aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
-  <form onsubmit={event => { event.preventDefault(); void action({ type: "start", url: url.trim(), audioOnly: mode === "audio", quality: mode === "audio" ? 720 : Number(mode) }); }}>
-    <div class="link"><UiTextInput aria-label={text("YouTube link", "Ссылка YouTube")} type="url" required maxlength={2048} bind:value={url} placeholder={text("YouTube link", "Ссылка YouTube")} autocomplete="off" /></div>
-    <div class="download-options"><SegmentedControl iconOnly label={text("Download format", "Формат загрузки")} value={mode} options={[{ value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, ...[480, 720, 1080].map(height => ({ value: String(height), label: `${height}p`, title: text(`Video up to ${height}p`, `Видео до ${height}p`) }))]} onchange={value => mode = value} />
-    <UiButton label={(text("Download", "Скачать"))} data-icon-action title={text("Download", "Скачать")} disabled={!loaded || pending || !background && downloads.activeId !== null} type="submit" variant="icon" path={iconPaths["download"]} />
-    </div>
-  </form>
-  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} oncommand={queueAction} titleFor={queueTitle} disabled={pending} />{/if}
+  <DownloadIntake bind:url disabled={!loaded || pending || !background && downloads.activeId !== null} {russian} ondownload={(address, choice) => action({type:"start",url:address,...choice})} />
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} oncommand={queueAction} titleFor={queueTitle} disabled={pending} />{/if}
 
   {#if downloads.managementSupported}
     <div class="management">
@@ -125,7 +123,7 @@
     </div>
   {/if}
 
-  <ErrorNotice message={error} />
+  <ErrorNotice message={error} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
   <div class="download-heading"><RecordingCover src={recordingCover(library, {url: group.items[0]?.url, title: group.title})} video={group.items.some(item => !item.audioOnly)} /><h3>{group.title}</h3></div>
@@ -133,7 +131,7 @@
     <li>
       <div class="actions"><span class="format">{item.audioOnly ? text("Audio", "Аудио") : item.status === "ready" ? text("Video", "Видео") : `≤${item.quality}p`}</span><span class="status" aria-live="polite">{item.status === "ready" ? "" : status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>
         {#if downloads.managementSupported}<UiButton label={(item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"))} type="button" class="favorite" data-icon-action active={(!!item.favorite)} title={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} disabled={pending} onclick={() => action({ type: "favorite", id: item.id, value: !item.favorite })} variant="icon" path={iconPaths["star"]} />{/if}
-        {#if item.status === "ready"}<UiButton label={(text("Listen", "Слушать"))} data-icon-action title={text("Listen", "Слушать")} disabled={pending} onclick={() => open(item.id, true)} variant="icon" path={iconPaths["play"]} />{#if !item.audioOnly}<UiButton label={(text("Watch", "Смотреть"))} data-icon-action title={text("Watch", "Смотреть")} disabled={pending} onclick={() => open(item.id, false)} variant="icon" path={iconPaths["watch"]} />{/if}
+        {#if item.status === "ready"}<UiButton label={playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести")} disabled={pending || playback?.loading} onclick={() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} variant="icon" path={iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"]} />
         {:else if downloads.activeId === item.id}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} variant="icon" path={iconPaths["close"]} />
         {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
         {#if downloads.managementSupported}<UiButton label={(text("Delete offline file", "Удалить офлайн-файл"))} type="button" data-icon-action title={item.favorite ? text("Remove from favorites first", "Сначала уберите из избранного") : item.id === downloads.playingId || item.sourceId === downloads.playingSourceId ? text("The opened recording is protected", "Открытая запись защищена") : text("Delete offline file", "Удалить офлайн-файл")} disabled={pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length} onclick={() => remove([item.id])} variant="icon" path={iconPaths["delete"]} />{/if}
@@ -158,10 +156,7 @@
 {/if}
 
 <style>
-  form, .actions, .management { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .link { display: flex; flex: 1 1 100%; min-width: 0; }
-  .link :global(input) { flex: 1; min-width: 0; width: 100%; }
-  .download-options { display: flex; flex: 1 1 100%; justify-content: space-between; align-items: center; gap: 6px; }
+  .actions, .management { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .download-heading { display: flex; align-items: start; gap: 8px; margin-top: 10px; }
   .download-heading h3 { flex: 1; min-width: 0; margin: 0; }
 

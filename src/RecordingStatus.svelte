@@ -5,16 +5,18 @@
   import { androidPlayer } from "./android-player";
   import { sourceBridge } from "./source-client";
   import { canonicalTransferUrl } from "./transfer-queue";
+  import { untrack } from "svelte";
 
-  let { library, mediaId, playback, active, platform, russian }: { library: Library | null; mediaId: string | null; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean } = $props();
+  let { library, mediaId, playback, active, platform, russian, onavailability }: { library: Library | null; mediaId: string | null; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean; onavailability?: (state: "unknown" | "none" | "ready" | "pending", url: string) => void } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const media = $derived(library?.records.find(record => record.kind === "media" && record.id === mediaId));
   const source = $derived(media?.kind === "media" ? library?.records.find(record => record.kind === "source" && record.id === media.value.sourceId) : undefined);
   const url = $derived(source?.kind === "source" ? source.value.url : playback.sourceUrl ?? "");
   const tracks = $derived(library?.records.filter(record => record.kind === "text" && record.value.targetId === mediaId && ["subtitle", "transcript"].includes(record.value.role)).length ?? 0);
-  const hasDescription = $derived(library?.records.some(record => record.kind === "text" && record.value.targetId === mediaId && record.value.role === "description" && (record.value.edited ?? record.value.original).trim()));
+  const hasDescription = $derived(library?.records.some(record => record.kind === "text" && record.value.targetId === mediaId && record.value.role === "description" && (record.value.edited !== null || !/^yt-[a-f0-9]{22}-description$/.test(record.id)) && (record.value.edited ?? record.value.original).trim()));
   let download = $state<"unknown" | "none" | "ready" | "pending">("unknown");
   const local = $derived(!url && !!playback.currentId);
+  $effect(() => { const state = local || playback.offline ? "ready" : download, address = url; untrack(() => onavailability?.(state, address)); });
   const storage = $derived(local || playback.offline || download === "ready" ? { icon: "download" as const, label: local ? text("Local file", "Локальный файл") : text("Available offline", "Скачано для прослушивания без сети") } : download === "pending" ? { icon: "download" as const, label: text("Download in progress", "Загрузка файла") } : { icon: "globe" as const, label: download === "unknown" ? text("Online source · offline copy not checked", "Онлайн-источник · офлайн-копия не проверена") : text("Online source · not downloaded", "Онлайн-источник · файл не скачан") });
   function canonical(value: string) { try { return canonicalTransferUrl(value); } catch { return ""; } }
   $effect(() => {

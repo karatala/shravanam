@@ -106,7 +106,7 @@
 <div data-ui-owner="PlaybackTimeline" class="timeline">
   <span>{formatTime(time)}</span>
   <div class="track">
-    <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30}} oncommit={value => onseek(value)} />
+    <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
     <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
         {#each groups.filter(group => duration > 0 && group.marker.time <= duration) as group (group.marker.id)}

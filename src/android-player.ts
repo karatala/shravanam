@@ -22,6 +22,7 @@ interface AndroidPlayerPlugin {
   openBrowser(options: { url?: string }): Promise<void>;
   sourceScripts(options: { command?: import("./sources").SourceCommand }): Promise<import("./sources").SourceState>;
   showDiagnostics(): Promise<void>;
+  readDiagnostics(): Promise<{ report: string }>;
   interfaceReady(): Promise<void>;
   showDevelopmentServer(): Promise<void>;
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;

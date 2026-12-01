@@ -15,11 +15,11 @@
   import { validTransferLimits, type TransferQueue, type TransferUserCommand, type TransferJob, type TransferLimits } from "./transfer-queue";
   import type { Library } from "./data/model";
 
-  let { queue, oncommand, russian = false, library = null, titleFor, disabled = false }: { queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
+  let { queue, oncommand, russian = false, library = null, titleFor, disabled = false, query = "" }: { query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const gib = 1024 ** 3;
   let busy = $state(false), failure = $state(""), settingsOpen = $state(false), limitDraft = $state<TransferLimits | null>(null), saving = $state(false), saveFailed = $state(false), shown = $state(20);
-  const pendingJobs = $derived(queue.jobs.filter(job => job.status !== "ready").sort((first, second) => Number(second.status === "running") - Number(first.status === "running") || Number(first.origin === "auto") - Number(second.origin === "auto")));
+  const pendingJobs = $derived(queue.jobs.filter(job => job.status !== "ready" && (!query.trim() || title(job).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))).sort((first, second) => Number(second.status === "running") - Number(first.status === "running") || Number(first.origin === "auto") - Number(second.origin === "auto")));
   const autosave = new EditorAutosave(state => { saving = state.pending > 0; saveFailed = !!state.error; if (state.error) failure = backgroundFailure(state.error, russian); else if (!state.pending) failure = ""; });
   onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (saving || busy) throw new Error(text("Finish the queue change before updating.", "Завершите изменение очереди перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });

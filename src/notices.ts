@@ -1,20 +1,33 @@
 import { writable } from "svelte/store";
 import { recordLog } from "./app-log";
+import { redactDiagnosticText } from "./local-log";
 
 export type NoticeAction = { label: string; run: () => unknown | Promise<unknown>; dismissOnSuccess?: boolean };
-export type AppNotice = { id: number; message: string; ownerId?: number; action?: NoticeAction; busy?: boolean };
+export type AppNotice = { id: number; message: string; details: string; createdAt: number; ownerId?: number; action?: NoticeAction; busy?: boolean };
 export const noticeQueue = writable<AppNotice[]>([]);
+export type UndoNotice = { id: number; ownerId: number; message: string; label: string; run: () => Promise<void>; dismiss: () => void; bottomOffset: number; busy?: boolean };
+export const undoNotice = writable<UndoNotice | null>(null);
+const undoRunning = new Set<number>();
 let noticeSequence = 0;
 let ownerSequence = 0;
 export function noticeOwner() { return ++ownerSequence; }
+export function notifyUndo(notice: Omit<UndoNotice, "id">) { undoNotice.set({ ...notice, id: ++noticeSequence }); }
+export function dismissUndo(ownerId: number) { undoNotice.update(notice => notice?.ownerId === ownerId ? null : notice); }
+export async function runUndoAction(notice: UndoNotice) {
+  if (notice.busy || undoRunning.has(notice.id)) return;
+  undoRunning.add(notice.id);
+  undoNotice.update(current => current?.id === notice.id ? { ...current, busy: true } : current);
+  try { await notice.run(); undoNotice.update(current => current?.id === notice.id ? null : current); }
+  finally { undoRunning.delete(notice.id); undoNotice.update(current => current?.id === notice.id ? { ...current, busy: false } : current); }
+}
 
-export function notifyError(message: string, ownerId?: number, action?: NoticeAction) {
+export function notifyError(message: string, ownerId?: number, action?: NoticeAction, details = message) {
   const clean = message.trim();
   if (!clean) return;
   recordLog("error", "notice", clean);
   noticeQueue.update(queue => {
     if (queue.some(notice => notice.message === clean && (notice.ownerId === ownerId || ownerId === undefined && notice.ownerId !== undefined))) return queue;
-    return [{ id: ++noticeSequence, message: clean, ownerId, ...(action ? { action } : {}) }, ...queue.filter(notice => notice.message !== clean)].slice(0, 5);
+    return [{ id: ++noticeSequence, message: clean, details: redactDiagnosticText(details, 8192), createdAt: Date.now(), ownerId, ...(action ? { action } : {}) }, ...queue.filter(notice => notice.message !== clean)].slice(0, 5);
   });
 }
 

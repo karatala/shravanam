@@ -13,11 +13,13 @@ import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } fro
 import { removeUnnamedBookmarks, validLibrarySave } from "./library";
 import { androidMediaTools } from "./android-media-tools";
 import { importLocalChapterRecords } from "./local-chapters";
+import { boundPlaybackMediaId } from "./playback-target";
 
 let store: AndroidRecords;
 let facts: PlaybackFacts;
 let version = 0;
 let persisted = "";
+export function androidMediaLibraryId(nativeId: string) { return boundPlaybackMediaId(nativeId,store?.bindings,store?.library); }
 let relinkCandidate: {token:string;key:string;kind:"audio"|"video";file:import("./data/model").FileIdentity;mediaId:string;expected:string} | null = null;
 const appliedEffects = new Map<string, string>();
 async function projectEffects() {

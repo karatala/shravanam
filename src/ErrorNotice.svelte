@@ -23,7 +23,7 @@
     if (next === reportedMessage) return;
     reportedMessage = next;
     dismissNoticeOwner(ownerId);
-    if (next) notifyError(noticeSummary(next), ownerId, untrack(recoveryAction));
+    if (next) notifyError(noticeSummary(next), ownerId, untrack(recoveryAction), next);
   });
   $effect(() => { updateNoticeAction(ownerId, recoveryAction()); });
   onDestroy(() => dismissNoticeOwner(ownerId));
