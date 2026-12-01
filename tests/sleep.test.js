@@ -42,7 +42,7 @@ test("adaptive timer uses playing time, mixes three signals and preserves both s
   check.advance(5);
   expect(check.context.playing).toBe(false);
   expect(check.timer.phase).toBe("paused");
-  expect(check.timer.snapshot().marker).toEqual({ mediaId: "media-one", time: 900, pausedAt: 1515 });
+  expect(check.timer.snapshot().marker).toEqual({ mediaId: "media-one", time: 900, pausedAt: 1515, resumePending: true });
   expect(check.effects.filter(effect => effect.type === "signal-start")).toHaveLength(3);
   check.step(181);
   expect(check.timer.phase).toBe("expired");
@@ -91,7 +91,7 @@ test("a three-minute timer with two one-minute repeats stays playing until the t
   expect(check.context.playing).toBe(false);
   expect(check.timer.phase).toBe("paused");
   expect(check.effects.filter(effect => effect.type === "signal-start")).toHaveLength(3);
-  expect(check.timer.snapshot().marker).toEqual({ mediaId: "media-one", time: 180, pausedAt: 315 });
+  expect(check.timer.snapshot().marker).toEqual({ mediaId: "media-one", time: 180, pausedAt: 315, resumePending: true });
 });
 
 (mpvBinary ? test : test.skip)("mixing a sleep signal into native playback keeps the media timeline after noise ends and removal", async () => {
@@ -181,7 +181,7 @@ test("timer settings and sleep markers survive restart without starting playback
   await controller.command({ type: "start" }, context, 0);
   for (let idx = 1; idx <= 65; idx++) { context.time = idx; await controller.tick(context, idx * 1000); }
   const saved = JSON.parse(await readFile(join(profile, "sleep.json"), "utf8"));
-  expect(saved.markers["media-one"]).toEqual({ mediaId: "media-one", time: 60, pausedAt: 65 });
+  expect(saved.markers["media-one"]).toEqual({ mediaId: "media-one", time: 60, pausedAt: 65, resumePending: true });
   const reopened = await createSleepController(profile);
   await reopened.tick({ ...context, playing: false }, 0);
   expect(reopened.snapshot().phase).toBe("idle");

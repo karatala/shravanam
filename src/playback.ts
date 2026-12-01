@@ -98,3 +98,8 @@ export function formatTime(seconds: number): string {
   const minutes = Math.floor(total / 60) % 60;
   return `${hours ? `${hours}:` : ""}${String(minutes).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
+
+export function formatPreciseTime(seconds: number): string {
+  const tenths = Math.round(Math.max(0, Number.isFinite(seconds) ? seconds : 0) * 10);
+  return `${formatTime(tenths / 10)}.${tenths % 10}`;
+}

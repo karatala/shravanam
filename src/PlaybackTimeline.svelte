@@ -12,8 +12,8 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
-  import { formatTime } from "./playback";
-  import { bookmarkTimeline, combineTimeline, groupTimelinePositions, markerKinds, markerName, resumeMarkers } from "./timeline";
+  import { formatTime, formatPreciseTime } from "./playback";
+  import { bookmarkTimeline, combineTimeline, groupTimelinePositions, markerKinds, markerName, sleepPositions } from "./timeline";
   import { activityMergeSeconds } from "./timeline-preferences";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
@@ -48,7 +48,7 @@
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(bookmarkTimeline(marks), $activityMergeSeconds));
   const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
-  const resumes = $derived(resumeMarkers(allMarks, sleepMarker));
+  const sleepRows = $derived(filters.includes("sleep") ? sleepPositions(timeline, sleepMarker) : []);
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
   async function change(action: () => Promise<void>) {
     busy = true; failure = "";
@@ -106,7 +106,7 @@
 <div data-ui-owner="PlaybackTimeline" class="timeline">
   <span>{formatTime(time)}</span>
   <div class="track">
-    <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} oncommit={value => onseek(value)} />
+    <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30}} oncommit={value => onseek(value)} />
     <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
         {#each groups.filter(group => duration > 0 && group.marker.time <= duration) as group (group.marker.id)}
@@ -119,10 +119,6 @@
 </div>
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} actionsFor={markerActions}>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !onpaste}>
-  {#if paused && resumes.length}<div class="resume" role="group" aria-label={text("Resume after sleep", "Продолжить после сна")}>
-    <span>{text("Continue after sleep", "Продолжить после сна")}</span>
-    {#each resumes as mark}<UiButton label={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} type="button" disabled={loading} onclick={() => onresume(mark.time)} text={String(mark.label === "start" ? text("Possible sleep start", "Возможное засыпание") : mark.label === "last" ? text("Last signal", "Последний сигнал") : text("Actual pause", "Фактическая пауза")) + " · " + String(formatTime(mark.time))} />{/each}
-  </div>{/if}
   {#if allMarks.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
     <div class="marker-filter"><SegmentedFilter label={text("Timeline filter", "Фильтр шкалы")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
@@ -139,6 +135,7 @@
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
+  {#if sleepRows.length}<div class="sleep-positions" role="group" aria-label={text("Sleep marks", "Метки сна")}>{#each sleepRows as mark (mark.id)}<article class="sleep-position"><UiButton label={text("Sleep", "Сон") + " · " + formatTime(mark.time)} path={iconPaths.moon} text={text("Sleep", "Сон") + " · " + formatTime(mark.time)} disabled={loading} onclick={() => onseek(mark.time)} /><span class="sleep-resume" class:inactive={!paused}><UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(mark.time)} variant="icon" path={iconPaths.play} disabled={loading || !paused} onclick={() => onresume(mark.time)} /></span></article>{/each}</div>{/if}
   <div class="marker-groups">{#each markerKinds.filter(kind => kind === "bookmark" && filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
     {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
@@ -167,7 +164,10 @@
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
 
-  .resume { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 5px 0; font-size: 11px; color: #aaa; }
+  .sleep-positions { display: grid; gap: 4px; margin-bottom: 4px; }
+  .sleep-position { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .sleep-resume { display: flex; }
+  .inactive { visibility: hidden; }
   .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; margin: 5px 0; }
   .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
   .selection-slot, .removal { display: flex; align-items: center; justify-content: center; }

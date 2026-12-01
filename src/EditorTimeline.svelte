@@ -1,6 +1,6 @@
 <script lang="ts">
   import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
-  import { formatTime } from "./playback";
+  import { formatPreciseTime, formatTime } from "./playback";
   import { type EditorPoint } from "./editor-timeline";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import { activityMergeSeconds } from "./timeline-preferences";
@@ -9,7 +9,7 @@
 </script>
 
 <section class="editor-timeline" aria-label={russian ? "Материалы на шкале времени" : "Materials on timeline"}>
-  <div class="position"><span>{formatTime(time)}</span><div class="track"><UiPositionSlider label={russian ? "Позиция в редакторе" : "Editor position"} min={0} max={duration || 1} value={duration ? Math.min(time, duration) : 0} disabled={disabled || !duration} step={0.1} oncommit={onseek} />
+  <div class="position"><span>{formatTime(time)}</span><div class="track"><UiPositionSlider label={russian ? "Позиция в редакторе" : "Editor position"} min={0} max={duration || 1} value={duration ? Math.min(time, duration) : 0} disabled={disabled || !duration} step={0.1} precision={{label: russian ? "Точная позиция" : "Precise position", formatValue: formatPreciseTime, span: 30}} oncommit={onseek} />
     <ActivityHeatmap timeline={activity} {duration} seconds={$activityMergeSeconds} {russian} />
     {#if duration > 0}<svg class="ticks" viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true">{#each points.filter(point => point.time <= duration).slice(0, 3000) as point (point.id)}<rect class={point.kind} x={Math.max(0, point.time / duration * 1000)} y="0" width={point.end ? Math.max(2, (point.end - point.time) / duration * 1000) : 3} height="10" />{/each}</svg>{/if}
   </div><span>{duration ? formatTime(duration) : "--:--"}</span></div>

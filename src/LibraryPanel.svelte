@@ -16,6 +16,7 @@
   import { recordingCover } from "./recording-cover";
 
   import { iconPaths } from "./icon-paths";
+  import { sleepPositions } from "./timeline";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
@@ -140,6 +141,7 @@
   const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (search ? record.value.text.toLocaleLowerCase().includes(search.toLocaleLowerCase()) : record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const alternativeNotes = $derived(library.records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && !records.includes(record) && notes.some(note => note.id === record.id)));
   const positions = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId).sort((first, second) => second.updatedAt - first.updatedAt));
+  const sleepMarks = $derived(playbackState?.libraryMediaId === currentMediaId ? sleepPositions(playbackState.sleep?.timeline ?? [], playbackState.sleep?.marker) : []);
   const matchingPositions = $derived(matchingFilePositions(records, currentMediaId));
   const playlists = $derived(records.filter(record => record.kind === "playlist"));
   const playlist = $derived(playlists.find(record => record.id === playlistId));
@@ -648,12 +650,13 @@
     {#if !history.length}<p class="empty">{historyQuery ? text("No matching recordings.", "Записи не найдены.") : text("Listening history is empty.", "История прослушивания пока пуста.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "positions"}>
+    {#if sleepMarks.length}<ul aria-label={text("Sleep marks", "Метки сна")}>{#each sleepMarks as mark (mark.id)}<li><UiButton label={text("Sleep", "Сон") + " · " + formatTime(mark.time)} text={text("Sleep", "Сон") + " · " + formatTime(mark.time)} path={iconPaths.moon} disabled={busy || loading} onclick={() => action(() => onseek(mark.time))} /></li>{/each}</ul>{/if}
     <ul>{#each positions as position (position.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} text={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} /></li>{/each}</ul>
     {#if matchingPositions.length}
       <p>{text("Matching file copies", "Копии того же файла")}</p>
       <ul>{#each matchingPositions as position (position.id)}<li><UiButton style="height:auto;white-space:normal" label={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(position.value.position))} text={String(formatTime(position.value.position)) + " · " + String(new Date(position.updatedAt).toLocaleString(russian ? "ru" : "en")) + String(position.value.completed ? text(" · completed", " · завершено") : "")} /></li>{/each}</ul>
     {/if}
-    {#if !positions.length && !matchingPositions.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
+    {#if !positions.length && !matchingPositions.length && !sleepMarks.length}<p class="empty">{text("No saved positions for this item yet.", "Для этого файла пока нет сохранённых позиций.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
     <ol>{#each chapters as chapter (chapter.id)}<li class:current={time >= chapter.value.start && time < chapter.value.end}>

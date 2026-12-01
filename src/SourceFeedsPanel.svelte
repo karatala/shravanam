@@ -13,29 +13,38 @@
   import { iconPaths } from "./icon-paths";
   import { registerApplicationWriter } from "./application-writes";
   import { requestFeeds, sourceFeedFailure } from "./source-feed-client";
-  import { feedAddress, sourceFeeds, type FeedCommand } from "./source-feeds";
-  import { defaultFeedSubscription, feedIntervals, type FeedSubscription } from "./source-feed-types";
+  import { feedAddress, feedImportCommand, sourceFeeds, type FeedCommand } from "./source-feeds";
+  import { feedIntervals, type FeedSubscription } from "./source-feed-types";
   import type { FeedState } from "./source-feed-engine";
   import type { Library } from "./data/model";
-  import { primaryRecords } from "./library";
+  import { primaryRecords, type LibraryCommand } from "./library";
 
-  let { library, active, russian, onrefresh, onplay }: { library: Library | null; active: boolean; russian: boolean; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown> } = $props();
+  let { library, active, russian, supported = true, playlistPlayback = false, currentMediaId = null, onrefresh, onplay, oncommand }: { library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
   let url = $state("");
-  let subscribe = $state(true);
+  let subscribe = $state(false);
   let busy = $state(false);
   let failure = $state("");
+  let failureRetry = $state<(() => Promise<void>)>();
   let expanded = $state<string | null>(null);
   let limits = $state<Record<string, number>>({});
   let settings = $state<{ sourceId: string; subscription: FeedSubscription } | null>(null);
   let removing = $state<string | null>(null);
+  let creating = $state(false);
+  let playlistTitle = $state("");
+  let selectedMedia = $state<string[]>([]);
+  let mediaQuery = $state("");
+  let createForm = $state<HTMLFormElement>();
   let seenOperation = "";
   let polling = false;
   const importing = $derived(!!feedState.operation && ["queued", "running"].includes(feedState.operation.status));
   const sources = $derived(library ? sourceFeeds(library) : []);
   const records = $derived(library ? primaryRecords(library) : []);
-  const status = $derived(importing ? text("Updating list…", "Обновление списка…") : feedState.operation?.status === "complete" ? text("List updated", "Список обновлён") : "");
+  const playlists = $derived(records.filter(record => record.kind === "playlist"));
+  const media = $derived(records.filter(record => record.kind === "media"));
+  const matchingMedia = $derived(media.filter(record => record.value.title.toLocaleLowerCase().includes(mediaQuery.trim().toLocaleLowerCase())));
+  const status = $derived(importing ? text("Importing…", "Импорт…") : "");
   const itemTitle = (mediaId: string) => { const record = records.find(record => record.kind === "media" && record.id === mediaId); return record?.kind === "media" ? record.value.title : ""; };
   onDestroy(registerApplicationWriter(async () => { if (busy) throw new Error(text("Wait for the source action to finish.", "Дождитесь завершения действия с источником.")); }));
 
@@ -45,15 +54,19 @@
     const identity = operation ? `${operation.id}:${operation.status}:${operation.error}` : "";
     if (identity !== seenOperation) {
       seenOperation = identity;
-      if (operation?.status === "complete" || operation?.status === "cancelled" || operation?.status === "queued" && operation.offset > 0) { await onrefresh(); expanded ??= operation.sourceId; }
-      if (operation?.status === "failed") failure = sourceFeedFailure(operation.error, russian);
+      if (operation?.status === "complete" || operation?.status === "cancelled" || operation?.status === "queued" && operation.offset > 0) { await onrefresh(); expanded ??= sources.find(source => source.id === operation.sourceId)?.value.feed?.playlistId ?? null; }
+      if (operation?.status === "failed") {
+        failure = sourceFeedFailure(operation.error, russian);
+        const retry: FeedCommand = operation.sourceId ? { type: operation.offset > 0 ? "more" : "refresh", sourceId: operation.sourceId } : feedImportCommand(operation.url, operation.subscription?.enabled ?? false);
+        failureRetry = () => action(retry);
+      }
     }
   }
   async function poll() {
-    if (polling || busy || !active || document.hidden) return;
+    if (!supported || polling || busy || !active || document.hidden) return;
     polling = true;
     try { await accept(await requestFeeds({ type: "state" })); }
-    catch (error) { failure = sourceFeedFailure(error, russian); }
+    catch (error) { failure = sourceFeedFailure(error, russian); failureRetry = poll; }
     finally { polling = false; }
   }
   $effect(() => { if (active) void poll(); });
@@ -62,52 +75,91 @@
     if (busy) return;
     busy = true; failure = "";
     try { await accept(await requestFeeds(command)); if (["configure", "remove"].includes(command.type)) await onrefresh(); }
-    catch (error) { failure = sourceFeedFailure(error, russian); }
+    catch (error) { failure = sourceFeedFailure(error, russian); failureRetry = () => action(command); }
     finally { busy = false; }
   }
   async function importSource(event: SubmitEvent) {
     event.preventDefault();
-    try { feedAddress(url); }
-    catch { failure = sourceFeedFailure("format", russian); return; }
-    await action({ type: "import", url, subscription: { ...defaultFeedSubscription, enabled: subscribe } });
+    await importLink(url, subscribe);
+  }
+  export async function importLink(input: string, subscribed = false) {
+    let address: string;
+    try { address = feedAddress(input).url; }
+    catch { url = input; failure = sourceFeedFailure("format", russian); failureRetry = () => importLink(url, subscribe); return; }
+    url = address;
+    failure = "";
+    const existing = sources.find(source => source.value.url === address);
+    if (existing?.value.feed) { expanded = existing.value.feed.playlistId; return; }
+    expanded = null;
+    subscribe = subscribed;
+    await action(feedImportCommand(address, subscribed));
+  }
+  async function createPlaylist(event: SubmitEvent) {
+    event.preventDefault();
+    if (!oncommand || !playlistTitle.trim() || busy) return;
+    const previous = new Set(playlists.map(item => item.id));
+    busy = true; failure = "";
+    try {
+      await oncommand({ type: "save", kind: "playlist", value: { title: playlistTitle.trim(), mediaIds: media.filter(item => selectedMedia.includes(item.id)).map(item => item.id) } });
+      await onrefresh();
+      expanded = playlists.find(item => !previous.has(item.id))?.id ?? null;
+      creating = false; playlistTitle = ""; selectedMedia = [];
+    } catch { failure = text("Cannot save this playlist.", "Не удалось сохранить плейлист."); }
+    finally { busy = false; }
   }
   async function play(mediaId: string, playlistId?: string) {
     try { await onplay(mediaId, playlistId); }
-    catch { failure = text("Cannot play this recording. Check the connection and try again.", "Не удалось воспроизвести запись. Проверьте соединение и повторите."); }
+    catch { failure = text("Cannot play this recording.", "Не удалось воспроизвести запись."); failureRetry = () => play(mediaId, playlistId); }
   }
 </script>
 
-<section class="feeds" aria-label={text("Channels and playlists", "Каналы и плейлисты")}>
-  <form class="import" onsubmit={importSource}>
+<section class="feeds" aria-label={text("Playlists", "Плейлисты")}>
+  {#if supported}<form class="import" onsubmit={importSource}>
     <UiTextInput type="url" aria-label={text("Channel or playlist link", "Ссылка на канал или плейлист")} placeholder={text("Channel or playlist link", "Ссылка на канал или плейлист")} bind:value={url} required maxlength={2048} />
     <UiButton label={text("Import list", "Импортировать список")} variant="icon" path={iconPaths.upload} type="submit" disabled={busy || importing || !url.trim()} />
-  </form>
+  </form>{/if}
   <div class="toolbar">
-    <UiCheckboxButton compact checked={subscribe} label={text("Subscribe", "Подписаться")} onchange={value => subscribe = value} />
+    {#if oncommand}<UiButton label={text("Create playlist", "Создать плейлист")} variant="icon" path={iconPaths.plus} disabled={busy} onclick={() => { creating = true; mediaQuery = ""; selectedMedia = currentMediaId ? [currentMediaId] : []; }} />{/if}
+    {#if supported}<UiCheckboxButton compact checked={subscribe} label={text("Subscribe", "Подписаться")} onchange={value => subscribe = value} />{/if}
     <span class="status" role="status">{status}</span>
     <span class="cancel-slot" class:inactive={!importing}><UiButton label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy || !importing} onclick={() => action({ type: "cancel" })} /></span>
     <UiHelp label={text("Sources help", "Справка об источниках")} sections={[{ title: text("Import and subscriptions", "Импорт и подписки"), text: text("Use a public YouTube channel or playlist. Import proceeds in pages of 100, up to 5000 videos per source. Cancel keeps imported pages; Load more continues the list. The same video is stored once. Import does not start playback or download media. Subscriptions refresh the list in the background when the computer player is running, or when Android allows scheduled work. Enable audio or video downloads separately for future new videos. Removing a source keeps its recordings, playlists and notes.", "Вставьте ссылку на публичный канал или плейлист YouTube. Импорт идёт страницами по 100, до 5000 видео на источник. Отмена сохраняет полученные страницы; «Загрузить ещё» продолжает список. Одно видео хранится один раз. Импорт не запускает плеер и не скачивает медиа. Подписки обновляют список в фоне, пока плеер компьютера работает или Android разрешает отложенное задание. Аудио и видео новых записей можно включить отдельно. Удаление источника сохраняет записи, плейлисты и заметки.") }]} />
   </div>
   <div class="feed-list">
-    {#each feedState.feeds as feed (feed.sourceId)}
-      {@const source = sources.find(source => source.id === feed.sourceId)}
+    {#each playlists as playlist (playlist.id)}
+      {@const source = sources.find(source => source.value.feed?.playlistId === playlist.id)}
+      {@const feed = feedState.feeds.find(feed => feed.sourceId === source?.id)}
       <article>
-        <h3>{feed.title}</h3>
-        <div class="feed-meta"><span>{feed.imported}{feed.total === null ? "" : ` / ${feed.total}`} · {feed.subscription.enabled ? text("Subscribed", "Подписка") : text("List", "Список")}</span><div class="feed-actions">
-          <UiButton label={text("Show recordings", "Показать записи") + ": " + feed.title} active={expanded === feed.sourceId} variant="icon" path={iconPaths.playlist} onclick={() => expanded = expanded === feed.sourceId ? null : feed.sourceId} />
-          <UiButton label={text("Refresh list", "Обновить список") + ": " + feed.title} variant="icon" path={iconPaths.refresh} disabled={busy || importing} onclick={() => action({ type: "refresh", sourceId: feed.sourceId })} />
-          <UiButton label={text("Subscription settings", "Настройки подписки") + ": " + feed.title} variant="icon" path={iconPaths.settings} disabled={busy} onclick={() => settings = { sourceId: feed.sourceId, subscription: { ...feed.subscription } }} />
-          {#if source?.value.feed?.items[0]}<UiButton label={text("Play playlist", "Воспроизвести плейлист")} variant="icon" path={iconPaths.play} disabled={busy} onclick={() => play(source.value.feed!.items[0].mediaId, source.value.feed!.playlistId)} />{/if}
+        <div class="playlist-heading"><RecordingCover src={recordingCover(library, { mediaId: playlist.value.mediaIds[0] })} /><h3>{playlist.value.title}</h3></div>
+        <div class="feed-meta"><span>{playlist.value.mediaIds.length}{feed?.total == null ? "" : ` / ${feed.total}`} {feed?.subscription.enabled ? ` · ${text("Subscribed", "Подписка")}` : ""}</span><div class="feed-actions">
+          <UiButton label={text("Open playlist", "Открыть плейлист") + ": " + playlist.value.title} active={expanded === playlist.id} variant="icon" path={iconPaths.playlist} onclick={() => expanded = expanded === playlist.id ? null : playlist.id} />
+          {#if source?.value.feed}<UiButton label={text("Refresh list", "Обновить список") + ": " + playlist.value.title} variant="icon" path={iconPaths.refresh} disabled={busy || importing || !supported} onclick={() => action({ type: "refresh", sourceId: source.id })} />
+          <UiButton label={text("Subscription settings", "Настройки подписки") + ": " + playlist.value.title} variant="icon" path={iconPaths.settings} disabled={busy || !supported} onclick={() => settings = { sourceId: source.id, subscription: { ...source.value.feed!.subscription } }} />{/if}
+          {#if playlist.value.mediaIds[0]}<UiButton label={playlistPlayback ? text("Play playlist", "Воспроизвести плейлист") : text("Play first recording", "Воспроизвести первую запись")} variant="icon" path={iconPaths.play} disabled={busy} onclick={() => play(playlist.value.mediaIds[0], playlistPlayback ? playlist.id : undefined)} />{/if}
         </div></div>
-        {#if expanded === feed.sourceId && source?.value.feed}
-          <ul>{#each source.value.feed.items.slice(0, limits[feed.sourceId] ?? 20) as item (item.mediaId)}<li><RecordingCover src={recordingCover(library, { mediaId: item.mediaId, title: itemTitle(item.mediaId) })} /><span>{itemTitle(item.mediaId)}</span><UiButton label={text("Play", "Воспроизвести") + ": " + itemTitle(item.mediaId)} variant="icon" path={iconPaths.play} onclick={() => play(item.mediaId)} /></li>{/each}</ul>
-          <div class="toolbar">{#if source.value.feed.items.length > (limits[feed.sourceId] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[feed.sourceId] = (limits[feed.sourceId] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
+        {#if expanded === playlist.id}
+          <ul>{#each playlist.value.mediaIds.slice(0, limits[playlist.id] ?? 20) as mediaId}<li class="playlist-recording"><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, { mediaId, title: itemTitle(mediaId) })} /></div><span class="playlist-entry-title">{itemTitle(mediaId)}</span><div class="playlist-entry-action"><UiButton label={text("Play recording", "Воспроизвести запись") + ": " + itemTitle(mediaId)} variant="icon" path={iconPaths.play} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} /></div></li>{/each}</ul>
+          <div class="toolbar">{#if playlist.value.mediaIds.length > (limits[playlist.id] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed && feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
         {/if}
       </article>
     {/each}
   </div>
-  <ErrorNotice message={settings || removing ? "" : failure} />
+  {#if !playlists.length && !importing}<p class="empty">{text("Add a playlist link or create a playlist from your recordings.", "Добавьте ссылку на плейлист или создайте список из своих записей.")}</p>{/if}
+  <ErrorNotice message={settings || removing || creating ? "" : failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </section>
+
+{#if creating}
+<ModalDialog title={text("Create playlist", "Создать плейлист")} layoutKey="create-library-playlist" onclose={() => { if (!busy) creating = false; }}>
+  <form bind:this={createForm} id="create-library-playlist" class="settings" onsubmit={createPlaylist}>
+    <UiTextInput aria-label={text("Playlist name", "Название плейлиста")} placeholder={text("Playlist name", "Название плейлиста")} bind:value={playlistTitle} maxlength={4096} required />
+    <UiTextInput type="search" aria-label={text("Find recordings", "Найти записи")} placeholder={text("Find recordings", "Найти записи")} bind:value={mediaQuery} maxlength={300} />
+    <ul class="playlist-choices">{#each matchingMedia.slice(0, 100) as item (item.id)}<li class="playlist-choice"><span class="playlist-entry-action"><UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} /></span><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, {mediaId: item.id})} /></div><span class="playlist-entry-title">{item.value.title}</span></li>{/each}</ul>
+    {#if matchingMedia.length > 100}<small>{text("Use search to find other recordings.", "Используйте поиск для остальных записей.")}</small>{/if}
+    <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => createForm?.requestSubmit()}} />
+  </form>
+  {#snippet actions()}<UiButton form="create-library-playlist" type="submit" path={iconPaths.plus} text={text("Create", "Создать")} label={text("Create playlist", "Создать плейлист")} disabled={busy || !playlistTitle.trim()} />{/snippet}
+</ModalDialog>
+{/if}
 
 {#if settings}
 <ModalDialog title={text("Subscription", "Подписка")} layoutKey="source-subscription" onclose={() => settings = null}>
@@ -118,17 +170,31 @@
     {#if settings.subscription.autoDownload === "video"}<SegmentedControl label={text("Video quality", "Качество видео")} value={settings.subscription.quality} options={[480, 720, 1080].map(value => ({ value, label: `${value}p` }))} onchange={value => settings!.subscription.quality = value} />{/if}
     <div class="toolbar"><UiButton label={text("Remove source", "Удалить источник")} path={iconPaths.delete} variant="icon" disabled={busy} onclick={() => removing = settings!.sourceId} /><span class="spacer"></span><UiButton label={text("Apply subscription", "Применить подписку")} text={text("Apply", "Применить")} path={iconPaths.check} disabled={busy} onclick={async () => { const draft = settings!; await action({ type: "configure", sourceId: draft.sourceId, subscription: { ...draft.subscription, intervalHours: Number(draft.subscription.intervalHours) } }); if (!failure) settings = null; }} /></div>
   </div>
-  <ErrorNotice message={failure} />
+  <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </ModalDialog>
 {/if}
 {#if removing}
 <ModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
   <p>{text("Recordings, playlists and notes will stay in the library.", "Записи, плейлисты и заметки останутся в библиотеке.")}</p>
   <div class="toolbar"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => removing = null} /><span class="spacer"></span><UiButton label={text("Remove source", "Удалить источник")} text={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} onclick={async () => { await action({ type: "remove", sourceId: removing! }); if (!failure) { removing = null; settings = null; } }} /></div>
-  <ErrorNotice message={failure} />
+  <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </ModalDialog>
 {/if}
 
 <style>
+  .playlist-heading { display: flex; align-items: start; gap: 8px; margin-bottom: 4px; }
+  .playlist-heading h3 { flex: 1; min-width: 0; }
+  .empty { color: var(--ui-text-muted); font-size: 12px; }
+  .playlist-entry-cover, .playlist-entry-action { display: flex; flex: 0 0 auto; }
+  .playlist-entry-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 540px) {
+    .feeds > .toolbar { column-gap: 2px; }
+    .playlist-recording, .playlist-choice { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 4px 6px; }
+    .playlist-entry-cover { grid-column: 1; grid-row: 1; }
+    .playlist-entry-cover :global(.recording-cover) { width: 56px; }
+    .playlist-entry-action { grid-column: 2; grid-row: 1; justify-self: end; }
+    .playlist-entry-title { grid-column: 1 / -1; grid-row: 2; }
+  }
+  @media (max-width: 540px) { .playlist-heading { flex-direction: column; gap: 4px; } .playlist-heading h3 { width: 100%; } .playlist-heading :global(.recording-cover) { width: 56px; } }
   .feeds{min-width:0}.import,.toolbar,.feed-actions,.feed-meta{display:flex;align-items:center;gap:4px}.import :global(.ui-text-input){flex:1;min-width:0}.toolbar{flex-wrap:wrap}.status{flex:1;min-width:0;height:1.4em;font-size:11px;color:var(--ui-text-muted);overflow:hidden}.cancel-slot{display:flex;width:26px}.inactive{visibility:hidden}.spacer{flex:1}.feed-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px;margin:8px 0}.feed-list article{min-width:0;padding:6px;background:var(--ui-subtle-surface);border-radius:4px}h3{margin:0 0 4px;font-size:13px;font-weight:500;overflow-wrap:anywhere}.feed-actions{flex:0 0 auto}.feed-meta>span{min-width:0;overflow-wrap:anywhere}.feed-meta{justify-content:space-between;font-size:11px;color:var(--ui-text-muted)}ul{list-style:none;padding:0;margin:4px 0}li{display:flex;align-items:center;gap:6px;margin:4px 0;min-width:0}li>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}.settings{display:grid;gap:8px}.settings label{display:flex;justify-content:space-between;align-items:center;gap:8px}
 </style>

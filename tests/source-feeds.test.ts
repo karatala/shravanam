@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { applyFeedPage, feedAddress, feedArguments, feedDigest, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand } from "../src/source-feeds";
+import { applyFeedPage, feedAddress, feedArguments, feedDigest, feedImportCommand, isCollectionLink, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand } from "../src/source-feeds";
 import { defaultFeedSubscription, feedPageSize, maxFeedItems } from "../src/source-feed-types";
 import { feedDownloadKey, readFeedLocal, sourceFeedPolicy, type FeedAction } from "../src/source-feed-engine";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
@@ -21,12 +21,33 @@ function harness() {
 }
 test("feed addresses and extractor arguments stay canonical, bounded and separate from single videos", () => {
   expect(feedAddress(`https://m.youtube.com/playlist?list=${listId}&feature=shared`).url).toBe(url);
+  expect(feedAddress(`https://www.youtube.com/watch?v=${video(1)}&list=${listId}&index=3&t=22`).url).toBe(url);
+  expect(feedAddress(`https://youtu.be/${video(1)}?list=${listId}&si=share`).url).toBe(url);
+  expect(() => feedAddress(`https://www.youtube.com/watch?v=${video(1)}`)).toThrow();
+  expect(() => feedAddress(`https://youtu.be/${video(1)}`)).toThrow();
+  expect(() => feedAddress(`https://www.youtube.com/watch?v=${video(1)}&list=${listId}&list=${listId}`)).toThrow();
+  expect(isCollectionLink(`https://www.youtube.com/watch?v=${video(1)}&list=bad`)).toBe(true);
+  expect(isCollectionLink(`https://www.youtube.com/watch?v=${video(1)}`)).toBe(false);
+  expect(isCollectionLink(`https://www.youtube.com.evil/watch?v=${video(1)}&list=${listId}`)).toBe(false);
   expect(feedAddress("https://www.youtube.com/@example/featured")).toMatchObject({ kind: "channel", url: "https://www.youtube.com/@example/videos" });
   for (const address of ["http://www.youtube.com/@example", "https://www.youtube.com.evil/@example", "https://user@www.youtube.com/@example", "https://www.youtube.com:443/@example", watch(1), `${url}&list=${listId}`, "https://www.youtube.com/@bad%2Fname"]) expect(() => feedAddress(address)).toThrow();
   const args = feedArguments(url, 100); expect(args).toContain("--flat-playlist"); expect(args).toContain("--skip-download"); expect(args.slice(-5)).toEqual(["--playlist-start", "101", "--playlist-end", "200", url]);
   expect(() => feedArguments(url, maxFeedItems)).toThrow(); expect(validFeedCommand({ type: "import", url, subscription: defaultFeedSubscription, headers: {} })).toBe(false);
   expect(validFeedCommand({ type: "configure", sourceId: "source", subscription: { ...defaultFeedSubscription, intervalHours: 0 } })).toBe(false);
 });
+test("library playlist intake only imports metadata without implicit subscription or downloads", () => {
+  const session = harness(), command = feedImportCommand(`https://www.youtube.com/watch?v=${video(1)}&list=${listId}`);
+  expect(command.url).toBe(url);
+  expect(command.subscription).toMatchObject({ enabled: false, autoDownload: "off" });
+  expect(validFeedCommand(command)).toBe(true);
+  session.send({ type: "public", command });
+  session.finish(raw([1, 2]));
+  expect(sourceFeeds(session.library)[0].value.feed!.subscription.enabled).toBe(false);
+  expect(session.local.pending).toEqual([]);
+  expect(session.library.records.filter(record => record.kind === "playlist")).toHaveLength(1);
+  expect(session.library.records.some(record => record.kind === "progress" || record.kind === "history")).toBe(false);
+});
+
 test("page parsing checks source identity and retains pagination across unavailable or duplicate entries", () => {
   const page = parseFeedPage({ ...raw([1, 2, 3, 4, 1], 6), entries: [raw([1]).entries[0], null, { id: video(3), title: "[Private video]" }, { id: video(4), title: "Live", live_status: "is_live" }, raw([1]).entries[0]] }, url, 0);
   expect(page.items).toEqual([{ url: watch(1), title: "Recording 1", index: 1 }]); expect(page.nextOffset).toBe(5); expect(page.count).toBe(5);

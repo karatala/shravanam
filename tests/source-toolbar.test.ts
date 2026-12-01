@@ -8,12 +8,13 @@ test("browser controls fit one row through phone and small-window breakpoints", 
     expect(icon).toBeLessThanOrEqual(button - 6);
     expect(icon).toBeGreaterThan(0);
   }
-  expect(sourceControlSize(320)).toEqual({ button: 26, icon: 19 });
+  expect(sourceControlSize(320)).toEqual({ button: 31, icon: 25 });
   expect(sourceControlSize(1000)).toEqual({ button: 40, icon: 28 });
 });
 
-test("browser starts in Watch mode with a separate inline-address breakpoint", () => {
-  expect(sourceToolbar.defaultAudioOnly).toBe(false);
+test("browser retains a separate download choice and inline-address breakpoint", () => {
+  expect(sourceToolbar.defaultAudioOnly).toBe(true);
+  expect(sourceToolbar.downloadWidth).toBe(112);
   expect(sourceToolbar.addressInlineAt).toBe(720);
   expect(sourceToolbar.qualities).toContain(sourceToolbar.defaultQuality);
 });

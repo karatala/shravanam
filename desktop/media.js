@@ -166,7 +166,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (context.time < previous.time - 0.25) await sleepActivity("rewind", context.time, previous.time);
     else if (context.time - previous.time > elapsed * Math.max(1, previous.speed) + 1) await sleepActivity("seek", context.time, previous.time);
     if (previous.playing && !context.playing) await sleepActivity("pause", context.time);
-    else if (!previous.playing && context.playing) await sleepActivity("button", context.time);
+    else if (!previous.playing && context.playing) {
+      const position = await sleep.resumePosition({ ...context, time: Math.abs(context.time - previous.time) <= elapsed * Math.max(1, previous.speed) + 1 ? previous.time : context.time });
+      if (position !== null) { history.reset(); await player.request(["seek", position, "absolute+exact"]); player.state.time = position; rememberSleepSample(); }
+      await sleepActivity("button", player.state.time);
+    }
     if (Math.abs(context.volume - previous.volume) > 0.5) await sleepActivity("volume", context.time);
   }
   async function applySleepEffects(effects) {
@@ -185,9 +189,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         catch { sleepError = "Cannot play the sleep signal. Update mpv or IINA, or disable the timer. / Не удалось воспроизвести сигнал сна. Обновите mpv или IINA либо выключите таймер."; await applySleepEffects(await sleep.command({ type: "stop" }, sleepContext())); }
       } else if (effect.type === "signal-stop") { notificationAudio.stop(); if (player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } } }
       else if (effect.type === "volume" && player.loaded) { await player.request(["set_property", "volume", effect.value]); player.state.volume = effect.value; }
+      else if (effect.type === "seek" && player.loaded) { history.reset(); await player.request(["seek", effect.time, "absolute+exact"]); player.state.time = effect.time; }
       else if ((effect.type === "pause" || effect.type === "resume") && player.loaded) { await player.request(["set_property", "pause", effect.type === "pause"]); player.state.paused = effect.type === "pause"; await saveSettings(); }
     }
     if (sleepSample) for (const effect of effects) {
+      if (effect.type === "seek") sleepSample.time = effect.time;
       if (effect.type === "volume") sleepSample.volume = effect.value;
       if (effect.type === "pause" || effect.type === "resume") sleepSample.playing = effect.type === "resume";
     }
@@ -591,10 +597,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (command.type === "recent") await openRecent(command.id, true);
         if (command.type === "select") await select(command.id);
         if ((command.type === "toggle" || command.type === "pause") && currentId) {
-          if (!player.loaded && !(command.type === "pause" && command.value)) await select(currentId);
+          const paused = command.type === "pause" ? command.value : !player.state.paused;
+          const resumePosition = !paused && player.state.paused ? await sleep.resumePosition(sleepContext()) : null;
+          if (!player.loaded && !paused) await select(currentId, true, resumePosition ?? undefined);
           else if (player.loaded) {
             state.error = null;
-            const paused = command.type === "pause" ? command.value : !player.state.paused;
+            if (resumePosition !== null) { history.reset(); await player.request(["seek", resumePosition, "absolute+exact"]); player.state.time = resumePosition; }
             await sleepActivity(paused ? "pause" : "button", player.state.time);
             if (!paused && player.state.duration && player.state.time >= player.state.duration) { await player.request(["seek", 0, "absolute+exact"]); player.state.time = 0; }
             await player.request(["set_property", "pause", paused]);
@@ -615,6 +623,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           const binding = library.binding(currentId), duration = player.state.duration || 0;
           if (binding) {
             const time = duration > 0 ? Math.min(command.time, duration) : command.time;
+            await sleepActivity(time < player.state.time ? "rewind" : "seek", time, player.state.time);
             await library.saveProgress(binding, time, duration, false);
             player.state.time = time;
             positions[sourceBindings[currentId] ?? currentId] = time;

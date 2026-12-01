@@ -7,6 +7,15 @@ import { downloaderArguments, findDownloader, youtubeSource } from "./youtube.js
 import { mediaKind } from "../src/playback.ts";
 import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
+import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
+
+export async function previewDownload(url, audioOnly, quality, signal, dependencies = {}) {
+  const source = youtubeSource(url), format = downloadFormat(audioOnly, quality);
+  const executable = await (dependencies.findDownloader ?? findDownloader)();
+  const args = [...downloaderArguments(), "--simulate", "--skip-download", "--no-color", "--no-check-formats", "-f", format, ...downloadPreviewPrints.flatMap(template => ["--print", template]), "--", source.url];
+  const raw = await new Promise((resolvePreview, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 40000, maxBuffer: 65536, killSignal: "SIGKILL", windowsHide: true, shell: false }, (error, output) => error ? reject(new Error("Cannot read download size. You can still download the selected format. / Не удалось узнать размер. Выбранный формат всё равно можно скачать.")) : resolvePreview(output)));
+  return parseDownloadPreview(raw, source.url, audioOnly, quality);
+}
 
 export function downloadFormat(audioOnly, quality) {
   if (typeof audioOnly !== "boolean" || ![480, 720, 1080].includes(quality)) throw new Error("Choose audio or video up to 480p, 720p or 1080p. / Выберите аудио или видео до 480p, 720p или 1080p.");

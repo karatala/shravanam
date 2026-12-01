@@ -36,6 +36,19 @@ export function groupTimelinePositions(marks: SleepTimelineMarker[], seconds = d
   return groups.sort((first, second) => latestTime(second.entries) - latestTime(first.entries));
 }
 export const bookmarkTimeline = (marks: SleepTimelineMarker[]) => marks.filter(mark => mark.kind === "bookmark");
+export type SleepPosition = { id: string; time: number; pausedAt: number; createdAt: number };
+export function sleepPositions(events: SleepTimelineMarker[], marker?: SleepMarker | null): SleepPosition[] {
+  const positions: SleepPosition[] = [], seen = new Set<string>();
+  const latest = marker && marker.pausedAt !== null ? events.filter(event => event.kind === "sleep" && Math.abs(event.time - marker.pausedAt!) < 0.1).sort((first, second) => second.createdAt - first.createdAt)[0] : undefined;
+  for (const event of events) {
+    if (event.kind !== "sleep" || seen.has(event.id)) continue;
+    seen.add(event.id);
+    const time = event.from ?? (event.id === latest?.id ? marker?.time : undefined);
+    if (time === undefined || !Number.isFinite(time) || time < 0) continue;
+    positions.push({ id: event.id, time, pausedAt: event.time, createdAt: event.createdAt });
+  }
+  return positions.sort((first, second) => second.createdAt - first.createdAt);
+}
 export type ActivityBin = { start: number; end: number; count: number; intensity: number; kinds: Partial<Record<SleepTimelineMarker["kind"], number>>; labels: string[] };
 export function activityHeatmap(marks: SleepTimelineMarker[], duration: number, seconds = defaultMergeSeconds): ActivityBin[] {
   if (!Number.isFinite(duration) || duration <= 0) return [];
@@ -51,12 +64,4 @@ export function activityHeatmap(marks: SleepTimelineMarker[], duration: number, 
   }
   const maximum = Math.max(0, ...[...bins.values()].map(bin => bin.count));
   return [...bins.values()].sort((first, second) => first.start - second.start).map(bin => ({ ...bin, intensity: Math.log1p(bin.count) / Math.log1p(maximum) }));
-}
-export function resumeMarkers(events: SleepTimelineMarker[], marker?: SleepMarker | null) {
-  if (!marker || marker.pausedAt === null) return [];
-  const stop = events.filter(event => event.kind === "sleep" && Math.abs(event.time - marker.pausedAt!) < 0.1).sort((first, second) => second.createdAt - first.createdAt)[0];
-  const start = events.filter(event => event.kind === "signal" && Math.abs(event.time - marker.time) < 0.1 && (!stop || event.createdAt <= stop.createdAt)).sort((first, second) => second.createdAt - first.createdAt)[0];
-  const signals = events.filter(event => event.kind === "signal" && event.time >= marker.time && event.time <= marker.pausedAt! && (!start || event.createdAt >= start.createdAt) && (!stop || event.createdAt <= stop.createdAt)).sort((first, second) => second.createdAt - first.createdAt);
-  const candidates = [{ kind: "signal" as const, label: "start", time: marker.time }, ...(signals[0] ? [{ kind: "signal" as const, label: "last", time: signals[0].time }] : []), { kind: "sleep" as const, label: "stop", time: marker.pausedAt }];
-  return candidates.filter((entry, idx) => candidates.findIndex(other => Math.abs(entry.time - other.time) < 0.1) === idx);
 }

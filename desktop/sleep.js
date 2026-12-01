@@ -45,6 +45,11 @@ export async function createSleepController(profile) {
   if (!error && saved.defaultsVersion !== 1) { try { await save(); } catch { /* Keep the storage error visible in the timer state. */ } }
   return {
     snapshot() { return { ...timer.snapshot(), error }; },
+    async resumePosition(context, wallNow = Date.now()) {
+      const position = timer.resumePosition(context, wallNow);
+      if (markerState() !== markerSignature) await save();
+      return position;
+    },
     async command(command, context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.command(command, context, now, wallDate);
       if (command.type === "configure" || command.type === "notifications" || markerState() !== markerSignature) await save();

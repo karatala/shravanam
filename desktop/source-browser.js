@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { sourceAddress, sourceFailure, validSourceCommand } from "../src/sources.ts";
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
-import { createDownloads } from "./downloads.js";
+import { createDownloads, previewDownload } from "./downloads.js";
 import { chooseSystemMedia } from "./system-file-picker.js";
 import { sourceToolbar } from "../src/source-toolbar.ts";
 
@@ -17,6 +17,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let scriptQueue = Promise.resolve();
   let lastUrl = "https://www.youtube.com/";
   let picker = null;
+  let preview = null;
   function layout() {
     if (!browser) return;
     const size = browser.window.getInnerSize(true), height = browser.overlay ? size.height : sourceToolbar.height;
@@ -26,11 +27,12 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   function currentUrl() {
     if (browser) {
       const value = browser.page?.url();
-      if (value?.startsWith("https://") && value.length <= 2048) lastUrl = value;
+      if (value?.startsWith("https://") && value.length <= 2048) { if (lastUrl !== value) preview?.abort(); lastUrl = value; }
     }
     return lastUrl;
   }
   function disposeBrowser() {
+    preview?.abort();
     if (!browser) return;
     picker?.abort();
     const previous = browser;
@@ -104,10 +106,10 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         try { const paths = await chooseFiles(current.signal); if (!closing && !current.signal.aborted && paths.length) { const result = await media.openPaths(paths); if (result.error) throw new Error("Cannot open these files. Select a supported audio or video file and retry. / Не удалось открыть файлы. Выберите поддерживаемое аудио или видео и повторите."); } }
         finally { if (picker === current) picker = null; }
       }
-      if (command.type === "navigate") { lastUrl = sourceAddress(command.address); if (browser) browser.page.loadUrl(lastUrl); else await openBrowser(); }
-      if (command.type === "back") browser?.page.evaluateScript("history.back()");
-      if (command.type === "forward") browser?.page.evaluateScript("history.forward()");
-      if (command.type === "reload") browser?.page.reload();
+      if (command.type === "navigate") { preview?.abort(); lastUrl = sourceAddress(command.address); if (browser) browser.page.loadUrl(lastUrl); else await openBrowser(); }
+      if (command.type === "back") { preview?.abort(); browser?.page.evaluateScript("history.back()"); }
+      if (command.type === "forward") { preview?.abort(); browser?.page.evaluateScript("history.forward()"); }
+      if (command.type === "reload") { preview?.abort(); browser?.page.reload(); }
       if (command.type === "play") {
         const url = currentUrl();
         try { youtubeSource(url); }
@@ -117,6 +119,11 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         if (result.error) throw new Error(sourceFailure(result.error));
       }
       if (command.type === "download") downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
+      if (command.type === "preview-download") {
+        preview?.abort(); const current = new AbortController(); preview = current;
+        try { const downloadPreview = await previewDownload(command.url || currentUrl(), command.audioOnly, command.quality, current.signal); return { ...await bridge.getState(), downloadPreview }; }
+        finally { if (preview === current) preview = null; }
+      }
       if (command.type === "open-download") await downloads.open(command.id);
       if (command.type === "cancel-download") downloads.cancel(command.id);
       if (command.type === "retry-download") downloads.retry(command.id);
@@ -137,6 +144,6 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   return {
     bridge,
     async close() { closing = true; picker?.abort(); media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
-    terminate() { picker?.abort(); media.attachFeedDownloads?.(null); downloads.terminate(); },
+    terminate() { picker?.abort(); preview?.abort(); media.attachFeedDownloads?.(null); downloads.terminate(); },
   };
 }

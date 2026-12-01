@@ -108,7 +108,7 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_source_toolbar.json"), "utf8"))).toEqual(sourceToolbar);
-  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", folder_open: "folderOpen", volume: "volume", video: "watch", download: "download", settings: "settings", help: "help", close: "close" })) {
+  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", close: "close" })) {
     const vector = await readFile(join(modulePath, `src/main/res/drawable/shravanam_browser_${name}.xml`), "utf8");
     expect(vector).toContain('android:viewportWidth="24"'); expect(vector).toContain('android:viewportHeight="24"'); expect(vector).toContain(`android:pathData="${iconPaths[icon]}"`);
   }
@@ -139,7 +139,7 @@ test("standard Android preparation includes runtime server settings and the debu
   }
   expect(effects.filter(type => type === "signal-start")).toHaveLength(3);
   expect(effects.at(-1)).toBe("pause");
-  expect(markers.book).toEqual({ mediaId: "book", time: 180, pausedAt: 315 });
+  expect(markers.book).toEqual({ mediaId: "book", time: 180, pausedAt: 315, resumePending: true });
   expect(JSON.parse(runtime.shravanamHistory(JSON.stringify({ mediaId: "book", position: 0, playing: true, now: 1000 })))).toBeNull();
   expect(JSON.parse(runtime.shravanamHistory(JSON.stringify({ mediaId: "book", position: 1, playing: true, now: 2000 }))).value.to).toBe(1);
   const tapeLimits = await readFile(join(modulePath, "src/main/java/org/karatala/shravanam/player/TapeCorrection.java"), "utf8");

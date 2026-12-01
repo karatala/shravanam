@@ -6,14 +6,17 @@
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import { onMount, tick } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { sourceToolbar, sourceControlSize } from "./source-toolbar";
-  import type { SourceCommand } from "./sources";
+  import { browserDownloadUrl, defaultDownloadChoice, matchingDownloadPreview, readDownloadChoice, saveDownloadChoice, type DownloadChoice } from "./download-choice";
+  import { downloadFactsLabel } from "./download-facts";
+  import type { DownloadPreview, SourceCommand } from "./sources";
   import { noticeQueue, type NoticeAction } from "./notices";
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
+  function initialChoice() { try { return readDownloadChoice(localStorage); } catch { return { ...defaultDownloadChoice }; } }
+  let choice = $state<DownloadChoice>(initialChoice());
   let address = $state("");
   let pageUrl = $state("");
   let busy = $state(false);
@@ -21,48 +24,75 @@
   let failure = $state("");
   let failedCommand = $state<SourceCommand | null>(null);
   let announcement = $state("");
-  let audioOnly = $state<boolean>(sourceToolbar.defaultAudioOnly);
-  let quality = $state<number>(sourceToolbar.defaultQuality);
+  let downloadAdded = $state(false);
   let width = $state(1000);
-  let helpOpen = $state(false);
-  let qualityOpen = $state(false);
-  let qualityAnchor = $state<HTMLElement>();
-  let qualityKeyboard = $state(false);
+  let downloadOpen = $state(false);
+  let downloadAnchor = $state<HTMLElement>();
+  let downloadKeyboard = $state(false);
+  let preview = $state<DownloadPreview>();
+  let previewBusy = $state(false);
+  let previewGeneration = 0;
+  let disposed = false;
   let addressExpanded = $state(false);
   let addressDirty = $state(false);
   let addressInput = $state<HTMLInputElement>();
   let overlayRequested = false;
-  $effect(() => { if (!window.shravanamSources) return; const value = helpOpen || qualityOpen || $noticeQueue.length > 0; if (value === overlayRequested) return; overlayRequested = value; void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error); });
+  const downloadUrl = $derived(browserDownloadUrl(pageUrl));
   const size = $derived(sourceControlSize(width).button);
   const iconSize = $derived(sourceControlSize(width).icon);
   const inlineAddress = $derived(width >= sourceToolbar.addressInlineAt);
+  const previewSummary = $derived.by(() => {
+    if (previewBusy) return text("Checking size…", "Проверяем размер…");
+    if (!matchingDownloadPreview(preview, downloadUrl, choice)) return text("Size unknown", "Размер неизвестен");
+    const facts = downloadFactsLabel(preview, russian);
+    return [preview.format, preview.bytes ? "≈ " + facts : facts, !preview.bytes ? text("Size unknown", "Размер неизвестен") : ""].filter(Boolean).join(" · ");
+  });
+  $effect(() => {
+    if (!window.shravanamSources) return;
+    const value = downloadOpen || $noticeQueue.length > 0;
+    if (value === overlayRequested) return;
+    overlayRequested = value;
+    void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error);
+  });
   const failureAction = $derived.by((): NoticeAction => {
     const captured = failedCommand;
+    if (captured?.type === "preview-download") return { label: text("Retry", "Повторить"), run: requestPreview };
     return captured && captured.type !== "close-browser" && captured.type !== "navigate" ? { label: text("Retry", "Повторить"), run: () => action(captured) } : { label: text("Address", "Адрес"), run: openAddress };
   });
-  const playable = $derived.by(() => {
-    try {
-      const url = new URL(pageUrl);
-      if (url.protocol !== "https:" || url.username || url.password) return false;
-      const videoId = url.hostname === "youtu.be" ? url.pathname.slice(1) : ["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname) ? url.pathname === "/watch" ? url.searchParams.get("v") : /^\/(?:shorts|live|embed)\/([^/]+)$/.exec(url.pathname)?.[1] : null;
-      return typeof videoId === "string" && /^[\w-]{11}$/.test(videoId);
-    } catch { return false; }
-  });
-  function observeAddress(value: string) { pageUrl = value; if (!addressDirty) address = value; }
+  function observeAddress(value: string) {
+    const changed = browserDownloadUrl(value) !== browserDownloadUrl(pageUrl);
+    pageUrl = value;
+    if (!addressDirty) address = value;
+    if (changed) { previewGeneration++; preview = undefined; previewBusy = false; downloadAdded = false; if (downloadOpen) void requestPreview(); }
+  }
   function closeAddress() { addressExpanded = false; addressInput?.blur(); }
-  async function openAddress() { addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
-  async function openHelp() {
-    failure = "";
+  async function openAddress() { downloadOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
+  async function openDownloadSettings(event: MouseEvent) {
+    downloadAnchor = event.currentTarget as HTMLElement;
+    downloadKeyboard = event.detail === 0;
+    failure = ""; failedCommand = null;
     try {
       await window.shravanamSources?.command({ type: "toolbar-overlay", value: true });
-      helpOpen = true;
+      downloadOpen = !downloadOpen;
+      if (downloadOpen) void requestPreview();
     } catch (error) { failure = sourceErrorText(error); }
   }
-  async function openQuality(event: MouseEvent) {
-    const anchor = event.currentTarget as HTMLElement, keyboard = event.detail === 0;
-    failure = "";
-    try { await window.shravanamSources?.command({ type: "toolbar-overlay", value: true }); qualityAnchor = anchor; qualityKeyboard = keyboard; qualityOpen = !qualityOpen; }
-    catch (error) { failure = sourceErrorText(error); }
+  function chooseFormat(value: DownloadChoice) {
+    choice = value; downloadAdded = false;
+    try { saveDownloadChoice(choice, localStorage); } catch { /* Keep the current session choice. */ }
+    void requestPreview();
+  }
+  async function requestPreview() {
+    const url = downloadUrl, bridge = sourceBridge(), selected = { ...choice }, generation = ++previewGeneration;
+    preview = undefined;
+    if (!url || !bridge || disposed) { previewBusy = false; return; }
+    previewBusy = true; failure = ""; failedCommand = null;
+    const command: SourceCommand = { type: "preview-download", url, ...selected };
+    try {
+      const next = await bridge.command(command);
+      if (!disposed && generation === previewGeneration && matchingDownloadPreview(next.downloadPreview, downloadUrl, choice)) preview = next.downloadPreview;
+    } catch { /* Optional metadata can be unknown; the size action stays available without blocking downloads. */ }
+    finally { if (!disposed && generation === previewGeneration) previewBusy = false; }
   }
   function addressKey(event: KeyboardEvent) { if (event.key === "Escape" && !event.defaultPrevented && !inlineAddress && addressExpanded) { event.preventDefault(); event.stopPropagation(); closeAddress(); } }
   async function action(command: SourceCommand) {
@@ -71,23 +101,23 @@
     try {
       const next = await sourceBridge()!.command(command);
       observeAddress(next.browser.url);
-      if (command.type === "play") { audioOnly = command.audioOnly; announcement = text("Opened in player", "Открыто в плеере"); }
-      if (command.type === "download") announcement = text("Download added to Library", "Загрузка добавлена в библиотеку");
+      if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) { downloadAdded = true; downloadOpen = false; } announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "navigate") { addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
+  function download() { if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality }); }
   onMount(() => {
-    let active = true, polling = false;
+    let polling = false;
     const refresh = async () => {
       const bridge = sourceBridge(); if (!bridge || polling || document.hidden) return;
       polling = true;
-      try { const next = await bridge.getState(); if (active) { ready = true; observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
-      catch (error) { if (active && !failedCommand) failure = sourceErrorText(error); }
+      try { const next = await bridge.getState(); if (!disposed) { ready = true; observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
+      catch (error) { if (!disposed && !failedCommand) failure = sourceErrorText(error); }
       finally { polling = false; }
     };
     void refresh(); const timer = setInterval(() => void refresh(), 500);
-    return () => { active = false; clearInterval(timer); };
+    return () => { disposed = true; previewGeneration++; clearInterval(timer); };
   });
 </script>
 
@@ -112,44 +142,45 @@
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
       {#if inlineAddress}<form class="inline-address" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>{@render addressField()}<UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={!ready || busy || !address.trim()} type="submit" /></form>
       {:else}<UiSegmentedButton label={text("Address or search", "Адрес или поиск")} path={iconPaths.search} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={openAddress} />{/if}
-      <UiSegmentedButton label={text("Open local files", "Открыть локальные файлы")} path={iconPaths.folderOpen} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "open-files" })} />
     </UiSegmentedGroup>
   </div>
   <span class="spacer"></span>
-  <div class="controls" data-webview-drag-region="false"><UiSegmentedGroup label={text("Open in player", "Открыть в плеере")} appearance="plain">
-    <UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" {size} {iconSize} active={audioOnly} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: true })} />
-    <UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" {size} {iconSize} active={!audioOnly} disabled={!ready || busy || !playable} onclick={() => action({ type: "play", audioOnly: false })} />
+  <div class="controls download-actions" data-webview-drag-region="false"><UiSegmentedGroup label={text("Download", "Скачать")} appearance="primary">
+    <UiSegmentedButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={downloadAdded ? text("Queued", "В очереди") : choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl} onclick={download} />
+    <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} {size} {iconSize} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={openDownloadSettings} />
   </UiSegmentedGroup></div>
   <span class="spacer"></span>
-  <UiButton label={audioOnly ? text("Download audio", "Скачать аудио") : text("Download video", "Скачать видео")} data-webview-drag-region="false" variant="icon" path={iconPaths.download} {size} {iconSize} disabled={!ready || busy || !playable} onclick={() => action({ type: "download", url: "", audioOnly, quality })} />
-  <span class="spacer"></span>
-  <div class="controls" data-webview-drag-region="false">
-    <UiButton label={text("Browser settings", "Настройки браузера")} variant="icon" path={iconPaths.settings} {size} {iconSize} disabled={!ready || busy} onclick={openQuality} />
-    <UiButton label={text("Browser help", "Справка браузера")} variant="icon" path={iconPaths.help} {size} {iconSize} disabled={!ready || busy} onclick={openHelp} />
-    <UiButton label={text("Close browser", "Закрыть браузер")} variant="icon" path={iconPaths.close} {size} {iconSize} onclick={() => action({ type: "close-browser" })} />
-  </div>
+  <UiButton label={text("Close browser", "Закрыть браузер")} data-webview-drag-region="false" variant="icon" path={iconPaths.close} {size} {iconSize} onclick={() => action({ type: "close-browser" })} />
   {/if}
   <span class="announcement" role="status" aria-live="polite">{announcement}</span>
 </div>
-<ErrorNotice message={helpOpen ? "" : failure} action={failureAction} />
+<ErrorNotice message={failure} action={failureAction} />
 
-<UiMiniPopup bind:open={qualityOpen} anchorElement={qualityAnchor} label={text("Download video quality", "Качество скачиваемого видео")} width={204} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={qualityKeyboard}>
-  <UiSegmentedGroup label={text("Download video quality", "Качество скачиваемого видео")} appearance="plain">
-    {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} active={quality === value} onclick={() => { quality = value; qualityOpen = false; if (qualityKeyboard) qualityAnchor?.focus({ preventScroll: true }); }} />{/each}
-  </UiSegmentedGroup>
+<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={288} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
+  <div class="download-options">
+    <UiSegmentedGroup label={text("Download format", "Формат скачивания")} appearance="plain">
+      <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
+      <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
+    </UiSegmentedGroup>
+    {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")} appearance="plain">
+      {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
+    </UiSegmentedGroup>{/if}
+    <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
+    <UiButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} />
+  </div>
 </UiMiniPopup>
-{#if helpOpen}
-<ModalDialog title={text("Browser help", "Справка браузера")} layoutKey="browser-help" onclose={() => helpOpen = false}>
-  <dl>
-    <dt>{text("Navigation", "Навигация")}</dt><dd>{text("Arrows go back and forward. Refresh reloads the website. On a narrow screen, the magnifier replaces this row with an address field. Enter an HTTPS address or a YouTube search and press Search. Close or Escape keeps the draft without opening it. The folder opens local files in the main player.", "Стрелки переходят назад и вперёд. Обновление перезагружает сайт. На узком экране лупа заменяет эту строку полем адреса. Введите HTTPS-адрес или запрос YouTube и нажмите поиск. Закрытие или Escape сохраняет черновик без перехода. Папка открывает локальные файлы в основном плеере.")}</dd>
-    <dt>{text("Playback", "Воспроизведение")}</dt><dd>{text("Open one recorded YouTube video, then select the speaker or video icon. This opens it in the main player. These are the only playback-mode controls.", "Откройте отдельный записанный ролик YouTube, затем нажмите динамик или камеру. Ролик откроется в основном плеере. Эти кнопки выбирают режим воспроизведения.")}</dd>
-    <dt>{text("Downloads and settings", "Загрузки и настройки")}</dt><dd>{text("Download saves the current video as audio or video according to the selected mode. Saved files are in Library → Downloads. The gear selects video quality. Site scripts are in the main Settings → Site scripts. Closing the browser keeps playback and downloads running.", "Скачивание сохраняет текущий ролик как аудио или видео по выбранному режиму. Файлы находятся в «Библиотека → Загрузки». Шестерёнка выбирает качество видео. Скрипты сайтов находятся в основных настройках. Закрытие браузера сохраняет воспроизведение и загрузки.")}</dd>
-  </dl>
-  <ErrorNotice message={failure} action={failureAction} />
-</ModalDialog>
-{/if}
 
 <style>
   :global(html:has(.source-toolbar)), :global(body:has(.source-toolbar)) { background: transparent; scrollbar-width: none; scrollbar-gutter: auto; }
-  .source-toolbar{box-sizing:border-box;display:flex;align-items:center;gap:0;width:100%;height:48px;padding:4px;background:var(--ui-surface)}.controls{display:flex;align-items:center;flex:0 0 auto}.spacer{flex:1 1 4px;min-width:4px;max-width:var(--source-spacer);height:40px}.address-row,.inline-address{display:flex;align-items:center;gap:0;min-width:0;margin:0}.address-row{width:100%}.address-row :global(.ui-text-input),.inline-address :global(.ui-text-input){flex:1;min-width:0}.navigation.wide{flex:1;min-width:0}.navigation.wide :global(.ui-segmented-group){flex:1;min-width:0}.navigation.wide :global(.ui-segmented-group > .inline-address){flex:1;min-width:0}dl{margin:0;line-height:1.5}dt{font-weight:600;margin-top:12px}dt:first-child{margin-top:0}dd{margin:4px 0 0;max-width:65ch}.announcement{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: 4px; background: var(--ui-surface); }
+  .controls { display: flex; align-items: center; flex: 0 0 auto; }
+  .spacer { flex: 1 1 4px; min-width: 4px; max-width: var(--source-spacer); height: 40px; }
+  .address-row, .inline-address { display: flex; align-items: center; gap: 0; min-width: 0; margin: 0; }
+  .address-row { width: 100%; }
+  .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
+  .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
+  .download-options { display: grid; justify-items: start; gap: 8px; }
+  .estimate { display: flex; align-items: center; min-height: 28px; gap: 8px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
+  .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

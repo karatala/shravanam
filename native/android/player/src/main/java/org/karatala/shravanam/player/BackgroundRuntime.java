@@ -44,6 +44,7 @@ final class BackgroundRuntime {
     }
     synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
+    synchronized JSONObject downloadPreview(JSONObject input) throws Exception { return this.call("shravanamDownloadPreview", input, false); }
     synchronized JSONObject feeds(JSONObject input) throws Exception { return this.call("shravanamSourceFeeds", input, false); }
     synchronized boolean userCommand(JSONObject input) throws Exception { return this.call("shravanamTransferUserCommand", input, false).getBoolean("valid"); }
     private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception {

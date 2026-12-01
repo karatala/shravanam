@@ -27,6 +27,31 @@ import org.json.JSONArray;
 @Config(sdk = 28)
 @LooperMode(LooperMode.Mode.PAUSED)
 public final class ServiceSleepTimerTest {
+    @Test public void resumePositionUsesPersistedSharedSleepPolicyOnlyOnceAndKeepsExplicitSeeks() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        JSObject source = new JSObject().put("mediaId", "sleep-book").put("time", 60).put("volume", 100).put("playing", false).put("screenLocked", false);
+        ServiceSleepTimer defaults = new ServiceSleepTimer(app, null, () -> source);
+        JSONObject saved;
+        try {
+            saved = new JSONObject().put("defaultsVersion", 1).put("settings", defaults.snapshot().getJSONObject("settings").put("firstMinutes", 1)).put("speech", defaults.snapshot().getJSONObject("speech"));
+        } finally { defaults.close(); }
+        JSONObject marker = new JSONObject().put("mediaId", "sleep-book").put("time", 20).put("pausedAt", 60).put("resumePending", true);
+        JSONObject stop = new JSONObject().put("id", "e-sleep-1").put("kind", "sleep").put("time", 60).put("from", 20).put("createdAt", System.currentTimeMillis() - 65000);
+        saved.put("markers", new JSONObject().put("sleep-book", marker)).put("timelineMarkers", new JSONObject().put("sleep-book", new JSONArray().put(stop)));
+        app.getSharedPreferences("shravanam.sleep", Context.MODE_PRIVATE).edit().putString("state", saved.toString()).commit();
+        ServiceSleepTimer timer = new ServiceSleepTimer(app, null, () -> source);
+        try {
+            assertEquals(20, timer.resumePosition("sleep-book", 60), 0);
+            assertEquals(60, timer.resumePosition("sleep-book", 60), 0);
+            assertEquals(1, timer.snapshot().getJSONArray("timeline").length());
+        } finally { timer.close(); }
+        app.getSharedPreferences("shravanam.sleep", Context.MODE_PRIVATE).edit().putString("state", saved.toString()).commit();
+        ServiceSleepTimer sought = new ServiceSleepTimer(app, null, () -> source);
+        try {
+            sought.command(new JSObject().put("type", "activity").put("kind", "seek").put("time", 60));
+            assertEquals(60, sought.resumePosition("sleep-book", 60), 0);
+        } finally { sought.close(); }
+    }
     @Test public void customPatternRunsThroughThePackagedRhinoRendererWithoutStartingTheTimer() throws Exception {
         Context app = RuntimeEnvironment.getApplication();
         JSObject source = new JSObject().put("mediaId", "pattern-book").put("time", 12).put("volume", 100).put("playing", false).put("screenLocked", false);

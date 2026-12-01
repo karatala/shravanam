@@ -74,14 +74,20 @@ final class ServiceSleepTimer {
         if ("voices".equals(command.optString("type"))) this.audio.loadVoices();
     }
 
-    private void update(JSObject input) throws Exception {
-        boolean outer = this.updating;
-        this.updating = true;
-        try { this.apply(input); } finally { this.updating = outer; }
+    double resumePosition(String mediaId, double position) throws Exception {
+        JSObject context = this.playback.get().put("mediaId", mediaId).put("time", position);
+        return this.update(new JSObject().put("type", "resume").put("context", context)).optDouble("resumePosition", position);
     }
 
-    private void apply(JSObject input) throws Exception {
-        input.put("context", this.playback.get()).put("elapsedMs", SystemClock.elapsedRealtime()).put("wallMs", System.currentTimeMillis());
+    private JSONObject update(JSObject input) throws Exception {
+        boolean outer = this.updating;
+        this.updating = true;
+        try { return this.apply(input); } finally { this.updating = outer; }
+    }
+
+    private JSONObject apply(JSObject input) throws Exception {
+        if (!input.has("context")) input.put("context", this.playback.get());
+        input.put("elapsedMs", SystemClock.elapsedRealtime()).put("wallMs", System.currentTimeMillis());
         JSONObject result = new JSONObject(this.call(this.dispatch, input.toString()));
         this.state = result.getJSONObject("state");
         if (result.has("saved")) this.preferences.edit().putString("state", result.getJSONObject("saved").toString()).apply();
@@ -93,6 +99,7 @@ final class ServiceSleepTimer {
             switch (effect.getString("type")) {
                 case "pause": this.player.pause(); break;
                 case "resume": this.player.play(); break;
+                case "seek": this.player.seekTo(Math.max(0, Math.round(effect.getDouble("time") * 1000))); break;
                 case "volume": this.player.setVolume((float) (effect.getDouble("value") / 100)); break;
                 case "signal-start":
                     try { float volume = this.player.getVolume() * (float) effect.getDouble("gain"); if (!this.playPattern(effect, volume)) this.audio.startSignal(effect.getDouble("seconds"), volume, effect.optString("sound", "brown")); }
@@ -100,7 +107,7 @@ final class ServiceSleepTimer {
                         this.update(new JSObject().put("type", "command").put("command", new JSObject().put("type", "stop")));
                         this.audio.error = "Cannot play the sleep signal. Check the audio output and start the timer again. / Не удалось проиграть сигнал таймера. Проверьте вывод звука и снова включите таймер.";
                         PlaybackDiagnostics.record("sleep.signal.failed", "Cannot mix the sleep signal", failure);
-                        return;
+                        return result;
                     }
                     break;
                 case "signal-stop":
@@ -117,6 +124,7 @@ final class ServiceSleepTimer {
                 case "speech-stop": this.audio.stopSpeech(); break;
             }
         }
+        return result;
     }
 
     private String call(Function entry, String input) {

@@ -52,7 +52,7 @@ test("each unanswered signal and the actual sleep stop survive in the timeline i
   expect(fixture.context.playing).toBe(false);
   expect(fixture.timer.phase).toBe("paused");
   expect(fixture.timer.snapshot().timeline.map(marker => ({ kind: marker.kind, time: marker.time }))).toEqual([{ kind: "signal", time: 160 }, { kind: "signal", time: 221 }, { kind: "signal", time: 282 }, { kind: "sleep", time: 283 }]);
-  expect(fixture.timer.snapshot().marker).toEqual({ mediaId: "book-one", time: 160, pausedAt: 283 });
+  expect(fixture.timer.snapshot().marker).toEqual({ mediaId: "book-one", time: 160, pausedAt: 283, resumePending: true });
   fixture.activity("button");
   expect(fixture.timer.phase).toBe("countdown");
   expect(fixture.timer.remainingSeconds).toBe(60);
@@ -287,4 +287,25 @@ test("the packaged service script persists activity markers and reads them after
   const restored = send({ type: "init", saved: result.saved });
   expect(restored.state.timeline).toEqual(result.state.timeline);
   expect(restored.state.phase).toBe("idle");
+});
+
+test("the packaged Android resume dispatch consumes persisted sleep policy without starting playback", async () => {
+  await mkdir("tmp", { recursive: true });
+  const directory = await mkdtemp(join(resolve("tmp"), "sleep-resume-runtime-"));
+  await prepareSleepAssets(directory);
+  const script = await readFile(join(directory, "shravanam_sleep.js"), "utf8"), runtime: { shravanamSleep?: (input: string) => string } = {};
+  runInNewContext(script, runtime);
+  const context = { mediaId: "book", time: 60, playing: false, volume: 100, screenLocked: false };
+  const saved = { defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { book: { mediaId: "book", time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { book: [{ id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: 1_000_000 }] } };
+  const send = (request: object, wallMs = 1_060_001) => JSON.parse(runtime.shravanamSleep!(JSON.stringify({ ...request, context, elapsedMs: 0, wallMs })));
+  expect(send({ type: "init", saved }).effects.some((effect: SleepEffect) => effect.type === "resume")).toBe(false);
+  const resumed = send({ type: "resume" });
+  expect(resumed.resumePosition).toBe(20);
+  expect(resumed.effects).toEqual([]);
+  expect(resumed.saved.markers.book.resumePending).toBe(false);
+  send({ type: "init", saved: resumed.saved });
+  expect(send({ type: "resume" }).resumePosition).toBeUndefined();
+  send({ type: "init", saved });
+  send({ type: "command", command: { type: "activity", kind: "seek", time: 60 } });
+  expect(send({ type: "resume" }).resumePosition).toBeUndefined();
 });

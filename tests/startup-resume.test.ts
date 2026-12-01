@@ -6,6 +6,7 @@ import { createBrowserPlayer } from "../src/browser-player";
 import { defaultSettings } from "../src/data/model";
 import type { BrowserRecent, browserLibrary } from "../src/data/browser-store";
 import type { PlaybackState } from "../src/playback";
+import { defaultSleepSettings, defaultSpeechSettings } from "../src/sleep";
 
 class DesktopPlayer {
   state = { time: 0, duration: 120, paused: true, speed: 1, loading: false, volume: 80 };
@@ -63,6 +64,37 @@ test("a newer explicit file request wins over startup restoration", async () => 
   await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
   const second = await fixture.open(); const restore = second.restoreLast(), explicit = second.openPaths([fixture.file]); await Promise.all([restore, explicit]);
   expect(fixture.engine().loads).toEqual([{ path: fixture.file, position: 0, autoplay: true }]); expect(second.snapshot().items.find(item => item.id === second.snapshot().currentId)?.name).toBe("book.wav");
+});
+
+test("desktop paused startup keeps the saved stop and Play applies sleep grace without replacing an explicit seek", async () => {
+  for (const scenario of [{ secondsAgo: 65, seek: undefined, expected: 20 }, { secondsAgo: 5, seek: undefined, expected: 60 }, { secondsAgo: 65, seek: 60, expected: 60 }, { secondsAgo: 65, seek: 15, expected: 15 }]) {
+    const fixture = await desktopFixture(), first = await fixture.open();
+    await first.openPaths([fixture.file]); await first.command({ type: "seek", time: 60 }); await first.command({ type: "pause", value: true });
+    const mediaId = first.snapshot().libraryMediaId!;
+    await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
+    const stop = { id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: Date.now() - scenario.secondsAgo * 1000 };
+    await writeFile(join(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [stop] } }));
+    const second = await fixture.open(); await second.restoreLast();
+    expect(second.snapshot()).toMatchObject({ time: 60, paused: true });
+    if (scenario.seek !== undefined) await second.command({ type: "seek", time: scenario.seek });
+    await second.command({ type: "toggle" });
+    expect(second.snapshot()).toMatchObject({ time: scenario.expected, paused: false });
+    expect(JSON.parse(await readFile(join(fixture.profile, "sleep.json"), "utf8")).timelineMarkers[mediaId]).toContainEqual(stop);
+    await second.close(); desktopPlayers.splice(desktopPlayers.indexOf(second), 1);
+  }
+});
+
+test("a cold YouTube Play restores the sleep start through one fresh extraction while metadata startup stays paused", async () => {
+  const fixture = await desktopFixture(), first = await fixture.open();
+  await first.command({ type: "open-youtube", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+  await first.command({ type: "seek", time: 60 }); await first.command({ type: "pause", value: true });
+  const mediaId = first.snapshot().libraryMediaId!;
+  await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
+  await writeFile(join(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [{ id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: Date.now() - 65_000 }] } }));
+  const second = await fixture.open(), resolutions = fixture.resolutions(); await second.restoreLast();
+  expect(second.snapshot()).toMatchObject({ time: 60, paused: true, audioAuditionReady: false }); expect(fixture.resolutions()).toBe(resolutions);
+  await second.command({ type: "toggle" });
+  expect(fixture.engine().loads.at(-1)).toMatchObject({ position: 20, autoplay: true }); expect(fixture.resolutions()).toBe(resolutions + 1);
 });
 
 class BrowserElement extends EventTarget {

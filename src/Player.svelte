@@ -42,6 +42,7 @@
   import AndroidDownloads from "./AndroidDownloads.svelte";
   import SourceFeedsPanel from "./SourceFeedsPanel.svelte";
   import { sourceFeedsAvailable } from "./source-feed-client";
+  import { isCollectionLink } from "./source-feeds";
   import { androidMediaTools } from "./android-media-tools";
   import SavedItems from "./SavedItems.svelte";
   import SavedReader from "./SavedReader.svelte";
@@ -104,6 +105,7 @@
   let bookmarkError = $state("");
   let intakeMenu: { openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean };
   let savedView = $state("materials");
+  let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void> }>();
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let readerMode = $state<"read" | "edit">("edit");
@@ -386,7 +388,12 @@
     event?.preventDefault();
     if (openingLink) return;
     openingLink = true;
-    try { await command({ type: "open-youtube", url: link.trim() }); }
+    try {
+      if (feedsSupported && isCollectionLink(link)) {
+        savedView = "feeds"; navigate("saved");
+        await playlistsPanel?.importLink(link.trim());
+      } else await command({ type: "open-youtube", url: link.trim() });
+    }
     finally { openingLink = false; }
   }
   async function clipboardLink() {
@@ -534,19 +541,19 @@
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
-      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
     {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onrefresh={refreshLibrary} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
   <div class="workspace-panel" data-notice-page="saved" hidden={panel !== "saved"}>
-    <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} iconOnly options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []), ...(feedsSupported ? [{ value: "feeds", label: text("Sources", "Источники"), icon: "playlist" as const }] : [])]} onchange={value => savedView = value} /></div>
+    <div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} iconOnly options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []), ...((feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")) ? [{ value: "feeds", label: text("Playlists", "Плейлисты"), icon: "playlist" as const }] : [])]} onchange={value => savedView = value} /></div>
   <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds"}>
     <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
     {#if nativeDesktop || android}
       <form class="link-form" onsubmit={openLink}>
-        <UiTextInput type="url" aria-label={text("YouTube link", "Ссылка YouTube")} bind:value={link} required maxlength={2048} placeholder={text("YouTube link", "Ссылка YouTube")} />
+        <UiTextInput type="url" aria-label={text("Recording or playlist link", "Ссылка на запись или плейлист")} bind:value={link} required maxlength={2048} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} />
         <UiButton label={(text("Open link", "Открыть ссылку"))} type="submit" class="action" data-icon-action title={text("Open link", "Открыть ссылку")} disabled={!ready || !youtubeAvailable || playback.loading || openingLink} variant="icon" path={iconPaths["link"]} />
       </form>
     {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
@@ -575,7 +582,7 @@
     </div>
   </div>
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads library={savedLibrary} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
-  {#if feedsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} onrefresh={refreshLibrary} onplay={(mediaId, playlistId) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}) })} /></div>{/if}
+  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop} currentMediaId={currentLibraryId} oncommand={nativePlayer ? libraryCommand : undefined} onrefresh={refreshLibrary} onplay={(mediaId, playlistId) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}) }) : openSaved(mediaId)} /></div>{/if}
   <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"}>
     <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => settingsPage = section.value} />{/each}</UiSegmentedGroup></div></div>
 

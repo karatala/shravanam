@@ -29,17 +29,16 @@ import android.widget.ImageButton;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.TextView;
 import android.graphics.drawable.ColorDrawable;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.app.AlertDialog;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import android.content.pm.PackageManager;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
-import com.getcapacitor.JSObject;
 import org.json.JSONObject;
 import org.json.JSONArray;
 import java.util.ArrayList;
@@ -55,14 +54,12 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private LinearLayout addressRow;
     private final ArrayList<View> spacers = new ArrayList<>();
     private int toolbarWidth;
+    private int toolbarGlyph;
     private ImageButton backward;
     private ImageButton forward;
     private ImageButton reload;
     private ImageButton search;
-    private ImageButton open;
-    private ImageButton listen;
-    private ImageButton watch;
-    private ImageButton download;
+    private Button download;
     private ImageButton settings;
     private ImageButton submitAddress;
     private ImageButton closeAddress;
@@ -77,23 +74,19 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private boolean updatingAddress;
     private PopupWindow qualityPopup;
     private WebView page;
-    private PlaybackConnection connection;
     private String currentUrl = "https://m.youtube.com";
     private boolean resumed;
-    private boolean handingOff;
+    private boolean addingDownload;
     private boolean pageLoading;
     private String downloadUrl;
     private boolean downloadAudioOnly;
     private int downloadQuality;
+    private DownloadPreview preview;
+    private TextView previewText;
+    private ImageButton previewRetry;
+    private Button audioOption, videoOption, confirmDownload;
+    private LinearLayout qualities;
     private final ActivityResultLauncher<String> notifications = this.registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> this.startDownload());
-    private final ActivityResultLauncher<Intent> files = this.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) return;
-        Intent selected = result.getData(), launch = this.getPackageManager().getLaunchIntentForPackage(this.getPackageName());
-        if (launch == null || launch.getComponent() == null) { NativeControls.notice(this, text("Cannot open this file. Return to Library and use Open files.", "Не удалось открыть файл. Вернитесь в библиотеку и нажмите «Открыть файлы».")); return; }
-        Intent intake = new Intent(Intent.ACTION_VIEW).setComponent(launch.getComponent()).setData(selected.getData()); intake.setClipData(selected.getClipData());
-        intake.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | selected.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION));
-        this.startActivity(intake); this.finish();
-    });
 
     static void open(Activity activity, String input) {
         String url = SourceBrowserUrl.address(input);
@@ -109,7 +102,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         catch (Exception failure) { PlaybackDiagnostics.record("browser.toolbar.failed", "Cannot read packaged browser controls", failure); NativeControls.notice(this, text("Update Shravanam to open the browser controls.", "Обновите Shravanam, чтобы открыть панель браузера.")); this.finish(); return; }
         this.preferences = this.getSharedPreferences("source-browser", MODE_PRIVATE);
         Object savedQuality = this.preferences.getAll().get("quality");
-        this.audioOnly = this.policy.optBoolean("defaultAudioOnly");
+        Object savedMode = this.preferences.getAll().get("audioOnly");
+        this.audioOnly = savedMode instanceof Boolean ? (Boolean) savedMode : this.policy.optBoolean("defaultAudioOnly");
         this.quality = savedQuality instanceof Integer && this.qualityAllowed((Integer) savedQuality) ? (Integer) savedQuality : this.policy.optInt("defaultQuality");
         if (savedState != null && savedState.getString("downloadUrl") != null) { this.downloadUrl = savedState.getString("downloadUrl"); this.downloadAudioOnly = savedState.getBoolean("downloadAudioOnly"); this.downloadQuality = savedState.getInt("downloadQuality"); }
         this.currentUrl = SourceBrowserUrl.address(savedState == null ? this.getIntent().getStringExtra("address") : savedState.getString("address"));
@@ -123,15 +117,13 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.forward = this.icon(this.navigation, "forward", text("Forward", "Вперёд"), view -> { if (this.page != null && this.page.canGoForward()) this.page.goForward(); });
         this.reload = this.icon(this.navigation, "refresh", text("Reload", "Обновить"), view -> { if (this.page != null) this.page.reload(); else this.createPage(); });
         this.search = this.icon(this.navigation, "search", text("Address or search", "Адрес или поиск"), view -> { if (this.addressInline()) this.navigateDraft(); else this.showAddress(); });
-        this.open = this.icon(this.navigation, "folder_open", text("Open files", "Открыть файлы"), view -> this.chooseFiles());
         this.toolbar.addView(this.navigation); this.spacer();
-        LinearLayout modes = NativeControls.iconGroup(this);
-        this.listen = this.icon(modes, "volume", text("Listen", "Слушать"), view -> this.handOff(true));
-        this.watch = this.icon(modes, "video", text("Watch", "Смотреть"), view -> this.handOff(false));
-        this.toolbar.addView(modes); this.spacer();
-        this.download = this.icon(this.toolbar, "download", text("Download", "Скачать"), view -> this.chooseDownload()); this.spacer();
-        this.settings = this.icon(this.toolbar, "settings", text("Download quality", "Качество загрузки"), view -> this.showSettings());
-        this.icon(this.toolbar, "help", text("Browser help", "Справка браузера"), view -> this.showHelp());
+        LinearLayout transfer = NativeControls.primaryGroup(this);
+        this.download = NativeControls.browserButton(this, "", view -> this.chooseDownload());
+        transfer.addView(this.download, new LinearLayout.LayoutParams(NativeControls.pixels(this, this.policy.optInt("downloadWidth")), this.controlHeight()));
+        this.settings = this.icon(transfer, "chevron_down", text("Download options", "Параметры загрузки"), view -> this.showSettings());
+        this.settings.setImageTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22, 15, 32)));
+        this.toolbar.addView(transfer); this.spacer();
         this.icon(this.toolbar, "close", text("Close", "Закрыть"), view -> this.finish());
         this.root.addView(this.toolbar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         this.prepareAddress(savedState);
@@ -172,9 +164,11 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         if (size == null) return;
         int button = NativeControls.pixels(this, Math.max(1, Math.min(size.optInt("button"), (int) Math.floor((width / density - this.policy.optInt("reservedWidth")) / this.policy.optInt("controlCount")))));
         int glyph = Math.max(1, Math.min(NativeControls.pixels(this, size.optInt("icon")), button - NativeControls.pixels(this, 6)));
+        this.toolbarGlyph = glyph;
         for (ImageButton icon : this.icons) NativeControls.iconSize(icon, button, this.controlHeight(), glyph);
+        LinearLayout.LayoutParams downloadLayout = (LinearLayout.LayoutParams) this.download.getLayoutParams(); downloadLayout.width = NativeControls.pixels(this, this.policy.optInt("downloadWidth")); downloadLayout.height = this.controlHeight(); this.download.setLayoutParams(downloadLayout); this.updateDownloadLabel(glyph);
         NativeControls.iconSize(this.submitAddress, button, this.controlHeight(), glyph); NativeControls.iconSize(this.closeAddress, button, this.controlHeight(), glyph);
-        int gap = this.addressInline() ? glyph : Math.max(NativeControls.pixels(this, 4), Math.min(glyph, (width - NativeControls.pixels(this, 16) - this.icons.size() * button) / this.spacers.size()));
+        int gap = this.addressInline() ? glyph : Math.max(NativeControls.pixels(this, 4), Math.min(glyph, (width - NativeControls.pixels(this, 16 + this.policy.optInt("downloadWidth")) - this.icons.size() * button) / this.spacers.size()));
         for (View spacer : this.spacers) { LinearLayout.LayoutParams layout = (LinearLayout.LayoutParams) spacer.getLayoutParams(); if (layout.width != gap) { layout.width = gap; spacer.setLayoutParams(layout); } }
         this.layoutAddress();
     }
@@ -256,30 +250,59 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         try { this.addressDraft.setText(this.currentUrl); } finally { this.updatingAddress = false; }
     }
 
-    private void chooseFiles() {
-        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "audio/*", "video/*", "application/ogg" }).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try { this.files.launch(picker); }
-        catch (Exception failure) { NativeControls.notice(this, text("Cannot open the file picker. Enable a document provider and try again.", "Не удалось открыть выбор файлов. Включите приложение для выбора документов и повторите.")); }
+    private void updateDownloadLabel(int glyph) {
+        NativeControls.downloadLabel(this.download, this.audioOnly, this.audioOnly ? text("Audio", "Аудио") : this.quality + "p", glyph);
+        this.download.setContentDescription(this.audioOnly ? text("Download audio", "Скачать аудио") : text("Download video up to ", "Скачать видео до ") + this.quality + "p");
     }
+
+    private void saveDownloadOptions() { this.preferences.edit().putBoolean("audioOnly", this.audioOnly).putInt("quality", this.quality).apply(); this.updateActions(); this.refreshPopup(); this.requestPreview(); }
 
     private void showSettings() {
         if (this.qualityPopup != null && this.qualityPopup.isShowing()) { this.qualityPopup.dismiss(); return; }
-        LinearLayout options = NativeControls.iconGroup(this); int padding = NativeControls.pixels(this, 6); options.setPadding(padding, padding, padding, padding);
-        options.setContentDescription(text("Download video quality", "Качество скачиваемого видео"));
-        JSONArray qualities = this.policy.optJSONArray("qualities");
-        for (int index = 0; index < qualities.length(); index++) {
-            int value = qualities.optInt(index);
-            Button option = NativeControls.browserButton(this, value + "p", view -> { this.quality = value; this.preferences.edit().putInt("quality", value).apply(); this.qualityPopup.dismiss(); });
-            option.setSelected(value == this.quality);
-            options.addView(option, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, this.controlHeight()));
-        }
-        this.qualityPopup = new PopupWindow(options, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        this.qualityPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); this.qualityPopup.setOutsideTouchable(true); this.qualityPopup.setElevation(NativeControls.pixels(this, 8));
-        this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END);
+        LinearLayout options = NativeControls.popupGroup(this); options.setContentDescription(text("Download options", "Параметры загрузки"));
+        LinearLayout modes = NativeControls.iconGroup(this);
+        this.audioOption = NativeControls.browserButton(this, text("Audio", "Аудио"), view -> { this.audioOnly = true; this.saveDownloadOptions(); });
+        this.videoOption = NativeControls.browserButton(this, text("Video", "Видео"), view -> { this.audioOnly = false; this.saveDownloadOptions(); });
+        modes.addView(this.audioOption); modes.addView(this.videoOption); options.addView(modes);
+        this.qualities = NativeControls.iconGroup(this); JSONArray values = this.policy.optJSONArray("qualities");
+        for (int index = 0; index < values.length(); index++) { int value = values.optInt(index); Button option = NativeControls.browserButton(this, value + "p", view -> { this.quality = value; this.saveDownloadOptions(); }); option.setTag(value); this.qualities.addView(option); }
+        options.addView(this.qualities);
+        LinearLayout estimate = NativeControls.iconGroup(this); this.previewText = new TextView(this); this.previewText.setTextSize(12); this.previewText.setTextColor(Color.rgb(170, 166, 157)); this.previewText.setGravity(Gravity.CENTER_VERTICAL); this.previewText.setMaxLines(2);
+        estimate.addView(this.previewText, new LinearLayout.LayoutParams(0, NativeControls.pixels(this, 44), 1));
+        this.previewRetry = NativeControls.iconButton(this, "refresh", text("Retry download size", "Повторить оценку размера"), view -> this.requestPreview()); estimate.addView(this.previewRetry, new LinearLayout.LayoutParams(NativeControls.pixels(this, 32), NativeControls.pixels(this, 44))); NativeControls.iconSize(this.previewRetry, NativeControls.pixels(this, 32), NativeControls.pixels(this, 44), NativeControls.pixels(this, 20)); options.addView(estimate);
+        LinearLayout confirmation = NativeControls.primaryGroup(this); this.confirmDownload = NativeControls.browserButton(this, "", view -> { this.chooseDownload(); this.qualityPopup.dismiss(); }); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20)); confirmation.addView(this.confirmDownload, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, this.controlHeight())); options.addView(confirmation);
+        int width = Math.min(NativeControls.pixels(this, 248), this.root.getWidth() - this.root.getPaddingLeft() - this.root.getPaddingRight() - NativeControls.pixels(this, 8));
+        this.qualityPopup = new PopupWindow(options, width, ViewGroup.LayoutParams.WRAP_CONTENT, true); this.qualityPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); this.qualityPopup.setOutsideTouchable(true); this.qualityPopup.setElevation(NativeControls.pixels(this, 8)); this.qualityPopup.setOnDismissListener(this::cancelPreview);
+        this.refreshPopup(); this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END); this.requestPreview();
     }
 
-    private void showHelp() {
-        new AlertDialog.Builder(this).setTitle(text("Browser", "Браузер")).setMessage(text("Back, Forward and Reload navigate the website. On a narrow screen, Search replaces this row with an address field. Enter an HTTPS address or YouTube search and press Search. Close, Back or Escape keeps the draft without opening it. Folder opens local audio and video files.\n\nAudio and Video open the current YouTube recording in the player and select the mode used by Download. The website itself stays muted, so it cannot create a second soundtrack.\n\nDownload adds the current video to Library Downloads. Settings selects the maximum saved video quality; audio is saved without video. Site scripts are in the main Settings. Close returns to Shravanam without stopping playback.", "Назад, Вперёд и Обновить управляют страницей. На узком экране лупа заменяет эту строку полем адреса. Введите HTTPS-адрес или запрос YouTube и нажмите поиск. Закрытие, Назад или Escape сохраняет черновик без перехода. Папка открывает локальные аудио- и видеофайлы.\n\nЗвук и Видео открывают текущий ролик YouTube в плеере и выбирают режим для загрузки. Сам сайт остаётся без звука, чтобы не создавать второй звуковой поток.\n\nЗагрузка добавляет текущий ролик в «Библиотека → Загрузки». Настройки выбирают максимальное качество сохранённого видео; аудио сохраняется без видео. Скрипты сайтов находятся в основных настройках. Закрыть возвращает в Shravanam, сохраняя воспроизведение.")).setPositiveButton(android.R.string.ok, null).show();
+    private void refreshPopup() {
+        if (this.audioOption == null) return;
+        this.audioOption.setSelected(this.audioOnly); this.videoOption.setSelected(!this.audioOnly); this.qualities.setVisibility(this.audioOnly ? View.GONE : View.VISIBLE);
+        for (int index = 0; index < this.qualities.getChildCount(); index++) { View option = this.qualities.getChildAt(index); option.setSelected(Integer.valueOf(this.quality).equals(option.getTag())); }
+        this.confirmDownload.setEnabled(this.download.isEnabled()); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20));
+    }
+
+    private void cancelPreview() { if (this.preview != null) this.preview.cancel(); this.preview = null; }
+
+    private void requestPreview() {
+        this.cancelPreview(); if (this.qualityPopup == null || !this.qualityPopup.isShowing()) return;
+        String actual = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
+        final String url; try { url = YouTubeSource.parse(actual).url; } catch (IllegalArgumentException failure) { this.previewText.setText(text("No video selected", "Ролик не выбран")); this.previewRetry.setEnabled(false); return; }
+        boolean audio = this.audioOnly; int quality = this.quality; DownloadPreview operation = new DownloadPreview(this); this.preview = operation; this.previewText.setText(text("Reading size…", "Уточняем размер…")); this.previewRetry.setEnabled(false);
+        new Thread(() -> {
+            try {
+                JSONObject result = operation.read(url, audio, quality);
+                this.runOnUiThread(() -> { if (!this.previewCurrent(operation, url, audio, quality)) return; long bytes = result.optLong("bytes", 0); String size = bytes > 0 ? "≈ " + String.format(java.util.Locale.getDefault(), "%.1f MB", bytes / 1000000.0) : text("Size unknown", "Размер неизвестен"); String format = result.optString("format"); this.previewText.setText(format.isEmpty() ? size : format + " · " + size); this.previewRetry.setEnabled(true); });
+            } catch (Exception | LinkageError failure) {
+                this.runOnUiThread(() -> { if (!this.previewCurrent(operation, url, audio, quality)) return; this.previewText.setText(text("Size unknown", "Размер неизвестен")); this.previewRetry.setEnabled(true); });
+            }
+        }, "shravanam-download-preview").start();
+    }
+
+    private boolean previewCurrent(DownloadPreview operation, String url, boolean audio, int quality) {
+        if (this.isFinishing() || !this.resumed || this.preview != operation || this.qualityPopup == null || !this.qualityPopup.isShowing() || audio != this.audioOnly || quality != this.quality) return false;
+        try { return url.equals(YouTubeSource.parse(this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl).url); } catch (IllegalArgumentException failure) { return false; }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -294,7 +317,6 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         super.onResume();
         if (this.isFinishing() || this.policy == null) return;
         this.resumed = true;
-        this.handingOff = false;
         if (this.page == null) this.createPage();
     }
 
@@ -302,8 +324,6 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.resumed = false;
         if (this.qualityPopup != null) this.qualityPopup.dismiss();
         this.destroyPage();
-        if (this.connection != null) this.connection.close();
-        this.connection = null;
         super.onPause();
     }
 
@@ -315,20 +335,12 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         super.onSaveInstanceState(state);
     }
 
-    @Override protected void onDestroy() { if (this.qualityPopup != null) this.qualityPopup.dismiss(); super.onDestroy(); }
+    @Override protected void onDestroy() { this.cancelPreview(); if (this.qualityPopup != null) this.qualityPopup.dismiss(); super.onDestroy(); }
 
     private void createPage() {
         // This is a website view, never a Capacitor view. Do not attach any native JS bridge.
         this.page = new WebView(this);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this.page, "ShravanamSources");
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
-            this.page.destroy();
-            this.page = null;
-            this.updateActions();
-            NativeControls.notice(this, text("Update Android System WebView to use the source browser.", "Обновите Android System WebView для встроенного браузера."));
-            return;
-        }
-        WebViewCompat.setAudioMuted(this.page, true);
         WebSettings settings = this.page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -368,7 +380,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
         });
-        this.page.setDownloadListener((url, agent, disposition, type, size) -> NativeControls.notice(this, text("Use Download above to save the current YouTube video.", "Для сохранения текущего ролика YouTube нажмите «Скачать» сверху.")));
+        this.page.setDownloadListener((url, agent, disposition, type, size) -> this.showSettings());
         this.root.addView(this.page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.updateActions();
         this.page.loadUrl(this.currentUrl);
@@ -388,6 +400,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void locationChanged(String url) {
         if (!this.resumed || !SourceBrowserUrl.navigable(url)) return;
+        if (!url.equals(this.currentUrl)) { this.cancelPreview(); if (this.previewText != null) this.previewText.setText(text("Size unknown", "Размер неизвестен")); }
         this.currentUrl = url;
         this.observeAddress();
         this.updateActions();
@@ -397,14 +410,12 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         boolean supported;
         try { YouTubeSource.parse(this.currentUrl); supported = true; }
         catch (IllegalArgumentException failure) { supported = false; }
-        boolean ready = supported && !this.handingOff && !this.pageLoading;
-        this.backward.setEnabled(this.page != null && this.page.canGoBack() && !this.handingOff);
-        this.forward.setEnabled(this.page != null && this.page.canGoForward() && !this.handingOff);
-        this.reload.setEnabled(!this.handingOff);
-        this.search.setEnabled(!this.handingOff); this.open.setEnabled(!this.handingOff);
-        this.listen.setEnabled(ready); this.listen.setSelected(this.audioOnly);
-        this.watch.setEnabled(ready); this.watch.setSelected(!this.audioOnly);
-        this.download.setEnabled(ready);
+        boolean ready = supported && !this.addingDownload && !this.pageLoading;
+        this.backward.setEnabled(this.page != null && this.page.canGoBack() && !this.addingDownload);
+        this.forward.setEnabled(this.page != null && this.page.canGoForward() && !this.addingDownload);
+        this.reload.setEnabled(!this.addingDownload);
+        this.search.setEnabled(!this.addingDownload);
+        this.download.setEnabled(ready); this.download.setAlpha(ready ? 1f : .45f); this.updateDownloadLabel(this.toolbarGlyph > 0 ? this.toolbarGlyph : NativeControls.pixels(this, 20));
     }
 
     private void chooseDownload() {
@@ -417,15 +428,18 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     }
 
     private void startDownload() {
-        if (this.downloadUrl == null || this.isFinishing()) return;
-        String url = this.downloadUrl; this.downloadUrl = null;
-        try {
-            DownloadService.enqueue(this, url, this.downloadAudioOnly, this.downloadQuality, null);
-            NativeControls.notice(this, text("Added to Downloads.", "Добавлено в «Загрузки»."));
-        } catch (Exception failure) {
-            PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected YouTube transfer", failure);
-            NativeControls.notice(this, text("Cannot add download. Check storage and retry in Library.", "Не удалось добавить загрузку. Проверьте память и повторите в библиотеке."));
-        }
+        if (this.downloadUrl == null || this.isFinishing() || this.addingDownload) return;
+        String url = this.downloadUrl; boolean audio = this.downloadAudioOnly; int quality = this.downloadQuality; this.downloadUrl = null; this.addingDownload = true; this.updateActions();
+        new Thread(() -> {
+            try {
+                DownloadService.enqueue(this, url, audio, quality, null);
+                NativeControls.notice(this, text("Added to Downloads.", "Добавлено в «Загрузки»."));
+            } catch (Exception failure) {
+                PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected YouTube transfer", failure);
+                String message = failure instanceof java.io.IOException ? text("Cannot save this download. Existing files were kept.", "Не удалось сохранить загрузку. Существующие файлы сохранены.") : text("Android could not start this download.", "Android не смог запустить загрузку.");
+                NativeControls.notice(this, message);
+            } finally { this.runOnUiThread(() -> { this.addingDownload = false; if (!this.isFinishing()) this.updateActions(); }); }
+        }, "shravanam-download-intake").start();
     }
 
     private void pageFailed() { this.pageLoading = false; this.updateActions(); NativeControls.notice(this, text("Cannot load this page. Check the address and connection, then reload.", "Не удалось загрузить страницу. Проверьте соединение и адрес, затем обновите её.")); }
@@ -440,28 +454,6 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void back() { if (!this.addressInline() && this.addressExpanded) this.closeAddress(); else if (this.page != null && this.page.canGoBack()) this.page.goBack(); else this.finish(); }
 
-    private void handOff(boolean audioOnly) {
-        if (this.handingOff) return;
-        String source = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
-        try { YouTubeSource.parse(source); }
-        catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
-        this.audioOnly = audioOnly;
-        this.handingOff = true;
-        this.updateActions();
-        if (this.connection != null) this.connection.close();
-        this.connection = new PlaybackConnection(this, connected -> {
-            this.destroyPage();
-            JSObject command = new JSObject().put("type", "open-youtube").put("url", source).put("audioOnly", audioOnly);
-            connected.command(command);
-            NativeVideoActivity.present(this, connected, command);
-            this.finish();
-        }, () -> {
-            this.handingOff = false;
-            this.updateActions();
-            NativeControls.notice(this, text("Cannot connect to the player. Return and reopen the browser.", "Не удалось подключиться к плееру. Вернитесь и откройте браузер снова."));
-            if (this.resumed && this.page == null) this.createPage();
-        });
-    }
     @Override public void onUserInteraction() { super.onUserInteraction(); PlaybackService.interfaceActivity(); }
 
 }

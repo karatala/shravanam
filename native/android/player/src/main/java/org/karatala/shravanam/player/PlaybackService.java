@@ -442,10 +442,10 @@ public final class PlaybackService extends MediaSessionService {
         this.startupRestored = true;
         this.resuming = saved;
         this.resumeItem = new MediaItem.Builder().setMediaId(saved.id).setMediaMetadata(this.metadata(saved)).build();
-        this.resumePosition = SavedPlayback.position(this.settings, saved);
+        this.resumePosition = this.sleepResumePosition(saved, SavedPlayback.position(this.settings, saved));
         this.resumeError = null;
         this.files.put(saved.id, saved);
-        this.openRecent(saved.id, true);
+        this.openRecent(saved.id, true, this.resumePosition);
         return true;
     }
 
@@ -547,6 +547,11 @@ public final class PlaybackService extends MediaSessionService {
 
         @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean ready) {
             if (PlaybackService.this.noisePreview != null) PlaybackService.this.finishNoisePreview(false);
+            if (ready && PlaybackService.this.paused() && PlaybackService.this.resuming == null && PlaybackService.this.current != null && !PlaybackService.this.openingFile && !PlaybackService.this.resolvingYouTube) {
+                long previous = Math.max(0, PlaybackService.this.player.getCurrentPosition());
+                long position = PlaybackService.this.sleepResumePosition(PlaybackService.this.current, previous);
+                if (position != previous) { PlaybackService.this.player.seekTo(position); PlaybackService.this.saveProgress(); }
+            }
             PlaybackService.this.userActivity(ready ? "button" : "pause");
             PlaybackService.this.dispatchingPlay = true;
             try { return this.setPlaybackReady(ready); }
@@ -1161,10 +1166,17 @@ public final class PlaybackService extends MediaSessionService {
         return false;
     }
 
+    private long sleepResumePosition(MediaFile file, long position) {
+        if (this.sleepTimer == null || file == null) return position;
+        try { return Math.max(0, Math.round(this.sleepTimer.resumePosition(file.id, position / 1000.0) * 1000)); }
+        catch (Exception failure) { PlaybackDiagnostics.record("sleep.resume.failed", "Cannot restore the sleep position", failure); return position; }
+    }
+
     private JSObject sleepContext() {
-        JSObject context = new JSObject().put("mediaId", this.current == null ? JSONObject.NULL : this.current.id)
-            .put("time", Math.max(0, this.player.getCurrentPosition()) / 1000.0).put("playing", this.player.isPlaying())
-            .put("volume", this.player.getVolume() * 100).put("available", !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
+        MediaFile owner = this.resuming != null ? this.resuming : this.current;
+        JSObject context = new JSObject().put("mediaId", owner == null ? JSONObject.NULL : owner.id)
+            .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("playing", this.resuming == null && this.player.isPlaying())
+            .put("volume", this.player.getVolume() * 100).put("available", this.resuming == null && !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
         if (this.systemScreenLocked != null) context.put("screenLocked", this.systemScreenLocked);
         return context;
     }

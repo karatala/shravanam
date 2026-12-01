@@ -26,6 +26,12 @@ final class BackgroundTransfers {
         try { work.run(); }
         catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped"); report.accept(failure); }
     }
+    @FunctionalInterface interface TransferStart { void run() throws Exception; }
+    static void startTransferWork(TransferStart foreground, TransferStart scheduled, java.util.function.Consumer<Exception> report) throws Exception {
+        Exception foregroundFailure = null;
+        try { foreground.run(); } catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer start cancelled"); foregroundFailure = failure; report.accept(failure); }
+        try { scheduled.run(); } catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer scheduling cancelled"); if (foregroundFailure != null) { failure.addSuppressed(foregroundFailure); throw failure; } report.accept(failure); }
+    }
     static final int PERIODIC = 3004, ONCE = 3005;
     private static BackgroundTransfers instance;
     static boolean currentBusy() { return instance != null && instance.busy(); }
@@ -64,16 +70,17 @@ final class BackgroundTransfers {
         String text = this.state.toString(); if (text.equals(this.persisted)) return; byte[] bytes = text.getBytes(StandardCharsets.UTF_8); if (bytes.length > 2 * 1024 * 1024) throw new IllegalStateException("Transfer queue is full"); FileOutputStream output = this.file.startWrite();
         try { output.write(bytes); this.file.finishWrite(output); this.persisted = text; } catch (Exception failure) { this.file.failWrite(output); throw failure; }
     }
-    private long storage(File directory, int depth, int[] visited) throws Exception {
+    static long storedBytes(File directory) throws Exception { return storage(directory.getCanonicalFile(), 0, new int[] { 0 }); }
+    private static long storage(File directory, int depth, int[] visited) throws Exception {
         if (depth > 8 || ++visited[0] > 10000) throw new IllegalStateException("Offline storage listing is too large");
         if (!directory.getCanonicalFile().equals(directory.getAbsoluteFile())) throw new SecurityException("Unsafe offline storage location");
         if (!directory.exists()) return 0; if (directory.isFile()) return directory.length(); File[] children = directory.listFiles(); if (children == null) throw new IllegalStateException("Cannot inspect offline storage"); long bytes = 0;
-        for (File child : children) bytes += this.storage(child, depth + 1, visited); return bytes;
+        for (File child : children) bytes += storage(child, depth + 1, visited); return bytes;
     }
     private JSONObject facts() throws Exception {
         ConnectivityManager manager = this.context.getSystemService(ConnectivityManager.class); NetworkCapabilities network = manager == null ? null : manager.getNetworkCapabilities(manager.getActiveNetwork());
         boolean connected = network != null && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-        if (SystemClock.elapsedRealtime() - this.measuredAt > 10000 || this.measuredAt == 0) { this.storedBytes = this.storage(new File(this.context.getNoBackupFilesDir(), "youtube-downloads"), 0, new int[] { 0 }); this.measuredAt = SystemClock.elapsedRealtime(); }
+        if (SystemClock.elapsedRealtime() - this.measuredAt > 10000 || this.measuredAt == 0) { this.storedBytes = storedBytes(new File(this.context.getNoBackupFilesDir(), "youtube-downloads")); this.measuredAt = SystemClock.elapsedRealtime(); }
         return new JSONObject().put("now", System.currentTimeMillis()).put("connected", connected).put("wifi", connected && network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)).put("metered", connected && manager.isActiveNetworkMetered()).put("storedBytes", this.storedBytes).put("freeBytes", Math.max(0, this.context.getNoBackupFilesDir().getUsableSpace()));
     }
     private JSONObject dispatch(JSONObject command) throws Exception { return this.dispatch(command, true); }
@@ -141,9 +148,10 @@ final class BackgroundTransfers {
         if (previous != null) { url = previous.source.url; audioOnly = previous.audioOnly; quality = previous.quality; }
         YouTubeSource source = YouTubeSource.parse(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.videoId + "-video-" + DownloadProtocol.quality(quality)) != null) return;
         JSONObject request = new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audioOnly).put("quality", audioOnly ? 0 : quality);
-        if (retryId != null) { String queueId = this.downloadQueueId(retryId); if (queueId != null) { this.dispatch(new JSONObject().put("type", "retry").put("id", queueId)); this.schedule(); BackgroundTransferService.start(this.context); return; } }
-        this.enqueue(request, automatic ? "auto" : "manual"); this.schedule(); BackgroundTransferService.start(this.context);
+        if (retryId != null) { String queueId = this.downloadQueueId(retryId); if (queueId != null) { this.dispatch(new JSONObject().put("type", "retry").put("id", queueId)); this.startDownloadWork(); return; } }
+        this.enqueue(request, automatic ? "auto" : "manual"); this.startDownloadWork();
     }
+    private void startDownloadWork() throws Exception { startTransferWork(() -> BackgroundTransferService.start(this.context), this::schedule, failure -> PlaybackDiagnostics.record("download.start.deferred", "The saved transfer retains its other start route", failure)); }
     String downloadQueueId(String id) throws Exception {
         synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { YouTubeSource source = YouTubeSource.parse(request.getString("url")); String key = source.videoId + (request.getBoolean("audioOnly") ? "-audio" : "-video-" + request.getInt("quality")); if (key.equals(id)) return job.getString("id"); } } } return null;
     }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { activityHeatmap, bookmarkTimeline, combineTimeline, groupTimelinePositions, resumeMarkers } from "../src/timeline";
+import { activityHeatmap, bookmarkTimeline, combineTimeline, groupTimelinePositions, sleepPositions } from "../src/timeline";
 import { activityMergeSeconds, defaultActivityMergeSeconds, setActivityMergeSeconds, validActivityMergeSeconds } from "../src/timeline-preferences";
 import { get } from "svelte/store";
 import { collectPlayback, newAndroidRecords } from "../src/data/android-records";
@@ -13,10 +13,12 @@ test("timeline retains every pause and rewind, combines portable bookmarks, and 
   expect(combineTimeline(events, bookmarks).map(item => item.id)).toEqual(["library-bookmark", "native-bookmark", "pause-1", "pause-2", "rewind-1"]);
   expect(combineTimeline(events, []).filter(item => item.kind === "pause")).toHaveLength(2);
 });
-test("resume suggestions include the start, latest unanswered signal and stop of the latest sleep cycle", () => {
-  const events = [mark("old-signal", "signal", 32, 50), mark("first", "signal", 10, 100), mark("last", "signal", 25, 200), mark("stop", "sleep", 40, 300)];
-  expect(resumeMarkers(events, { mediaId: "book", time: 10, pausedAt: 40 }).map(item => item.time)).toEqual([10, 25, 40]);
-  expect(resumeMarkers(events, { mediaId: "book", time: 10, pausedAt: null })).toEqual([]);
+test("sleep lists use the first unanswered noise once, retaining the actual stop separately", () => {
+  const stop = { ...mark("stop", "sleep", 40, 300), from: 10 };
+  const events = [mark("old-signal", "signal", 32, 50), mark("first", "signal", 10, 100), mark("last", "signal", 25, 200), stop, stop];
+  expect(sleepPositions(events)).toEqual([{ id: "stop", time: 10, pausedAt: 40, createdAt: 300 }]);
+  expect(sleepPositions(events.filter(event => event.kind !== "sleep"), { mediaId: "book", time: 10, pausedAt: null })).toEqual([]);
+  expect(sleepPositions([mark("legacy-stop", "sleep", 40, 300)], { mediaId: "book", time: 10, pausedAt: 40 })[0].time).toBe(10);
 });
 
 test("position cards group repeated events while retaining their IDs and protected bookmark names", () => {

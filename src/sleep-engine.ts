@@ -1,5 +1,6 @@
 import { defaultSleepSettings, defaultSpeechSettings, normalizedSleepSettings, validSleepSettings, validSpeechSettings, validSleepCommand, type SleepCommand, type SleepEffect, type SleepMarker, type SleepTimelineMarker, type SleepPhase, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
 import { notificationPreferences, notificationText, type NotificationEvent } from "./notifications";
+import { sleepResumePosition } from "./sleep-resume";
 
 export type SleepContext = { mediaId: string | null; time: number; playing: boolean; volume: number; available?: boolean; screenLocked?: boolean };
 const clone = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value));
@@ -116,7 +117,7 @@ export class AdaptiveSleepTimer {
   }
   private addMarker(kind: SleepTimelineMarker["kind"], context: SleepContext, createdAt: number, from?: number) {
     if (!context.mediaId) return;
-    const marker: SleepTimelineMarker = { id: `e-${createdAt.toString(36)}-${(++this.markerSequence).toString(36)}`, kind, time: from ?? context.time, createdAt, ...(from === undefined ? {} : { from }) };
+    const marker: SleepTimelineMarker = { id: `e-${createdAt.toString(36)}-${(++this.markerSequence).toString(36)}`, kind, time: kind === "rewind" ? from ?? context.time : context.time, createdAt, ...(from === undefined ? {} : { from }) };
     this.timelineMarkers[context.mediaId] = [...(this.timelineMarkers[context.mediaId] ?? []), marker];
   }
   activity(command: Extract<SleepCommand, { type: "activity" }>, context: SleepContext, now: number, wallDate: Date) {
@@ -125,6 +126,11 @@ export class AdaptiveSleepTimer {
     const position = { ...context, time: command.time ?? context.time };
     if (command.recordMarker !== false && ["pause", "rewind", "bookmark"].includes(command.kind)) this.addMarker(command.kind as SleepTimelineMarker["kind"], position, wallDate.getTime(), command.kind === "rewind" ? command.from : undefined);
     if (!context.mediaId) return [];
+    if (["seek", "rewind"].includes(command.kind)) {
+      const marker = this.markers[context.mediaId];
+      if (marker && marker.pausedAt !== null) this.markers[context.mediaId] = { ...marker, resumePending: false };
+    }
+    if (this.markers[context.mediaId]?.pausedAt === null) delete this.markers[context.mediaId];
     const alerts = ["pause", "rewind", "bookmark"].includes(command.kind) ? this.notify(command.kind as NotificationEvent, wallDate) : [];
     if (this.phase === "idle") {
       if (command.kind === "pause") {
@@ -146,6 +152,7 @@ export class AdaptiveSleepTimer {
   }
   start(context: SleepContext, now = Date.now()) {
     if (!context.mediaId) throw new Error("Cannot start the sleep timer. Open an audio or video file first. / Не удалось включить таймер сна. Сначала откройте аудио или видео.");
+    if (this.markers[context.mediaId]?.pausedAt === null) delete this.markers[context.mediaId];
     const effects: SleepEffect[] = this.signalActive ? [{ type: "signal-stop" }, { type: "speech-stop" }] : [{ type: "speech-stop" }];
     this.phase = "countdown";
     this.remainingSeconds = this.settings.firstMinutes * 60;
@@ -168,6 +175,7 @@ export class AdaptiveSleepTimer {
     return effects;
   }
   stop(context: SleepContext) {
+    if (context.mediaId && this.markers[context.mediaId]?.pausedAt === null) delete this.markers[context.mediaId];
     const effects: SleepEffect[] = [{ type: "signal-stop" }, { type: "speech-stop" }];
     if (!["idle", "expired"].includes(this.phase)) effects.push({ type: "volume", value: this.baseVolume });
     this.phase = "idle";
@@ -179,14 +187,22 @@ export class AdaptiveSleepTimer {
     this.lastVolume = context.volume;
     return effects;
   }
-  respond(context: SleepContext, now = Date.now()) {
+  respond(context: SleepContext, now = Date.now(), wallNow = Date.now()) {
     if (["idle", "expired"].includes(this.phase)) return [];
     const resume = this.phase === "paused";
+    const position = resume ? this.resumePosition(context, wallNow) : null;
     const baseVolume = this.baseVolume;
     const effects: SleepEffect[] = this.start({ ...context, volume: baseVolume }, now);
+    if (position !== null) effects.push({ type: "seek", time: position });
     effects.push({ type: "volume", value: baseVolume });
     if (resume) effects.push({ type: "resume" });
     return effects;
+  }
+  resumePosition(context: SleepContext, wallNow = Date.now()) {
+    const marker = context.mediaId ? this.markers[context.mediaId] : undefined;
+    const position = sleepResumePosition(marker, context.mediaId ? this.timelineMarkers[context.mediaId] ?? [] : [], context.mediaId, context.time, this.settings.firstMinutes, wallNow);
+    if (context.mediaId && marker && marker.pausedAt !== null) this.markers[context.mediaId] = { ...marker, resumePending: false };
+    return position;
   }
   command(command: SleepCommand, context: SleepContext, now: number, wallDate: Date): SleepEffect[] {
     if (!validSleepCommand(command)) throw badSettings();
@@ -233,7 +249,7 @@ export class AdaptiveSleepTimer {
       }
       case "start": return this.start(context, now);
       case "stop": this.scheduleStarted = scheduleKey(wallDate, this.settings.schedule); return this.stop(context);
-      case "respond": return this.respond(context, now);
+      case "respond": return this.respond(context, now, wallDate.getTime());
       case "activity": return this.activity(command, context, now, wallDate);
       case "test-voice": return [{ type: "speech", text: spokenTime(wallDate, this.speech), voice: this.speech.voice, ...(this.speech.language ? { language: this.speech.language } : {}) }];
       case "voices": return [];
@@ -296,8 +312,8 @@ export class AdaptiveSleepTimer {
           if (this.repeatsDone >= this.settings.repeats) {
             this.phase = "paused";
             this.remainingSeconds = this.settings.responseMinutes * 60;
-            this.markers[context.mediaId] = { ...this.markers[context.mediaId], mediaId: context.mediaId, pausedAt: context.time };
-            this.addMarker("sleep", context, wallDate.getTime());
+            this.markers[context.mediaId] = { ...this.markers[context.mediaId], mediaId: context.mediaId, pausedAt: context.time, resumePending: true };
+            this.addMarker("sleep", context, wallDate.getTime(), this.markers[context.mediaId].time);
             effects.push({ type: "speech-stop" }, { type: "pause" });
             const feedback = this.notify("sleep", wallDate);
             effects.push(...feedback);
@@ -356,7 +372,7 @@ export function savedSleepMarkers(value?: Record<string, SleepMarker> | null) {
   if (!value || typeof value !== "object") return markers;
   for (const mediaId of Object.keys(value)) {
     const marker = value[mediaId];
-    if (/^[a-zA-Z0-9_-]{1,128}$/.test(mediaId) && marker && marker.mediaId === mediaId && Number.isFinite(marker.time) && marker.time >= 0 && (marker.pausedAt === null || (Number.isFinite(marker.pausedAt) && marker.pausedAt >= 0))) markers[mediaId] = marker;
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(mediaId) && marker && marker.mediaId === mediaId && Number.isFinite(marker.time) && marker.time >= 0 && (marker.pausedAt === null || (Number.isFinite(marker.pausedAt) && marker.pausedAt >= 0)) && (marker.resumePending === undefined || typeof marker.resumePending === "boolean")) markers[mediaId] = marker;
   }
   return markers;
 }

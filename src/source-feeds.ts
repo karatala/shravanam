@@ -12,23 +12,33 @@ export type FeedDownload = { sourceId: string; url: string; audioOnly: boolean; 
 export type FeedLocalState = { version: 1; sequence: number; operation: FeedOperation | null; checks: Record<string, FeedCheck>; pending: FeedDownload[] };
 export const newFeedLocalState = (): FeedLocalState => ({ version: 1, sequence: 0, operation: null, checks: {}, pending: [] });
 export const feedDigest = (value: string) => { const hash = new ContentHash(); hash.update(utf8Bytes(value)); return hash.digest(); };
+export function isCollectionLink(input: string): boolean {
+  const match = /^https:\/\/(?:(?:www\.|m\.)?youtube\.com|youtu\.be)\/([^#]*)(?:#.*)?$/i.exec(input.trim());
+  if (!match) return false;
+  const [path, query = ""] = match[1].split("?");
+  return /^(?:playlist(?:\/|$)|channel\/|@)/.test(path) || /(?:^|&)list(?:=|&|$)/.test(query);
+}
 export function feedAddress(input: string): FeedAddress {
   if (typeof input !== "string" || input.length > 2048 || /[\s\0]/.test(input.trim())) throw new DataError("format");
-  const match = /^https:\/\/(?:www\.|m\.)?youtube\.com\/([^#]*)(?:#.*)?$/i.exec(input.trim());
+  const match = /^https:\/\/((?:(?:www\.|m\.)?youtube\.com)|youtu\.be)\/([^#]*)(?:#.*)?$/i.exec(input.trim());
   if (!match) throw new DataError("format");
-  const [path, query = ""] = match[1].split("?");
-  if (path.replace(/\/$/, "") === "playlist") {
+  const [path, query = ""] = match[2].split("?"), short = match[1].toLowerCase() === "youtu.be";
+  if ((!short && ["playlist", "watch"].includes(path.replace(/\/$/, ""))) || short && /^[\w-]{11}$/.test(path)) {
     const values = query.split("&").filter(part => part.split("=")[0] === "list");
     if (values.length !== 1) throw new DataError("format");
     const externalId = decodeURIComponent(values[0].slice(5));
     if (!/^[A-Za-z0-9_-]{10,100}$/.test(externalId)) throw new DataError("format");
     return { url: `https://www.youtube.com/playlist?list=${externalId}`, kind: "playlist", externalId };
   }
+  if (short) throw new DataError("format");
   const channel = /^(channel\/(UC[\w-]{22})|@([^/?]{1,300}))(?:\/(?:videos|featured))?\/?$/.exec(path);
   if (!channel) throw new DataError("format");
   const handle = channel[2] ?? decodeURIComponent(channel[3]);
   if (!handle || handle.length > 100 || /[\s/\\?#\0]/.test(handle)) throw new DataError("format");
   return { url: `https://www.youtube.com/${channel[2] ? "channel/" + handle : "@" + encodeURIComponent(handle)}/videos`, kind: "channel", externalId: handle };
+}
+export function feedImportCommand(input: string, subscribe = false): Extract<FeedCommand, { type: "import" }> {
+  return { type: "import", url: feedAddress(input).url, subscription: { ...defaultFeedSubscription, enabled: subscribe, autoDownload: "off" } };
 }
 export function validFeedCommand(value: unknown): value is FeedCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

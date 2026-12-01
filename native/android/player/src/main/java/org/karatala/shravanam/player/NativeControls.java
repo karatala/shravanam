@@ -71,6 +71,23 @@ final class NativeControls {
         Button button = button(context, label, action); button.setBackgroundColor(Color.TRANSPARENT); button.setTextColor(browserColors()); button.setStateListAnimator(null); return button;
     }
 
+    static LinearLayout primaryGroup(Context context) {
+        LinearLayout group = iconGroup(context); group.setPadding(0, 0, 0, 0);
+        GradientDrawable surface = new GradientDrawable(); surface.setColor(Color.rgb(132, 97, 175)); surface.setCornerRadius(pixels(context, 5)); group.setBackground(surface); return group;
+    }
+
+    static LinearLayout popupGroup(Context context) {
+        LinearLayout group = new LinearLayout(context); group.setOrientation(LinearLayout.VERTICAL); int padding = pixels(context, 6); group.setPadding(padding, padding, padding, padding);
+        GradientDrawable surface = new GradientDrawable(); surface.setColor(Color.rgb(38, 37, 35)); surface.setCornerRadius(pixels(context, 5)); group.setBackground(surface); return group;
+    }
+
+    static void downloadLabel(Button button, boolean audioOnly, String label, int glyph) {
+        button.setText(label); button.setTextColor(Color.rgb(22, 15, 32)); button.setCompoundDrawablePadding(pixels(button.getContext(), 4));
+        int resource = button.getResources().getIdentifier("shravanam_browser_" + (audioOnly ? "volume" : "video"), "drawable", button.getContext().getPackageName());
+        android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(button.getContext(), resource); if (icon != null) { icon = icon.mutate(); icon.setTint(Color.rgb(22, 15, 32)); icon.setBounds(0, 0, glyph, glyph); }
+        button.setCompoundDrawables(icon, null, null, null);
+    }
+
     static LinearLayout iconGroup(Context context) {
         LinearLayout group = new LinearLayout(context); group.setOrientation(LinearLayout.HORIZONTAL); group.setGravity(Gravity.CENTER_VERTICAL);
         group.setPadding(pixels(context, 2), 0, pixels(context, 2), 0); group.setBackgroundColor(Color.TRANSPARENT); return group;
