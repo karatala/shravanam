@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } from "../src/youtube-library.ts";
 import { validImageDataUrl } from "../src/data/model.ts";
 import { feedArguments } from "../src/source-feeds.ts";
+import { redactLog } from "../src/local-log.ts";
 
 export function youtubeSource(input) {
   try {
@@ -85,7 +86,7 @@ export function resolveYouTubeVideo(source, signal) { return resolveStreams(sour
 
 export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch) {
   if (!/^[\w-]{11}$/.test(videoId)) return null;
-  const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
+  const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataOptions.artwork.timeoutMs)]) : AbortSignal.timeout(metadataOptions.artwork.timeoutMs);
   let reader;
   try {
     const response = await fetchImage(metadataOptions.artwork.urlTemplate.replace("{id}", videoId), { signal: abort, redirect: "error" });
@@ -109,33 +110,35 @@ export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch) {
   finally { if (reader) await reader.cancel().catch(() => {}); }
 }
 
-export async function extractLibraryMetadata(url, language, signal, request = {}) {
+export async function extractLibraryMetadata(url, language, signal, request = {}, dependencies = {}) {
   const source = youtubeSource(url);
   if (!validSubtitleLanguage(language)) throw new Error("Enter a subtitle language such as ru or en. / Укажите язык субтитров, например ru или en.");
-  const executable = await findDownloader();
-  const directory = await mkdtemp(join(tmpdir(), "shravanam-subs-"));
+  const executable = await (dependencies.findDownloader ?? findDownloader)();
+  const directory = await mkdtemp(join(dependencies.temporaryRoot ?? tmpdir(), "shravanam-subs-"));
+  const diagnostics = [];
   try {
     const values = { ...metadataOptions.values, ...(request.comments ? { "--print": metadataOptions.comments.print } : {}) };
     const comments = request.comments ? [...metadataOptions.comments.flags, "--extractor-args", commentExtractorArguments(request.limit ?? 50)] : [];
-    const options = [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, "--sub-langs", language.toLowerCase() === "en" ? language : `${language},en`, "-P", directory, "--", source.url];
-    const metadata = await new Promise((resolve, reject) => execFile(executable, options, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (error, output) => {
-      if (error) reject(new Error("Cannot load YouTube text. Check the connection and update yt-dlp, then retry. / Не удалось загрузить текст YouTube. Проверьте соединение и обновите yt-dlp, затем повторите."));
-      else resolve(output);
+    const options = caption => [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, ...(caption ? metadataOptions.captionFlags : []), "--sub-langs", language.toLowerCase() === "en" ? language : language + ",en", "-P", directory, "--", source.url];
+    const execute = caption => new Promise((resolveMetadata, reject) => (dependencies.execFile ?? execFile)(executable, options(caption), { signal, timeout: caption ? 15000 : 40000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (problem, output, stderr) => {
+      if (problem) reject(Object.assign(new Error("Cannot load YouTube materials. / Не удалось загрузить материалы YouTube."), {diagnostic: redactLog(stderr || problem.message)}));
+      else resolveMetadata(output);
     }));
-    const result = JSON.parse(metadata);
+    const result = JSON.parse(await execute(false));
     if (result.id !== source.videoId) throw new Error("Unexpected YouTube source");
     if (request.comments) return { videoId: result.id, chapters: [], subtitles: null, comments: Array.isArray(result.comments) ? result.comments.slice(0, request.limit ?? 50) : [] };
-    let subtitles = null;
-    let subtitleLanguage = language;
+    let captionFailed = false;
+    try { await execute(true); } catch (problem) { if (signal?.aborted) throw problem; captionFailed = true; diagnostics.push("Subtitles: " + (problem.diagnostic || problem.message)); }
+    let subtitles = null, subtitleLanguage = language;
     for (const candidate of [...new Set([language, "en"])]) {
-      const path = join(directory, `track.${candidate}.vtt`);
+      const path = join(directory, "track." + candidate + ".vtt");
       try {
-        if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed 1 MB. Try another language or import a shorter subtitle file. / Субтитры превышают 1 МБ. Попробуйте другой язык или импортируйте файл меньшего размера.");
+        if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed the 1 MB limit");
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
-      } catch (error) { if (error.code !== "ENOENT") throw error; }
+      } catch (problem) { if (problem.code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(problem.message)); } }
     }
-    const thumbnail = await fetchYouTubeCover(source.videoId, signal);
-    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail };
+    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal);
+    return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail, acquisition: {subtitles: subtitles !== null ? "ready" : captionFailed ? "failed" : "missing", cover: thumbnail ? "ready" : "missing"}, diagnostics };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 

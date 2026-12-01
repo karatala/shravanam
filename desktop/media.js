@@ -6,7 +6,8 @@ import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata } from "./youtube.js";
-import { youtubeLibraryUrl, youtubeCommentPreview } from "../src/youtube-library.ts";
+import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "../src/youtube-library.ts";
+import { createSessionLog } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { bindRestoredMedia } from "./media-folder.js";
@@ -25,6 +26,7 @@ import { createRelinker } from "./relink.js";
 import { createSourceFeeds } from "./source-feeds.js";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
+  const diagnostics = createSessionLog("host");
   const state = initialPlaybackState();
   const paths = new Map();
   const links = new Map();
@@ -119,7 +121,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
       audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
-      loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null,
+      loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: [...state.items],
       volume: player.state.volume ?? 100,
@@ -405,6 +407,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       });
     },
     libraryRequest(request) {
+      if (request.type === "log") { if (request.command === "clear") diagnostics.clear(); return Promise.resolve({entries: diagnostics.read()}); }
       if (request.type === "feeds") return feeds.command(request.command);
       if (request.type === "relink") return relinker(request.command);
       if (request.type === "transcription") return transcription.command(request.command);
@@ -421,11 +424,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         const generation = library.generation();
         const url = youtubeLibraryUrl(library.snapshot(), mediaId);
         const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
-        return extract(url, language, resolverAbort.signal).then(async payload => {
+        return extract(url, language, resolverAbort.signal).then(normalizeYouTubeMaterials).then(async payload => {
           if (closing) throw new DataError("changed");
           await library.importYouTube(mediaId, payload, language, generation);
-          return libraryState();
-        });
+          diagnostics.add(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
+          for (const detail of (payload.diagnostics ?? []).slice(0, 4)) diagnostics.add("warning", "materials.subtitles", detail);
+          return {...libraryState(), materials: payload.acquisition};
+        }).catch(problem => { diagnostics.add("error", "materials.acquire", `${problem.message ?? "Metadata acquisition failed"}${problem.diagnostic ? ": " + problem.diagnostic : ""}`); throw problem; });
       }
       if (request.type === "sync-preview") {
         const prepared = serial.then(async () => { if (!await saveSettings()) throw new DataError("storage"); });

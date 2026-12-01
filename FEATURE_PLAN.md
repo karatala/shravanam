@@ -320,7 +320,7 @@ Stage verification: import a timed note, edit it locally, reload metadata, and c
 | Paused response window | Save the actual pause position and wait 3 minutes | Observed activity restarts the first delay while keeping playback paused; I am awake can resume; expiry requires explicit Play |
 | Explicit-play-only mode | Remain paused, including after a volume change | Explicit Play starts playback and a new cycle |
 
-- ✅ Keep per-item first-noise and actual-pause positions after an unanswered countdown cycle. User activity clears only a pending candidate; completed sleep remains history. Show its first-noise point in Player and Editor Positions, preserve it across restart, and apply the configured initial-countdown grace before automatic Play resume.
+- ✅ Keep per-item first-noise and actual-pause positions after an unanswered countdown cycle. User activity clears only a pending candidate; completed sleep remains history. Show its first-noise point in Player and continuation/history in Library Recent, preserve it across restart, and apply the configured initial-countdown grace before automatic Play resume.
 - ✅ Restart an active cycle for explicit media actions, manual pause/seek, observed volume changes and trusted interface activity. Mix two short brown-noise bursts on reset and restore pre-cycle application volume without resuming a manual pause. I am awake can resume; timer-owned gain/pause changes stay outside activity feedback.
 - ✅ Keep timing in the Bun playback owner, independent of the app WebView. Manual pause first resets the delay and then freezes playing-time counters; seeking resets the delay. Switching files or advancing a playlist restores starting volume and resets the delay. A running cycle continues across the end of its activation window.
 - ✅ Reset the active cycle on host restart without autoplay. Retain settings and sleep positions; normal eligible playback can activate the configured schedule again.
@@ -427,10 +427,18 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Add Markdown formatting actions and use the same editor for read-only text. Preserve string storage, formatting undo boundaries and editor position across Read/Edit. Match gutter/background colors without side strips.
 - ✅ Give short floating errors a recovery action, including direct material/autosave retry and navigation to the owning controls.
 - ✅ Start desktop shortcuts empty, retain user-configured bindings privately and make system media buttons independently optional.
-- ✅ Show browser address inline on wide screens; on narrow screens replace the complete icon row temporarily with address/Search/Close. Bound spacers, select Watch by default and use a mini popup for quality.
+- ✅ Show browser address inline on wide screens; on narrow screens replace the complete icon row temporarily with address/Search/Close. Bound spacers and use a mini popup for saved download format and quality.
 - [ ] Check native Android address entry, mini popup placement and mode selection in an updated APK. Check actual macOS/Linux custom shortcut registration on those systems.
 
 - ✅ Simplify browser navigation to Back/Forward/Reload/Search, a primary Download split action and Close. Keep saved format/quality, bounded optional size preview and audible website playback; file intake stays in Library. Fix Android explicit foreground enqueue when JobScheduler is refused and accept a canonical app-root alias without allowing child path escapes. Live desktop audio download passed in an isolated profile.
 - ✅ Add Library Playlists creation, collection URL intake and contents without autoplay or default subscription. Show confirmed sleep at the first countdown noise, cancel unconfirmed candidates on user activity, and use actual-stop resume within the configured initial countdown after automatic pause. Later resume uses the first noise; explicit seek wins.
 - ✅ Player and Editor use opt-in precise seeking after a 450ms hold, with a 30-second fine range and tenth-second preview away from the finger. Keep commit/cancel behavior and page geometry stable.
 - [ ] Verify updated Android audible website playback, actual download enqueue/background continuation, headset sleep-resume grace and touch precision seeking in a new APK. Android playlist contents open individual entries; background sequential playback remains separate.
+
+## ✅ Recording interface and diagnostic recovery
+
+- ✅ Combine Details and Description; retain seven material sections. Move history/continuation choices and playlist editing to Library. Keep transcription behind a Subtitles icon popup.
+- ✅ Center navigation independently of Back, enlarge the centered transport with a circular Play and interval values below icons, show recording/offline facts, use clipboard/open arrows and embedded search glyphs, and keep subtitle additions neutral until chosen.
+- ✅ Keep optional caption/cover failures separate from required metadata, preserve partial imports, bound automatic retries and provide manual captured Retry. Add the private redacted Settings Log with filters, refresh, explicit Copy and clear.
+- ✅ Stop an active scheduled sleep cycle at the wake boundary, restore volume and retain completed sleep history without resuming playback.
+- [ ] Verify native Android caption partial recovery, the packaged sleep boundary and narrow touch/keyboard layouts in a new APK. Interface and fixture checks do not prove phone playback or OS lifecycle behavior.

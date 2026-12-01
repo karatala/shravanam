@@ -139,8 +139,9 @@ export class AdaptiveSleepTimer {
       }
       return alerts;
     }
+    if (this.settings.schedule.enabled && !scheduleKey(wallDate, this.settings.schedule)) return [...this.stop(context, true), ...alerts];
     const baseVolume = this.baseVolume;
-    const effects = this.start({ ...context, volume: baseVolume }, now);
+    const effects = this.start({ ...context, volume: baseVolume }, now, wallDate);
     effects.push({ type: "volume", value: baseVolume });
     this.lastVolume = baseVolume;
     const result = [...effects, ...alerts];
@@ -150,11 +151,14 @@ export class AdaptiveSleepTimer {
     }
     return result;
   }
-  start(context: SleepContext, now = Date.now()) {
+  start(context: SleepContext, now = Date.now(), wallDate = new Date()) {
+    const window = this.settings.schedule.enabled ? scheduleKey(wallDate, this.settings.schedule) : null;
+    if (this.settings.schedule.enabled && !window) return this.stop(context, true);
     if (!context.mediaId) throw new Error("Cannot start the sleep timer. Open an audio or video file first. / Не удалось включить таймер сна. Сначала откройте аудио или видео.");
     if (this.markers[context.mediaId]?.pausedAt === null) delete this.markers[context.mediaId];
     const effects: SleepEffect[] = this.signalActive ? [{ type: "signal-stop" }, { type: "speech-stop" }] : [{ type: "speech-stop" }];
     this.phase = "countdown";
+    if (this.settings.schedule.enabled) this.scheduleStarted = window;
     this.remainingSeconds = this.settings.firstMinutes * 60;
     this.repeatsDone = 0;
     this.mediaId = context.mediaId;
@@ -169,15 +173,16 @@ export class AdaptiveSleepTimer {
     this.lastCounting = this.canCount(context);
     this.waitingFor = this.waitReason(context);
     if (now - this.resetSoundAt >= 750) {
-      effects.push(...this.notify("reset", new Date()));
+      effects.push(...this.notify("reset", wallDate));
       this.resetSoundAt = now;
     }
     return effects;
   }
-  stop(context: SleepContext) {
-    if (context.mediaId && this.markers[context.mediaId]?.pausedAt === null) delete this.markers[context.mediaId];
+  stop(context: SleepContext, restoreExpiredVolume = false) {
+    const mediaId = this.mediaId ?? context.mediaId;
+    if (mediaId && this.markers[mediaId]?.pausedAt === null) delete this.markers[mediaId];
     const effects: SleepEffect[] = [{ type: "signal-stop" }, { type: "speech-stop" }];
-    if (!["idle", "expired"].includes(this.phase)) effects.push({ type: "volume", value: this.baseVolume });
+    if (this.phase !== "idle" && (this.phase !== "expired" || restoreExpiredVolume)) effects.push({ type: "volume", value: this.baseVolume });
     this.phase = "idle";
     this.remainingSeconds = 0;
     this.signalActive = false;
@@ -192,7 +197,7 @@ export class AdaptiveSleepTimer {
     const resume = this.phase === "paused";
     const position = resume ? this.resumePosition(context, wallNow) : null;
     const baseVolume = this.baseVolume;
-    const effects: SleepEffect[] = this.start({ ...context, volume: baseVolume }, now);
+    const effects: SleepEffect[] = this.start({ ...context, volume: baseVolume }, now, new Date(wallNow));
     if (position !== null) effects.push({ type: "seek", time: position });
     effects.push({ type: "volume", value: baseVolume });
     if (resume) effects.push({ type: "resume" });
@@ -216,6 +221,7 @@ export class AdaptiveSleepTimer {
         this.speech.enabled = command.notifications.clock.speech || command.notifications.clock.sound;
         this.speech.phrase = command.notifications.clock.text.trim() || defaultSpeechSettings.phrase;
         this.speechBucket = null;
+        if (this.settings.schedule.enabled && !scheduleKey(wallDate, this.settings.schedule) && this.phase !== "idle") return this.stop(context, true);
         const signal = command.notifications.signal;
         if (this.phase === "signal" && this.canCount(context) && (previous.sound !== signal.sound || previous.soundId !== signal.soundId || JSON.stringify(previous.pattern) !== JSON.stringify(signal.pattern))) {
           const effects: SleepEffect[] = [{ type: "signal-stop" }];
@@ -247,7 +253,7 @@ export class AdaptiveSleepTimer {
         this.configure(command.settings, command.speech);
         return changed ? this.activity({ type: "activity", kind: "button" }, context, now, wallDate) : [];
       }
-      case "start": return this.start(context, now);
+      case "start": return this.start(context, now, wallDate);
       case "stop": this.scheduleStarted = scheduleKey(wallDate, this.settings.schedule); return this.stop(context);
       case "respond": return this.respond(context, now, wallDate.getTime());
       case "activity": return this.activity(command, context, now, wallDate);
@@ -270,23 +276,28 @@ export class AdaptiveSleepTimer {
     this.lastPlaying = context.playing;
     this.lastScreenLocked = context.screenLocked;
     this.lastCounting = counting;
+    const window = scheduleKey(wallDate, this.settings.schedule);
+    if (this.settings.schedule.enabled && this.phase !== "idle" && (!window || window !== this.scheduleStarted)) {
+      effects.push(...this.stop(context, true));
+      elapsed = 0;
+    }
     if (context.mediaId !== this.mediaId) {
       this.seenPlaying = false;
       this.pauseSpeechPending = false;
       effects.push({ type: "speech-stop" });
       if (!["idle", "expired"].includes(this.phase) && context.mediaId) {
         const baseVolume = this.baseVolume;
-        effects.push(...this.start({ ...context, volume: baseVolume }, now), { type: "volume", value: baseVolume });
+        effects.push(...this.start({ ...context, volume: baseVolume }, now, wallDate), { type: "volume", value: baseVolume });
       }
       else if (!context.mediaId) { this.phase = "idle"; this.remainingSeconds = 0; this.signalActive = false; this.mediaId = null; effects.push({ type: "signal-stop" }); }
       else this.mediaId = context.mediaId;
       elapsed = 0;
     }
     if (context.playing) this.seenPlaying = true;
-    const window = scheduleKey(wallDate, this.settings.schedule);
     if (this.phase === "idle" && this.settings.schedule.enabled && window && window !== this.scheduleStarted && context.playing && context.mediaId) {
       this.scheduleStarted = window;
-      effects.push(...this.start(context, now));
+      const restoredVolume = effects.reduce((current, effect) => effect.type === "volume" ? effect.value : current, volume);
+      effects.push(...this.start({ ...context, volume: restoredVolume }, now, wallDate));
       elapsed = 0;
     }
     if (wasLocked === true && context.screenLocked !== true && this.phase !== "idle" && context.mediaId) effects.push(...this.activity({ type: "activity", kind: "screen" }, context, now, wallDate));
@@ -296,7 +307,7 @@ export class AdaptiveSleepTimer {
     for (const effect of effects) if (effect.type === "volume") this.lastVolume = effect.value;
     if (["paused", "expired"].includes(this.phase) && context.playing && !wasPlaying) {
       const baseVolume = this.baseVolume;
-      effects.push(...this.start({ ...context, volume: baseVolume }, now), { type: "volume", value: baseVolume });
+      effects.push(...this.start({ ...context, volume: baseVolume }, now, wallDate), { type: "volume", value: baseVolume });
       this.lastVolume = baseVolume;
     }
     if (this.phase === "paused") {

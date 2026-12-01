@@ -1,4 +1,5 @@
 import { writable } from "svelte/store";
+import { recordLog } from "./app-log";
 
 export type NoticeAction = { label: string; run: () => unknown | Promise<unknown>; dismissOnSuccess?: boolean };
 export type AppNotice = { id: number; message: string; ownerId?: number; action?: NoticeAction; busy?: boolean };
@@ -10,6 +11,7 @@ export function noticeOwner() { return ++ownerSequence; }
 export function notifyError(message: string, ownerId?: number, action?: NoticeAction) {
   const clean = message.trim();
   if (!clean) return;
+  recordLog("error", "notice", clean);
   noticeQueue.update(queue => {
     if (queue.some(notice => notice.message === clean && (notice.ownerId === ownerId || ownerId === undefined && notice.ownerId !== undefined))) return queue;
     return [{ id: ++noticeSequence, message: clean, ownerId, ...(action ? { action } : {}) }, ...queue.filter(notice => notice.message !== clean)].slice(0, 5);

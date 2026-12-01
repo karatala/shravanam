@@ -2,12 +2,20 @@ import { DataError, MAX_IMAGE_BYTES, validImageDataUrl, validateLibrary, type Li
 import { parseSubtitles } from "./timed-text";
 
 export type YouTubeComment = { id: string; author: string; text: string; url: string };
-export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; subtitleLanguage?: string; description?: string; comments?: unknown[]; thumbnail?: string | null };
+export type MaterialAcquisition = { subtitles: "ready" | "missing" | "failed"; cover: "ready" | "missing" };
+export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; subtitleLanguage?: string; description?: string; comments?: unknown[]; thumbnail?: string | null; acquisition?: MaterialAcquisition; diagnostics?: string[] };
+export function normalizeYouTubeMaterials(payload: YouTubeLibraryMetadata): YouTubeLibraryMetadata & { acquisition: MaterialAcquisition } {
+  let subtitles = payload.subtitles, state: MaterialAcquisition["subtitles"] = subtitles === null ? payload.acquisition?.subtitles === "failed" ? "failed" : "missing" : "ready";
+  if (subtitles !== null) { try { parseSubtitles(subtitles); } catch { subtitles = null; state = "failed"; } }
+  const thumbnail = payload.thumbnail && validImageDataUrl(payload.thumbnail) ? payload.thumbnail : null;
+  return { ...payload, subtitles, thumbnail, acquisition: { subtitles: state, cover: thumbnail ? "ready" : "missing" } };
+}
 export const commentLimits = [50, 100, 200] as const;
 // Only the working directory and an exact, validated subtitle language vary by request.
 export const metadataOptions = {
-  artwork: { maxBytes: MAX_IMAGE_BYTES, urlTemplate: "https://i.ytimg.com/vi/{id}/mqdefault.jpg" },
-  flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--write-subs", "--write-auto-subs", "--no-simulate"],
+  artwork: { maxBytes: MAX_IMAGE_BYTES, timeoutMs: 8000, urlTemplate: "https://i.ytimg.com/vi/{id}/mqdefault.jpg" },
+  flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--no-write-subs", "--no-write-auto-subs"],
+  captionFlags: ["--write-subs", "--write-auto-subs", "--no-simulate"],
   values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
   comments: { flags: ["--write-comments", "--no-write-info-json", "--no-write-subs", "--no-write-auto-subs"], print: "%(.{id,comments})j", limits: commentLimits, arguments: "comment_sort=top;max_comments={limit},{limit},0,0,1" }
 };

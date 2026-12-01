@@ -38,7 +38,7 @@ final class YouTubeLibraryMetadata {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(policy.getString("urlTemplate").replace("{id}", videoId)).openConnection();
-            connection.setConnectTimeout(15000); connection.setReadTimeout(15000); connection.setInstanceFollowRedirects(false);
+            int timeout = policy.optInt("timeoutMs", 8000); connection.setConnectTimeout(timeout); connection.setReadTimeout(timeout); connection.setInstanceFollowRedirects(false);
             int limit = policy.getInt("maxBytes");
             if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > limit) return JSONObject.NULL;
             String type = connection.getContentType();
@@ -48,7 +48,7 @@ final class YouTubeLibraryMetadata {
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int count;
-                long deadline = android.os.SystemClock.elapsedRealtime() + 15000;
+                long deadline = android.os.SystemClock.elapsedRealtime() + timeout;
                 while ((count = input.read(buffer)) != -1) {
                     if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > deadline || output.size() + count > limit) return JSONObject.NULL;
                     output.write(buffer, 0, count);
@@ -72,17 +72,14 @@ final class YouTubeLibraryMetadata {
         if (!directory.mkdir()) throw new IOException("Cannot create subtitle directory");
         try {
             String metadata;
-            try { metadata = extract(source, language, directory, processId, options, YouTubeRuntime.PRIMARY_CLIENT, comments, limit); }
+            try { metadata = extract(source, language, directory, processId, options, YouTubeRuntime.PRIMARY_CLIENT, comments, limit, false); }
             catch (YoutubeDLException failure) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                metadata = extract(source, language, directory, processId, options, YouTubeRuntime.FALLBACK_CLIENT, comments, limit);
+                metadata = extract(source, language, directory, processId, options, YouTubeRuntime.FALLBACK_CLIENT, comments, limit, false);
             }
             if (metadata.length() > 4000000) throw new IOException("Too much YouTube text");
             JSONObject info = new JSONObject(metadata);
             if (!source.videoId.equals(info.getString("id"))) throw new IOException("Unexpected source");
-            File track = new File(directory, "track." + language + ".vtt");
-            String subtitleLanguage = language;
-            if (!track.isFile() && !"en".equalsIgnoreCase(language)) { track = new File(directory, "track.en.vtt"); subtitleLanguage = "en"; }
             JSObject result = new JSObject();
             result.put("videoId", source.videoId);
             if (comments) {
@@ -94,6 +91,13 @@ final class YouTubeLibraryMetadata {
                 result.put("comments", output); result.put("chapters", new JSONArray()); result.put("subtitles", JSONObject.NULL);
                 return result;
             }
+            boolean captionFailed = false; java.util.concurrent.atomic.AtomicBoolean captionDone = new java.util.concurrent.atomic.AtomicBoolean(); java.util.Timer captionDeadline = new java.util.Timer(true);
+            captionDeadline.schedule(new java.util.TimerTask() { @Override public void run() { if (!captionDone.get()) { try { YoutubeDL.INSTANCE.destroyProcessById(processId); } catch (Exception ignored) { /* The outer request retains its own deadline. */ } } } }, 15000);
+            try { extract(source, language, directory, processId, options, YouTubeRuntime.PRIMARY_CLIENT, false, limit, true); }
+            catch (Exception failure) { if (Thread.currentThread().isInterrupted()) throw new InterruptedException(); captionFailed = true; PlaybackDiagnostics.record("metadata.subtitles.partial", "Description and chapters retained; optional captions unavailable", failure); }
+            finally { captionDone.set(true); captionDeadline.cancel(); }
+            File track = new File(directory, "track." + language + ".vtt"); String subtitleLanguage = language;
+            if (!track.isFile() && !"en".equalsIgnoreCase(language)) { track = new File(directory, "track.en.vtt"); subtitleLanguage = "en"; }
             JSONArray chapters = info.optJSONArray("chapters");
             JSONArray clean = new JSONArray();
             if (chapters != null) {
@@ -112,11 +116,14 @@ final class YouTubeLibraryMetadata {
             result.put("duration", info.opt("duration"));
             String description = info.optString("description", "");
             result.put("description", description.substring(0, Math.min(description.length(), 1000000)));
-            result.put("subtitles", track.isFile() ? boundedText(new FileInputStream(track), 1000000) : JSONObject.NULL);
+            Object subtitles = JSONObject.NULL;
+            try { if (track.isFile()) subtitles = boundedText(new FileInputStream(track), 1000000); } catch (IOException failure) { captionFailed = true; PlaybackDiagnostics.record("metadata.subtitles.partial", "Optional subtitle file could not be read", failure); }
+            result.put("subtitles", subtitles);
             result.put("subtitleLanguage", subtitleLanguage);
             Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"));
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             result.put("thumbnail", thumbnail);
+            result.put("acquisition", new JSONObject().put("subtitles", subtitles != JSONObject.NULL ? "ready" : captionFailed ? "failed" : "missing").put("cover", thumbnail != JSONObject.NULL ? "ready" : "missing"));
             return result;
         } finally {
             File[] files = directory.listFiles();
@@ -125,7 +132,7 @@ final class YouTubeLibraryMetadata {
         }
     }
 
-    private static String extract(YouTubeSource source, String language, File directory, String processId, JSONObject options, String client, boolean comments, int limit) throws Exception {
+    private static String extract(YouTubeSource source, String language, File directory, String processId, JSONObject options, String client, boolean comments, int limit, boolean captions) throws Exception {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         YoutubeDLRequest request = new YoutubeDLRequest(source.url);
         YouTubeRuntime.configure(request, client);
@@ -142,6 +149,7 @@ final class YouTubeLibraryMetadata {
             for (int idx = 0; idx < commentFlags.length(); idx++) request.addOption(commentFlags.getString(idx));
             request.addOption("--extractor-args", "youtube:player_client=" + client + ";" + policy.getString("arguments").replace("{limit}", String.valueOf(limit)));
         }
+        if (captions) { JSONArray captionFlags = options.getJSONArray("captionFlags"); for (int index = 0; index < captionFlags.length(); index++) request.addOption(captionFlags.getString(index)); }
         request.addOption("--sub-langs", "en".equalsIgnoreCase(language) ? language : language + ",en").addOption("-P", directory.getAbsolutePath());
         return YoutubeDL.INSTANCE.execute(request, processId).getOut();
     }

@@ -7,7 +7,8 @@ import { canonical, DataError, validImageDataUrl, validateLibrary, type Library,
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
 import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { webDavSession, type DavSettings } from "./data/webdav";
-import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview } from "./youtube-library";
+import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
+import { recordLog } from "./app-log";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
 import { removeUnnamedBookmarks, validLibrarySave } from "./library";
 import { androidMediaTools } from "./android-media-tools";
@@ -257,11 +258,13 @@ async function dispatch(request: LibraryRequest) {
         }
       } else if (command.type === "import-youtube") {
         const url = youtubeLibraryUrl(store.library, command.mediaId);
-        const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: command.language });
+        const payload = normalizeYouTubeMaterials(await androidPlayer.youtubeLibraryMetadata({ url, language: command.language }));
         if (!validImageDataUrl(payload.thumbnail)) payload.thumbnail = null;
         await load();
         store.library.records.push(...importYouTubeRecords(store.library, command.mediaId, payload, command.language));
         await persist();
+        recordLog(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
+        return {...state(), materials: payload.acquisition};
       } else {
         const media = store.library.records.find(record => record.kind === "media" && record.id === command.mediaId);
         if (media?.kind !== "media") throw new DataError("reference");

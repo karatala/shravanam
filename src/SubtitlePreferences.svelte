@@ -6,13 +6,13 @@
   import { languageOptions, saveSubtitlePreferences, subtitleLanguageCodes, subtitlePreferences } from "./subtitle-preferences";
   let { russian = false }: { russian?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  let nextLanguage = $state("en");
+  let nextLanguage = $state("");
   let failure = $state("");
   const options = $derived(languageOptions($subtitlePreferences.preferred, subtitleLanguageCodes, russian));
   const available = $derived(options.filter(option => !$subtitlePreferences.preferred.includes(option.value)));
   function save(preferred: string[]) {
     failure = "";
-    try { saveSubtitlePreferences({ preferred }); }
+    try { saveSubtitlePreferences({ preferred }); nextLanguage = ""; }
     catch { failure = text("Cannot save subtitle languages. Allow local storage and try again.", "Не удалось сохранить языки. Разрешите локальное хранилище и повторите попытку."); }
   }
   function move(idx: number, offset: number) {
@@ -34,8 +34,8 @@
     <UiButton label={text("Remove language", "Убрать язык")} path={iconPaths.close} variant="icon" disabled={$subtitlePreferences.preferred.length === 1} onclick={() => save($subtitlePreferences.preferred.filter((_, itemIdx) => itemIdx !== idx))} />
   </div>{/each}</div>
   {#if $subtitlePreferences.preferred.length < 6}<div class="language-row add-language"><span></span>
-    <UiSelect label={text("Add subtitle language", "Добавить язык субтитров")} value={available.some(option => option.value === nextLanguage) ? nextLanguage : available[0]?.value ?? ""} onchange={event => nextLanguage = event.currentTarget.value}>{#each available as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
-    <UiButton label={text("Add language", "Добавить язык")} path={iconPaths.plus} variant="icon" disabled={!available.length} onclick={() => save([...$subtitlePreferences.preferred, available.some(option => option.value === nextLanguage) ? nextLanguage : available[0].value])} />
+    <UiSelect label={text("Add subtitle language", "Добавить язык субтитров")} value={nextLanguage} onchange={event => nextLanguage = event.currentTarget.value}><option value="" disabled>{text("Choose language…", "Выберите язык…")}</option>{#each available as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
+    <UiButton label={text("Add language", "Добавить язык")} path={iconPaths.plus} variant="icon" disabled={!available.some(option => option.value === nextLanguage)} onclick={() => save([...$subtitlePreferences.preferred, nextLanguage])} />
   </div>{/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
 </section>

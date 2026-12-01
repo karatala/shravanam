@@ -85,7 +85,7 @@
 
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
   <div class="saved-toolbar">
-    <label class="search"><Icon name="search" size={18} /><UiTextInput type="search" maxlength={300} bind:value={query} placeholder={text("Search the archive", "Поиск по архиву")} aria-label={text("Search the archive", "Поиск по архиву")} /></label>
+    <label class="search"><UiTextInput type="search" path={iconPaths.search} maxlength={300} bind:value={query} placeholder={text("Search the archive", "Поиск по архиву")} aria-label={text("Search the archive", "Поиск по архиву")} /></label>
     <UiButton variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
     <SegmentedFilter label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>

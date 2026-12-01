@@ -1,0 +1,30 @@
+import {expect, test} from "bun:test";
+import {appendLog, boundedLog, createSessionLog, logLimits, redactLog} from "../src/local-log";
+import {allowMaterialAttempt, materialRetryDelay, rememberMaterialAttempt} from "../src/material-attempts";
+import {validLibraryRequest} from "../src/library-client";
+test("local logs remove addresses paths and credentials before retention or display", () => {
+  const value = redactLog('Authorization: Bearer abcsecret\npassword="private" token=tokensecret https://cdn.example/video?sig=signedsecret file:///C:/Secret/book.mp3 content://provider/tree/private\nC:\\Users\\person\\private.mp3\n/home/person/private.mp3 user@example.com');
+  for (const secret of ["abcsecret", "private", "tokensecret", "signedsecret", "provider", "person", "example.com"]) expect(value).not.toContain(secret);
+  expect(value).toContain("[address]"); expect(value).toContain("[path]");
+  expect(redactLog('Authorization=Bearer hidden-token\nCookie: sid=hidden-cookie; session=hidden-session')).not.toContain("hidden-");
+});
+test("local log coalesces repeats and enforces count byte and message bounds", () => {
+  let entries = appendLog([], "error", "metadata", "Repeated", "interface", 1000);
+  entries = appendLog(entries, "error", "metadata", "Repeated", "interface", 2000);
+  expect(entries).toHaveLength(1); expect(entries[0].repeats).toBe(2); expect(entries[0].firstAt).toBe(1000);
+  for (let index = 0; index < 300; index++) entries = appendLog(entries, "info", `event.${index}`, "Ж".repeat(2000), "interface", 40000 + index);
+  expect(entries.length).toBeLessThanOrEqual(logLimits.entries); expect(entries.every(entry => entry.message.length <= logLimits.message)).toBe(true);
+  expect(new TextEncoder().encode(JSON.stringify(entries)).byteLength).toBeLessThanOrEqual(logLimits.bytes);
+  expect(boundedLog([{id: "bad", message: "keep"}])).toEqual([]);
+  const extreme = boundedLog([{...entries[0],at:1e300,firstAt:1e300}])[0]; expect(() => new Date(extreme.at).toISOString()).not.toThrow();
+  const host = createSessionLog("host"); host.add("info", "one", "First"); const copy = host.read(); copy[0].message = "Changed"; expect(host.read()[0].message).toBe("First"); host.clear(); expect(host.read()).toEqual([]);
+  expect(validLibraryRequest({type:"log",command:"read"})).toBe(true); expect(validLibraryRequest({type:"log",command:"clear",path:"/private"})).toBe(false);
+});
+test("automatic material attempts survive reload cooldown while explicit callers can still retry", () => {
+  const values = new Map<string,string>(), storage = {getItem:(key:string) => values.get(key) ?? null,setItem:(key:string,value:string) => {values.set(key,value);}};
+  expect(allowMaterialAttempt("media", "ru", storage, 1000)).toBe(true); rememberMaterialAttempt("media", "ru", storage, 1000);
+  expect(allowMaterialAttempt("media", "ru", storage, 2000)).toBe(false); expect(allowMaterialAttempt("media", "en", storage, 2000)).toBe(true);
+  expect(allowMaterialAttempt("media", "ru", storage, 1000 + materialRetryDelay)).toBe(true);
+  rememberMaterialAttempt("media", "ru", storage, 2000); expect(allowMaterialAttempt("media", "ru", storage, 3000)).toBe(false);
+  expect(allowMaterialAttempt("media", "ru", {getItem:()=>{throw new Error("Unavailable");}}, 3000)).toBe(true);
+});

@@ -28,6 +28,7 @@
   let failure = $state("");
   let failureRetry = $state<(() => Promise<void>)>();
   let expanded = $state<string | null>(null);
+  let editingPlaylist = $state<string | null>(null);
   let limits = $state<Record<string, number>>({});
   let settings = $state<{ sourceId: string; subscription: FeedSubscription } | null>(null);
   let removing = $state<string | null>(null);
@@ -111,6 +112,21 @@
     try { await onplay(mediaId, playlistId); }
     catch { failure = text("Cannot play this recording.", "Не удалось воспроизвести запись."); failureRetry = () => play(mediaId, playlistId); }
   }
+  async function savePlaylist(playlistId: string, mediaIds: string[]) {
+    const playlist = playlists.find(item => item.id === playlistId);
+    if (!oncommand || !playlist || busy) return;
+    busy = true; failure = "";
+    try { await oncommand({ type: "save", kind: "playlist", id: playlist.id, value: { ...playlist.value, mediaIds } }); await onrefresh(); }
+    catch { failure = text("Cannot save this playlist.", "Не удалось сохранить плейлист."); failureRetry = () => savePlaylist(playlistId, mediaIds); }
+    finally { busy = false; }
+  }
+  function movePlaylistItem(playlistId: string, idx: number, offset: number) {
+    const playlist = playlists.find(item => item.id === playlistId);
+    if (!playlist) return;
+    const mediaIds = [...playlist.value.mediaIds];
+    const [mediaId] = mediaIds.splice(idx, 1); mediaIds.splice(idx + offset, 0, mediaId);
+    return savePlaylist(playlistId, mediaIds);
+  }
 </script>
 
 <section class="feeds" aria-label={text("Playlists", "Плейлисты")}>
@@ -133,12 +149,14 @@
         <div class="playlist-heading"><RecordingCover src={recordingCover(library, { mediaId: playlist.value.mediaIds[0] })} /><h3>{playlist.value.title}</h3></div>
         <div class="feed-meta"><span>{playlist.value.mediaIds.length}{feed?.total == null ? "" : ` / ${feed.total}`} {feed?.subscription.enabled ? ` · ${text("Subscribed", "Подписка")}` : ""}</span><div class="feed-actions">
           <UiButton label={text("Open playlist", "Открыть плейлист") + ": " + playlist.value.title} active={expanded === playlist.id} variant="icon" path={iconPaths.playlist} onclick={() => expanded = expanded === playlist.id ? null : playlist.id} />
+          {#if oncommand}<UiButton label={text("Edit playlist", "Изменить плейлист") + ": " + playlist.value.title} active={editingPlaylist === playlist.id} variant="icon" path={iconPaths.edit} disabled={busy} onclick={() => { editingPlaylist = editingPlaylist === playlist.id ? null : playlist.id; expanded = playlist.id; }} />{/if}
           {#if source?.value.feed}<UiButton label={text("Refresh list", "Обновить список") + ": " + playlist.value.title} variant="icon" path={iconPaths.refresh} disabled={busy || importing || !supported} onclick={() => action({ type: "refresh", sourceId: source.id })} />
           <UiButton label={text("Subscription settings", "Настройки подписки") + ": " + playlist.value.title} variant="icon" path={iconPaths.settings} disabled={busy || !supported} onclick={() => settings = { sourceId: source.id, subscription: { ...source.value.feed!.subscription } }} />{/if}
           {#if playlist.value.mediaIds[0]}<UiButton label={playlistPlayback ? text("Play playlist", "Воспроизвести плейлист") : text("Play first recording", "Воспроизвести первую запись")} variant="icon" path={iconPaths.play} disabled={busy} onclick={() => play(playlist.value.mediaIds[0], playlistPlayback ? playlist.id : undefined)} />{/if}
         </div></div>
         {#if expanded === playlist.id}
-          <ul>{#each playlist.value.mediaIds.slice(0, limits[playlist.id] ?? 20) as mediaId}<li class="playlist-recording"><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, { mediaId, title: itemTitle(mediaId) })} /></div><span class="playlist-entry-title">{itemTitle(mediaId)}</span><div class="playlist-entry-action"><UiButton label={text("Play recording", "Воспроизвести запись") + ": " + itemTitle(mediaId)} variant="icon" path={iconPaths.play} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} /></div></li>{/each}</ul>
+          {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
+          <ul>{#each playlist.value.mediaIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}<li class="playlist-recording"><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, { mediaId, title: itemTitle(mediaId) })} /></div><span class="playlist-entry-title">{itemTitle(mediaId)}</span><div class="playlist-entry-action"><UiButton label={text("Play recording", "Воспроизвести запись") + ": " + itemTitle(mediaId)} variant="icon" path={iconPaths.play} disabled={busy} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} />{#if oncommand && editingPlaylist === playlist.id}<UiButton label={text("Move up", "Выше")} variant="icon" path={iconPaths.arrowUp} disabled={busy || idx === 0} onclick={() => movePlaylistItem(playlist.id, idx, -1)} /><UiButton label={text("Move down", "Ниже")} variant="icon" path={iconPaths.arrowDown} disabled={busy || idx === playlist.value.mediaIds.length - 1} onclick={() => movePlaylistItem(playlist.id, idx, 1)} /><UiButton label={text("Remove from playlist", "Убрать из плейлиста")} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => savePlaylist(playlist.id, playlist.value.mediaIds.filter((item, itemIdx) => itemIdx !== idx))} />{/if}</div></li>{/each}</ul>
           <div class="toolbar">{#if playlist.value.mediaIds.length > (limits[playlist.id] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed && feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
         {/if}
       </article>
@@ -187,6 +205,7 @@
   .empty { color: var(--ui-text-muted); font-size: 12px; }
   .playlist-entry-cover, .playlist-entry-action { display: flex; flex: 0 0 auto; }
   .playlist-entry-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .feed-meta { flex-wrap: wrap; }
   @media (max-width: 540px) {
     .feeds > .toolbar { column-gap: 2px; }
     .playlist-recording, .playlist-choice { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 4px 6px; }
