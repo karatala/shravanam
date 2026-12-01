@@ -9,6 +9,8 @@
   import SegmentedControl from "./SegmentedControl.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCover from "./RecordingCover.svelte";
+  import RecordingCard from "./RecordingCard.svelte";
+  import { recordingCards, recordingCardData } from "./recording-card";
   import { recordingCover } from "./recording-cover";
   import { iconPaths } from "./icon-paths";
   import { registerApplicationWriter } from "./application-writes";
@@ -22,7 +24,7 @@
   import { playbackCardAction } from "./playback-target";
   import { trashedRecordingIds } from "./recording-trash";
 
-  let { library, active, russian, supported = true, playlistPlayback = false, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "" }: { query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
+  let { library, active, russian, supported = true, playlistPlayback = false, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
   let url = $state("");
@@ -45,6 +47,7 @@
   const importing = $derived(!!feedState.operation && ["queued", "running"].includes(feedState.operation.status));
   const sources = $derived(library ? sourceFeeds(library) : []);
   const records = $derived(library ? primaryRecords(library) : []);
+  const cards = $derived(recordingCards(library));
   const trashed = $derived(trashedRecordingIds(library));
   const media = $derived(records.filter((record): record is Extract<LibraryRecord,{kind:"media"}> => record.kind === "media" && !trashed.has(record.id)));
   const itemTitles = $derived(new Map(media.map(record => [record.id,record.value.title])));
@@ -120,6 +123,7 @@
     catch { failure = text("Cannot play this recording.", "Не удалось воспроизвести запись."); failureRetry = () => play(mediaId, playlistId); }
     finally { busy = false; }
   }
+  async function recordingAction(work: () => unknown) { if (busy) return; busy = true; failure = ""; try { await work(); } catch { failure = text("Cannot open recording tools.", "Не удалось открыть инструменты записи."); failureRetry = () => recordingAction(work); } finally { busy = false; } }
   function playlistItems(ids: string[]) { return ids.filter(mediaId => !trashed.has(mediaId)); }
   function playlistTarget(ids: string[]) { const available = playlistItems(ids), current = playback?.libraryMediaId ?? currentMediaId; return current && available.includes(current) ? current : available[0]; }
   async function clipboardImport() {
@@ -176,7 +180,16 @@
         </div></div>
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul>{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}<li class="playlist-recording"><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, { mediaId, title: itemTitle(mediaId) })} /></div><span class="playlist-entry-title">{itemTitle(mediaId)}</span><div class="playlist-entry-action"><UiButton label={(playbackCardAction(playback,{mediaId},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + itemTitle(mediaId)} variant="icon" path={iconPaths[playbackCardAction(playback,{mediaId},library) === "pause" ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} />{#if oncommand && editingPlaylist === playlist.id}<UiButton label={text("Move up", "Выше")} variant="icon" path={iconPaths.arrowUp} disabled={busy || idx === 0} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), -1)} /><UiButton label={text("Move down", "Ниже")} variant="icon" path={iconPaths.arrowDown} disabled={busy || idx === visibleIds.length - 1} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)} /><UiButton label={text("Remove from playlist", "Убрать из плейлиста")} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))} />{/if}</div></li>{/each}</ul>
+          <ul>{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
+            {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
+            {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
+              {#snippet playlistTools()}<UiButton label={text("Move up", "Выше")} variant="icon" path={iconPaths.arrowUp} disabled={busy || idx === 0} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), -1)} /><UiButton label={text("Move down", "Ниже")} variant="icon" path={iconPaths.arrowDown} disabled={busy || idx === visibleIds.length - 1} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)} /><UiButton label={text("Remove from playlist", "Убрать из плейлиста")} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))} />{/snippet}
+            <li class="playlist-recording"><RecordingCard actions={oncommand && editingPlaylist === playlist.id ? playlistTools : undefined} {data} view={cardView} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+              primary={{label:(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + data.title,path:iconPaths[pausedAction ? "pause" : "play"],disabled:busy || playback?.loading,run:() => play(mediaId,playlistPlayback ? playlist.id : undefined)}}
+              edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
+              share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
+            </RecordingCard></li>
+          {/each}</ul>
           <div class="toolbar">{#if visibleIds.length > (limits[playlist.id] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed && feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
         {/if}
       </article>
@@ -191,7 +204,11 @@
   <form bind:this={createForm} id="create-library-playlist" class="settings" onsubmit={createPlaylist}>
     <UiTextInput aria-label={text("Playlist name", "Название плейлиста")} placeholder={text("Playlist name", "Название плейлиста")} bind:value={playlistTitle} maxlength={4096} required />
     <UiTextInput type="search" aria-label={text("Find recordings", "Найти записи")} placeholder={text("Find recordings", "Найти записи")} bind:value={mediaQuery} maxlength={300} />
-    <ul class="playlist-choices">{#each matchingMedia.slice(0, 100) as item (item.id)}<li class="playlist-choice"><span class="playlist-entry-action"><UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} /></span><div class="playlist-entry-cover"><RecordingCover src={recordingCover(library, {mediaId: item.id})} /></div><span class="playlist-entry-title">{item.value.title}</span></li>{/each}</ul>
+    <ul class="playlist-choices">{#each matchingMedia.slice(0, 100) as item (item.id)}
+      <li class="playlist-choice"><RecordingCard data={recordingCardData(cards,library,{mediaId:item.id,title:item.value.title})} view={cardView} {russian} query={mediaQuery}>
+        {#snippet actions()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
+      </RecordingCard></li>
+    {/each}</ul>
     {#if matchingMedia.length > 100}<small>{text("Use search to find other recordings.", "Используйте поиск для остальных записей.")}</small>{/if}
     <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => createForm?.requestSubmit()}} />
   </form>
@@ -203,7 +220,7 @@
 <ModalDialog title={text("Subscription", "Подписка")} layoutKey="source-subscription" onclose={() => settings = null}>
   <div class="settings">
     <UiCheckboxButton checked={settings.subscription.enabled} label={text("Check for new videos", "Проверять новые видео")} onchange={value => settings!.subscription.enabled = value} />
-    <label>{text("Every", "Каждые")}<UiSelect label={text("Refresh interval", "Интервал проверки")} bind:value={settings.subscription.intervalHours}>{#each feedIntervals as hours}<option value={hours}>{hours} {text("h", "ч")}</option>{/each}</UiSelect></label>
+    <div class="setting-row"><span>{text("Every", "Каждые")}</span><UiSelect label={text("Refresh interval", "Интервал проверки")} bind:value={settings.subscription.intervalHours}>{#each feedIntervals as hours}<option value={hours}>{hours} {text("h", "ч")}</option>{/each}</UiSelect></div>
     <SegmentedControl label={text("New videos", "Новые видео")} value={settings.subscription.autoDownload} options={[{ value: "off", label: text("List only", "Только список"), icon: "playlist" }, { value: "audio", label: text("Audio", "Аудио"), icon: "volume" }, { value: "video", label: text("Video", "Видео"), icon: "watch" }]} onchange={value => settings!.subscription.autoDownload = value} />
     {#if settings.subscription.autoDownload === "video"}<SegmentedControl label={text("Video quality", "Качество видео")} value={settings.subscription.quality} options={[480, 720, 1080].map(value => ({ value, label: `${value}p` }))} onchange={value => settings!.subscription.quality = value} />{/if}
     <div class="toolbar"><UiButton label={text("Remove source", "Удалить источник")} path={iconPaths.delete} variant="icon" disabled={busy} onclick={() => removing = settings!.sourceId} /><span class="spacer"></span><UiButton label={text("Apply subscription", "Применить подписку")} text={text("Apply", "Применить")} path={iconPaths.check} disabled={busy} onclick={async () => { const draft = settings!; await action({ type: "configure", sourceId: draft.sourceId, subscription: { ...draft.subscription, intervalHours: Number(draft.subscription.intervalHours) } }); if (!failure) settings = null; }} /></div>
@@ -223,17 +240,8 @@
   .playlist-heading { display: flex; align-items: start; gap: 8px; margin-bottom: 4px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
   .empty { color: var(--ui-text-muted); font-size: 12px; }
-  .playlist-entry-cover, .playlist-entry-action { display: flex; flex: 0 0 auto; }
-  .playlist-entry-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .feed-meta { flex-wrap: wrap; }
-  @media (max-width: 540px) {
-    .feeds > .toolbar { column-gap: 2px; }
-    .playlist-recording, .playlist-choice { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: start; gap: 4px 6px; }
-    .playlist-entry-cover { grid-column: 1; grid-row: 1; }
-    .playlist-entry-cover :global(.recording-cover) { width: 56px; }
-    .playlist-entry-action { grid-column: 2; grid-row: 1; justify-self: end; }
-    .playlist-entry-title { grid-column: 1 / -1; grid-row: 2; }
-  }
+  .playlist-recording, .playlist-choice { display: block; }
   @media (max-width: 540px) { .playlist-heading { flex-direction: column; gap: 4px; } .playlist-heading h3 { width: 100%; } .playlist-heading :global(.recording-cover) { width: 56px; } }
-  .feeds{min-width:0}.import,.toolbar,.feed-actions,.feed-meta{display:flex;align-items:center;gap:4px}.import :global(.ui-text-input){flex:1;min-width:0}.toolbar{flex-wrap:wrap}.status{flex:1;min-width:0;height:1.4em;font-size:11px;color:var(--ui-text-muted);overflow:hidden}.cancel-slot{display:flex;width:26px}.inactive{visibility:hidden}.spacer{flex:1}.feed-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px;margin:8px 0}.feed-list article{min-width:0;padding:6px;background:var(--ui-subtle-surface);border-radius:4px}h3{margin:0 0 4px;font-size:13px;font-weight:500;overflow-wrap:anywhere}.feed-actions{flex:0 0 auto}.feed-meta>span{min-width:0;overflow-wrap:anywhere}.feed-meta{justify-content:space-between;font-size:11px;color:var(--ui-text-muted)}ul{list-style:none;padding:0;margin:4px 0}li{display:flex;align-items:center;gap:6px;margin:4px 0;min-width:0}li>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}.settings{display:grid;gap:8px}.settings label{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .feeds{min-width:0}.import,.toolbar,.feed-actions,.feed-meta{display:flex;align-items:center;gap:4px}.import :global(.ui-text-input){flex:1;min-width:0}.toolbar{flex-wrap:wrap}.status{flex:1;min-width:0;height:1.4em;font-size:11px;color:var(--ui-text-muted);overflow:hidden}.cancel-slot{display:flex;width:26px}.inactive{visibility:hidden}.spacer{flex:1}.feed-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px;margin:8px 0}.feed-list article{min-width:0;padding:6px;background:var(--ui-subtle-surface);border-radius:4px}h3{margin:0 0 4px;font-size:13px;font-weight:500;overflow-wrap:anywhere}.feed-actions{flex:0 0 auto}.feed-meta>span{min-width:0;overflow-wrap:anywhere}.feed-meta{justify-content:space-between;font-size:11px;color:var(--ui-text-muted)}ul{list-style:none;padding:0;margin:4px 0}li{display:flex;align-items:center;gap:6px;margin:4px 0;min-width:0}.settings{display:grid;gap:8px}.settings .setting-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 </style>

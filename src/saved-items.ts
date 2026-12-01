@@ -89,10 +89,10 @@ function searchMatches(record: LibraryRecord, item: SavedItem, title: string, wo
   return [{ preview: excerpt(content || item.preview, contentWords), ...(item.time === undefined ? {} : { time: item.time }) }];
 }
 
-export function savedItemGroups(library: Library, selected: readonly SavedKind[], query: string): SavedGroup[] {
+export function savedItemGroups(library: Library, selected: readonly SavedKind[], query: string, includeTrashed = false): SavedGroup[] {
   const records = primaryRecords(library);
   const trashed = trashedRecordingIds(library);
-  const media = records.filter((record): record is Extract<LibraryRecord, { kind: "media" }> => record.kind === "media" && !trashed.has(record.id));
+  const media = records.filter((record): record is Extract<LibraryRecord, { kind: "media" }> => record.kind === "media" && (includeTrashed || !trashed.has(record.id)));
   const mediaById = new Map(media.map(record => [record.id, record]));
   const sourceOwners = new Map<string, string>();
   for (const record of media) if (record.value.sourceId && !sourceOwners.has(record.value.sourceId)) sourceOwners.set(record.value.sourceId, record.id);

@@ -1,5 +1,5 @@
 export const sourceToolbar = {
-  height: 48, addressInlineAt: 720, controlCount: 6, downloadWidth: 112, reservedWidth: 132,
+  height: 48, addressInlineAt: 720, controlCount: 6, downloadWidth: 84, reservedWidth: 104,
   defaultAudioOnly: true, defaultQuality: 720, qualities: [480, 720, 1080],
   sizes: [{ below: 360, button: 40, icon: 28 }, { below: 500, button: 40, icon: 28 }, { below: 100000, button: 40, icon: 28 }]
 } as const;

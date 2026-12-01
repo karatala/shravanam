@@ -1,15 +1,15 @@
 <script lang="ts">
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import RecordingCover from "./RecordingCover.svelte";
+  import RecordingCard from "./RecordingCard.svelte";
+  import { recordingCards, recordingCardData } from "./recording-card";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import { trashedRecordings } from "./recording-trash";
-  import { youtubeCover } from "./youtube-library";
   import type { Library } from "./data/model";
-  let { library, query = "", russian, onrestore }: { library: Library; query?: string; russian: boolean; onrestore: (mediaId: string) => void | Promise<void> } = $props();
+  let { library, query = "", russian, onrestore, cardView = "compact", onread, onedit, onshare }: { library: Library; query?: string; russian: boolean; onrestore: (mediaId: string) => void | Promise<void>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   let busy = $state(""), failure = $state(""), failedId = $state("");
   const text = (english: string, translation: string) => russian ? translation : english;
   const records = $derived(trashedRecordings(library).filter(record => query.trim().toLocaleLowerCase().split(/\s+/).every(word => record.value.title.toLocaleLowerCase().includes(word))));
+  const cards = $derived(recordingCards(library));
   const recovery = $derived.by(() => { const target = failedId; return target ? { label: text("Retry", "Повторить"), run: () => restore(target, true) } : undefined; });
   async function restore(mediaId: string, retry = false) {
     if (busy) return;
@@ -25,19 +25,15 @@
   {#if !records.length}<p class="empty">{query.trim() ? text("No matching recordings", "Подходящих записей нет") : text("Trash is empty", "Корзина пуста")}</p>{/if}
   <div class="trash-recordings">
     {#each records as record (record.id)}
-      <article>
-        <RecordingCover src={youtubeCover(library, record.id)} video={record.value.mediaType === "video"} />
-        <UiButton label={text("Restore recording", "Восстановить запись")} path={iconPaths.undo} text={text("Restore", "Вернуть")} disabled={!!busy} onclick={() => restore(record.id)} />
-        <h3>{record.value.title || text("Untitled recording", "Запись без названия")}</h3>
-      </article>
+      <RecordingCard data={recordingCardData(cards, library, { mediaId: record.id, title: record.value.title })} view={cardView} {russian} {query} {onread}
+        primary={{ label: text("Restore recording", "Восстановить запись"), path: iconPaths.undo, disabled: !!busy, run: () => restore(record.id) }}
+        edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => onedit?.(record.id) } : undefined}
+        share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => onshare?.(record.id) } : undefined} />
     {/each}
   </div>
 </section>
 
 <style>
   .trash-recordings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; min-width: 0; padding: 8px; border-radius: 6px; background: var(--ui-subtle-surface); }
-  article :global(.recording-cover) { width: 96px; }
-  h3 { grid-column: 1 / -1; min-width: 0; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
   .empty { color: var(--ui-text-muted); }
 </style>

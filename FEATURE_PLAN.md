@@ -451,3 +451,11 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Add the current-source download action beside Player title, share clipboard/download intake, add immediate playlist clipboard intake and keep failed retries attached to their original URL/format. Ordinary recording Play controls pause/resume the current recording without reopening it.
 - ✅ Tighten seek interval captions and make held fine navigation re-arm after coarse movement. Add a visible cancellation region that restores the original position without committing.
 - [ ] Verify physical Android hold/cancel/swipe, native diagnostics clipboard and background/sync acceptance with an updated APK. The new portable record kind and packaged shared runtime require an updated APK before sharing Trash state with Android.
+
+## ✅ Consistent portrait library and settings
+
+- ✅ Reuse one recording-card layout in Materials, Recent, downloads, playlist entries, Trash and media transfer rows. Put Play at the right above Edit/Share, full titles below the artwork, resource availability beside the artwork and listening totals below the resource icons. Apply one view choice across the library and resolve covers without title guesses.
+- ✅ Keep saved positions inside their owning recording card, deduplicate native/history aliases in Recent, reduce duplicate MPV labels, move Browse before the path field, use prepared shortcut keycaps and remove the polled connection caption.
+- ✅ Put notification details into per-event mini popups and group the Voice/time controls. Prevent caption clicks from activating a stepper or popup and enforce that rule across the interface.
+- ✅ Reduce the browser download split action and arrange its anchored popup into explicit rows with equal segments. Keep the selected caption stable after enqueue.
+- [ ] Check the same layouts with the Android keyboard, real touch and native browser in an updated APK; browser rendering does not prove OS WebView placement or hardware behavior.

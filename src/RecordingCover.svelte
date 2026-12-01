@@ -10,6 +10,6 @@
 </span>
 
 <style>
-  .recording-cover { display: grid; place-items: center; width: 72px; aspect-ratio: 16 / 10; flex: 0 0 auto; border-radius: 4px; overflow: hidden; color: var(--ui-secondary); background: var(--ui-control-surface); }
+  .recording-cover { display: grid; place-items: center; width: var(--recording-cover-width, 72px); aspect-ratio: 16 / 9; flex: 0 0 auto; border-radius: 4px; overflow: hidden; color: var(--ui-secondary); background: var(--ui-control-surface); }
   img { width: 100%; height: 100%; object-fit: cover; }
 </style>

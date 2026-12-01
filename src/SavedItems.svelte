@@ -1,6 +1,7 @@
 <script lang="ts">
   import ErrorNotice from "./ErrorNotice.svelte";
-  import RecordingCover from "./RecordingCover.svelte";
+  import RecordingCard from "./RecordingCard.svelte";
+  import { recordingCards, recordingCardData } from "./recording-card";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import TextEditor from "./TextEditor.svelte";
@@ -13,7 +14,6 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import Icon from "./Icon.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import type { Library } from "./data/model";
   import { formatTime } from "./playback";
@@ -38,6 +38,7 @@
   const labels = $derived({ bookmark: text("Bookmarks", "Закладки"), note: text("Notes", "Заметки"), description: text("Descriptions", "Описания"), subtitle: text("Subtitles", "Субтитры"), comment: text("Comments", "Комментарии"), chapter: text("Chapters", "Главы") });
   const icons = { bookmark: "bookmark", note: "note", description: "description", subtitle: "subtitles", comment: "comment", chapter: "chapter" } as const;
   const groups = $derived(savedItemGroups(library, selected, query));
+  const cards = $derived(recordingCards(library));
   const itemCount = $derived(groups.reduce((total, group) => total + Object.values(savedResourceCounts(group.items)).reduce((count, amount) => count + amount, 0), 0));
   const visibleItems = (mediaId: string) => itemLimits[mediaId] ?? (query.trim() || selecting ? 20 : 2);
   const matchedItems = (group: SavedGroup) => selecting ? group.items : group.items.filter(item => item.matches?.length);
@@ -67,6 +68,7 @@
     }
     shareDraft = data;
   }
+  export async function shareRecording(mediaId: string) { await action(mediaId, () => share(mediaId)); }
   async function copyShare() {
     failedTrashId = ""; failure = "";
     try { await navigator.clipboard.writeText(shareDraft!.text); shareDraft = null; }
@@ -102,7 +104,6 @@
     <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
     <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
-    <SegmentedControl label={text("Library layout", "Вид библиотеки")} value={view} iconOnly options={[{ value: "compact", label: text("Compact list", "Компактный список"), icon: "list" }, { value: "covers", label: text("Large covers", "Крупные обложки"), icon: "dashboard" }]} onchange={next => view = next} />
     {#if selecting}<UiButton label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
   </div>
   {#if failure}<ErrorNotice message={failure} action={trashRetry} />{/if}
@@ -111,22 +112,14 @@
   {:else}
     <div class="saved-groups" class:covers={view === "covers"}>
       {#each groups.slice(0, groupLimit) as group (group.mediaId)}
-        {@const counts = savedResourceCounts(group.items)}
         {@const matches = matchedItems(group)}
         {@const playing = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
         <UiSwipeAction label={group.title || text("Recording", "Запись")} removeLabel={text("Move to Trash", "В корзину")} path={iconPaths.delete} disabled={!ontrash || !!busy} onremove={() => trash(group.mediaId)}>
-        <article class:current={group.mediaId === currentMediaId}>
-          <div class="group-heading">
-            <div class="card-cover"><RecordingCover src={group.cover} video={group.video} /><div class="cover-play"><UiButton label={playing ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись")} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={playing ? iconPaths.pause : iconPaths.play} disabled={!!busy} onclick={() => action(group.mediaId, () => onopen(group.mediaId))} /></div></div>
-            <div class="card-resources">
-              {#each savedKinds.filter(kind => counts[kind]) as kind (kind)}<UiButton label={`${labels[kind]} · ${counts[kind]}`} path={iconPaths[icons[kind]]} text={String(counts[kind])} disabled={!!busy} onclick={() => action(group.mediaId, () => read(group.mediaId, group.items.find(item => item.kind === kind && !item.automaticDescription)?.id))} />{/each}
-            </div>
-            <h3 class="recording-name">{#each highlightedExcerpt(group.title || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</h3>
-            <div class="card-actions">
-            <UiButton label={text("Edit recording", "Редактировать запись")} variant="icon" path={iconPaths.edit} disabled={!!busy} onclick={() => action(group.mediaId, () => onedit ? onedit(group.mediaId) : read(group.mediaId))} />
-            <UiButton label={text("Share texts and links", "Поделиться текстами и ссылками")} variant="icon" path={iconPaths.share} disabled={!!busy} onclick={() => action(group.mediaId, () => share(group.mediaId))} /></div>
-          </div>
-          {#if group.listenedSeconds >= 60}<div class="listened">{text("Listened about", "Прослушано около")} {Math.max(1, Math.round(group.listenedSeconds / 60))} {text("min", "мин")}</div>{/if}
+        <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} {view} {russian} {query}
+          primary={{ label: playing ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: playing ? iconPaths.pause : iconPaths.play, disabled: !!busy, run: () => action(group.mediaId, () => onopen(group.mediaId)) }}
+          edit={{ label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => action(group.mediaId, () => onedit ? onedit(group.mediaId) : read(group.mediaId)) }}
+          share={{ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => action(group.mediaId, () => share(group.mediaId)) }}
+          onread={(mediaId, recordId) => action(mediaId, () => read(mediaId, recordId))}>
           {#if matches.length && (query.trim() || selecting)}
           <div class="material-list">
             {#each matches.slice(0, visibleItems(group.mediaId)) as item (item.id)}
@@ -142,7 +135,7 @@
           </div>
           {#if matches.length > visibleItems(group.mediaId)}<UiButton label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
           {/if}
-        </article>
+        </RecordingCard>
         </UiSwipeAction>
       {/each}
     </div>
@@ -155,21 +148,9 @@
 <style>
   .saved-items { display: grid; gap: 8px; }
   .saved-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .count, .listened { font-size: 10px; color: var(--ui-text-muted); }
+  .count { font-size: 10px; color: var(--ui-text-muted); }
   .count { margin-inline-start: auto; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  article { min-width: 0; padding: 8px; border-radius: 6px; background: var(--ui-subtle-surface); }
-  article.current { background: var(--ui-subtle-surface); }
-
-  .group-heading { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: start; gap: 6px 8px; }
-  .card-cover { grid-row: 1 / 3; position: relative; min-width: 0; }
-  .card-cover :global(.recording-cover) { width: 100%; aspect-ratio: 16 / 9; }
-  .cover-play { position: absolute; inset: 0; display: grid; place-items: center; }
-  .card-resources { display: flex; flex-wrap: wrap; align-items: start; gap: 4px; grid-column: 2; }
-  .card-actions { display: flex; gap: 4px; grid-column: 2; }
-  .recording-name { grid-column: 1 / -1; grid-row: 3; }
-  .recording-name { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; text-align: left; }
-  .listened { margin-top: 5px; }
   .material-list { display: grid; gap: 6px; margin-top: 8px; }
   .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
   .material-copy { flex: 1; min-width: 0; text-align: left; }
@@ -178,19 +159,11 @@
   .kind { color: var(--ui-text-muted); font-size: 10px; }
   .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
-  .covers .group-heading { grid-template-columns: minmax(0, 1fr) auto; }
-  .covers .card-cover { grid-column: 1 / -1; grid-row: 1; }
-  .covers .recording-name { grid-row: 2; }
-  .covers .card-resources { grid-column: 1; grid-row: 3; }
-  .covers .card-actions { grid-column: 2; grid-row: 3; }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   @media (max-width: 540px) {
     .saved-items { gap: 5px; }
     .saved-toolbar { gap: 4px; }
-    article { padding: 6px; }
-    .group-heading { grid-template-columns: 96px minmax(0, 1fr); gap: 4px 6px; }
-    .card-actions { justify-self: end; }
     .material-list { gap: 4px; margin-top: 5px; }
   }
 </style>

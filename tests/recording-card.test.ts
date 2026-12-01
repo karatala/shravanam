@@ -1,0 +1,59 @@
+import { expect, test } from "bun:test";
+import { recordingCover, recordingMediaId } from "../src/recording-cover";
+import { recordingCards, recordingCardData } from "../src/recording-card";
+import { canonical, validateLibrary, type Library } from "../src/data/model";
+import { recordingStateId } from "../src/recording-trash";
+
+const png = "data:image/png;base64,iVBORw0KGgo=";
+function fixture(): Library {
+  return validateLibrary({ schemaVersion: 1, records: [
+    { id: "source", kind: "source", updatedAt: 1, value: { title: "Source", sourceType: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" } },
+    { id: "media", kind: "media", updatedAt: 1, value: { title: "Full edited recording title", sourceId: "source", mediaType: "video", file: null } },
+    { id: "cover", kind: "image", updatedAt: 1, value: { targetId: "media", role: "cover", dataUrl: png } },
+    { id: "note", kind: "note", updatedAt: 1, value: { targetId: "source", text: "Saved note", time: null } },
+    { id: "description", kind: "text", updatedAt: 1, value: { targetId: "media", role: "description", language: "", original: "My saved description", edited: null, cues: [] } },
+    { id: "yt-4141414141414141414141-description", kind: "text", updatedAt: 1, value: { targetId: "media", role: "description", language: "", original: "Automatic description", edited: null, cues: [] } },
+    { id: "session", kind: "history", updatedAt: 1, value: { mediaId: "media", startedAt: 1000, endedAt: 121000, from: 0, to: 120 } },
+  ] });
+}
+
+test("recording artwork follows exact logical identity and canonical URLs, without title guesses", () => {
+  const library = fixture();
+  expect(recordingCover(library, { mediaId: "media" })).toBe(png);
+  expect(recordingCover(library, { url: "https://youtu.be/dQw4w9WgXcQ?t=10", title: "Old title" })).toBe(png);
+  expect(recordingMediaId(library, { url: "https://m.youtube.com/watch?v=dQw4w9WgXcQ&start=20" })).toBe("media");
+  expect(recordingCover(library, { title: "Full edited recording title" })).toBeUndefined();
+  expect(recordingMediaId(library, { title: "Full edited recording title" })).toBeUndefined();
+  expect(recordingCover(library, { url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", title: "Full edited recording title" })).toBe("https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg");
+  expect(recordingCover(null, { url: "https://youtu.be/jNQXAC9IVRw" })).toBe("https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg");
+  expect(recordingCover(null, { url: "javascript:alert(1)" })).toBeUndefined();
+});
+
+test("a known recording cannot borrow another source's image when its own cover is absent", () => {
+  const library = fixture(); library.records = library.records.filter(record => record.kind !== "image");
+  expect(recordingCover(library, { mediaId: "media", url: "https://youtu.be/jNQXAC9IVRw" })).toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+  library.records.push({ id: "local", kind: "media", updatedAt: 1, value: { title: "Local file", sourceId: null, mediaType: "audio", file: null } });
+  expect(recordingCover(library, { mediaId: "local", url: "https://youtu.be/jNQXAC9IVRw" })).toBeUndefined();
+});
+
+test("source cover fallback and conflicting source variants retain the current recording identity", () => {
+  const library = fixture(), sourceImage = "data:image/jpeg;base64,/9j/AA==";
+  library.records.push({ id: "source-cover", kind: "image", updatedAt: 1, value: { targetId: "source", role: "cover", dataUrl: sourceImage } });
+  expect(recordingCover(library, { mediaId: "media" })).toBe(png);
+  library.records = library.records.filter(record => record.id !== "cover");
+  expect(recordingCover(library, { url: "https://youtu.be/dQw4w9WgXcQ" })).toBe(sourceImage);
+  library.records.push({ id: "source", kind: "source", updatedAt: 0, value: { title: "Older conflicting source", sourceType: "video", url: "https://www.youtube.com/watch?v=jNQXAC9IVRw" } });
+  expect(recordingMediaId(library, { url: "https://youtu.be/jNQXAC9IVRw" })).toBeUndefined();
+  expect(recordingCover(library, { url: "https://youtu.be/jNQXAC9IVRw" })).toBe("https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg");
+});
+
+test("all recording cards share the same full title, saved-resource counts and listening total, including Trash", () => {
+  const library = fixture(), before = canonical(library);
+  library.records.push({ id: "cleared-description", kind: "text", updatedAt: 2, value: { targetId: "media", role: "description", language: "", original: "Removed contents", edited: "", cues: [] } });
+  library.records.push({ id: recordingStateId("media"), kind: "recording-state", updatedAt: 3, value: { mediaId: "media", trashed: true } });
+  const cards = recordingCards(library), data = recordingCardData(cards, library, { url: "https://youtu.be/dQw4w9WgXcQ", title: "Old download title" });
+  expect(data).toMatchObject({ mediaId: "media", title: "Full edited recording title", cover: png, video: true, listenedSeconds: 120 });
+  expect(data.resources).toEqual([{ kind: "note", count: 1, recordId: "note" }, { kind: "description", count: 1, recordId: "description" }]);
+  expect(recordingCardData(cards, library, { mediaId: "media" })).toBe(data);
+  expect(canonical({ ...library, records: library.records.filter(record => record.kind !== "recording-state" && record.id !== "cleared-description") })).toBe(before);
+});

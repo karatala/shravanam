@@ -2,7 +2,8 @@
   import { onDestroy, tick } from "svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
+  import UiShortcutHint from "@karatala/ui-rachana/UiShortcutHint.svelte";
+  import UiKeycap from "@karatala/ui-rachana/UiKeycap.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -15,7 +16,7 @@
   const labels = $derived({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") });
   let drafts = $state<Record<SystemShortcutAction, string>>({ toggle: "", back: "", forward: "", open: "" });
   let loaded = "", dirty = $state(false), saving = $state(false), failure = $state(""), listening = $state<SystemShortcutAction | null>(null);
-  const fields: Partial<Record<SystemShortcutAction, HTMLInputElement>> = {};
+  let host = $state<HTMLElement>();
   $effect(() => {
     const serialized = JSON.stringify(controlState.settings.shortcuts);
     if (!dirty && !saving && loaded !== serialized) {
@@ -24,7 +25,7 @@
     }
   });
   onDestroy(registerApplicationWriter(async () => { if (dirty || saving) throw new Error(text("Apply or clear the system shortcut changes before updating.", "Сохраните или отмените правки системных сочетаний перед обновлением.")); }));
-  async function focusShortcut() { fields.toggle?.dispatchEvent(new CustomEvent("notice-source", { bubbles: true })); await tick(); fields.toggle?.focus(); }
+  async function focusShortcut() { host?.dispatchEvent(new CustomEvent("notice-source", { bubbles: true })); await tick(); host?.querySelector<HTMLButtonElement>("[data-system-shortcut]")?.focus(); }
   async function save(mediaEnabled = controlState.settings.mediaEnabled, includeDrafts = true) {
     if (saving) return;
     const shortcuts = includeDrafts ? systemShortcutActions.filter(action => drafts[action].trim()).map(action => ({ action, key: drafts[action].trim() })) : controlState.settings.shortcuts;
@@ -41,35 +42,37 @@
     } catch { failure = text("Cannot save system controls. Check the connection and apply again.", "Не удалось сохранить системное управление. Проверьте соединение и повторите сохранение."); }
     finally { saving = false; }
   }
-  function capture(event: KeyboardEvent, action: SystemShortcutAction) {
-    if (listening !== action) return;
-    event.preventDefault(); event.stopPropagation();
+  function capture(event: KeyboardEvent) {
+    const action = listening;
+    if (!action) return;
+    if (event.code === "Tab") { listening = null; return; }
+    event.preventDefault(); event.stopImmediatePropagation();
     if (event.code === "Escape") { listening = null; return; }
+    if (event.repeat || event.isComposing) return;
     if (["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"].includes(event.code)) return;
     const key = capturedSystemShortcut(event);
     if (key) { drafts[action] = key; dirty = true; listening = null; failure = ""; }
     else failure = text("Hold Ctrl, Alt or Super with the key. Press Escape to cancel.", "Удерживайте Ctrl, Alt или Super вместе с клавишей. Escape отменяет запись.");
   }
-  async function listen(action: SystemShortcutAction) { listening = listening === action ? null : action; await tick(); if (listening) fields[action]?.focus(); }
+  function listen(action: SystemShortcutAction) { listening = listening === action ? null : action; }
 </script>
 
-<section aria-label={text("System controls", "Системное управление")}>
+<svelte:window onkeydowncapture={capture} onblur={() => listening = null} onpointerdowncapture={event => { if (listening && event.target instanceof Element && !event.target.closest("[data-system-shortcut]")) listening = null; }} />
+<section bind:this={host} aria-label={text("System controls", "Системное управление")} data-shortcut-recording={listening ? "" : undefined} data-application-menu={listening ? "" : undefined}>
   <div class="toolbar">
     <h3>{text("System controls", "Системное управление")}</h3><span class="spacer"></span>
-    <small role="status">{saving ? text("Saving…", "Сохранение…") : controlState.available ? text("Connected", "Подключено") : controlState.error ? text("Unavailable", "Недоступно") : text("Connecting…", "Подключение…")}</small>
     <UiHelp label={text("System controls help", "Справка о системном управлении")} sections={[
-      { title: text("Media keys", "Медиаклавиши"), text: text("Use the OS Play/Pause and headset buttons. Previous and Next use your seek intervals. Turning this off removes Shravanam from OS media control; screen and volume observation still work. Global shortcuts are empty until you choose them. Type a combination or press Record, then Apply. Clear a field to remove its shortcut. On Wayland the desktop may ask for permission.", "Системные кнопки и гарнитура управляют воспроизведением. Предыдущий и следующий используют ваши интервалы перемотки. Выключение убирает Shravanam из системного управления; наблюдение экрана и громкости остаётся. Глобальных сочетаний нет, пока вы их не зададите. Введите сочетание или нажмите Запись, затем Применить. Пустое поле убирает сочетание. В Wayland может появиться системный запрос разрешения.") },
+      { title: text("Media keys", "Медиаклавиши"), text: text("Use the OS Play/Pause and headset buttons. Previous and Next use your seek intervals. Turning this off removes Shravanam from OS media control; screen and volume observation still work. Global shortcuts are empty until you choose them. Press a shortcut slot, hold the combination, then Apply. Use the clear button to remove a shortcut. On Wayland the desktop may ask for permission.", "Системные кнопки и гарнитура управляют воспроизведением. Предыдущий и следующий используют ваши интервалы перемотки. Выключение убирает Shravanam из системного управления; наблюдение экрана и громкости остаётся. Глобальных сочетаний нет, пока вы их не зададите. Нажмите на место сочетания, зажмите нужные клавиши и нажмите «Применить». Кнопка очистки убирает сочетание. В Wayland может появиться системный запрос разрешения.") },
       ...(controlState.capabilities && (!controlState.capabilities.screenLock || !controlState.capabilities.displayPower) ? [{ title: text("Sleep countdown", "Отсчёт сна"), text: text("This desktop session cannot confirm both screen lock and display power reliably. The sleep countdown waits for these states.", "Эта сессия не может надёжно подтвердить блокировку и выключение экрана. Отсчёт сна ждёт этих состояний.") }] : [])
     ]} />
   </div>
-  <div class="toolbar"><UiCheckboxButton checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /><span class="spacer"></span><UiButton label={text("Apply shortcuts", "Применить сочетания")} path={iconPaths.check} disabled={saving} onclick={() => { void save(); }}>{text("Apply", "Применить")}</UiButton></div>
+  <div class="toolbar"><UiCheckboxButton checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /><span class="spacer"></span><UiButton label={text("Apply shortcuts", "Применить сочетания")} path={iconPaths.check} disabled={saving || !dirty} onclick={() => { void save(); }}>{text("Apply", "Применить")}</UiButton></div>
   <form onsubmit={event => { event.preventDefault(); void save(); }}>
     {#each systemShortcutActions as action}
       <div class="shortcut">
-        <label for={`system-shortcut-${action}`}>{labels[action]}</label>
-        <UiTextInput id={`system-shortcut-${action}`} bind:input={fields[action]} value={drafts[action]} aria-label={labels[action]} placeholder={listening === action ? text("Press keys…", "Нажмите клавиши…") : text("No shortcut", "Не задано")} readonly={listening === action} disabled={saving} spellcheck={false} autocomplete="off" oninput={event => { drafts[action] = event.currentTarget.value; dirty = true; failure = ""; }} onkeydown={event => capture(event, action)} onblur={() => { if (listening === action) listening = null; }} />
-        <UiButton variant="icon" path={iconPaths.edit} active={listening === action} label={text("Record shortcut", "Записать сочетание") + ": " + labels[action]} disabled={saving} onclick={() => { void listen(action); }} />
-        <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; dirty = true; failure = ""; }} />
+        <span class="shortcut-label">{labels[action]}</span>
+        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" filled={false} style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiShortcutHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
+        <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; failure = ""; }} />
       </div>
     {/each}
   </form>
@@ -77,6 +80,12 @@
 </section>
 
 <style>
-  section{min-width:0}.toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0}.spacer{flex:1}h3{margin:0;font-size:13px}small{color:var(--ui-text-muted);font-size:11px}.shortcut{display:grid;grid-template-columns:minmax(68px,100px) minmax(0,1fr) auto auto;align-items:center;gap:5px;margin:5px 0}.shortcut label{font-size:12px;overflow-wrap:anywhere}form{max-width:640px}
-  @media (max-width: 540px) { .shortcut { grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 5px; margin: 8px 0; } .shortcut label { grid-column: 1 / -1; } .toolbar:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; } .toolbar:first-child h3 { grid-column: 1 / -1; } .toolbar:first-child .spacer { display: none; } }
+  section { min-width: 0; }
+  .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  .spacer { flex: 1; }
+  h3 { margin: 0; font-size: 13px; }
+  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) minmax(0, 1.4fr) 26px; align-items: center; gap: 6px; margin: 6px 0; }
+  .shortcut-label { font-size: 12px; overflow-wrap: anywhere; }
+  .shortcut-binding { display: flex; min-width: 0; }
+  form { max-width: 640px; }
 </style>

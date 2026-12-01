@@ -146,7 +146,7 @@
   </div>
   <span class="spacer"></span>
   <div class="controls download-actions" data-webview-drag-region="false"><UiSegmentedGroup label={text("Download", "Скачать")} appearance="primary">
-    <UiSegmentedButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={downloadAdded ? text("Queued", "В очереди") : choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl} onclick={download} />
+    <UiSegmentedButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl} onclick={download} />
     <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} {size} {iconSize} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={openDownloadSettings} />
   </UiSegmentedGroup></div>
   <span class="spacer"></span>
@@ -156,17 +156,17 @@
 </div>
 <ErrorNotice message={failure} action={failureAction} />
 
-<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={288} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
-  <div class="download-options">
-    <UiSegmentedGroup label={text("Download format", "Формат скачивания")} appearance="plain">
-      <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
-      <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
+<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={208} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
+  <div class="download-options ui-field is-stacked">
+    <UiSegmentedGroup label={text("Download format", "Формат скачивания")}>
+      <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} fillWidth active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
+      <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} fillWidth active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
     </UiSegmentedGroup>
-    {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")} appearance="plain">
-      {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
+    {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")}>
+      {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} fillWidth active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
     </UiSegmentedGroup>{/if}
     <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
-    <UiButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} />
+    <div class="download-confirm"><UiButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
   </div>
 </UiMiniPopup>
 
@@ -179,8 +179,9 @@
   .address-row { width: 100%; }
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
-  .download-options { display: grid; justify-items: start; gap: 8px; }
-  .estimate { display: flex; align-items: center; min-height: 28px; gap: 8px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
+  .download-options { min-width: 0; gap: 6px; }
+  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .download-confirm { display: flex; justify-content: flex-end; }
   .announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

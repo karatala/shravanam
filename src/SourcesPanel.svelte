@@ -2,8 +2,8 @@
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { downloadFactsLabel } from "./download-facts";
-  import RecordingCover from "./RecordingCover.svelte";
-  import { recordingCover } from "./recording-cover";
+  import RecordingCard from "./RecordingCard.svelte";
+  import { recordingCards, recordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -16,7 +16,8 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
   import DownloadIntake from "./DownloadIntake.svelte";
-  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "" }: { query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
+  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
@@ -81,12 +82,14 @@
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
   <DownloadIntake bind:url disabled={!ready || busy} {russian} ondownload={(address, choice) => action({type:"download",url:address,...choice})} />
-  {#if sources.downloads.length}<ul>{#each sources.downloads.filter(item => `${item.name} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as item (item.id)}<li>
-    <RecordingCover src={recordingCover(library, {url: item.url, title: item.name})} video={!item.audioOnly} />
-    <span class="download-name">{item.name}<small class:download-facts={item.status === "ready"}>{#if item.status === "ready"}{downloadFactsLabel(item, russian)}{:else}{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}{/if}</small></span>
-    {#if item.status === "ready"}<UiButton label={playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести")} disabled={busy || playback?.loading} onclick={() => playDownload(item)} variant="icon" path={iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"]} />
-    {:else if item.status === "downloading"}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths["close"]} />
-    {:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}
+  {#if sources.downloads.length}<ul class="download-cards">{#each sources.downloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.name }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
+    <RecordingCard data={{...data, video: !item.audioOnly}} view={cardView} {russian} {query} {onread}
+      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
+      edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
+      share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
+      {#snippet actions()}{#if item.status === "downloading"}<UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths.close} />{:else if item.status !== "ready"}<UiButton label={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths.refresh} />{/if}{/snippet}
+      {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{/snippet}
+    </RecordingCard>
     {#if item.error}<ErrorNotice message={sourceErrorText(new Error(item.error))} />{/if}
   </li>{/each}</ul>{:else}<p class="empty">{text("No downloads yet", "Загрузок пока нет")}</p>{/if}
   </div>
@@ -113,8 +116,8 @@
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
-  .download-name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #ddd; }
-  small { display: block; font-size: 11px; color: #999; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
+  .download-cards > li { display: block; padding: 0; margin: 0; background: transparent; }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .empty, .capabilities { color: var(--ui-text-muted); }

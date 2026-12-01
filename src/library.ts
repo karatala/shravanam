@@ -72,6 +72,16 @@ export function groupedHistory(library: Library, query: string) {
   return [...groups.values()];
 }
 
+export function resumeHistory(library: Library, query: string, currentMediaId: string | null) {
+  const groups = groupedHistory(library, query);
+  if (!currentMediaId || groups.some(group => group.mediaId === currentMediaId) || trashedRecordingIds(library).has(currentMediaId)) return groups;
+  const records = primaryRecords(library), current = records.find(record => record.kind === "media" && record.id === currentMediaId);
+  const words = query.trim().toLocaleLowerCase().split(/\s+/);
+  const hasPosition = records.some(record => record.kind === "progress" && record.value.mediaId === currentMediaId) || matchingFilePositions(records, currentMediaId).some(record => record.kind === "progress");
+  if (current?.kind === "media" && hasPosition && words.every(word => current.value.title.toLocaleLowerCase().includes(word))) groups.unshift({ mediaId: currentMediaId, title: current.value.title, listenedSeconds: 0, sessions: [] });
+  return groups;
+}
+
 export function searchHistory(library: Library, query: string) {
   const records = primaryRecords(library);
   const trashed = trashedRecordingIds(library);
