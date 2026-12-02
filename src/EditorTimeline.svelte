@@ -6,11 +6,11 @@
   import TimelineTicks from "./TimelineTicks.svelte";
   import { activityMergeSeconds } from "./timeline-preferences";
   import type { SleepTimelineMarker } from "./sleep";
-  let { time, duration, points, activity = [], disabled = false, onseek, russian }: { time: number; duration: number; points: EditorPoint[]; activity?: SleepTimelineMarker[]; disabled?: boolean; onseek: (time: number) => unknown; russian: boolean } = $props();
+  let { time, previewing = false, duration, points, activity = [], disabled = false, onseek, russian }: { time: number; previewing?: boolean; duration: number; points: EditorPoint[]; activity?: SleepTimelineMarker[]; disabled?: boolean; onseek: (time: number) => unknown; russian: boolean } = $props();
 </script>
 
 <section class="editor-timeline" aria-label={russian ? "Материалы на шкале времени" : "Materials on timeline"}>
-  <div class="position"><span>{formatTime(time)}</span><div class="track"><UiPositionSlider label={russian ? "Позиция в редакторе" : "Editor position"} min={0} max={duration || 1} value={duration ? Math.min(time, duration) : 0} disabled={disabled || !duration} step={0.1} precision={{label: russian ? "Точная позиция" : "Precise position", formatValue: formatPreciseTime, span: 30, cancelLabel: russian ? "Отменить переход" : "Cancel seek"}} oncommit={onseek} />
+  <div class="position"><span class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span><div class="track"><UiPositionSlider label={russian ? "Позиция в редакторе" : "Editor position"} min={0} max={duration || 1} value={duration ? Math.min(time, duration) : 0} disabled={disabled || !duration} step={0.1} precision={{coarseLabel: russian ? "Вся запись" : "Full recording", label: russian ? "Точная позиция" : "Precise position", applyLabel: russian ? "Перейти" : "Seek here", formatValue: formatPreciseTime, span: 30, cancelLabel: russian ? "Отменить переход" : "Cancel seek"}} oncommit={onseek} />
     <ActivityHeatmap timeline={activity} {duration} seconds={$activityMergeSeconds} {russian} />
     <TimelineTicks {duration} {points} />
   </div><span>{duration ? formatTime(duration) : "--:--"}</span></div>
@@ -21,5 +21,6 @@
   .editor-timeline { margin: 0; }
   .position { display: flex; gap: 6px; align-items: start; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
   .position > span { padding-top: 5px; }
+  .position > span.seek-preview { color: var(--ui-accent); }
   .track { flex: 1; min-width: 0; }
 </style>

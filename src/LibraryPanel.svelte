@@ -33,7 +33,7 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
+  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
     active?: boolean;
     bottomOffset?: number;
     headingHeight?: number;
@@ -42,6 +42,9 @@
     library: Library;
     currentMediaId: string | null;
     time: number;
+    seekTime?: number;
+    seekPending?: boolean;
+    seekDisabled?: boolean;
     duration: number;
     loading: boolean;
     oncommand: (command: LibraryCommand) => Promise<unknown>;
@@ -133,8 +136,11 @@
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
   const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
-  const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < time - 0.5).at(-1));
-  const nextChapter = $derived(chapters.find(chapter => chapter.value.start > time + 0.5));
+  const displayTime = $derived(seekTime ?? time);
+  const currentTarget = $derived(!!currentMediaId && playbackState?.libraryMediaId === currentMediaId);
+  const navigationDisabled = $derived(busy || (seekDisabled ?? loading));
+  const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < displayTime - 0.5).at(-1));
+  const nextChapter = $derived(chapters.find(chapter => chapter.value.start > displayTime + 0.5));
   const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (search ? record.value.text.toLocaleLowerCase().includes(search.toLocaleLowerCase()) : record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const alternativeNotes = $derived(library.records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && !records.includes(record) && notes.some(note => note.id === record.id)));
   const positions = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId).sort((first, second) => second.updatedAt - first.updatedAt));
@@ -260,14 +266,15 @@
     newNote();
     noteEditorOpen = false;
   }
-  async function openNote(record: Extract<LibraryRecord, { kind: "note" }>) {
+  function navigateTo(position: number) {
+    if (currentTarget) void onseek(position);
+    else void action(() => onseek(position));
+  }
+  function openNote(record: Extract<LibraryRecord, { kind: "note" }>) {
     const target = media.find(item => item.id === record.value.targetId || item.value.sourceId === record.value.targetId);
     if (!target) { failure = text("Cannot open this note's source yet. Open its video or file first, then select the note again.", "Источник этой заметки пока не открыт. Сначала откройте его ролик или файл, затем выберите заметку снова."); return; }
-    await openPosition(target.id, record.value.time);
-  }
-  async function openPosition(mediaId: string, position: number | null) {
-    if (mediaId !== currentMediaId) await onplay(mediaId, undefined, position ?? undefined);
-    else if (position !== null) await onseek(position);
+    if (target.id !== currentMediaId) void action(() => onplay(target.id, undefined, record.value.time ?? undefined));
+    else if (record.value.time !== null) navigateTo(record.value.time);
   }
   function newChapter() {
     historyFocus = null;
@@ -544,8 +551,8 @@
         {:else if view === "notes"}
           <UiButton size={toolbarButtonSize} label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
         {:else if view === "chapters"}
-          <UiButton size={toolbarButtonSize} label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
-          <UiButton size={toolbarButtonSize} label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
+          <UiButton size={toolbarButtonSize} label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={navigationDisabled || !previousChapter} onclick={() => navigateTo(previousChapter!.value.start)} variant="icon" path={iconPaths["back"]} />
+          <UiButton size={toolbarButtonSize} label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={navigationDisabled || !nextChapter} onclick={() => navigateTo(nextChapter!.value.start)} variant="icon" path={iconPaths.browserForward} />
           <UiButton size={toolbarButtonSize} label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
           <UiButton size={toolbarButtonSize} label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
           <UiButton size={toolbarButtonSize} label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
@@ -630,21 +637,21 @@
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks"}>
-    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row"><UiButton label={formatTime(mark.value.time)} disabled={busy || loading} onclick={() => action(() => onseek(mark.value.time))} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
+    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row"><UiButton label={formatTime(mark.value.time)} disabled={navigationDisabled} onclick={() => navigateTo(mark.value.time)} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
       <form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><TextEditor readOnly={!editing} label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxLength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={value => updateBookmark(mark, value)} /></form>
     </li>{/each}</ul>
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
-    <ol>{#each chapters as chapter (chapter.id)}<li class:current={time >= chapter.value.start && time < chapter.value.end}>
-      <UiButton active={time >= chapter.value.start && time < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={busy || loading} onclick={() => action(() => onseek(chapter.value.start))} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
+    <ol>{#each chapters as chapter (chapter.id)}<li class:current={displayTime >= chapter.value.start && displayTime < chapter.value.end}>
+      <UiButton active={displayTime >= chapter.value.start && displayTime < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={navigationDisabled} onclick={() => navigateTo(chapter.value.start)} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} variant="icon" path={iconPaths["edit"]} />
     </li>{/each}</ol>
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
     <ul>{#each notes as note (note.id)}<li>
-      <UiButton style="height:auto;white-space:normal" label={(search ? String(mediaName(note.value.targetId)) + " · " : "") + String(note.value.time !== null ? `${formatTime(note.value.time)} · ` : "") + String(note.value.text) + (note.value.fragment ? String(note.value.fragment.quote) : "")} class="entry note" disabled={busy || loading} onclick={() => action(() => openNote(note))}>{#if search}{mediaName(note.value.targetId)} · {/if}{note.value.time !== null ? `${formatTime(note.value.time)} · ` : ""}{note.value.text}{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</UiButton>
+      <UiButton style="height:auto;white-space:normal" label={(search ? String(mediaName(note.value.targetId)) + " · " : "") + String(note.value.time !== null ? `${formatTime(note.value.time)} · ` : "") + String(note.value.text) + (note.value.fragment ? String(note.value.fragment.quote) : "")} class="entry note" disabled={navigationDisabled} onclick={() => openNote(note)}>{#if search}{mediaName(note.value.targetId)} · {/if}{note.value.time !== null ? `${formatTime(note.value.time)} · ` : ""}{note.value.text}{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</UiButton>
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths["edit"]} />
     </li>{/each}</ul>
     {#if alternativeNotes.length}<UiButton label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
@@ -658,9 +665,9 @@
       <TextEditor bind:this={subtitleEditor} class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
     </form>
     {:else if subtitle}
-      {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={time >= cue.start && time < cue.end}>
+      {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={displayTime >= cue.start && displayTime < cue.end}>
         <UiCheckboxButton compact label={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} checked={selectedCues.includes(idx)} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
-        <UiButton label={formatTime(cue.start)} class="cue-time" disabled={busy || loading} onclick={() => action(() => onseek(cue.start))} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
+        <UiButton label={formatTime(cue.start)} class="cue-time" disabled={navigationDisabled} onclick={() => navigateTo(cue.start)} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
       </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
       {:else}<TextEditor class="document-editor" fill readOnly label={text("Original subtitles", "Исходные субтитры")} value={subtitle.value.original} />{/if}
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
@@ -695,7 +702,7 @@
   </div>
   {#if currentMediaId}
     <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
-    <div class="timeline-dock" bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline {time} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={busy || loading} {russian} {onseek} /></div>
+    <div class="timeline-dock" bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>

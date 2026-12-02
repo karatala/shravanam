@@ -249,7 +249,13 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         if (element.paused) await play(); else element.pause();
       }
       if (command.type === "pause" && state.currentId) { if (command.value) element.pause(); else await play(); }
-      if (command.type === "seek" && state.currentId && !state.loading) element.currentTime = Math.min(command.time, state.duration);
+      if (command.type === "seek" && state.currentId) {
+        if (state.loading && resumeTime !== null) resumeTime = command.time;
+        else if (!state.loading) {
+          element.currentTime = Math.min(command.time, state.duration);
+          state.time = element.currentTime;
+        }
+      }
       if (command.type === "audio-effects" && command.id === state.currentId && !state.loading) {
         const binding = bindings.get(command.id);
         if (!binding) return;

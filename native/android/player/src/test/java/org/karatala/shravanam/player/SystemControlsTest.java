@@ -167,7 +167,7 @@ public final class SystemControlsTest {
         assertEquals(57000, this.audio.getCurrentPosition());
     }
 
-    @Test public void sessionSeekSwitchesAnOnlineSourceToItsReadyCopyWithoutChangingPositionOrPlayIntent() throws Exception {
+    @Test public void sessionSeekKeepsTheLatestPositionAndPlayIntentWhenSwitchingToItsReadyCopy() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         OfflineDownloads downloads = OfflineDownloads.get(context);
         String url = "https://youtu.be/dQw4w9WgXcQ";
@@ -188,14 +188,51 @@ public final class SystemControlsTest {
         ReflectionHelpers.setField(this.service, "controls", this.controls);
         this.audio.play();
         this.audio.setPosition(60000);
+        this.service.saveProgress();
         ReflectionHelpers.callInstanceMethod(this.controls, "refresh");
         this.controls.seekTo(43000);
+        assertEquals(43, this.service.snapshot().getDouble("time"), 0.0001);
+        this.service.command(new JSObject().put("type", "seek").put("time", 19.5));
+        this.controls.seekForward();
+        assertEquals(61.5, this.service.snapshot().getDouble("time"), 0.0001);
+        assertEquals(60000, SavedPlayback.position(context.getSharedPreferences("test.playback", Context.MODE_PRIVATE), source));
+        assertEquals(60000, this.audio.getCurrentPosition());
         ((Future<?>) ReflectionHelpers.getField(this.service, "youtubeTask")).get(5, TimeUnit.SECONDS);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertTrue(this.service.snapshot().getBool("offline"));
         assertEquals(source.id, this.audio.getCurrentMediaItem().mediaId);
         assertEquals("file", this.audio.getCurrentMediaItem().localConfiguration.uri.getScheme());
-        assertEquals(43000, this.audio.getCurrentPosition());
+        assertEquals(61500, this.audio.getCurrentPosition());
+        assertTrue(this.audio.getPlayWhenReady());
+    }
+
+    @Test public void coldYouTubeResumeKeepsSeeksForTheShownSourceUntilItsAudioIsReady() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        OfflineDownloads downloads = OfflineDownloads.get(context);
+        String url = "https://youtu.be/dQw4w9WgXcQ";
+        OfflineDownloads.Job job = downloads.start(url, true, 720, null);
+        File file = new File(downloads.directory(job.id), "media.m4a");
+        Files.write(file.toPath(), new byte[] { 1, 2, 3 });
+        downloads.finish(job.id, "ready", "", file);
+        MediaFile saved = MediaFile.youtube(YouTubeSource.parse(url), "Last YouTube recording");
+        android.content.SharedPreferences settings = ReflectionHelpers.getField(this.service, "settings");
+        settings.edit().clear().putString("last-media", saved.id).putString("recent-youtube", new org.json.JSONArray().put(saved.stored()).toString()).putLong("position." + saved.id, 38000).putLong("duration." + saved.id, 120000).commit();
+        ReflectionHelpers.setField(this.service, "current", null);
+        this.audio.setMediaItems(ImmutableList.of());
+        ReflectionHelpers.callInstanceMethod(this.service, "restoreForInterface");
+        ReflectionHelpers.callInstanceMethod(this.service, "openRecent", ReflectionHelpers.ClassParameter.from(String.class, saved.id), ReflectionHelpers.ClassParameter.from(boolean.class, false), ReflectionHelpers.ClassParameter.from(Long.class, 38000L));
+        assertTrue(this.service.snapshot().getBool("loading"));
+        this.service.command(new JSObject().put("type", "seek").put("time", 200));
+        assertEquals(120, this.service.snapshot().getDouble("time"), 0.0001);
+        this.service.command(new JSObject().put("type", "seek").put("time", 61.5));
+        assertEquals(61.5, this.service.snapshot().getDouble("time"), 0.0001);
+        assertEquals(61500, this.controls.getCurrentPosition());
+        assertEquals(38000, SavedPlayback.position(settings, saved));
+        assertEquals(0, this.audio.getMediaItemCount());
+        ((Future<?>) ReflectionHelpers.getField(this.service, "youtubeTask")).get(5, TimeUnit.SECONDS);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(saved.id, this.audio.getCurrentMediaItem().mediaId);
+        assertEquals(61500, this.audio.getCurrentPosition());
         assertTrue(this.audio.getPlayWhenReady());
     }
 

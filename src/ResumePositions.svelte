@@ -12,11 +12,12 @@
   import { iconPaths } from "./icon-paths";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, russian = false, onopen, ontrash, query = "", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue }: {
+  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue }: {
     query?: string;
     library: Library;
     currentMediaId?: string | null;
     loading?: boolean;
+    currentSeekEnabled?: boolean;
     russian?: boolean;
     onopen: (mediaId: string, time: number) => Promise<unknown> | void;
     ontrash?: (mediaId: string) => Promise<unknown> | void;
@@ -42,6 +43,7 @@
     return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playId ? { label: text("Retry", "Повторить"), run: () => play(playId, true) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
   });
   const positionLabel = (record: Extract<LibraryRecord, { kind: "progress" }>) => `${formatTime(record.value.position)} · ${new Date(record.updatedAt).toLocaleString(russian ? "ru" : "en")}${record.value.completed ? text(" · completed", " · завершено") : ""}`;
+  const seekDisabled = (id: string) => busy || (loading && !(id === currentMediaId && currentSeekEnabled));
   async function open(mediaId: string, time: number) {
     if (busy) return;
     busy = true; failure = ""; failedTrashId = ""; failedPlayId = "";
@@ -73,9 +75,9 @@
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(group.mediaId) } : undefined}
         share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}>
       {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={busy || loading} {onqueue} />{/if}{/snippet}
-      {#if group.mediaId === currentMediaId && positions.length}<details><summary>{text("Saved positions", "Сохранённые позиции")} · {positions.length}</summary><ul>{#each positions as position (position.id)}<li><UiButton label={positionLabel(position)} text={positionLabel(position)} path={iconPaths.clock} style="height:auto;white-space:normal" disabled={busy || loading} onclick={() => open(group.mediaId, position.value.position)} /></li>{/each}</ul></details>{/if}
+      {#if group.mediaId === currentMediaId && positions.length}<details><summary>{text("Saved positions", "Сохранённые позиции")} · {positions.length}</summary><ul>{#each positions as position (position.id)}<li><UiButton label={positionLabel(position)} text={positionLabel(position)} path={iconPaths.clock} style="height:auto;white-space:normal" disabled={seekDisabled(group.mediaId)} onclick={() => open(group.mediaId, position.value.position)} /></li>{/each}</ul></details>{/if}
       {#if group.sessions.length}<details><summary>{text("Listening history", "История прослушивания")} · {group.sessions.length}</summary>
-      <ul>{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={`${formatTime(item.from)} - ${formatTime(item.to)} · ${new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}`} disabled={busy || loading} onclick={() => open(item.mediaId, item.from)}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>
+      <ul>{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={`${formatTime(item.from)} - ${formatTime(item.to)} · ${new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}`} disabled={seekDisabled(item.mediaId)} onclick={() => open(item.mediaId, item.from)}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>
       {#if group.sessions.length > (sessionLimits[group.mediaId] ?? 20)}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} />{/if}
     </details>{/if}</RecordingCard></UiSwipeAction>{/each}</div>
     {#if history.length > historyLimit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => { historyLimit += 50; }} />{/if}

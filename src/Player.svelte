@@ -4,6 +4,7 @@
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
   import { createPlaybackReturn } from "./playback-return";
+  import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
   import { activityMergeSeconds, setActivityMergeSeconds, returnPointMinutes, setReturnPointMinutes } from "./timeline-preferences";
   import type { ClipboardMarker } from "./marker-clipboard";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -91,6 +92,13 @@
   let playbackRevision = 0;
   let playbackPending = 0;
   let playbackCommands: Promise<unknown> = Promise.resolve();
+  let mediaChanges = $state(0);
+  let seekPreview = $state.raw<PlaybackSeek | null>(null);
+  const canSeek = $derived(!!playback.currentId && mediaChanges === 0 && (nativePlayer || !playback.loading));
+  const seekPending = $derived(seekPreview !== null && seekPreview.recordingId === playback.currentId);
+  const displayedTime = $derived(seekPending && seekPreview ? seekPreview.time : playback.time);
+  const seeks = createPlaybackSeek(target => { seekPreview = target; }, commitSeek);
+  $effect(() => { if (seekPreview && !seekPending) seeks.cancel(); });
   const coupledTape = $derived(playback.tapeIndependent === false && (playback.tapeRate ?? tapeCorrection.neutral) !== tapeCorrection.neutral);
   const youtubeAvailable = $derived(nativeDesktop || (android && playback.youtubeSupported === true));
   let interfaceError = $state<PlaybackError | null>(null);
@@ -317,43 +325,88 @@
   }
   async function stopBrowser() {
     ready = false;
+    seeks.cancel();
     browserVersion++;
     const player = browserPlayer;
     browserPlayer = undefined;
     await player?.dispose();
   }
-  function addFiles(files: BrowserMediaFile[]) { void browserPlayer?.addFiles(files).catch(browserFailure); }
+  function beginMediaChange() {
+    mediaChanges++;
+    playbackRevision++;
+    seeks.cancel();
+    return () => { mediaChanges--; };
+  }
+  function addFiles(files: BrowserMediaFile[]) {
+    if (!browserPlayer) return;
+    const finish = beginMediaChange();
+    void browserPlayer.addFiles(files).catch(browserFailure).finally(finish);
+  }
 
-  async function updatePlayback(operation: () => Promise<PlaybackState>) {
+  async function updatePlayback(operation: () => Promise<PlaybackState>, accepts = () => true) {
     playbackRevision++;
     playbackPending++;
     const pending = playbackCommands.then(operation);
     playbackCommands = pending.catch(() => {});
     try {
       const next = await pending;
-      playback = next;
+      if (accepts()) playback = next;
     } finally { playbackPending--; }
   }
 
-  async function command(action: PlaybackCommand) {
-    if (!validPlaybackCommand(action)) return;
-    if (action.type === "seek") {
-      returnTracker.beforeSeek($returnPointMinutes);
-      const id = currentLibraryId ?? playback.currentId;
-      returnPoints = id ? returnTracker.recent(id) : [];
+  function seekTo(time: number, resume = false) {
+    if (!canSeek || !playback.currentId || !Number.isFinite(time)) return;
+    seeks.submit({ recordingId: playback.currentId, time: clampSeek(time, playback.duration), resume });
+  }
+  function seekBy(seconds: number) { seekTo(displayedTime + seconds); }
+
+  async function commitSeek(target: PlaybackSeek, isLatest: () => boolean) {
+    const applies = () => isLatest() && canSeek && playback.currentId === target.recordingId;
+    const moved = await sendPlayback({ type: "seek", time: target.time }, applies);
+    if (moved && target.resume && playback.paused && applies()) await sendPlayback({ type: "pause", value: false }, applies);
+  }
+
+  async function sendPlayback(action: PlaybackCommand, applies = () => true) {
+    function prepare() {
+      if (!applies()) return false;
+      if (action.type === "seek") {
+        returnTracker.beforeSeek($returnPointMinutes);
+        const id = currentLibraryId ?? playback.currentId;
+        returnPoints = id ? returnTracker.recent(id) : [];
+      }
+      androidBrowserError = "";
+      interfaceError = null;
+      return true;
     }
-    androidBrowserError = "";
-    interfaceError = null;
     try {
       if (android && action.type === "audio-only" && !action.value && Capacitor.isPluginAvailable("ShravanamMediaTools")) await androidMediaTools.captionPreferences({ languages: $subtitlePreferences.preferred });
       if (["select", "recent", "open-youtube"].includes(action.type)) await markerEditor?.flushNames();
-      if (nativeDesktop) await updatePlayback(() => desktopPlayer()!.playbackCommand(action));
-      else if (android) await updatePlayback(() => androidPlayer.playbackCommand({ command: action }));
-      else await browserPlayer?.command(action);
+      if (nativePlayer) {
+        if (!applies()) return false;
+        await updatePlayback(() => {
+          if (!prepare()) return Promise.resolve(playback);
+          return android ? androidPlayer.playbackCommand({ command: action }) : desktopPlayer()!.playbackCommand(action);
+        }, applies);
+        return applies() && !playback.error;
+      }
+      if (!browserPlayer || !prepare()) return false;
+      await browserPlayer.command(action);
+      return applies();
     } catch (error) {
+      if (!applies()) return false;
       if (!nativePlayer) browserFailure(error);
       else { console.error(error); interfaceError = { code: error instanceof BunPlayerError ? error.code : "player", name: current?.name }; }
+      return false;
     }
+  }
+  async function command(action: PlaybackCommand) {
+    if (!validPlaybackCommand(action)) return;
+    if (action.type === "seek") { seekTo(action.time); return; }
+    if ((action.type === "pause" || action.type === "toggle") && seekPreview) seekPreview.resume = false;
+    const replacesMedia = action.type === "select" || action.type === "recent" || action.type === "open-youtube";
+    const finish = replacesMedia ? beginMediaChange() : undefined;
+    try { await sendPlayback(action); }
+    finally { finish?.(); }
   }
   async function refreshLibrary() {
     const request = ++libraryRead;
@@ -404,10 +457,11 @@
   }
   async function openSaved(mediaId: string, time?: number) {
     if (time === undefined) { const action = playbackCardAction(cardPlayback, { mediaId }, savedLibrary); if (action !== "open") { await command({ type: "pause", value: action === "pause" }); return; } }
-    if (nativePlayer) await libraryCommand({ type: "play", mediaId, ...(time === undefined ? {} : { time }) });
+    if (time !== undefined && mediaId === currentLibraryId && canSeek) seekTo(time, true);
+    else if (nativePlayer) await libraryCommand({ type: "play", mediaId, ...(time === undefined ? {} : { time }) });
     else {
       await command({ type: playback.items.some(item => item.id === mediaId) ? "select" : "recent", id: mediaId });
-      if (playback.currentId === mediaId && time !== undefined) await command({ type: "seek", time });
+      if (playback.currentId === mediaId && time !== undefined) await sendPlayback({ type: "seek", time }, () => playback.currentId === mediaId);
     }
     navigate("player");
   }
@@ -476,10 +530,6 @@
     for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
     for (let offset = 0; offset < portable.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: portable.slice(offset, offset + 500).map(record => record.id) });
   }
-  async function resumeAt(time: number) {
-    await command({ type: "seek", time });
-    if (!interfaceError) await command({ type: "pause", value: false });
-  }
   async function browseMpv() {
     savingMpvPath = true;
     try {
@@ -512,14 +562,16 @@
     finally { addingBookmark = false; }
   }
   async function libraryCommand(action: LibraryCommand, reportError = true) {
+    const replacesMedia = action.type === "play" || action.type === "queue-play";
+    const finish = replacesMedia ? beginMediaChange() : undefined;
     libraryLoading = true;
     try {
-      if (action.type === "play" || action.type === "queue-play") await markerEditor?.flushNames();
+      if (replacesMedia) await markerEditor?.flushNames();
       nativeLibrary = await requestLibrary({ type: "command", command: action });
       playback = await (android ? androidPlayer.getPlaybackState() : desktopPlayer()!.getPlaybackState());
       libraryError = "";
     } catch (error) { if (reportError) libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); throw error; }
-    finally { libraryLoading = false; }
+    finally { libraryLoading = false; finish?.(); }
   }
   async function openFiles() {
     androidBrowserError = "";
@@ -533,8 +585,10 @@
       }
       return;
     }
+    const finish = beginMediaChange();
     try { await markerEditor?.flushNames(); playback = await (android ? androidPlayer.chooseMedia() : desktopPlayer()!.chooseMedia()); }
     catch (error) { console.error(error); interfaceError = { code: error instanceof BunPlayerError ? error.code : "open" }; }
+    finally { finish(); }
   }
   async function openLink(event?: SubmitEvent) {
     event?.preventDefault();
@@ -610,7 +664,7 @@
       event.preventDefault();
       event.stopPropagation();
       if (event.code === "Space") { if (!event.repeat) void command({ type: "toggle" }); }
-      else void command({ type: "seek", time: Math.max(0, playback.time + (event.code === "ArrowLeft" ? -playback.backward : playback.forward)) });
+      else seekBy(event.code === "ArrowLeft" ? -playback.backward : playback.forward);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("notice-source", openNoticeSource);
@@ -625,6 +679,7 @@
     return () => {
       active = false;
       mounted = false;
+      seeks.cancel();
       browserVersion++;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", visibilityChanged);
@@ -665,7 +720,7 @@
 
   {#if current}<div class="recording-art"><div class="cover">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name={current.kind === "video" ? "watch" : "volume"} />{/if}</div></div>{/if}
   {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={current?.kind !== "video"} playsinline preload="metadata"><track kind="captions" /></video>{/if}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={displayedTime} previewing={seekPending} duration={playback.duration} navigationDisabled={!canSeek} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
     {#snippet header()}
         <div class="track-copy">
           <div class="title-row"><h2 class:empty={!current} title={currentTitle}>{currentTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2><div class="queue-action">{#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} onclick={openQueue} />{/if}</div><div class="title-action">{#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} {russian} onqueued={() => downloadAvailability = "pending"} />{/if}</div></div>
@@ -676,9 +731,9 @@
           <span class="control-spacer" aria-hidden="true"></span><div class="playback-group"><div class="bookmark-control">
             <UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" path={iconPaths.plus} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
           </div><div class="transport">
-            <div class="seek-step"><UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!current || playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} path={iconPaths.rewind} /><span aria-hidden="true">{playback.backward}</span></div>
+            <div class="seek-step"><UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} /><span aria-hidden="true">{playback.backward}</span></div>
             <UiButton tone="primary" shape="circle" size={48} iconSize={30} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-            <div class="seek-step"><UiButton label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!current || playback.loading} onclick={() => command({ type: "seek", time: playback.time + playback.forward })} path={iconPaths.forward} /><span aria-hidden="true">{playback.forward}</span></div>
+            <div class="seek-step"><UiButton label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} /><span aria-hidden="true">{playback.forward}</span></div>
           </div>
           <div class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></div></div><span class="control-spacer" aria-hidden="true"></span>
           {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<div class="mode"><UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup></div>{/if}
@@ -701,7 +756,7 @@
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
-      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? command({ type: "seek", time }) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
     {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onrefresh={refreshLibrary} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
@@ -723,7 +778,7 @@
     <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView} playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} />{/if}</div>
     <div class="record-groups" hidden={savedView !== "recent"}>
       {#if nativeDesktop || android && playback.playlistQueueSupported}<UiButton label={text("Browser playback history", "История воспроизведения в браузере")} text={text("Browser history", "История браузера")} path={iconPaths.globe} onclick={openBrowserHistory} />{/if}
-      {#if savedLibrary}<ResumePositions onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />{/if}
+      {#if savedLibrary}<ResumePositions onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId} currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />{/if}
       {#if visibleCurrentFiles.length}
         <section class="record-group" aria-label={text("Current files", "Открытые файлы")}>
           <h3>{text("Current files", "Открытые файлы")} <span>{visibleCurrentFiles.length}</span></h3>
@@ -751,7 +806,7 @@
     <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
 
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? time => { void command({ type: "seek", time }); } : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
       <UpdateSettings playing={!playback.paused || playback.loading} {russian} beforeActivate={async () => { await playbackCommands; if (!playback.paused || playback.loading) throw new Error("Pause playback before applying an update. / Поставьте воспроизведение на паузу перед обновлением."); await browserPlayer?.flush(); if (nativePlayer) await requestLibrary({ type: "export" }); }} />
     <div class="scale-setting"><div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div></div>
@@ -818,7 +873,7 @@
 {/if}
 <TrashUndo mediaId={lastTrashedId} bottomOffset={panel === "player" ? 0 : miniHeight + 6} {russian} onundo={restoreRecording} onclose={() => lastTrashedId = null} />
 
-{#if panel !== "player" && current}<div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div><div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}><div class="mini-artwork"><RecordingCover src={recordingCover(savedLibrary, {mediaId: currentLibraryId, title: currentTitle ?? current.name})} video={current.kind === "video"} /><div class="mini-actions"><UiButton label={(text("Back", "Назад"))} type="button" class="action" data-icon-action disabled={playback.loading} onclick={() => command({ type: "seek", time: Math.max(0, playback.time - playback.backward) })} variant="control" filled={false} path={iconPaths["rewind"]} /><UiButton label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="control" filled={false} path={iconPaths[playback.paused ? "play" : "pause"]} /></div></div><div class="mini-info"><UiButton label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={() => navigate("player")}><span class="mini-title">{currentTitle ?? current.name}</span><small class="mini-position">{formatTime(playback.time)}</small></UiButton></div>{#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} onclick={openQueue} />{/if}</div>{/if}
+{#if panel !== "player" && current}<div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div><div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}><div class="mini-artwork"><RecordingCover src={recordingCover(savedLibrary, {mediaId: currentLibraryId, title: currentTitle ?? current.name})} video={current.kind === "video"} /><div class="mini-actions"><UiButton label={(text("Back", "Назад"))} type="button" class="action" data-icon-action disabled={!canSeek} onclick={() => seekBy(-playback.backward)} variant="control" filled={false} path={iconPaths["rewind"]} /><UiButton label={(playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза"))} type="button" class="action primary" data-icon-action disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="control" filled={false} path={iconPaths[playback.paused ? "play" : "pause"]} /></div></div><div class="mini-info"><UiButton label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={() => navigate("player")}><span class="mini-title">{currentTitle ?? current.name}</span><small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}</small></UiButton></div>{#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} onclick={openQueue} />{/if}</div>{/if}
 
 <style>
   .player, .workspace { padding: 0; }
@@ -911,6 +966,7 @@
   .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }
   .mini-info { flex: 1; min-width: 0; overflow: hidden; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: 11px; }
+  .mini-position.seek-preview { color: var(--ui-accent); }
   .mini-position { display: block; color: var(--ui-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel { min-width: 0; }
   .workspace-panel.settings { max-width: 760px; }

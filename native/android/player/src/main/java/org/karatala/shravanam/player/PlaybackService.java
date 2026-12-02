@@ -90,6 +90,8 @@ public final class PlaybackService extends MediaSessionService {
     private Future<?> youtubeTask;
     private Runnable youtubeTimeout;
     private boolean resolvingYouTube;
+    private String youtubeSelectionId;
+    private Long youtubeSeekPosition;
     private boolean selectionAutoplay;
     private boolean videoRequested;
     private boolean videoLoading;
@@ -530,9 +532,10 @@ public final class PlaybackService extends MediaSessionService {
             State.Builder result = state.buildUpon().setSeekBackIncrementMs(PlaybackService.this.backward * 1000L).setSeekForwardIncrementMs(PlaybackService.this.forward * 1000L);
             if (PlaybackService.this.resuming != null) {
                 boolean loading = PlaybackService.this.openingFile || PlaybackService.this.resolvingYouTube;
+                long position = PlaybackService.this.seekBasePosition();
                 commands.removeAll(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_DEFAULT_POSITION, COMMAND_SEEK_TO_MEDIA_ITEM);
                 return result.setAvailableCommands(commands.build()).setPlaylist(ImmutableList.of(new MediaItemData.Builder(PlaybackService.this.resuming.id).setMediaItem(PlaybackService.this.resumeItem).build()))
-                    .setCurrentMediaItemIndex(0).setContentPositionMs(PlaybackService.this.resumePosition).setContentBufferedPositionMs(PositionSupplier.getConstant(PlaybackService.this.resumePosition)).setTotalBufferedDurationMs(PositionSupplier.ZERO)
+                    .setCurrentMediaItemIndex(0).setContentPositionMs(position).setContentBufferedPositionMs(PositionSupplier.getConstant(position)).setTotalBufferedDurationMs(PositionSupplier.ZERO)
                     .setPlayerError(PlaybackService.this.resumeError).setPlaybackState(loading ? STATE_BUFFERING : STATE_IDLE).setIsLoading(loading)
                     .setPlayWhenReady(loading && PlaybackService.this.selectionAutoplay, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build();
             }
@@ -664,7 +667,16 @@ public final class PlaybackService extends MediaSessionService {
         return !this.player.getPlayWhenReady() || this.player.getPlaybackState() == Player.STATE_ENDED || this.player.getPlayerError() != null;
     }
 
-    private void seekBy(long milliseconds) { this.seekTo((this.resuming != null ? this.resumePosition : this.player.getCurrentPosition()) + milliseconds); }
+    private MediaFile shownMedia() { return this.resuming != null ? this.resuming : this.current; }
+
+    private long seekBasePosition() {
+        MediaFile shown = this.shownMedia();
+        if (this.youtubeSeekPosition != null && shown != null && shown.id.equals(this.youtubeSelectionId)) return this.youtubeSeekPosition;
+        if (this.resuming != null) return this.resumePosition;
+        return Math.max(0, this.player.getCurrentPosition());
+    }
+
+    private void seekBy(long milliseconds) { this.seekTo(this.seekBasePosition() + milliseconds); }
 
     private int tapeRate(MediaFile file) {
         if (file == null) return TapeCorrection.NEUTRAL;
@@ -687,18 +699,27 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private void seekTo(long milliseconds) {
-        if (this.resuming != null && !this.openingFile && !this.resolvingYouTube) {
-            long duration = SavedPlayback.duration(this.settings, this.resuming), from = this.resumePosition;
-            this.resumePosition = Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds);
-            this.userActivity(new JSObject().put("type", "activity").put("kind", this.resumePosition < from ? "rewind" : "seek").put("time", this.resumePosition / 1000.0).put("from", from / 1000.0));
-            this.settings.edit().putLong("position." + this.resuming.id, this.resumePosition).putBoolean("ended." + this.resuming.id, false).apply();
+        MediaFile shown = this.shownMedia();
+        if (shown == null) return;
+        boolean pendingSource = shown.id.equals(this.youtubeSelectionId);
+        if (!pendingSource && this.resuming != null && (this.openingFile || this.resolvingYouTube)) return;
+        long from = this.seekBasePosition();
+        long duration = this.resuming != null ? SavedPlayback.duration(this.settings, shown) : this.player.getDuration();
+        long target = Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds);
+        if (pendingSource) {
+            this.userSeek(target, from);
+            this.youtubeSeekPosition = target;
+            if (this.resuming != null) this.controls.refresh();
+            return;
+        }
+        if (this.resuming != null) {
+            this.resumePosition = target;
+            this.userSeek(target, from);
+            this.settings.edit().putLong("position." + shown.id, target).putBoolean("ended." + shown.id, false).apply();
             this.controls.refresh();
             return;
         }
-        if (this.current == null) return;
-        long duration = this.player.getDuration();
-        long target = Math.max(0, duration > 0 ? Math.min(milliseconds, duration) : milliseconds);
-        this.userSeek(target);
+        this.userSeek(target, from);
         if (this.current.youtube() && this.offlineDownload.isEmpty() && !this.resolvingYouTube) {
             try {
                 OfflineDownloads.Copy copy = OfflineDownloads.get(this).ready(this.current.id, false, null);
@@ -905,6 +926,8 @@ public final class PlaybackService extends MediaSessionService {
         if (this.youtubeTimeout != null) this.handler.removeCallbacks(this.youtubeTimeout);
         this.youtubeTimeout = null;
         this.resolvingYouTube = false;
+        this.youtubeSelectionId = null;
+        this.youtubeSeekPosition = null;
         if (this.controls != null) this.controls.refresh();
     }
 
@@ -931,6 +954,9 @@ public final class PlaybackService extends MediaSessionService {
         long version = ++this.selectionVersion;
         this.openingFile = false;
         this.resolvingYouTube = true;
+        this.youtubeSelectionId = source.id;
+        MediaFile shown = this.shownMedia();
+        if (shown != null && source.id.equals(shown.id)) this.youtubeSeekPosition = resume;
         this.selectionAutoplay = autoplay;
         this.error = null;
         this.controls.refresh();
@@ -949,6 +975,7 @@ public final class PlaybackService extends MediaSessionService {
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
+                    Long requestedSeek = this.youtubeSeekPosition;
                     this.cancelYouTube();
                     MediaFile file = MediaFile.youtube(source, local == null ? stream.title : local.title);
                     try {
@@ -960,6 +987,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.files.put(file.id, file);
                         MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setMediaMetadata(this.metadata(file)).build();
                         long start = followCurrentClock ? Math.max(0, this.player.getCurrentPosition()) : position;
+                        if (requestedSeek != null) start = requestedSeek;
                         if (local != null) this.player.setMediaItem(item, start);
                         else {
                             DefaultHttpDataSource.Factory http = YouTubeHttp.factory(stream.headers, "youtube.audio");
@@ -1136,8 +1164,7 @@ public final class PlaybackService extends MediaSessionService {
         if (reportScreen && screenChanged) this.userActivity("screen");
     }
 
-    private void userSeek(long position) {
-        long from = Math.max(0, this.player.getCurrentPosition());
+    private void userSeek(long position, long from) {
         this.userActivity(new JSObject().put("type", "activity").put("kind", position < from ? "rewind" : "seek").put("time", Math.max(0, position) / 1000.0).put("from", from / 1000.0));
     }
 
@@ -1211,13 +1238,13 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recent) recent.put(file.snapshot());
         JSArray recentLinks = new JSArray();
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
-        MediaFile shown = this.resuming != null ? this.resuming : this.current;
+        MediaFile shown = this.shownMedia();
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
             .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", shown != null && shown.youtube() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
-            .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
+            .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
