@@ -7,8 +7,6 @@
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
-  import { validSourceIdRules } from "./source-file-id";
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -25,7 +23,6 @@
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
   let sources: SourceState = $state({ browser: { open: false, url: "", title: "" }, scripts: [], downloads: [] });
   let ready = $state(false);
-  let rulesOpen = $state(false), rulesDraft = $state("");
   let registeredDownloads = "";
   $effect(() => {
     if (!active || !onlibraryrefresh) return;
@@ -33,19 +30,6 @@
     if (readyIds && readyIds !== registeredDownloads) void onlibraryrefresh();
     registeredDownloads = readyIds;
   });
-  async function saveRules() {
-    try {
-      const rules: unknown = JSON.parse(rulesDraft);
-      if (!validSourceIdRules(rules)) throw new Error();
-      const bridge = sourceBridge();
-      if (!bridge) return;
-      sources = await bridge.command({type:"source-id-rules",rules});
-      rulesOpen = false;
-    } catch (problem) {
-      failure = problem instanceof Error && problem.message.includes(" / ") ? sourceErrorText(problem) : text("Invalid rules. Use the example with unique prefixes.", "Неверные правила. Используйте пример и задайте разные префиксы.");
-      failureRetry = saveRules;
-    }
-  }
   let busy = $state(false);
   let failure = $state("");
   let failureRetry = $state<() => Promise<void>>();
@@ -103,7 +87,6 @@
 
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
-  {#if sources.idRules}<UiButton label={text("Filename source IDs", "ID источника в имени файла")} text={text("Filename IDs", "ID в именах")} path={iconPaths.settings} onclick={() => { rulesDraft = JSON.stringify(sources.idRules, null, 2); rulesOpen = true; }} />{/if}
   <div hidden={view !== "downloads"}>
   <DownloadIntake bind:url disabled={!ready || busy} {russian} ondownload={(address, choice) => action({type:"download",url:address,...choice})} />
   {#if sources.downloads.length}<ul class="download-cards">{#each sources.downloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.name }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
@@ -129,12 +112,6 @@
     <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>
   </div>
 </section>
-{#if rulesOpen}<ModalDialog title={text("Filename source IDs", "ID источника в имени файла")} layoutKey="filename-source-ids" onclose={() => rulesOpen = false}>
-  <p>{text('YouTube uses yt_ID. For another service, enter a hostname, prefix, and query parameter or zero-based path segment.', 'Для YouTube используется yt_ID. Для другого сервиса укажите домен, префикс и параметр запроса или номер части пути с нуля.')}</p>
-  <code>[{"{"}"host":"example.org","prefix":"ex","segment":1{"}"}]</code>
-  <TextEditor label={text("Filename rules", "Правила имён файлов")} language="json" rows={6} maxLength={8192} bind:value={rulesDraft} />
-  <UiButton label={text("Save", "Сохранить")} text={text("Save", "Сохранить")} path={iconPaths.save} onclick={saveRules} />
-</ModalDialog>{/if}
 <style>
   section { min-width: 0; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

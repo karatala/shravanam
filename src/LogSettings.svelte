@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount, tick } from "svelte";
+  import { uiScale } from "./ui-scale";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -8,9 +10,21 @@
   import { boundedLog, type LogEntry } from "./local-log";
   import { requestLibrary } from "./library-client";
   import { iconPaths } from "./icon-paths";
-  let { active = true, nativeDiagnostics }: { active?: boolean; nativeDiagnostics?: () => unknown | Promise<unknown> } = $props();
+  let { active = true, bottomOffset = 0, nativeDiagnostics }: { active?: boolean; bottomOffset?: number; nativeDiagnostics?: () => unknown | Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru", text = (english: string, translation: string) => russian ? translation : english;
   const host = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  let section = $state<HTMLElement>();
+  let logTop = $state(120);
+  function measureTop() {
+    if (!active || !section?.getClientRects().length) return;
+    logTop = Math.max(0, Math.round((section.getBoundingClientRect().top + window.scrollY) / ($uiScale / 100)));
+  }
+  $effect(() => { if (active && $uiScale) void tick().then(measureTop); });
+  onMount(() => {
+    const observer = new ResizeObserver(measureTop);
+    if (section) observer.observe(section);
+    return () => observer.disconnect();
+  });
   let hostEntries = $state<LogEntry[]>([]), level = $state("all"), query = $state(""), busy = $state(false), failure = $state("");
   let retry = $state<() => Promise<void>>(refresh);
   const entries = $derived(boundedLog([...$appLog, ...hostEntries].sort((first, second) => first.at - second.at)).filter(entry => (level === "all" || entry.level === level) && `${entry.event} ${entry.message}`.toLowerCase().includes(query.toLowerCase())));
@@ -20,16 +34,15 @@
   async function clear() { busy = true; failure = ""; retry = clear; try { if (host) await requestLibrary({type:"log",command:"clear"}); hostEntries = []; clearAppLog(); } catch { failure = text("Cannot clear the log.", "Не удалось очистить журнал."); } finally { busy = false; } }
   $effect(() => { if (active) void refresh(); });
 </script>
-<section data-ui-owner="LogSettings" aria-label={text("Local log", "Локальный журнал")}>
+<section bind:this={section} style:--log-top={`${logTop}px`} style:--log-footer={`${bottomOffset > 0 ? bottomOffset + 18 : 12}px`} data-ui-owner="LogSettings" aria-label={text("Local log", "Локальный журнал")}>
   <div class="toolbar"><UiButton variant="icon" label={text("Refresh log", "Обновить журнал")} path={iconPaths.refresh} disabled={busy || !host} onclick={refresh} /><UiButton variant="icon" label={text("Copy log", "Копировать журнал")} path={iconPaths.copy} disabled={!report} onclick={copy} /><UiButton variant="icon" label={text("Clear log", "Очистить журнал")} path={iconPaths.delete} disabled={busy || !entries.length} onclick={clear} />{#if nativeDiagnostics}<UiButton label={text("Android diagnostics", "Диагностика Android")} text="Android" path={iconPaths.code} onclick={nativeDiagnostics} />{/if}<small>{entries.length} / 200</small></div>
   <div class="filters"><UiSelect label={text("Log level", "Уровень журнала")} bind:value={level}><option value="all">{text("All", "Все")}</option><option value="error">{text("Errors", "Ошибки")}</option><option value="warning">{text("Warnings", "Предупреждения")}</option><option value="info">{text("Information", "Сведения")}</option></UiSelect><UiTextInput aria-label={text("Search log", "Поиск в журнале")} path={iconPaths.search} placeholder={text("Search", "Поиск")} bind:value={query} /></div>
-  <TextEditor class="log-content" readOnly label={text("Local log", "Локальный журнал")} value={report} rows={18} />
+  <TextEditor fill readOnly label={text("Local log", "Локальный журнал")} value={report} />
   <ErrorNotice message={failure} action={{label:text("Retry", "Повторить"),run:() => retry()}} />
 </section>
 <style>
-  section { min-width: 0; }
+  section { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; height: max(160px, calc(var(--app-viewport-height, 100dvh) - var(--log-top) - var(--log-footer) - env(safe-area-inset-bottom))); }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
   .toolbar small { margin-left: auto; font-size: 10px; color: var(--ui-text-muted); }
   .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-bottom: 6px; }
-  :global([data-ui-owner="LogSettings"]) :global(.log-content) { height: max(160px, calc(var(--app-viewport-height, 100dvh) - 260px)); }
 </style>

@@ -21,7 +21,7 @@
   import BackgroundWorkSettings from "./BackgroundWorkSettings.svelte";
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
 
-  let { active = false, playing = false, beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
+  let { active = false, playing = false, connectionStatus = "", beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; connectionStatus?: string; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const native = Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.isNativePlatform());
@@ -169,15 +169,29 @@
 
 {#if active}
 <section class="folder-settings" aria-label={text("Library folder", "Папка библиотеки")}>
-  <div class="folder-heading"><strong>{text("Library folder", "Папка библиотеки")}</strong><span class="spacer"></span><UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[{ title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder that your Google Drive, Syncthing or another sync app transfers between devices. Each device publishes separate checked copies. Only complete copies are merged; different edits remain available for review. Playback caches and credentials stay on this device.", "Выберите папку, которую Google Drive, Syncthing или другой синхронизатор переносит между устройствами. Каждое устройство сохраняет отдельные проверенные копии. Объединяются только целые копии; разные правки остаются для выбора. Кэш воспроизведения и пароли хранятся на устройстве.") }]} /><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></div>
-  {#if folder?.configured}<p class="location">{folder.label}</p>
-    <div class="folder-actions"><UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} disabled={busy || !folder.available} onclick={() => action(publish)} /><UiButton label={text("Review folder changes", "Изменения из папки")} text={text("Review changes", "Посмотреть изменения")} path={iconPaths.refresh} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} /><span class="spacer"></span><UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} /></div>
-    <UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} />
+  <div class="folder-heading">
+    <div class="folder-name">
+      <strong>{text("Library folder", "Папка библиотеки")}</strong>
+      {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
+      {:else if folder && !folder.supported}<small>{text("Unavailable", "Недоступно")}</small>{/if}
+    </div>
+    <UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[
+      { title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder for library texts and positions. Google Drive, Syncthing or another sync app can transfer it between devices. The app merges only complete copies and keeps different edits for review. Playback caches and credentials stay on this device. Folder access requires a browser with folder selection or an updated APK.", "Выберите папку для текстов и позиций библиотеки. Google Drive, Syncthing или другой синхронизатор может переносить её между устройствами. Приложение объединяет целые копии и сохраняет разные правки для проверки. Кэш воспроизведения и пароли остаются на устройстве. Для доступа к папке нужен браузер с выбором папок или обновлённый APK.") },
+      ...(connectionStatus ? [{title: text("Connection", "Подключение"), text: connectionStatus}] : []),
+    ]} />
+    <UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} />
+  </div>
+  {#if folder?.configured}
+    <div class="folder-actions">
+      <UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} />
+      <UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} variant="icon" disabled={busy || !folder.available} onclick={() => action(publish)} />
+      <UiButton label={text("Review folder changes", "Изменения из папки")} path={iconPaths.refresh} variant="icon" disabled={busy || playing || !folder.available} onclick={() => action(inspect)} />
+      <UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} variant="icon" disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />
+    </div>
     <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
-  {:else if folder?.supported}<p>{text("Choose a folder for your library texts and positions.", "Выберите папку для текстов и позиций библиотеки.")}</p>{/if}
-  {#if folder && !folder.supported}<p>{text("Folder access needs an updated APK or a browser with folder selection.", "Для доступа к папке нужен обновлённый APK или браузер с выбором папок.")}</p>{/if}
-  <small class="folder-feedback" role="status" title={message}>{message}</small>
+  {/if}
+  {#if message}<small class="folder-feedback" role="status" title={message}>{message}</small>{/if}
 </section>
 {/if}
 {#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
@@ -201,11 +215,11 @@
 {/if}
 
 <style>
-  .folder-settings { margin-bottom: 12px; min-width: 0; }
+  .folder-settings { display: grid; gap: 4px; margin-bottom: 8px; min-width: 0; }
   .folder-heading, .folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .spacer { flex: 1; }
+  .folder-name { display: grid; flex: 1; min-width: 0; gap: 2px; }
   p { margin: 6px 0; font-size: 12px; line-height: 1.5; }
-  .location { overflow-wrap: anywhere; color: var(--ui-text-muted); }
+  .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   strong { font-size: 13px; font-weight: 500; }
   small { color: var(--ui-text-muted); }
   .folder-feedback { display: block; min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

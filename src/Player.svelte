@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilenameIdsSettings from "./FilenameIdsSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
@@ -223,11 +224,13 @@
     const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
     return mediaId ? (markers: SleepTimelineMarker[]) => deleteMarkers(markers, mediaId, libraryMediaId) : undefined;
   });
-  const returnTracker = createPlaybackReturn();
-  let returnPoint = $state<number | undefined>();
+  const returnTracker = createPlaybackReturn(localStorage);
+  let returnPoints = $state.raw<readonly number[]>([]);
   const currentChapters = $derived((savedLibrary?.records ?? []).flatMap(record => record.kind === "chapter" && record.value.mediaId === currentLibraryId ? [{id: record.id, time: record.value.start, title: record.value.title}] : []).sort((left, right) => left.time - right.time));
   $effect(() => {
-    returnPoint = returnTracker.sample(playback.currentId && !playback.loading ? {id: currentLibraryId ?? playback.currentId, time: playback.time, paused: playback.paused, speed: playback.effectiveSpeed ?? playback.speed, now: performance.now()} : undefined, $returnPointMinutes);
+    const id = currentLibraryId ?? playback.currentId;
+    returnTracker.sample(id && !playback.loading ? {id, time: playback.time, paused: playback.paused, speed: playback.effectiveSpeed ?? playback.speed, now: performance.now()} : undefined, $returnPointMinutes);
+    returnPoints = id ? returnTracker.recent(id) : [];
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
   const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
@@ -311,7 +314,11 @@
 
   async function command(action: PlaybackCommand) {
     if (!validPlaybackCommand(action)) return;
-    if (action.type === "seek") returnPoint = returnTracker.beforeSeek($returnPointMinutes);
+    if (action.type === "seek") {
+      returnTracker.beforeSeek($returnPointMinutes);
+      const id = currentLibraryId ?? playback.currentId;
+      returnPoints = id ? returnTracker.recent(id) : [];
+    }
     androidBrowserError = "";
     interfaceError = null;
     try {
@@ -634,7 +641,7 @@
 
   {#if current}<div class="recording-art"><div class="cover">{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name={current.kind === "video" ? "watch" : "volume"} />{/if}</div></div>{/if}
   {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={current?.kind !== "video"} playsinline preload="metadata"><track kind="captions" /></video>{/if}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoint} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={playback.time} duration={playback.duration} loading={playback.loading} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={time => { void command({ type: "seek", time }); }} onresume={time => { void resumeAt(time); }} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
     {#snippet header()}
         <div class="track-copy">
           <div class="title-row"><h2 class:empty={!current} title={currentTitle}>{currentTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2><div class="title-action">{#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} {russian} onqueued={() => downloadAvailability = "pending"} />{/if}</div></div>
@@ -744,12 +751,12 @@
     {#if playback.systemControls?.supported}
       <SystemControlsSettings state={playback.systemControls} {russian} onsave={value => command({ type: "system-controls", value })} />
     {/if}
+    {#if nativeDesktop || (android && playback.sourceScriptsSupported)}<FilenameIdsSettings active={panel === "settings" && settingsPage === "player"} />{/if}
     </div>
     <div data-notice-settings="subtitles" hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
-    <div data-notice-settings="logs" hidden={settingsPage !== "logs"}><LogSettings active={panel === "settings" && settingsPage === "logs"} nativeDiagnostics={playback.diagnosticsSupported ? openDiagnostics : undefined} /></div>
+    <div data-notice-settings="logs" hidden={settingsPage !== "logs"}><LogSettings bottomOffset={current ? miniHeight : 0} active={panel === "settings" && settingsPage === "logs"} nativeDiagnostics={playback.diagnosticsSupported ? openDiagnostics : undefined} /></div>
     <div data-notice-settings="data" hidden={settingsPage !== "data"}>
-    <DataFolderSettings active={panel === "settings" && settingsPage === "data"} playing={!playback.paused || playback.loading} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={async () => { await browserPlayer?.beforeFolderMerge(); }} afterChange={async () => { await browserPlayer?.afterFolderMerge(); }} onrefresh={refreshLibrary} />
-    <p class="hint">{online ? text("Online", "В сети") : text("Offline", "Нет сети")} · {connectionStatus}</p>
+    <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} playing={!playback.paused || playback.loading} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={async () => { await browserPlayer?.beforeFolderMerge(); }} afterChange={async () => { await browserPlayer?.afterFolderMerge(); }} onrefresh={refreshLibrary} />
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>

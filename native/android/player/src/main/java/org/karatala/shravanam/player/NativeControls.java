@@ -81,9 +81,9 @@ final class NativeControls {
         GradientDrawable surface = new GradientDrawable(); surface.setColor(Color.rgb(38, 37, 35)); surface.setCornerRadius(pixels(context, 5)); group.setBackground(surface); return group;
     }
 
-    static void downloadLabel(Button button, boolean audioOnly, String label, int glyph) {
+    static void downloadLabel(Button button, String iconName, String label, int glyph) {
         button.setText(label); button.setTextColor(Color.rgb(22, 15, 32)); button.setCompoundDrawablePadding(pixels(button.getContext(), 4));
-        int resource = button.getResources().getIdentifier("shravanam_browser_" + (audioOnly ? "volume" : "video"), "drawable", button.getContext().getPackageName());
+        int resource = button.getResources().getIdentifier("shravanam_browser_" + iconName, "drawable", button.getContext().getPackageName());
         android.graphics.drawable.Drawable icon = ContextCompat.getDrawable(button.getContext(), resource); if (icon != null) { icon = icon.mutate(); icon.setTint(Color.rgb(22, 15, 32)); icon.setBounds(0, 0, glyph, glyph); }
         button.setCompoundDrawables(icon, null, null, null);
     }

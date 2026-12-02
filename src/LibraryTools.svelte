@@ -2,6 +2,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter } from "./application-writes";
@@ -112,8 +113,10 @@
 </script>
 
 <section class="library-tools" aria-label={text("Data and backups", "Данные и резервные копии")}>
-  <h3>{text("Data and backups", "Данные и резервные копии")}</h3>
-  <p>{text("Save browser library data as a portable archive. Audio and video files are not included.", "Сохраните данные библиотеки браузера в переносимый архив. Аудио и видеофайлы в него не входят.")}</p>
+  <div class="heading">
+    <h3>{text("Backups", "Резервные копии")}</h3>
+    <UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Backups", "Резервные копии"), text:text("Save browser library data as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}]} />
+  </div>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <div class="actions">
     <UiButton label={String(text("Back up library", "Копия библиотеки"))} type="button" disabled={busy || !enabled} onclick={exportData} text={String(text("Back up library", "Копия библиотеки"))} />
@@ -122,7 +125,7 @@
   </div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
   {#if previousDate !== null}<p>{text("Local copy", "Локальная копия")}: {date(previousDate)}</p>{/if}
-  <p class="feedback" role="status" title={message}>{message}</p>
+  {#if message}<p class="feedback" role="status" title={message}>{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
 
@@ -144,8 +147,8 @@
 {/if}
 
 <style>
-  .library-tools { margin-top: 16px; }
-  h3 { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: #aaa; }
+  .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
+  h3 { margin: 0; font-size: 13px; font-weight: 500; }
   p { font-size: 13px; line-height: 1.5; color: #bbb; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .feedback { min-height: 16px; margin: 4px 0; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

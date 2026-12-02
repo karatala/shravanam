@@ -75,7 +75,6 @@
 <section class="effects" aria-label={text("Recording effects", "Эффекты записи")}>
   <ErrorNotice message={current ? playback.audioEffectsError : ""} />
   <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
-  <div class="effects-heading"><span>{text("Add an effect", "Добавить эффект")}</span><small role="status">{pending ? text("Saving…", "Сохранение…") : ""}</small><div class="retry-slot" class:inactive={!failure} aria-hidden={!failure}><UiButton label={text("Retry saving effects", "Повторить сохранение эффектов")} path={iconPaths.refresh} variant="icon" disabled={!failure} onclick={() => { void autosave.retry(); }} /></div></div>
   <div class="effect-card">
     <div class="effect-title"><UiCheckboxButton label={text("Cassette correction", "Коррекция кассеты")} checked={draft.tapeRate !== 100} onchange={enabled => update({ ...draft, tapeRate: enabled ? 95 : 100 })} />
       {#if draft.tapeRate !== 100}<UiNumberStepper label={text("Cassette correction", "Коррекция кассеты")} value={draft.tapeRate} min={80} max={120} step={1} suffix="%" field={numberField(value => update({ ...draft, tapeRate: value }))} />{/if}
@@ -98,11 +97,7 @@
 </section>
 <style>
   .effects { display: grid; gap: 8px; min-width: 0; }
-  .effects-heading, .effect-title, .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .effects-heading { display: grid; grid-template-columns: minmax(0, 1fr) 7ch 26px; min-height: 26px; }
-  .effects-heading small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .retry-slot { display: flex; width: 26px; height: 26px; }
-  .inactive { visibility: hidden; }
+  .effect-title, .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .effect-card { padding: 6px; background: var(--ui-subtle-surface); border-radius: 4px; min-width: 0; }
   .fields, .sample { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px; margin-top: 6px; }
   .control-field { display: grid; gap: 3px; font-size: 11px; color: var(--ui-text-muted); min-width: 0; }

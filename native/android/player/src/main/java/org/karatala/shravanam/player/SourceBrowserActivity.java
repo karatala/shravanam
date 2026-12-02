@@ -29,6 +29,7 @@ import android.widget.ImageButton;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.graphics.drawable.ColorDrawable;
 import androidx.activity.OnBackPressedCallback;
@@ -59,6 +60,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private ImageButton forward;
     private ImageButton reload;
     private ImageButton search;
+    private ImageButton history;
     private Button download;
     private ImageButton settings;
     private ImageButton submitAddress;
@@ -73,6 +75,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private boolean addressDirty;
     private boolean updatingAddress;
     private PopupWindow qualityPopup;
+    private PopupWindow historyPopup;
     private WebView page;
     private String currentUrl = "https://m.youtube.com";
     private boolean resumed;
@@ -130,9 +133,10 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.reload = this.icon(this.navigation, "refresh", text("Reload", "Обновить"), view -> { if (this.page != null) this.page.reload(); else this.createPage(); });
         this.search = this.icon(this.navigation, "search", text("Address or search", "Адрес или поиск"), view -> { if (this.addressInline()) this.navigateDraft(); else this.showAddress(); });
         this.toolbar.addView(this.navigation); this.spacer();
+        this.history = this.icon(this.toolbar, "history", text("Browser playback history", "История воспроизведения в браузере"), view -> this.showHistory());
         LinearLayout transfer = NativeControls.primaryGroup(this);
         this.download = NativeControls.browserButton(this, "", view -> this.chooseDownload());
-        transfer.addView(this.download, new LinearLayout.LayoutParams(NativeControls.pixels(this, this.policy.optInt("downloadWidth")), this.controlHeight()));
+        transfer.addView(this.download, new LinearLayout.LayoutParams(NativeControls.pixels(this, this.policy.optInt("downloadWidth")), this.downloadHeight()));
         this.settings = this.icon(transfer, "chevron_down", text("Download options", "Параметры загрузки"), view -> this.showSettings());
         this.settings.setImageTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22, 15, 32)));
         this.toolbar.addView(transfer); this.spacer();
@@ -166,6 +170,10 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private int controlHeight() { return NativeControls.pixels(this, this.policy.optInt("height")) - this.toolbar.getPaddingTop() - this.toolbar.getPaddingBottom(); }
 
+    private int downloadHeight() { return Math.min(this.controlHeight(), NativeControls.pixels(this, this.policy.optInt("actionHeight", 32))); }
+
+    private int downloadGlyph(int glyph) { return Math.min(glyph, NativeControls.pixels(this, this.policy.optInt("actionIcon", 20))); }
+
     private void spacer() { View spacer = new View(this); this.spacers.add(spacer); this.toolbar.addView(spacer, new LinearLayout.LayoutParams(NativeControls.pixels(this, 4), 1)); }
 
     private void resizeToolbar(int width) {
@@ -177,8 +185,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         int button = NativeControls.pixels(this, Math.max(1, Math.min(size.optInt("button"), (int) Math.floor((width / density - this.policy.optInt("reservedWidth")) / this.policy.optInt("controlCount")))));
         int glyph = Math.max(1, Math.min(NativeControls.pixels(this, size.optInt("icon")), button - NativeControls.pixels(this, 6)));
         this.toolbarGlyph = glyph;
-        for (ImageButton icon : this.icons) NativeControls.iconSize(icon, button, this.controlHeight(), glyph);
-        LinearLayout.LayoutParams downloadLayout = (LinearLayout.LayoutParams) this.download.getLayoutParams(); downloadLayout.width = NativeControls.pixels(this, this.policy.optInt("downloadWidth")); downloadLayout.height = this.controlHeight(); this.download.setLayoutParams(downloadLayout); this.updateDownloadLabel(glyph);
+        for (ImageButton icon : this.icons) NativeControls.iconSize(icon, button, icon == this.settings ? this.downloadHeight() : this.controlHeight(), icon == this.settings ? this.downloadGlyph(glyph) : glyph);
+        LinearLayout.LayoutParams downloadLayout = (LinearLayout.LayoutParams) this.download.getLayoutParams(); downloadLayout.width = NativeControls.pixels(this, this.policy.optInt("downloadWidth")); downloadLayout.height = this.downloadHeight(); this.download.setLayoutParams(downloadLayout); this.updateDownloadLabel(glyph);
         NativeControls.iconSize(this.submitAddress, button, this.controlHeight(), glyph); NativeControls.iconSize(this.closeAddress, button, this.controlHeight(), glyph);
         int gap = this.addressInline() ? glyph : Math.max(NativeControls.pixels(this, 4), Math.min(glyph, (width - NativeControls.pixels(this, 16 + this.policy.optInt("downloadWidth")) - this.icons.size() * button) / this.spacers.size()));
         for (View spacer : this.spacers) { LinearLayout.LayoutParams layout = (LinearLayout.LayoutParams) spacer.getLayoutParams(); if (layout.width != gap) { layout.width = gap; spacer.setLayoutParams(layout); } }
@@ -240,7 +248,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void showAddress() {
         this.addressExpanded = true;
-        if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        this.dismissPopups();
         this.layoutAddress(); this.addressDraft.requestFocus(); this.addressDraft.selectAll();
         this.addressDraft.post(() -> ((InputMethodManager) this.getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(this.addressDraft, InputMethodManager.SHOW_IMPLICIT));
     }
@@ -325,19 +333,85 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void updateDownloadLabel(int glyph) {
         if (this.playlistOnly()) {
-            NativeControls.downloadLabel(this.download, false, text("Playlist", "Список"), glyph);
+            NativeControls.downloadLabel(this.download, "playlist", text("List", "Список"), this.downloadGlyph(glyph));
             this.download.setContentDescription(text("Import playlist", "Импортировать плейлист"));
             return;
         }
-        NativeControls.downloadLabel(this.download, this.audioOnly, this.audioOnly ? text("Audio", "Аудио") : this.quality + "p", glyph);
+        NativeControls.downloadLabel(this.download, this.audioOnly ? "volume" : "video", this.audioOnly ? text("Audio", "Аудио") : text("Video", "Видео"), this.downloadGlyph(glyph));
         this.download.setContentDescription(this.audioOnly ? text("Download audio", "Скачать аудио") : text("Download video up to ", "Скачать видео до ") + this.quality + "p");
+    }
+
+    private PopupWindow popup(View content, int maximumWidth) {
+        int available = this.root.getWidth() - this.root.getPaddingLeft() - this.root.getPaddingRight() - NativeControls.pixels(this, 8);
+        int width = Math.max(1, Math.min(NativeControls.pixels(this, maximumWidth), available));
+        PopupWindow window = new PopupWindow(content, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setOutsideTouchable(true);
+        window.setElevation(NativeControls.pixels(this, 8));
+        return window;
+    }
+
+    private void dismissPopups() {
+        if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        if (this.historyPopup != null) this.historyPopup.dismiss();
+    }
+
+    private void showHistory() {
+        if (this.historyPopup != null && this.historyPopup.isShowing()) { this.historyPopup.dismiss(); return; }
+        if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        LinearLayout content = NativeControls.popupGroup(this);
+        content.setContentDescription(text("Browser playback history", "История воспроизведения в браузере"));
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        JSONArray history = playbackHistory(this);
+        int rowHeight = NativeControls.pixels(this, 30);
+        for (int idx = 0; idx < Math.min(history.length(), 200); idx++) {
+            JSONObject visit = history.optJSONObject(idx);
+            if (visit == null) continue;
+            String address = visit.optString("url");
+            if (!SourceBrowserUrl.navigable(address)) continue;
+            String title = visit.optString("title", address);
+            Button row = NativeControls.browserButton(this, title, view -> {
+                if (!this.navigate(address)) return;
+                this.historyPopup.dismiss();
+                this.addressDirty = false;
+                this.observeAddress();
+            });
+            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            rows.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight));
+        }
+        if (rows.getChildCount() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(text("No recordings played yet", "Просмотренных записей пока нет"));
+            empty.setGravity(Gravity.CENTER_VERTICAL);
+            rows.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight));
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(rows);
+        int height = Math.min(rows.getChildCount() * rowHeight, Math.max(rowHeight, this.root.getHeight() / 2));
+        content.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        this.historyPopup = this.popup(content, 320);
+        this.historyPopup.showAsDropDown(this.history, 0, NativeControls.pixels(this, 6), Gravity.END);
     }
 
     private void saveDownloadOptions() { this.preferences.edit().putBoolean("audioOnly", this.audioOnly).putInt("quality", this.quality).apply(); this.updateActions(); this.refreshPopup(); this.requestPreview(); }
 
     private void showSettings() {
         if (this.qualityPopup != null && this.qualityPopup.isShowing()) { this.qualityPopup.dismiss(); return; }
+        if (this.historyPopup != null) this.historyPopup.dismiss();
         LinearLayout options = NativeControls.popupGroup(this); options.setContentDescription(text("Download options", "Параметры загрузки"));
+        this.audioOption = null;
+        this.previewText = null;
+        if (!this.playlistOnly()) this.addDownloadOptions(options);
+        String playlist = SourceBrowserUrl.playlist(this.currentUrl);
+        if (playlist != null) options.addView(NativeControls.browserButton(this, text("Import playlist", "Импорт плейлиста"), view -> { this.qualityPopup.dismiss(); this.importPlaylist(playlist); }));
+        this.qualityPopup = this.popup(options, 248);
+        this.qualityPopup.setOnDismissListener(this::cancelPreview);
+        this.refreshPopup(); this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END); this.requestPreview();
+    }
+
+    private void addDownloadOptions(LinearLayout options) {
         LinearLayout modes = NativeControls.iconGroup(this);
         this.audioOption = NativeControls.browserButton(this, text("Audio", "Аудио"), view -> { this.audioOnly = true; this.saveDownloadOptions(); });
         this.videoOption = NativeControls.browserButton(this, text("Video", "Видео"), view -> { this.audioOnly = false; this.saveDownloadOptions(); });
@@ -348,25 +422,20 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         LinearLayout estimate = NativeControls.iconGroup(this); this.previewText = new TextView(this); this.previewText.setTextSize(12); this.previewText.setTextColor(Color.rgb(170, 166, 157)); this.previewText.setGravity(Gravity.CENTER_VERTICAL); this.previewText.setMaxLines(2);
         estimate.addView(this.previewText, new LinearLayout.LayoutParams(0, NativeControls.pixels(this, 44), 1));
         this.previewRetry = NativeControls.iconButton(this, "refresh", text("Retry download size", "Повторить оценку размера"), view -> this.requestPreview()); estimate.addView(this.previewRetry, new LinearLayout.LayoutParams(NativeControls.pixels(this, 32), NativeControls.pixels(this, 44))); NativeControls.iconSize(this.previewRetry, NativeControls.pixels(this, 32), NativeControls.pixels(this, 44), NativeControls.pixels(this, 20)); options.addView(estimate);
-        LinearLayout confirmation = NativeControls.primaryGroup(this); this.confirmDownload = NativeControls.browserButton(this, "", view -> { this.chooseDownload(); this.qualityPopup.dismiss(); }); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20)); confirmation.addView(this.confirmDownload, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, this.controlHeight())); options.addView(confirmation);
-        String playlist = SourceBrowserUrl.playlist(this.currentUrl);
-        if (playlist != null) options.addView(NativeControls.browserButton(this, text("Import playlist", "Импорт плейлиста"), view -> { this.qualityPopup.dismiss(); this.importPlaylist(playlist); }));
-        int width = Math.min(NativeControls.pixels(this, 248), this.root.getWidth() - this.root.getPaddingLeft() - this.root.getPaddingRight() - NativeControls.pixels(this, 8));
-        this.qualityPopup = new PopupWindow(options, width, ViewGroup.LayoutParams.WRAP_CONTENT, true); this.qualityPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); this.qualityPopup.setOutsideTouchable(true); this.qualityPopup.setElevation(NativeControls.pixels(this, 8)); this.qualityPopup.setOnDismissListener(this::cancelPreview);
-        this.refreshPopup(); this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END); this.requestPreview();
+        LinearLayout confirmation = NativeControls.primaryGroup(this); this.confirmDownload = NativeControls.browserButton(this, "", view -> { this.chooseDownload(); this.qualityPopup.dismiss(); }); confirmation.addView(this.confirmDownload, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, this.downloadHeight())); options.addView(confirmation);
     }
 
     private void refreshPopup() {
         if (this.audioOption == null) return;
         this.audioOption.setSelected(this.audioOnly); this.videoOption.setSelected(!this.audioOnly); this.qualities.setVisibility(this.audioOnly ? View.GONE : View.VISIBLE);
         for (int index = 0; index < this.qualities.getChildCount(); index++) { View option = this.qualities.getChildAt(index); option.setSelected(Integer.valueOf(this.quality).equals(option.getTag())); }
-        this.confirmDownload.setEnabled(this.download.isEnabled() && !this.playlistOnly()); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20));
+        this.confirmDownload.setEnabled(this.download.isEnabled() && !this.playlistOnly()); NativeControls.downloadLabel(this.confirmDownload, "download", text("Download", "Скачать"), NativeControls.pixels(this, 20));
     }
 
     private void cancelPreview() { if (this.preview != null) this.preview.cancel(); this.preview = null; }
 
     private void requestPreview() {
-        this.cancelPreview(); if (this.qualityPopup == null || !this.qualityPopup.isShowing()) return;
+        this.cancelPreview(); if (this.previewText == null || this.qualityPopup == null || !this.qualityPopup.isShowing()) return;
         String actual = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
         final String url; try { url = YouTubeSource.parse(actual).url; } catch (IllegalArgumentException failure) { this.previewText.setText(text("No video selected", "Ролик не выбран")); this.previewRetry.setEnabled(false); return; }
         boolean audio = this.audioOnly; int quality = this.quality; DownloadPreview operation = new DownloadPreview(this); this.preview = operation; this.previewText.setText(text("Reading size…", "Уточняем размер…")); this.previewRetry.setEnabled(false);
@@ -402,7 +471,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     @Override protected void onPause() {
         this.resumed = false;
-        if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        this.dismissPopups();
         this.destroyPage();
         super.onPause();
     }
@@ -415,7 +484,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         super.onSaveInstanceState(state);
     }
 
-    @Override protected void onDestroy() { this.cancelPreview(); if (this.qualityPopup != null) this.qualityPopup.dismiss(); super.onDestroy(); }
+    @Override protected void onDestroy() { this.cancelPreview(); this.dismissPopups(); super.onDestroy(); }
 
     private void createPage() {
         // This is a website view, never a Capacitor view. Do not attach any native JS bridge.
@@ -483,7 +552,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void locationChanged(String url) {
         if (!this.resumed || !SourceBrowserUrl.navigable(url)) return;
-        if (!url.equals(this.currentUrl)) { this.cancelPreview(); if (this.previewText != null) this.previewText.setText(text("Size unknown", "Размер неизвестен")); }
+        if (!url.equals(this.currentUrl) && this.qualityPopup != null) this.qualityPopup.dismiss();
         this.currentUrl = url;
         this.observeAddress();
         this.updateActions();

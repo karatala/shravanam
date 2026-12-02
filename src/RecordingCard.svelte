@@ -16,7 +16,7 @@
   <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
   <div class="recording-info">
     <div class="resources">{#each data.resources as resource (resource.kind)}
-      {#if onread && data.mediaId}<UiButton label={`${labels[resource.kind]} · ${resource.count}`} variant="icon" path={iconPaths[icons[resource.kind]]} size={26} iconSize={17} onclick={() => onread!(data.mediaId!, resource.recordId)} />
+      {#if onread && data.mediaId}<UiButton label={`${labels[resource.kind]} · ${resource.count}`} variant="icon" path={iconPaths[icons[resource.kind]]} size={view === "covers" ? 22 : 26} iconSize={17} onclick={() => onread!(data.mediaId!, resource.recordId)} />
       {:else}<span class="resource" role="img" aria-label={`${labels[resource.kind]} · ${resource.count}`} title={`${labels[resource.kind]} · ${resource.count}`}><Icon name={icons[resource.kind]} size={17} /></span>{/if}
     {/each}</div>
     {#if data.listenedSeconds >= 60}<small title={`${text("Listened about", "Прослушано около")} ${Math.max(1, Math.round(data.listenedSeconds / 60))} ${text("min", "мин")}`}>~{Math.max(1, Math.round(data.listenedSeconds / 60))} {text("min", "мин")}</small>{/if}
@@ -48,10 +48,12 @@
   .card-content, .extra-actions, .card-footer { grid-column: 1 / -1; min-width: 0; }
   .card-footer { text-align: right; font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .extra-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
-  .covers { grid-template-columns: minmax(0, 1fr) 52px; }
-  .covers .artwork { grid-column: 1; grid-row: 1; }
-  .covers .recording-actions { grid-column: 2; grid-row: 1; }
-  .covers .recording-info { grid-column: 1 / -1; grid-row: 2; }
+  .covers { grid-template-columns: minmax(0, 1fr) clamp(66px, 29%, 134px); }
+  .covers .artwork { grid-column: 1; grid-row: 1 / 3; }
+  .covers .recording-actions { grid-column: 2; grid-row: 1; justify-self: end; }
+  .covers .recording-info { grid-column: 2; grid-row: 2; align-self: end; justify-items: end; text-align: end; }
+  .covers .resources { justify-content: flex-end; gap: 0; }
+  .covers .resource { width: 22px; height: 22px; }
   .covers h3 { grid-row: 3; }
-  @media (max-width: 540px) { .recording-card { grid-template-columns: minmax(0, 96px) minmax(56px, 1fr) 52px; padding: 6px; gap: 4px 6px; } .covers { grid-template-columns: minmax(0, 1fr) 52px; } }
+  @media (max-width: 540px) { .recording-card { padding: 6px; gap: 4px 6px; } .recording-card:not(.covers) { grid-template-columns: minmax(0, 96px) minmax(56px, 1fr) 52px; } }
 </style>

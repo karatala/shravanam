@@ -17,7 +17,7 @@ export async function applyAndroidPlayer() {
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_source_toolbar.json`, JSON.stringify(sourceToolbar));
   const drawables = `${modulePath}/src/main/res/drawable`;
   await mkdir(drawables, { recursive: true });
-  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", close: "close" })) {
+  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", playlist: "playlist", history: "history", close: "close" })) {
     await writeFile(`${drawables}/shravanam_browser_${name}.xml`, `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="${iconPaths[icon]}" /></vector>\n`);
   }
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_download_policy.json`, JSON.stringify(defaultDownloadPreferences));

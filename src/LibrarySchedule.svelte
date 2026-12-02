@@ -103,7 +103,7 @@
   {#if stored}
   {#if view === "backup"}
     <div class="setting"><span>{text("Local backups", "Локальные копии")}</span><SegmentedControl label={text("Local backups", "Локальные копии")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
-    <div class="setting"><span>{text("Keep up to", "Хранить до")}</span><SegmentedControl label={text("Keep up to", "Хранить до")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
+    <div class="setting"><span>{text("Max copies", "Число копий")}</span><SegmentedControl label={text("Max copies", "Число копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
     <div class="setting"><span>{text("Retention period", "Срок хранения")}</span><SegmentedControl label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: `${days} ${text("days", "дн.")}` }))} onchange={value => configure("days", value)} /></div>
     <UiButton label={(text("Back up now", "Создать копию"))} disabled={blocked || working} data-icon-action title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} variant="icon" path={iconPaths["save"]} />
     {#if stored.backups.length}
@@ -114,12 +114,9 @@
     <div class="setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
   {/if}
   {/if}
-  <div class="retry-slot" class:inactive={!failure || !!stored} aria-hidden={!failure || !!stored}><UiButton label={(text("Retry loading schedules", "Повторить загрузку расписания"))} data-icon-action disabled={blocked || working || !failure || !!stored} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths.refresh} /></div>
+  <div class="retry-slot" hidden={!failure || !!stored} aria-hidden={!failure || !!stored}><UiButton label={(text("Retry loading schedules", "Повторить загрузку расписания"))} data-icon-action disabled={blocked || working || !failure || !!stored} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths.refresh} /></div>
   </div>
 {#if stored}
-  {#if view === "backup"}<p>{text("On this device · up to 48 MiB · with the interface open", "На устройстве · до 48 МиБ · при открытом интерфейсе")}</p>
-  {:else if stored.settings.sync}<p>{text("With the interface open, on pause and connected", "При открытом интерфейсе, на паузе и с подключённым WebDAV")}</p>
-  {/if}
   <ErrorNotice message={view === "sync" && needsReview && webdav.preview?.autoConflicts ? text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».") : ""} />
 {/if}
 <ErrorNotice message={failure} />
@@ -127,8 +124,8 @@
 <style>
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
   .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .setting > span, p { font-size: 11px; color: var(--ui-text, #bbb); }
+  .setting > span { font-size: 11px; color: var(--ui-text, #bbb); }
   .retry-slot { display: flex; width: 26px; height: 26px; }
-  .inactive { visibility: hidden; }
+  .retry-slot[hidden] { display: none; }
 
 </style>

@@ -27,7 +27,7 @@
   import { tick, untrack, onDestroy, onMount } from "svelte";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, type LibraryCommand } from "./library";
-  import { validSubtitleLanguage, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
+  import { validSubtitleLanguage, savedCommentEditorText, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
   import { formatTime } from "./playback";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
@@ -75,9 +75,9 @@
   const editableView = $derived(view !== "effects");
   let timelineHeight = $state(0);
   let toolbarHeight = $state(0);
-  let subtitleToolsHeight = $state(0);
   let metadataHeight = $state(0);
   let panelWidth = $state(0);
+  const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? 22 : undefined);
   let panelElement: HTMLElement;
   let subtitleEditor: ReturnType<typeof TextEditor> | undefined = $state();
   let textDraft = $state("");
@@ -123,7 +123,7 @@
   let importNotice = $state<{ mediaId: string; message: string } | null>(null);
   let subtitleTargetId = $state<string | null>(null);
   let cueLimit = $state(100);
-  let subtitleInput: HTMLInputElement;
+  let subtitleInput = $state<HTMLInputElement>();
   const records = $derived(primaryRecords(library));
   const media = $derived(records.filter(record => record.kind === "media"));
   const currentMedia = $derived(media.find(item => item.id === currentMediaId));
@@ -298,7 +298,7 @@
       const original = await file.text();
       const cues = parseSubtitles(original);
       await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language, original, edited: null, cues } });
-    } finally { subtitleInput.value = ""; }
+    } finally { if (subtitleInput) subtitleInput.value = ""; }
   }
   function editSubtitle() {
     if (!subtitle) return;
@@ -529,27 +529,60 @@
 
 <svelte:document onvisibilitychange={flushHidden} />
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "subtitles" ? subtitleToolsHeight + 8 : view === "description" && editing ? metadataHeight + 8 : 0}px`}>
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && editing ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
-    <div class="editor-actions">
-      <div class="mode-actions" class:inactive={!editableView} inert={!editableView} aria-hidden={!editableView}><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup></div>
-      <div class="draft-actions" class:inactive={!editableView || !editing} inert={!editableView || !editing} aria-hidden={!editableView || !editing}><UiButton label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
-      <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
-      <span class="toolbar-spacer"></span>
-      {#if youtube && view === "comments"}
-        <UiButton label={previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Find comments", "Найти комментарии")} aria-expanded={previewVisible} disabled={busy || loading} path={iconPaths[previewVisible ? "close" : "search"]} variant="icon" onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50)); }} />
-      {:else}
-        <div class="material-refresh" class:inactive={!youtube || !["description", "chapters"].includes(view)} inert={!youtube || !["description", "chapters"].includes(view)} aria-hidden={!youtube || !["description", "chapters"].includes(view)}><UiButton label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} /></div>
-      {/if}
+    <div class="editor-actions" hidden={!editableView}>
+      <div class="mode-actions"><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton size={toolbarButtonSize} label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton size={toolbarButtonSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup></div>
+      <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
+      <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
+      <div class="section-actions">
+        {#if view === "bookmarks"}
+          <UiButton size={toolbarButtonSize} label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
+        {:else if view === "notes"}
+          <UiButton size={toolbarButtonSize} label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
+        {:else if view === "chapters"}
+          <UiButton size={toolbarButtonSize} label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
+          <UiButton size={toolbarButtonSize} label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
+          <UiButton size={toolbarButtonSize} label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
+          <UiButton size={toolbarButtonSize} label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
+          <UiButton size={toolbarButtonSize} label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
+          {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<UiButton size={toolbarButtonSize} label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /><UiButton size={toolbarButtonSize} label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
+          {#if youtube}<UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
+        {:else if view === "subtitles"}
+          {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton size={toolbarButtonSize} label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
+          <UiButton size={toolbarButtonSize} label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput?.click()} variant="icon" path={iconPaths.upload} />
+          {#if youtube}<UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
+          <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
+        {:else if youtube && view === "comments"}
+          <UiButton size={toolbarButtonSize} label={previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Find comments", "Найти комментарии")} aria-expanded={previewVisible} disabled={busy || loading} path={iconPaths[previewVisible ? "close" : "search"]} variant="icon" onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50)); }} />
+          {#if previewVisible && commentLimit < 200}<UiButton size={toolbarButtonSize} label={text("More comments", "Ещё комментарии")} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
+          {#if previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
+        {:else if youtube && view === "description"}
+          <UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />
+        {/if}
+        {#if transcriptionSupported}<div hidden={view !== "subtitles"}><TranscriptionPanel mediaId={currentMediaId} active={active && view === "subtitles"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} /></div>{/if}
+      </div>
     </div>
+    {#if view === "subtitles" && (subtitle || editing && subtitleEditId)}
+      <div class="subtitle-toolbar">
+        {#if editing && subtitleEditId}<div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
+        {/if}
+        {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
+        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
+        </UiSelect></div>{/if}
+        {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
+        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
+        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
+        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
+      {/if}
+      </div>
+    {/if}
   </div>
-  <div class="view-tools" hidden={view !== "bookmarks"}><UiButton label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} /></div>
   <div class="view-tools" hidden={view !== "notes"}>
     <UiTextInput aria-label={text("Search all notes", "Поиск по всем заметкам")} placeholder={text("Search notes", "Поиск заметок")} type="search" bind:value={search} />
-    <UiButton label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
     {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
       {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
       <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} onformat={breakEditGroup} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
@@ -561,15 +594,7 @@
       {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
     </form>{/if}
   </div>
-  <div class="view-tools" hidden={view !== "chapters"}>
-    <div class="actions">
-      <UiButton label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
-      <UiButton label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
-      <UiButton label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
-      <UiButton label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
-      <UiButton label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
-      {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<UiButton label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /><UiButton label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
-    </div>
+  <div class="view-tools" hidden={view !== "chapters" || !chapterEditorOpen}>
     {#if currentMediaId && chapterEditorOpen}
       <form data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
         <div class="wide"><UiTextInput aria-label={text("Chapter title", "Название главы")} placeholder={text("Title", "Название")} required maxlength={4096} value={chapterTitle} oninput={event => { chapterTargetId ??= currentMediaId; updateChapter("title", event.currentTarget.value); }} /></div>
@@ -580,25 +605,6 @@
       </form>
       {#if chapterTargetId && chapterTargetId !== currentMediaId}<p>{text("Editing a chapter for", "Глава для")} {mediaName(chapterTargetId)}</p>{/if}
     {/if}
-  </div>
-  <div class="view-tools" hidden={view !== "subtitles"}>
-    <div class="subtitle-toolbar" bind:clientHeight={subtitleToolsHeight}>
-      {#if editing && subtitleEditId}      <div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
-{/if}
-      {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
-        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
-      </UiSelect></div>{/if}
-      {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
-      <UiButton label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput.click()} variant="icon" path={iconPaths.upload} />
-      {#if youtube}<UiButton label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
-      {#if transcriptionSupported}<TranscriptionPanel mediaId={currentMediaId} active={active && view === "subtitles"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} />{/if}
-      <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput.files?.[0]))} />
-      {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
-        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
-        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
-        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
-      {/if}
-    </div>
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
@@ -660,12 +666,6 @@
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "comments"}>
-    {#if youtube && previewVisible}
-      <div class="comment-card-actions">
-        {#if commentLimit < 200}<UiButton label={text("More", "Ещё")} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
-        <UiButton label={text("Save selected comments", "Сохранить выбранные комментарии")} text={text("Save", "Сохранить") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} />
-      </div>
-    {/if}
     <div class="comment-cards">{#each comments as comment (comment.id)}<article>
       <div class="comment-card-toolbar">
         <UiCheckboxButton compact label={comment.author || text("Comment", "Комментарий")} checked={selectedComments.includes(comment.id)} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
@@ -679,9 +679,10 @@
     </article>{/each}
     {#each savedComments as comment (comment.id)}
       {@const commentText = commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original}
+      {@const commentEditor = savedCommentEditorText(comment.value.original, commentText)}
       <article>
         <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-          <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} maxLength={1000000} value={commentText} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, value)}>
+          <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
             {#snippet actions()}
               <UiButton label={text("Copy saved comment", "Копировать сохранённый комментарий")} size={22} variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(commentText))} />
               <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size={22} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", commentText))} />
@@ -702,27 +703,27 @@
 <style>
   section { min-width: 0; }
   .draft-actions, .editor-actions, .mode-actions { display: flex; align-items: center; gap: 3px; }
-  .editor-actions { width: 100%; min-height: 28px; gap: 8px; }
-  .toolbar-spacer { flex: 1; }
+  .editor-actions { width: 100%; min-height: 26px; gap: 4px; }
+  .editor-actions[hidden] { display: none; }
+  .section-actions { display: flex; align-items: center; justify-content: safe flex-end; gap: 2px; min-width: 0; margin-inline-start: auto; overflow-x: auto; scrollbar-width: none; }
+  .section-actions > :global(.ui-button) { flex-shrink: 0; }
   .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 2 * var(--app-page-inset))); padding: 2px 0; background: var(--ui-surface); }
   .inactive { visibility: hidden; }
   .section-icons { width: max-content; margin-left: auto; }
-  .view-tools > .subtitle-toolbar { width: 100%; margin: 0; }
-  .view-tools .track-choice { flex: 1 1 110px; min-width: 80px; max-width: 220px; }
+  .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
   .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; }
   .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-accent); }
   .save-status { color: var(--ui-text-muted); display: flex; align-items: center; }
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
   .view-tools > form { width: 100%; margin-top: 0; }
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
-  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; }
-  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; margin-bottom: 4px; }
+  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .section-tabs { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
   .compact .section-tabs { flex-direction: column; align-items: stretch; gap: 3px; }
   .compact .view-caption { flex: none; width: 100%; min-height: 16px; line-height: 16px; }
   .compact .tab-strip { flex: none; align-self: flex-end; max-width: 100%; }
-  .material-refresh { display: flex; align-items: center; gap: 4px; margin-left: auto; max-width: 210px; }
-  .track-choice { min-width: 130px; max-width: 260px; flex: 0 1 220px; }
+  .track-choice { min-width: 70px; max-width: 260px; flex: 1 1 96px; margin-inline-end: auto; }
   .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
 

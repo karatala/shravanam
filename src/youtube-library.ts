@@ -40,6 +40,12 @@ export function youtubeCommentPreview(payload: YouTubeLibraryMetadata, limit = 5
   }
   return { videoId: payload.videoId, comments };
 }
+export function savedCommentEditorText(original: string, value: string) {
+  const author = /^(@[\p{L}\p{M}\p{N}_.-]+)[\t ]*\r?\n/u.exec(original);
+  if (!author || !value.startsWith(author[0])) return { prefix:"", body:value };
+  return { author:author[1], prefix:author[0], body:value.slice(author[0].length) };
+}
+
 export function youtubeCommentRecord(mediaId: string, comment: YouTubeComment, library: Library): LibraryRecord | null {
   const url = youtubeLibraryUrl(library, mediaId);
   if (!comment.url.startsWith(`${url}&lc=`) && comment.url !== url) throw new DataError("reference");

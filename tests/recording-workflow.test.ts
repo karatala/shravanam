@@ -29,11 +29,25 @@ test("compact playlist titles remove repeated words across punctuation", () => {
 
 test("only a sufficiently long continuous segment replaces the navigation return point", () => {
   const tracker = createPlaybackReturn(), sample = (time:number, now:number) => tracker.sample({id:"track",time,now,paused:false,speed:1}, 1);
-  for (let second = 0; second <= 65; second++) expect(sample(second, second * 1000)).toBeUndefined();
+  for (let second = 0; second <= 65; second++) expect(sample(second, second * 1000)).toEqual([]);
   tracker.sample({id:"track",time:65,now:65500,paused:true,speed:1}, 1);
-  expect(tracker.beforeSeek(1)).toBe(65);
-  expect(sample(20, 66000)).toBe(65);
-  expect(sample(21, 67000)).toBe(65);
-  expect(tracker.beforeSeek(1)).toBe(65);
-  expect(sample(190, 68000)).toBe(65);
+  expect(tracker.beforeSeek(1)).toEqual([65]);
+  expect(sample(20, 66000)).toEqual([65]);
+  expect(sample(21, 67000)).toEqual([65]);
+  expect(tracker.beforeSeek(1)).toEqual([65]);
+  expect(sample(190, 68000)).toEqual([65]);
+});
+
+test("return history keeps three recent points per recording across interface restarts", () => {
+  const values = new Map<string, string>();
+  const storage = { getItem: (key:string) => values.get(key) ?? null, setItem: (key:string, value:string) => { values.set(key, value); } };
+  const tracker = createPlaybackReturn(storage);
+  let clock = 0;
+  for (const start of [0, 100, 200, 300]) {
+    for (let second = 0; second <= 60; second++) tracker.sample({id:"track",time:start+second,now:clock++*1000,paused:false,speed:1},1);
+    tracker.beforeSeek(1);
+  }
+  expect(tracker.recent("track")).toEqual([360,260,160]);
+  expect(createPlaybackReturn(storage).recent("track")).toEqual([360,260,160]);
+  expect(createPlaybackReturn(storage).recent("another")).toEqual([]);
 });

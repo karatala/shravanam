@@ -9,7 +9,7 @@
   import { onDestroy } from "svelte";
   import type { Snippet } from "svelte";
   import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
-  let { value = $bindable(""), label, language = "plaintext", readOnly = false, disabled = false, rows = 4, fill = false, maxLength, placeholder = "", class: className = "", actions, oninput, onfocus, onformat }: { value?: string; label: string; language?: string; readOnly?: boolean; disabled?: boolean; rows?: number; fill?: boolean; maxLength?: number; placeholder?: string; class?: string; actions?: Snippet; oninput?: (value: string) => void; onfocus?: () => void; onformat?: () => void } = $props();
+  let { value = $bindable(""), label, language = "plaintext", readOnly = false, disabled = false, rows = 4, fill = false, maxLength, placeholder = "", class: className = "", caption, actions, oninput, onfocus, onformat }: { value?: string; label: string; language?: string; readOnly?: boolean; disabled?: boolean; rows?: number; fill?: boolean; maxLength?: number; placeholder?: string; class?: string; caption?: string; actions?: Snippet; oninput?: (value: string) => void; onfocus?: () => void; onformat?: () => void } = $props();
   const russian = document.documentElement.lang === "ru";
   const loadEngine = () => import("./text-editor-runtime").then(module => module.engine);
   let editor: ReturnType<typeof Editor> | undefined = $state();
@@ -53,8 +53,9 @@
 </script>
 
 <div class={`text-editor ${className}`} class:fill>
-  {#if language === "markdown" && !readOnly || actions}
+  {#if language === "markdown" && !readOnly || caption || actions}
     <div class="format-tools">
+      {#if caption}<span class="caption" title={caption}>{caption}</span>{/if}
       {#if language === "markdown" && !readOnly}
         <div class="leading-tools">
           <UiSegmentedGroup label={russian ? "Форматирование текста" : "Text formatting"}>
@@ -82,6 +83,7 @@
   .text-editor.fill { height: var(--ui-text-editor-height, 100%); min-height: 0; }
   .format-tools, .trailing-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .format-tools { flex: 0 0 auto; }
+  .caption { flex: 0 1 auto; max-width: 32%; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-inline-end: 4px; color: var(--ui-text-muted); }
   .leading-tools { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .trailing-tools { flex-shrink: 0; margin-inline-start: auto; }
   .editor-surface { min-width: 0; min-height: 0; --ui-field-surface: transparent; }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, youtubeCommentRecord, commentExtractorArguments, shouldAutoLoadYouTubeMaterials, youtubeCover } from "../src/youtube-library";
+import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, savedCommentEditorText, youtubeCommentRecord, commentExtractorArguments, shouldAutoLoadYouTubeMaterials, youtubeCover } from "../src/youtube-library";
 import { groupedHistory, matchingFilePositions, removeUnnamedBookmarks, searchHistory, validLibraryCommand } from "../src/library";
 import { validLibraryRequest } from "../src/library-client";
 import { createListeningHistory } from "../src/listening-history";
@@ -170,4 +170,11 @@ test("a chunked oversized cover is cancelled before it can become portable data"
   expect(thumbnail).toBeNull();
   expect(cancelled).toBe(true);
   expect(chunks).toBeLessThanOrEqual(6);
+});
+
+test("saved YouTube author is shown above the body while keeping the stored prefix", () => {
+  const original = "@мудрость\nFirst line\nSecond line";
+  expect(savedCommentEditorText(original, "@мудрость\nEdited text")).toEqual({author:"@мудрость", prefix:"@мудрость\n", body:"Edited text"});
+  expect(savedCommentEditorText(original, "Only body")).toEqual({prefix:"", body:"Only body"});
+  expect(savedCommentEditorText("No author\nNot a nickname", "No author\nNot a nickname")).toEqual({prefix:"",body:"No author\nNot a nickname"});
 });

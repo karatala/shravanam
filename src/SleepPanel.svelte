@@ -11,6 +11,7 @@
   import Icon from "./Icon.svelte";
   import { notificationPreferences } from "./notifications";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import HoldSegmentedControl from "./HoldSegmentedControl.svelte";
   import { defaultSleepSettings, defaultSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
   import { formatTime } from "./playback";
   let { state: sleepState, oncommand, onseek, view = "timer" }: { view?: "timer" | "speech"; state: SleepState; oncommand: (command: SleepCommand) => Promise<unknown>; onseek?: (time: number) => void } = $props();
@@ -31,8 +32,10 @@
   const configKey = $derived(JSON.stringify({ settings: sleepState.settings, speech: sleepState.speech }));
   const languages = $derived([...new Set(sleepState.voices.map(voice => voice.language.split("-")[0]))].sort());
   const voices = $derived(sleepState.voices.filter(voice => !language || voice.language.split("-")[0] === language));
-  const days = [1, 2, 3, 4, 5, 6, 0];
-  const dayNames = russian ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekdays = [1, 2, 3, 4, 5, 6, 0];
+  const dayNames = russian ? ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const dayCaptions = russian ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dayOptions = weekdays.map(day => ({ value: day, label: dayNames[day], caption: dayCaptions[day] }));
   const phase = $derived(sleepState.waitingFor ? ({ lock: text("Waiting for screen off", "Ждёт выключения экрана"), playback: text("Waiting for playback", "Ждёт воспроизведения"), "screen-state": text("Lock state unavailable", "Блокировка не определена") })[sleepState.waitingFor] : ({ idle: text("Off", "Выключен"), countdown: text("First delay", "До первого сигнала"), signal: text("Signal", "Сигнал"), repeat: text("Next signal", "До следующего сигнала"), paused: text("Waiting", "Ожидание"), expired: text("Paused", "Пауза") })[sleepState.phase]);
   $effect(() => {
     if (!dirty && !saving) {
@@ -45,7 +48,6 @@
   });
   onDestroy(registerApplicationWriter(async () => { if (dirty) await save(); await commands; if (dirty || busy) throw new Error(text("Save timer settings before updating.", "Сохраните настройки таймера перед обновлением.")); }));
   onDestroy(() => clearTimeout(saveTimer));
-  function toggleDay(window: TimeWindow, day: number) { window.days = window.days.includes(day) ? window.days.filter(item => item !== day) : [...window.days, day]; }
   function send(command: SleepCommand) {
     const result = commands.then(() => oncommand(command));
     commands = result.catch(() => {});
@@ -82,6 +84,24 @@
   }
 </script>
 
+{#snippet scheduleFields(schedule: TimeWindow, timer: boolean)}
+  <div class="schedule-fields">
+    <div class="schedule-line">
+      <div class="schedule-switches">
+        {#if !timer}<UiCheckboxButton compact label={text("During pause", "На паузе")} checked={speech.whilePaused} onchange={checked => { speech.whilePaused = checked; edited(); }} />{/if}
+        <UiCheckboxButton compact label={text("Scheduled", "По времени")} checked={schedule.enabled} onchange={checked => { schedule.enabled = checked; edited(); }} />
+      </div>
+      {#if schedule.enabled}<div class="schedule-times">
+        <div class="parameter-field"><span>{text("From", "С")}</span><UiTextInput type="time" aria-label={timer ? text("Timer from", "Таймер с") : text("Spoken time from", "Время озвучивания с")} required bind:value={schedule.start} /></div>
+        <div class="parameter-field"><span>{text("To", "До")}</span><UiTextInput type="time" aria-label={timer ? text("Timer to", "Таймер до") : text("Spoken time to", "Время озвучивания до")} required bind:value={schedule.end} /></div>
+      </div>{/if}
+    </div>
+    {#if schedule.enabled}
+      <HoldSegmentedControl label={timer ? text("Timer days", "Дни таймера") : text("Spoken time days", "Дни озвучивания")} options={dayOptions} value={schedule.days} keepOne onchange={value => { schedule.days = value; edited(); }} />
+    {/if}
+  </div>
+{/snippet}
+
 <section aria-label={text("Sleep and spoken time", "Сон и озвучивание времени")}>
   <div class="toolbar">
     {#if view === "timer"}<UiButton label={timerEnabled ? text("Sleep timer on", "Таймер сна включён") : text("Sleep timer off", "Таймер сна выключен")} text={(timerEnabled ? text("Sleep on", "Сон включён") : text("Sleep off", "Сон выключен")) + (timerEnabled ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : "")} title={phase + (saving ? ` · ${text("Saving…", "Сохранение…")}` : "")} path={iconPaths.moon} active={timerEnabled} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: timerEnabled ? "stop" : "start" }, !timerEnabled)} />
@@ -99,14 +119,7 @@
         <div class="parameter-field" title={text("Volume reduction per repeat", "Снижение громкости при повторе")}><span>{text("Quieter", "Тише на")}</span><UiNumberStepper label={String(text("Quieter, %", "Тише на, %"))} value={settings.reductionPercent} min={0} max={100} step={1} field={{ required: true, oninput: event => { settings.reductionPercent = event.currentTarget.valueAsNumber; } }} suffix={"%"} /></div>
         <div class="parameter-field" title={text("Response window after timer pauses", "Ожидание ответа после паузы таймера")}><span>{text("Wait", "Ожидание")}</span><UiNumberStepper label={String(text("Wait, min", "Ожидание, мин"))} value={settings.responseMinutes} min={0} max={30} step={1} field={{ required: true, oninput: event => { settings.responseMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
       </div>
-      <div class="option-row">
-        <UiCheckboxButton compact label={String(text("Scheduled", "По времени"))} checked={settings.schedule.enabled} onchange={checked => { settings.schedule.enabled = checked; edited(); }} />
-        {#if settings.schedule.enabled}
-          <div class="parameter-field time-field"><span>{text("From", "С")}</span><UiTextInput type="time" aria-label={text("Timer from", "Таймер с")} required bind:value={settings.schedule.start} /></div>
-          <div class="parameter-field time-field"><span>{text("To", "До")}</span><UiTextInput type="time" aria-label={text("Timer to", "Таймер до")} required bind:value={settings.schedule.end} /></div>
-          <div class="days" aria-label={text("Timer days", "Дни таймера")}>{#each days as day}<UiCheckboxButton compact label={String(dayNames[day])} checked={(settings.schedule.days.includes(day))} onchange={checked => { toggleDay(settings.schedule, day); edited(); }} />{/each}</div>
-        {/if}
-      </div>
+      {@render scheduleFields(settings.schedule, true)}
     {:else}
       <div class="voice-choice">
         <span class="field-caption">{text("Voice", "Голос")}</span>
@@ -120,15 +133,7 @@
         <div class="parameter-field format-field"><span>{text("Format", "Формат")}</span><SegmentedControl label={text("Time format", "Формат времени")} value={speech.hourFormat} options={[{ value: 24, label: text("24 h", "24 ч") }, { value: 12, label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value; edited(); }} /></div>
         {#if languages.length}<div class="parameter-field language-field"><span>{text("Language", "Язык")}</span><UiSelect label={text("Language", "Язык")} bind:value={language} onchange={event => { language = event.currentTarget.value; speech.language = language || undefined; if (!language) speech.voice = "system-default"; else { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; } }}><option value="">{text("Automatic", "Автоматически")}</option>{#each languages as item}<option value={item}>{item}</option>{/each}</UiSelect></div>{/if}
       </div>
-      <div class="option-row">
-        <UiCheckboxButton compact label={text("During pause", "На паузе")} checked={speech.whilePaused} onchange={checked => { speech.whilePaused = checked; edited(); }} />
-        <UiCheckboxButton compact label={text("Scheduled", "По времени")} checked={speech.schedule.enabled} onchange={checked => { speech.schedule.enabled = checked; edited(); }} />
-      </div>
-      {#if speech.schedule.enabled}<div class="schedule-fields">
-        <div class="parameter-field time-field"><span>{text("From", "С")}</span><UiTextInput type="time" aria-label={text("Spoken time from", "Время озвучивания с")} required bind:value={speech.schedule.start} /></div>
-        <div class="parameter-field time-field"><span>{text("To", "До")}</span><UiTextInput type="time" aria-label={text("Spoken time to", "Время озвучивания до")} required bind:value={speech.schedule.end} /></div>
-        <div class="days" aria-label={text("Spoken time days", "Дни озвучивания")}>{#each days as day}<UiCheckboxButton compact label={String(dayNames[day])} checked={speech.schedule.days.includes(day)} onchange={checked => { toggleDay(speech.schedule, day); edited(); }} />{/each}</div>
-      </div>{/if}
+      {@render scheduleFields(speech.schedule, false)}
     {/if}
   </form>
   {#if view === "timer" && sleepState.marker}
@@ -138,13 +143,12 @@
 
 <style>
   section { min-width: 0; max-width: 56rem; }
-  .toolbar, .option-row, .voice-control-row, .voice-options, .schedule-fields, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .toolbar, .voice-control-row, .voice-options, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .toolbar { margin-bottom: 6px; justify-content: flex-end; }
   .timer-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
   .parameter-field { display: grid; min-width: 0; gap: 3px; }
   .parameter-field > span, .field-caption { font-size: 11px; color: var(--ui-text-muted, #aaa); }
   .timer-fields > .parameter-field { flex: 1 0 100px; max-width: 112px; }
-  .option-row { margin-top: 6px; }
   .voice-choice { display: grid; gap: 3px; min-width: 0; max-width: 100%; }
   .voice-control-row { flex-wrap: nowrap; }
   .voice-select { flex: 1; min-width: 0; }
@@ -153,9 +157,9 @@
   .interval-field { width: 112px; max-width: 100%; }
   .format-field { flex: 0 0 auto; }
   .language-field { width: 144px; max-width: 100%; }
-  .schedule-fields { margin-top: 6px; align-items: end; }
-  .time-field { width: 112px; max-width: 100%; }
-  .days { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 2px; }
+  .schedule-fields { display: grid; width: min(100%, 410px); margin-top: 8px; gap: 5px; }
+  .schedule-line, .schedule-switches { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
+  .schedule-times { display: grid; flex: 1 1 170px; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
   @media (max-width: 480px) { .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > .parameter-field { min-width: 0; max-width: none; } }
 </style>

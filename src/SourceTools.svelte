@@ -26,13 +26,14 @@
   let failure = $state("");
   let failedCommand = $state<SourceCommand | null>(null);
   let announcement = $state("");
-  let downloadAdded = $state(false);
   let width = $state(1000);
   let downloadOpen = $state(false);
   let historyOpen = $state(false);
   let history = $state.raw<BrowserMediaVisit[]>([]);
   let downloadAnchor = $state<HTMLElement>();
+  let historyAnchor = $state<HTMLElement>();
   let downloadKeyboard = $state(false);
+  let historyKeyboard = $state(false);
   let preview = $state<DownloadPreview>();
   let previewBusy = $state(false);
   let previewGeneration = 0;
@@ -43,8 +44,17 @@
   let overlayRequested = false;
   const downloadUrl = $derived(browserDownloadUrl(pageUrl));
   const playlistUrl = $derived(playlistAddress(pageUrl));
-  const size = $derived(sourceControlSize(width).button);
-  const iconSize = $derived(sourceControlSize(width).icon);
+  const playlistOnly = $derived(!!playlistUrl && !downloadUrl);
+  const primary = $derived(playlistOnly
+    ? { label: text("Import playlist", "Импортировать плейлист"), caption: text("List", "Список"), icon: iconPaths.playlist }
+    : choice.audioOnly
+      ? { label: text("Download audio", "Скачать аудио"), caption: text("Audio", "Аудио"), icon: iconPaths.volume }
+      : { label: text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`), caption: text("Video", "Видео"), icon: iconPaths.watch });
+  const control = $derived(sourceControlSize(width));
+  const size = $derived(control.button);
+  const iconSize = $derived(control.icon);
+  const actionIcon = $derived(Math.min(iconSize, sourceToolbar.actionIcon));
+  const historyLabel = text("Browser playback history", "История воспроизведения в браузере");
   const inlineAddress = $derived(width >= sourceToolbar.addressInlineAt);
   const previewSummary = $derived.by(() => {
     if (previewBusy) return text("Checking size…", "Проверяем размер…");
@@ -54,7 +64,7 @@
   });
   $effect(() => {
     if (!window.shravanamSources) return;
-    const value = downloadOpen || touchHintActive || $noticeQueue.length > 0;
+    const value = downloadOpen || historyOpen || touchHintActive || $noticeQueue.length > 0;
     if (value === overlayRequested) return;
     overlayRequested = value;
     void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error);
@@ -68,22 +78,35 @@
     const changed = browserDownloadUrl(value) !== browserDownloadUrl(pageUrl);
     pageUrl = value;
     if (!addressDirty) address = value;
-    if (changed) { previewGeneration++; preview = undefined; previewBusy = false; downloadAdded = false; if (downloadOpen) void requestPreview(); }
+    if (changed) { previewGeneration++; preview = undefined; previewBusy = false; if (downloadOpen) void requestPreview(); }
   }
   function closeAddress() { addressExpanded = false; addressInput?.blur(); }
-  async function openAddress() { downloadOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
-  async function openDownloadSettings(event: MouseEvent) {
-    downloadAnchor = event.currentTarget as HTMLElement;
-    downloadKeyboard = event.detail === 0;
+  async function openAddress() { downloadOpen = false; historyOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
+  async function togglePopup(event: MouseEvent, type: "download" | "history") {
+    const opener = event.currentTarget as HTMLElement, keyboard = event.detail === 0;
+    if (type === "download" ? downloadOpen : historyOpen) {
+      downloadOpen = false;
+      historyOpen = false;
+      return;
+    }
     failure = ""; failedCommand = null;
     try {
-      await window.shravanamSources?.command({ type: "toolbar-overlay", value: true });
-      downloadOpen = !downloadOpen; historyOpen = false;
-      if (downloadOpen) void requestPreview();
+      const bridge = window.shravanamSources;
+      if (bridge && !overlayRequested) {
+        await bridge.command({ type: "toolbar-overlay", value: true });
+        overlayRequested = true;
+      }
+      downloadOpen = type === "download"; historyOpen = type === "history";
+      if (downloadOpen) {
+        downloadAnchor = opener; downloadKeyboard = keyboard;
+        void requestPreview();
+      } else {
+        historyAnchor = opener; historyKeyboard = keyboard;
+      }
     } catch (error) { failure = sourceErrorText(error); }
   }
   function chooseFormat(value: DownloadChoice) {
-    choice = value; downloadAdded = false;
+    choice = value;
     try { saveDownloadChoice(choice, localStorage); } catch { /* Keep the current session choice. */ }
     void requestPreview();
   }
@@ -106,13 +129,14 @@
     try {
       const next = await sourceBridge()!.command(command);
       observeAddress(next.browser.url);
-      if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) { downloadAdded = true; downloadOpen = false; } announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
+      if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
-      if (command.type === "navigate") { downloadOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
+      if (command.type === "navigate") { downloadOpen = false; historyOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
   function download() { if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality }); }
+  function importPlaylist() { if (playlistUrl) return action({ type: "import-playlist", url: playlistUrl }); }
   onMount(() => {
     let polling = false;
     const refresh = async () => {
@@ -151,10 +175,13 @@
     </UiSegmentedGroup>
   </div>
   <span class="spacer"></span>
-  <div class="controls download-actions" data-webview-drag-region="false"><UiSegmentedGroup label={text("Download", "Скачать")} appearance="primary">
-    <UiSegmentedButton label={!downloadUrl && playlistUrl ? text("Import playlist", "Импортировать плейлист") : choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={!downloadUrl && playlistUrl ? text("Playlist", "Список") : choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl && !playlistUrl} onclick={() => downloadUrl ? download() : playlistUrl && action({type:"import-playlist",url:playlistUrl})} />
-    <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} {size} {iconSize} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={openDownloadSettings} />
-  </UiSegmentedGroup></div>
+  <div class="controls download-actions" data-webview-drag-region="false">
+    <UiButton label={historyLabel} variant="icon" path={iconPaths.history} {size} {iconSize} disabled={!ready || busy} aria-expanded={historyOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "history")} />
+    <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
+      <UiSegmentedButton label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl} onclick={playlistOnly ? importPlaylist : download} />
+      <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={size} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
+    </UiSegmentedGroup>
+  </div>
   <span class="spacer"></span>
   <UiButton label={text("Close browser", "Закрыть браузер")} data-webview-drag-region="false" variant="icon" path={iconPaths.close} {size} {iconSize} onclick={() => action({ type: "close-browser" })} />
   {/if}
@@ -162,27 +189,28 @@
 </div>
 <ErrorNotice message={failure} action={failureAction} />
 
-<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={historyOpen ? 320 : 224} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
+<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={224} align="end" initialFocus={'button[aria-pressed="true"], button:not(:disabled)'} restoreFocus={downloadKeyboard}>
   <div class="download-options ui-field is-stacked">
-    {#if historyOpen}
-      <div class="history-list" aria-label={text("Browser playback history", "История воспроизведения в браузере")}>
-        {#each history as visit (visit.kind + visit.url)}
-          <div class="history-item"><RecordingCover src={visit.thumbnail} video={visit.kind === "video"} /><UiButton variant="text" label={visit.title} onclick={() => action({type:"navigate",address:visit.url})}><span>{visit.title}</span></UiButton></div>
-        {:else}<span>{text("No recordings played yet", "Просмотренных записей пока нет")}</span>{/each}
-      </div>
-    {:else}
-    <UiSegmentedGroup label={text("Download format", "Формат скачивания")}>
-      <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} fillWidth active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
-      <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} fillWidth active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
-    </UiSegmentedGroup>
-    {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")}>
-      {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} fillWidth active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
-    </UiSegmentedGroup>{/if}
-    <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
-    <div class="download-confirm"><UiButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
-    {#if playlistUrl}<UiButton label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.library} disabled={busy} onclick={() => playlistUrl && action({type:"import-playlist",url:playlistUrl})} />{/if}
+    {#if !playlistOnly}
+      <UiSegmentedGroup label={text("Download format", "Формат скачивания")}>
+        <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} fillWidth active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
+        <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} fillWidth active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
+      </UiSegmentedGroup>
+      {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")}>
+        {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} fillWidth active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
+      </UiSegmentedGroup>{/if}
+      <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
+      <div class="download-confirm"><UiButton label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
     {/if}
-    <UiButton label={text("Browser playback history", "История воспроизведения в браузере")} text={historyOpen ? text("Download settings", "Настройки скачивания") : text("Playback history", "История воспроизведения")} path={iconPaths.history} onclick={() => historyOpen = !historyOpen} />
+    {#if playlistUrl}<UiButton label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.playlist} disabled={busy} onclick={importPlaylist} />{/if}
+  </div>
+</UiMiniPopup>
+
+<UiMiniPopup bind:open={historyOpen} anchorElement={historyAnchor} label={historyLabel} width={320} align="end" initialFocus="button:not(:disabled)" restoreFocus={historyKeyboard}>
+  <div class="history-list">
+    {#each history as visit (visit.kind + visit.url)}
+      <div class="history-item"><RecordingCover src={visit.thumbnail} video={visit.kind === "video"} /><UiButton variant="text" label={visit.title} onclick={() => action({type:"navigate",address:visit.url})}><span>{visit.title}</span></UiButton></div>
+    {:else}<span>{text("No recordings played yet", "Просмотренных записей пока нет")}</span>{/each}
   </div>
 </UiMiniPopup>
 

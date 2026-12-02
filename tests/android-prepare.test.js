@@ -108,7 +108,7 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_source_toolbar.json"), "utf8"))).toEqual(sourceToolbar);
-  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", close: "close" })) {
+  for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", playlist: "playlist", history: "history", close: "close" })) {
     const vector = await readFile(join(modulePath, `src/main/res/drawable/shravanam_browser_${name}.xml`), "utf8");
     expect(vector).toContain('android:viewportWidth="24"'); expect(vector).toContain('android:viewportHeight="24"'); expect(vector).toContain(`android:pathData="${iconPaths[icon]}"`);
   }
