@@ -11,10 +11,12 @@
   import { sourceToolbar, sourceControlSize } from "./source-toolbar";
   import { browserDownloadUrl, defaultDownloadChoice, matchingDownloadPreview, readDownloadChoice, saveDownloadChoice, type DownloadChoice } from "./download-choice";
   import { downloadFactsLabel } from "./download-facts";
-  import { playlistAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
+  import { playlistAddress, sourceAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
+  import { sourceTabEmbedUrl } from "./source-tab";
+  import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
-  let { touchHintActive = false }: { touchHintActive?: boolean } = $props();
+  let { touchHintActive = false, tabMode = false }: { touchHintActive?: boolean; tabMode?: boolean } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   function initialChoice() { try { return readDownloadChoice(localStorage); } catch { return { ...defaultDownloadChoice }; } }
@@ -42,6 +44,10 @@
   let addressDirty = $state(false);
   let addressInput = $state<HTMLInputElement>();
   let overlayRequested = false;
+  let tabAddresses = $state<string[]>([]);
+  let tabIndex = $state(0);
+  let tabFrameRevision = $state(0);
+  const tabEmbedUrl = $derived(tabMode ? sourceTabEmbedUrl(pageUrl) : undefined);
   const downloadUrl = $derived(browserDownloadUrl(pageUrl));
   const playlistUrl = $derived(playlistAddress(pageUrl));
   const playlistOnly = $derived(!!playlistUrl && !downloadUrl);
@@ -63,7 +69,7 @@
     return [preview.format, preview.bytes ? "≈ " + facts : facts, !preview.bytes ? text("Size unknown", "Размер неизвестен") : ""].filter(Boolean).join(" · ");
   });
   $effect(() => {
-    if (!window.shravanamSources) return;
+    if (tabMode || !window.shravanamSources) return;
     const value = downloadOpen || historyOpen || touchHintActive || $noticeQueue.length > 0;
     if (value === overlayRequested) return;
     overlayRequested = value;
@@ -91,7 +97,7 @@
     }
     failure = ""; failedCommand = null;
     try {
-      const bridge = window.shravanamSources;
+      const bridge = tabMode ? undefined : window.shravanamSources;
       if (bridge && !overlayRequested) {
         await bridge.command({ type: "toolbar-overlay", value: true });
         overlayRequested = true;
@@ -123,12 +129,32 @@
     finally { if (!disposed && generation === previewGeneration) previewBusy = false; }
   }
   function addressKey(event: KeyboardEvent) { if (event.key === "Escape" && !event.defaultPrevented && !inlineAddress && addressExpanded) { event.preventDefault(); event.stopPropagation(); closeAddress(); } }
+  function navigateTab(command: SourceCommand): boolean {
+    if (command.type === "close-browser") { location.assign("/"); return true; }
+    if (command.type === "back" && tabIndex > 0) tabIndex--;
+    else if (command.type === "forward" && tabIndex + 1 < tabAddresses.length) tabIndex++;
+    else if (command.type === "reload") tabFrameRevision++;
+    else if (command.type === "navigate") {
+      const url = sourceAddress(command.address);
+      if (url !== tabAddresses[tabIndex]) {
+        tabAddresses = [...tabAddresses.slice(0, tabIndex + 1), url];
+        tabIndex++;
+      }
+    } else return command.type === "back" || command.type === "forward";
+    addressDirty = false;
+    downloadOpen = false;
+    historyOpen = false;
+    observeAddress(tabAddresses[tabIndex]);
+    closeAddress();
+    return true;
+  }
   async function action(command: SourceCommand) {
     if (busy && command.type !== "close-browser") return;
     busy = true; failure = ""; failedCommand = null;
     try {
+      if (tabMode && navigateTab(command)) return;
       const next = await sourceBridge()!.command(command);
-      observeAddress(next.browser.url);
+      if (!tabMode) observeAddress(next.browser.url);
       if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
       if (command.type === "navigate") { downloadOpen = false; historyOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
@@ -138,11 +164,21 @@
   function download() { if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality }); }
   function importPlaylist() { if (playlistUrl) return action({ type: "import-playlist", url: playlistUrl }); }
   onMount(() => {
+    if (tabMode) {
+      const requested = new URLSearchParams(location.search).get("address");
+      let initial = "https://www.youtube.com/";
+      if (requested) {
+        try { initial = sourceAddress(requested); }
+        catch (error) { failure = sourceErrorText(error); failedCommand = { type: "navigate", address: requested }; }
+      }
+      tabAddresses = [initial];
+      observeAddress(initial);
+    }
     let polling = false;
     const refresh = async () => {
       const bridge = sourceBridge(); if (!bridge || polling || document.hidden) return;
       polling = true;
-      try { const next = await bridge.getState(); if (!disposed) { ready = true; history = next.browserHistory ?? []; observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
+      try { const next = await bridge.getState(); if (!disposed) { ready = true; history = next.browserHistory ?? []; if (!tabMode) observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
       catch (error) { if (!disposed && !failedCommand) failure = sourceErrorText(error); }
       finally { polling = false; }
     };
@@ -167,8 +203,8 @@
   {:else}
   <div class="controls navigation" class:wide={inlineAddress} data-webview-drag-region="false">
     <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} appearance="plain">
-      <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "back" })} />
-      <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "forward" })} />
+      <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex === 0} onclick={() => action({ type: "back" })} />
+      <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex + 1 >= tabAddresses.length} onclick={() => action({ type: "forward" })} />
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
       {#if inlineAddress}<form class="inline-address" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>{@render addressField()}<UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={!ready || busy || !address.trim()} type="submit" /></form>
       {:else}<UiSegmentedButton label={text("Address or search", "Адрес или поиск")} path={iconPaths.search} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={openAddress} />{/if}
@@ -187,6 +223,22 @@
   {/if}
   <span class="announcement" role="status" aria-live="polite">{announcement}</span>
 </div>
+{#if tabMode && pageUrl}
+  <main class="source-tab">
+    <div class="source-tab-actions">
+      {#if pageUrl === "https://www.youtube.com/"}<span>{text("Enter a YouTube video or playlist link.", "Введите ссылку на ролик или плейлист YouTube.")}</span>{/if}
+      <a class="source-tab-link" href={pageUrl} target="_blank" rel="noopener noreferrer">
+        <UiIcon path={iconPaths.external} size={16} />
+        {text("Open website in a new tab", "Открыть сайт в новой вкладке")}
+      </a>
+    </div>
+    {#if tabEmbedUrl}
+      {#key tabFrameRevision}
+        <iframe class="source-tab-preview" title={text("YouTube player", "Плеер YouTube")} src={tabEmbedUrl} referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="encrypted-media; fullscreen; picture-in-picture"></iframe>
+      {/key}
+    {/if}
+  </main>
+{/if}
 <ErrorNotice message={failure} action={failureAction} />
 
 <UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={224} align="end" initialFocus={'button[aria-pressed="true"], button:not(:disabled)'} restoreFocus={downloadKeyboard}>
@@ -223,6 +275,11 @@
   .address-row { width: 100%; }
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
+  :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--ui-surface); }
+  .source-tab-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 36px; padding: 4px 12px; color: var(--ui-text-muted); font-size: 13px; }
+  .source-tab-actions span { margin-inline-end: auto; }
+  .source-tab-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text); }
+  .source-tab-preview { display: block; width: 100%; height: calc(100dvh - 92px); min-height: 200px; border: 0; }
   .download-options { min-width: 0; gap: 6px; }
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }

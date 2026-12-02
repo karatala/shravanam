@@ -1,6 +1,6 @@
 # Sources, downloads, and site scripts
 
-Desktop and Android provide an audible website browser, manual offline audio/video downloads and library playlists. `bun run dev:desktop` (Debug Desktop) opens Browser inside the main native app window. `bun run dev` provides controls in a normal browser and opens a separate native source window. Packaged desktop mode also uses a separate source window. Android also supports manually imported site scripts. Standalone PWA acquisition remains pending.
+Desktop and Android provide an audible website browser, manual offline audio/video downloads and library playlists. `bun run dev:desktop` (Debug Desktop) opens Browser inside the main native app window. `bun run dev` opens Browser in a regular tab at `http://127.0.0.1:3000/?tool=sources&tab=1` where the toolbar and menus can be annotated. Paste a YouTube video or playlist link for the official embedded player, or use the website link to open the full page in another tab. The download and import buttons use the same local host as the main app. Packaged desktop mode also uses a separate source window. Android also supports manually imported site scripts. Standalone PWA acquisition remains pending.
 
 ## Browse and download
 

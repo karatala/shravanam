@@ -16,6 +16,7 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
   const bunHost = Boolean(window.shravanamBunHost);
+  const sourceTab = bunHost && window.shravanamSourceTools && new URLSearchParams(location.search).get("tab") === "1";
   function applyScale(value: number) {
     const zoom = window.shravanamSourceTools ? 1 : value / 100, root = document.documentElement;
     root.style.zoom = String(zoom);
@@ -67,6 +68,10 @@
   });
 </script>
 
+<svelte:head>
+  {#if sourceTab}<title>{text("Shravanam Browser", "Shravanam: Браузер")}</title>{/if}
+</svelte:head>
+
 {#if desktop && !window.shravanamSourceTools}
 <header class="page-header" data-webview-drag-region="deep" aria-label={text("Window", "Окно")}>
   <span class="window-drag-space"></span>
@@ -78,7 +83,7 @@
 </header>
 {/if}
 {#if window.shravanamSourceTools}
-  <SourceTools touchHintActive={sourceTouchHintActive} />
+  <SourceTools touchHintActive={sourceTouchHintActive} tabMode={Boolean(sourceTab)} />
 {:else}
 <main>
   <Player connectionStatus={bunHost ? text("Local player", "Локальный плеер") : offlineStatus} {online} />

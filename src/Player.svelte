@@ -129,8 +129,18 @@
       browserHistoryOpen = true;
     } catch (error) { androidBrowserError = sourceErrorText(error); }
   }
+  function openSourceTab(address?: string) {
+    const query = new URLSearchParams({ tool: "sources", tab: "1" });
+    if (address) query.set("address", address);
+    window.open(`/?${query}`, "_blank", "noopener");
+  }
   async function revisitBrowserMedia(url: string) {
-    try { if (android) await androidPlayer.openBrowser({url}); else await sourceBridge()?.command({type:"navigate",address:url}); browserHistoryOpen = false; }
+    try {
+      if (bunPlayer && !desktop) openSourceTab(url);
+      else if (android) await androidPlayer.openBrowser({url});
+      else await sourceBridge()?.command({type:"navigate",address:url});
+      browserHistoryOpen = false;
+    }
     catch (error) { androidBrowserError = sourceErrorText(error); }
   }
   let queueOpen = $state(false), queueLimit = $state(75), queueBusy = $state(false);
@@ -420,6 +430,7 @@
   function shareSaved(mediaId: string) { return savedItemsPanel?.shareRecording(mediaId); }
   function readSaved(mediaId: string, recordId?: string) { readerMediaId = mediaId; focusedRecordId = recordId ?? null; readerMode = "read"; navigate("editor"); }
   async function openSourceBrowser() {
+    if (bunPlayer && !desktop) { openSourceTab(); return; }
     browserOpening = true;
     androidBrowserError = "";
     try {
