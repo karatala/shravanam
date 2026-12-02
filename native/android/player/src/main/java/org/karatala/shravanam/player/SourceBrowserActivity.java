@@ -76,6 +76,18 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private WebView page;
     private String currentUrl = "https://m.youtube.com";
     private boolean resumed;
+    private static final String HISTORY = "playback-history";
+    private final Runnable samplePlayback = new Runnable() {
+        @Override public void run() {
+            if (!SourceBrowserActivity.this.resumed || SourceBrowserActivity.this.page == null) return;
+            WebView selected = SourceBrowserActivity.this.page;
+            String script = SourceBrowserActivity.this.policy.optString("playbackProbe");
+            if (!script.isEmpty()) selected.evaluateJavascript(script, result -> {
+                if (SourceBrowserActivity.this.resumed && selected == SourceBrowserActivity.this.page) SourceBrowserActivity.this.recordPlayback(selected.getUrl(), result);
+            });
+            selected.postDelayed(this, 2000);
+        }
+    };
     private boolean addingDownload;
     private boolean pageLoading;
     private String downloadUrl;
@@ -250,7 +262,73 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         try { this.addressDraft.setText(this.currentUrl); } finally { this.updatingAddress = false; }
     }
 
+    static JSONArray playbackHistory(android.content.Context context) {
+        try { return new JSONArray(context.getSharedPreferences("source-browser", MODE_PRIVATE).getString(HISTORY, "[]")); }
+        catch (Exception invalid) { return new JSONArray(); }
+    }
+
+    private void recordPlayback(String address, String value) {
+        try {
+            if (address == null || value == null || value.length() > 8192) return;
+            Object decoded = new org.json.JSONTokener(value).nextValue();
+            if (!(decoded instanceof String)) return;
+            JSONObject played = new JSONObject((String) decoded);
+            if (!address.equals(played.optString("url")) || !SourceBrowserUrl.navigable(address)) return;
+            String kind = played.optString("kind");
+            if (!kind.equals("video") && !kind.equals("audio")) return;
+            java.net.URI pageUrl = java.net.URI.create(address);
+            String url = new java.net.URI(pageUrl.getScheme(), pageUrl.getAuthority(), pageUrl.getPath(), null, null).toASCIIString();
+            String thumbnail = null;
+            try {
+                YouTubeSource source = YouTubeSource.parse(address);
+                url = source.url;
+                thumbnail = "https://i.ytimg.com/vi/" + source.videoId + "/mqdefault.jpg";
+            } catch (IllegalArgumentException notYouTube) {
+                String candidate = played.optString("thumbnail");
+                if (!candidate.isEmpty()) {
+                    try {
+                        java.net.URI image = pageUrl.resolve(candidate);
+                        if ("https".equals(image.getScheme()) && pageUrl.getHost().equals(image.getHost()) && image.getPort() == -1 && image.getRawUserInfo() == null && image.getRawQuery() == null && image.getRawFragment() == null) thumbnail = image.toASCIIString();
+                    } catch (IllegalArgumentException invalidImage) { /* Play history also works without a thumbnail. */ }
+                }
+            }
+            JSONArray history = playbackHistory(this);
+            JSONObject previous = history.optJSONObject(0);
+            long now = System.currentTimeMillis();
+            if (previous != null && url.equals(previous.optString("url")) && kind.equals(previous.optString("kind")) && now - previous.optLong("playedAt") < 60000) return;
+            String title = played.optString("title").trim();
+            if (title.isEmpty()) title = pageUrl.getHost();
+            JSONArray next = new JSONArray().put(new JSONObject().put("url", url).put("title", title.substring(0, Math.min(300, title.length()))).put("kind", kind).put("thumbnail", thumbnail).put("playedAt", now));
+            for (int idx = 0; idx < history.length() && next.length() < 200; idx++) {
+                JSONObject entry = history.optJSONObject(idx);
+                if (entry != null && (!url.equals(entry.optString("url")) || !kind.equals(entry.optString("kind")))) next.put(entry);
+            }
+            this.preferences.edit().putString(HISTORY, next.toString()).apply();
+        } catch (Exception invalid) { /* The website did not return usable playback metadata. */ }
+    }
+
+    private void importPlaylist(String url) {
+        if (url == null || this.addingDownload) return;
+        this.addingDownload = true;
+        this.updateActions();
+        new Thread(() -> {
+            try {
+                JSONObject subscription = new JSONObject().put("enabled", false).put("intervalHours", 24).put("autoDownload", "off").put("quality", this.policy.optInt("defaultQuality"));
+                BackgroundTransfers.get(this).feedCommand(new JSONObject().put("type", "import").put("url", url).put("subscription", subscription));
+                NativeControls.notice(this, text("Playlist import started in Library.", "Импорт плейлиста запущен в библиотеке."));
+            } catch (Exception failure) {
+                PlaybackDiagnostics.record("browser.playlist.failed", "Cannot import the selected playlist", failure);
+                NativeControls.notice(this, text("Cannot import the playlist. Check the connection and try again.", "Не удалось импортировать плейлист. Проверьте соединение и повторите."));
+            } finally { this.runOnUiThread(() -> { this.addingDownload = false; if (!this.isFinishing()) this.updateActions(); }); }
+        }, "shravanam-playlist-intake").start();
+    }
+
     private void updateDownloadLabel(int glyph) {
+        if (this.playlistOnly()) {
+            NativeControls.downloadLabel(this.download, false, text("Playlist", "Список"), glyph);
+            this.download.setContentDescription(text("Import playlist", "Импортировать плейлист"));
+            return;
+        }
         NativeControls.downloadLabel(this.download, this.audioOnly, this.audioOnly ? text("Audio", "Аудио") : this.quality + "p", glyph);
         this.download.setContentDescription(this.audioOnly ? text("Download audio", "Скачать аудио") : text("Download video up to ", "Скачать видео до ") + this.quality + "p");
     }
@@ -271,6 +349,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         estimate.addView(this.previewText, new LinearLayout.LayoutParams(0, NativeControls.pixels(this, 44), 1));
         this.previewRetry = NativeControls.iconButton(this, "refresh", text("Retry download size", "Повторить оценку размера"), view -> this.requestPreview()); estimate.addView(this.previewRetry, new LinearLayout.LayoutParams(NativeControls.pixels(this, 32), NativeControls.pixels(this, 44))); NativeControls.iconSize(this.previewRetry, NativeControls.pixels(this, 32), NativeControls.pixels(this, 44), NativeControls.pixels(this, 20)); options.addView(estimate);
         LinearLayout confirmation = NativeControls.primaryGroup(this); this.confirmDownload = NativeControls.browserButton(this, "", view -> { this.chooseDownload(); this.qualityPopup.dismiss(); }); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20)); confirmation.addView(this.confirmDownload, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, this.controlHeight())); options.addView(confirmation);
+        String playlist = SourceBrowserUrl.playlist(this.currentUrl);
+        if (playlist != null) options.addView(NativeControls.browserButton(this, text("Import playlist", "Импорт плейлиста"), view -> { this.qualityPopup.dismiss(); this.importPlaylist(playlist); }));
         int width = Math.min(NativeControls.pixels(this, 248), this.root.getWidth() - this.root.getPaddingLeft() - this.root.getPaddingRight() - NativeControls.pixels(this, 8));
         this.qualityPopup = new PopupWindow(options, width, ViewGroup.LayoutParams.WRAP_CONTENT, true); this.qualityPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); this.qualityPopup.setOutsideTouchable(true); this.qualityPopup.setElevation(NativeControls.pixels(this, 8)); this.qualityPopup.setOnDismissListener(this::cancelPreview);
         this.refreshPopup(); this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END); this.requestPreview();
@@ -280,7 +360,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         if (this.audioOption == null) return;
         this.audioOption.setSelected(this.audioOnly); this.videoOption.setSelected(!this.audioOnly); this.qualities.setVisibility(this.audioOnly ? View.GONE : View.VISIBLE);
         for (int index = 0; index < this.qualities.getChildCount(); index++) { View option = this.qualities.getChildAt(index); option.setSelected(Integer.valueOf(this.quality).equals(option.getTag())); }
-        this.confirmDownload.setEnabled(this.download.isEnabled()); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20));
+        this.confirmDownload.setEnabled(this.download.isEnabled() && !this.playlistOnly()); NativeControls.downloadLabel(this.confirmDownload, this.audioOnly, text("Download", "Скачать"), NativeControls.pixels(this, 20));
     }
 
     private void cancelPreview() { if (this.preview != null) this.preview.cancel(); this.preview = null; }
@@ -340,6 +420,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private void createPage() {
         // This is a website view, never a Capacitor view. Do not attach any native JS bridge.
         this.page = new WebView(this);
+        this.page.post(this.samplePlayback);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this.page, "ShravanamSources");
         WebSettings settings = this.page.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -358,6 +439,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
                 WebViewCompat.addDocumentStartJavaScript(this.page, preload, SourceScripts.get(this).originRules());
             }
         } catch (Exception failure) {
+            this.page.removeCallbacks(this.samplePlayback);
             this.page.destroy();
             this.page = null;
             this.updateActions();
@@ -393,6 +475,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.page.onPause();
         this.page.setWebViewClient(new WebViewClient());
         this.page.setWebChromeClient(null);
+        this.page.removeCallbacks(this.samplePlayback);
         this.page.destroy();
         this.page = null;
         this.pageLoading = false;
@@ -406,11 +489,16 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.updateActions();
     }
 
+    private boolean playlistOnly() {
+        try { YouTubeSource.parse(this.currentUrl); return false; }
+        catch (IllegalArgumentException invalid) { return SourceBrowserUrl.playlist(this.currentUrl) != null; }
+    }
+
     private void updateActions() {
         boolean supported;
         try { YouTubeSource.parse(this.currentUrl); supported = true; }
         catch (IllegalArgumentException failure) { supported = false; }
-        boolean ready = supported && !this.addingDownload && !this.pageLoading;
+        boolean ready = (supported || this.playlistOnly()) && !this.addingDownload && !this.pageLoading;
         this.backward.setEnabled(this.page != null && this.page.canGoBack() && !this.addingDownload);
         this.forward.setEnabled(this.page != null && this.page.canGoForward() && !this.addingDownload);
         this.reload.setEnabled(!this.addingDownload);
@@ -420,6 +508,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private void chooseDownload() {
         String actual = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
+        if (this.playlistOnly()) { this.importPlaylist(SourceBrowserUrl.playlist(actual)); return; }
         try { this.downloadUrl = YouTubeSource.parse(actual).url; }
         catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
         this.downloadAudioOnly = this.audioOnly; this.downloadQuality = this.quality;

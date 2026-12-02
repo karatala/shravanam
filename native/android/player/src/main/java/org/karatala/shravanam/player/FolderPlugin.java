@@ -193,7 +193,7 @@ public final class FolderPlugin extends Plugin {
         }
     }); }
     private static long sequence(String name, String deviceId) { return Long.parseLong(name.substring(deviceId.length() + 1, name.length() - 5)); }
-    @PluginMethod public void mediaState(PluginCall call) { this.run(call, () -> call.resolve(this.media().state())); }
+    @PluginMethod public void mediaState(PluginCall call) { this.run(call, () -> { FolderMediaTransfer transfer = this.media(); JSObject state = transfer.state(); if (Boolean.TRUE.equals(call.getBoolean("refresh", false))) state.put("availableIds", transfer.availableIds()); call.resolve(state); }); }
     @PluginMethod public void mediaCopy(PluginCall call) { this.run(call, () -> call.resolve(this.media().start(call.getString("mediaId", "")))); }
     @PluginMethod public void mediaCancel(PluginCall call) { try { call.resolve(this.media().cancel()); } catch (Exception failure) { call.reject("Cannot cancel media copy", failure); } }
     @PluginMethod public void mediaList(PluginCall call) { this.run(call, () -> call.resolve(this.media().list())); }

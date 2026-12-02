@@ -1,4 +1,7 @@
+export const browserPlaybackProbe = `JSON.stringify([...document.querySelectorAll("video,audio")].find(el => !el.paused && !el.ended && el.readyState >= 2 && el.currentTime > 0) ? {kind: [...document.querySelectorAll("video")].some(el => !el.paused && !el.ended && el.readyState >= 2 && el.currentTime > 0) ? "video" : "audio", title: document.title.slice(0,300), url: location.href.slice(0,2048), thumbnail: document.querySelector('meta[property="og:image"]')?.content?.slice(0,2048)} : null)`;
+
 export const sourceToolbar = {
+  playbackProbe: browserPlaybackProbe,
   height: 48, addressInlineAt: 720, controlCount: 6, downloadWidth: 84, reservedWidth: 104,
   defaultAudioOnly: true, defaultQuality: 720, qualities: [480, 720, 1080],
   sizes: [{ below: 360, button: 40, icon: 28 }, { below: 500, button: 40, icon: 28 }, { below: 100000, button: 40, icon: 28 }]

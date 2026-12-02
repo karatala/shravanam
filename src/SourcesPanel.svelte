@@ -7,6 +7,8 @@
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import { validSourceIdRules } from "./source-file-id";
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -16,13 +18,34 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
   import DownloadIntake from "./DownloadIntake.svelte";
-  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onlibraryrefresh }: { onlibraryrefresh?: () => Promise<unknown>; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
   let sources: SourceState = $state({ browser: { open: false, url: "", title: "" }, scripts: [], downloads: [] });
   let ready = $state(false);
+  let rulesOpen = $state(false), rulesDraft = $state("");
+  let registeredDownloads = "";
+  $effect(() => {
+    if (!active || !onlibraryrefresh) return;
+    const readyIds = sources.downloads.filter(item => item.status === "ready").map(item => item.id).join(",");
+    if (readyIds && readyIds !== registeredDownloads) void onlibraryrefresh();
+    registeredDownloads = readyIds;
+  });
+  async function saveRules() {
+    try {
+      const rules: unknown = JSON.parse(rulesDraft);
+      if (!validSourceIdRules(rules)) throw new Error();
+      const bridge = sourceBridge();
+      if (!bridge) return;
+      sources = await bridge.command({type:"source-id-rules",rules});
+      rulesOpen = false;
+    } catch (problem) {
+      failure = problem instanceof Error && problem.message.includes(" / ") ? sourceErrorText(problem) : text("Invalid rules. Use the example with unique prefixes.", "Неверные правила. Используйте пример и задайте разные префиксы.");
+      failureRetry = saveRules;
+    }
+  }
   let busy = $state(false);
   let failure = $state("");
   let failureRetry = $state<() => Promise<void>>();
@@ -75,11 +98,12 @@
     const timer = setInterval(() => void refresh(), 1000);
     return () => { mounted = false; clearInterval(timer); };
   });
-  const status = (value: string) => ({ downloading: text("Downloading", "Скачивается"), ready: text("Ready offline", "Доступно без сети"), interrupted: text("Interrupted", "Прервано"), failed: text("Failed", "Ошибка") })[value] ?? value;
+  const status = (value: string) => ({ queued: text("Queued", "В очереди"), downloading: text("Downloading", "Скачивается"), ready: text("Ready offline", "Доступно без сети"), interrupted: text("Interrupted", "Прервано"), failed: text("Failed", "Ошибка") })[value] ?? value;
 </script>
 
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
+  {#if sources.idRules}<UiButton label={text("Filename source IDs", "ID источника в имени файла")} text={text("Filename IDs", "ID в именах")} path={iconPaths.settings} onclick={() => { rulesDraft = JSON.stringify(sources.idRules, null, 2); rulesOpen = true; }} />{/if}
   <div hidden={view !== "downloads"}>
   <DownloadIntake bind:url disabled={!ready || busy} {russian} ondownload={(address, choice) => action({type:"download",url:address,...choice})} />
   {#if sources.downloads.length}<ul class="download-cards">{#each sources.downloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.name }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
@@ -87,7 +111,7 @@
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet actions()}{#if item.status === "downloading"}<UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths.close} />{:else if item.status !== "ready"}<UiButton label={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths.refresh} />{/if}{/snippet}
+      {#snippet actions()}{#if item.status === "downloading" || item.status === "queued"}<UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths.close} />{:else if item.status !== "ready"}<UiButton label={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths.refresh} />{/if}{/snippet}
       {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{/snippet}
     </RecordingCard>
     {#if item.error}<ErrorNotice message={sourceErrorText(new Error(item.error))} />{/if}
@@ -105,7 +129,12 @@
     <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>
   </div>
 </section>
-
+{#if rulesOpen}<ModalDialog title={text("Filename source IDs", "ID источника в имени файла")} layoutKey="filename-source-ids" onclose={() => rulesOpen = false}>
+  <p>{text('YouTube uses yt_ID. For another service, enter a hostname, prefix, and query parameter or zero-based path segment.', 'Для YouTube используется yt_ID. Для другого сервиса укажите домен, префикс и параметр запроса или номер части пути с нуля.')}</p>
+  <code>[{"{"}"host":"example.org","prefix":"ex","segment":1{"}"}]</code>
+  <TextEditor label={text("Filename rules", "Правила имён файлов")} language="json" rows={6} maxLength={8192} bind:value={rulesDraft} />
+  <UiButton label={text("Save", "Сохранить")} text={text("Save", "Сохранить")} path={iconPaths.save} onclick={saveRules} />
+</ModalDialog>{/if}
 <style>
   section { min-width: 0; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

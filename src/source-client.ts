@@ -1,3 +1,4 @@
+import { readSourceIdRules, saveSourceIdRules } from "./source-file-id";
 import { sourceFailure, type SourceBridge, type SourceCommand, type SourceState } from "./sources";
 import { Capacitor } from "@capacitor/core";
 import { androidPlayer } from "./android-player";
@@ -11,8 +12,15 @@ export function sourceErrorText(error: unknown): string {
 export function sourceBridge(): SourceBridge | undefined {
   if (window.shravanamSources) return window.shravanamSources;
   if (Capacitor.getPlatform() === "android") return {
-    getState: () => androidPlayer.sourceScripts({}),
-    command: command => { if (command.type === "import-script") parseSourceScriptMetadata(command.source, command.name); return androidPlayer.sourceScripts({ command }); },
+    getState: async () => ({ ...await androidPlayer.sourceScripts({}), idRules: readSourceIdRules(localStorage) }),
+    command: async command => {
+      if (command.type === "source-id-rules") {
+        saveSourceIdRules(localStorage, command.rules);
+        return { ...await androidPlayer.sourceScripts({}), idRules: command.rules };
+      }
+      if (command.type === "import-script") parseSourceScriptMetadata(command.source, command.name);
+      return { ...await androidPlayer.sourceScripts({ command }), idRules: readSourceIdRules(localStorage) };
+    },
   };
   const token = window.shravanamBunHost?.token;
   if (!token) return undefined;

@@ -11,7 +11,8 @@
   import { sourceToolbar, sourceControlSize } from "./source-toolbar";
   import { browserDownloadUrl, defaultDownloadChoice, matchingDownloadPreview, readDownloadChoice, saveDownloadChoice, type DownloadChoice } from "./download-choice";
   import { downloadFactsLabel } from "./download-facts";
-  import type { DownloadPreview, SourceCommand } from "./sources";
+  import { playlistAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
+  import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -27,6 +28,8 @@
   let downloadAdded = $state(false);
   let width = $state(1000);
   let downloadOpen = $state(false);
+  let historyOpen = $state(false);
+  let history = $state.raw<BrowserMediaVisit[]>([]);
   let downloadAnchor = $state<HTMLElement>();
   let downloadKeyboard = $state(false);
   let preview = $state<DownloadPreview>();
@@ -38,6 +41,7 @@
   let addressInput = $state<HTMLInputElement>();
   let overlayRequested = false;
   const downloadUrl = $derived(browserDownloadUrl(pageUrl));
+  const playlistUrl = $derived(playlistAddress(pageUrl));
   const size = $derived(sourceControlSize(width).button);
   const iconSize = $derived(sourceControlSize(width).icon);
   const inlineAddress = $derived(width >= sourceToolbar.addressInlineAt);
@@ -73,7 +77,7 @@
     failure = ""; failedCommand = null;
     try {
       await window.shravanamSources?.command({ type: "toolbar-overlay", value: true });
-      downloadOpen = !downloadOpen;
+      downloadOpen = !downloadOpen; historyOpen = false;
       if (downloadOpen) void requestPreview();
     } catch (error) { failure = sourceErrorText(error); }
   }
@@ -102,7 +106,8 @@
       const next = await sourceBridge()!.command(command);
       observeAddress(next.browser.url);
       if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) { downloadAdded = true; downloadOpen = false; } announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
-      if (command.type === "navigate") { addressDirty = false; address = next.browser.url; closeAddress(); }
+      if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
+      if (command.type === "navigate") { downloadOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
@@ -112,7 +117,7 @@
     const refresh = async () => {
       const bridge = sourceBridge(); if (!bridge || polling || document.hidden) return;
       polling = true;
-      try { const next = await bridge.getState(); if (!disposed) { ready = true; observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
+      try { const next = await bridge.getState(); if (!disposed) { ready = true; history = next.browserHistory ?? []; observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
       catch (error) { if (!disposed && !failedCommand) failure = sourceErrorText(error); }
       finally { polling = false; }
     };
@@ -146,7 +151,7 @@
   </div>
   <span class="spacer"></span>
   <div class="controls download-actions" data-webview-drag-region="false"><UiSegmentedGroup label={text("Download", "Скачать")} appearance="primary">
-    <UiSegmentedButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl} onclick={download} />
+    <UiSegmentedButton label={!downloadUrl && playlistUrl ? text("Import playlist", "Импортировать плейлист") : choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={!downloadUrl && playlistUrl ? text("Playlist", "Список") : choice.audioOnly ? text("Audio", "Аудио") : `${choice.quality}p`} tone="primary" path={downloadAdded ? iconPaths.check : choice.audioOnly ? iconPaths.volume : iconPaths.watch} {size} width={sourceToolbar.downloadWidth} {iconSize} disabled={!ready || busy || !downloadUrl && !playlistUrl} onclick={() => downloadUrl ? download() : playlistUrl && action({type:"import-playlist",url:playlistUrl})} />
     <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} {size} {iconSize} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={openDownloadSettings} />
   </UiSegmentedGroup></div>
   <span class="spacer"></span>
@@ -156,8 +161,15 @@
 </div>
 <ErrorNotice message={failure} action={failureAction} />
 
-<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={208} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
+<UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={historyOpen ? 320 : 224} align="end" initialFocus={'button[aria-pressed="true"]'} restoreFocus={downloadKeyboard}>
   <div class="download-options ui-field is-stacked">
+    {#if historyOpen}
+      <div class="history-list" aria-label={text("Browser playback history", "История воспроизведения в браузере")}>
+        {#each history as visit (visit.kind + visit.url)}
+          <div class="history-item"><RecordingCover src={visit.thumbnail} video={visit.kind === "video"} /><UiButton variant="text" label={visit.title} onclick={() => action({type:"navigate",address:visit.url})}><span>{visit.title}</span></UiButton></div>
+        {:else}<span>{text("No recordings played yet", "Просмотренных записей пока нет")}</span>{/each}
+      </div>
+    {:else}
     <UiSegmentedGroup label={text("Download format", "Формат скачивания")}>
       <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} fillWidth active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
       <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} fillWidth active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
@@ -167,6 +179,9 @@
     </UiSegmentedGroup>{/if}
     <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
     <div class="download-confirm"><UiButton label={choice.audioOnly ? text("Download audio", "Скачать аудио") : text(`Download video up to ${choice.quality}p`, `Скачать видео до ${choice.quality}p`)} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
+    {#if playlistUrl}<UiButton label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.library} disabled={busy} onclick={() => playlistUrl && action({type:"import-playlist",url:playlistUrl})} />{/if}
+    {/if}
+    <UiButton label={text("Browser playback history", "История воспроизведения в браузере")} text={historyOpen ? text("Download settings", "Настройки скачивания") : text("Playback history", "История воспроизведения")} path={iconPaths.history} onclick={() => historyOpen = !historyOpen} />
   </div>
 </UiMiniPopup>
 
@@ -183,5 +198,8 @@
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
+  .history-list { display: grid; gap: 6px; max-height: min(45vh, 360px); overflow: auto; }
+  .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
+  .history-item :global(.ui-button) { justify-content: flex-start; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
   .announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

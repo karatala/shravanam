@@ -1,5 +1,6 @@
 <script lang="ts">
   import { registerApplicationWriter } from "./application-writes";
+  import { timestampChapters } from "./timestamp-import";
   import AudioEffects from "./AudioEffects.svelte";
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
   import RelinkFile from "./RelinkFile.svelte";
@@ -84,6 +85,7 @@
   let descriptionSequence = 0;
   let textTargetId = $state<string | null>(null);
   let bookmarkDrafts = $state<Record<string, string>>({});
+  let showCommentPreview = $state(false);
   let commentMediaId = $state<string | null>(null);
   let commentLimit = $state(50);
   let commentPreview = $state<YouTubeComment[]>([]);
@@ -141,7 +143,8 @@
   const subtitleLanguages = $derived(languageOptions($subtitlePreferences.preferred, subtitles.map(item => item.value.language), russian));
   const description = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "description" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const savedComments = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "comment" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
-  const comments = $derived(commentMediaId === currentMediaId && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
+  const previewVisible = $derived(showCommentPreview && commentMediaId === currentMediaId);
+  const comments = $derived(previewVisible && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
   const views = $derived([
     { value: "description", label: text("Description", "Описание"), icon: "description" as const },
     { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const },
@@ -470,10 +473,24 @@
       await oncommand({ type: "save", kind: "image", ...(currentCover ? { id: currentCover.id } : {}), value: { targetId: mediaId, role: "cover", dataUrl } });
     } finally { if (coverInput) coverInput.value = ""; }
   }
+  async function importTimestamps(origin: "description" | "clipboard" | "comment", comment?: string) {
+    const mediaId = currentMediaId;
+    if (!mediaId) return;
+    const existing = chapters.map(chapter => chapter.value.start);
+    const clip = origin === "clipboard" ? await navigator.clipboard.readText() : null;
+    const sources = origin === "comment" ? [comment ?? ""] : origin === "description" ? [description?.value.edited ?? description?.value.original ?? ""] : [clip ?? ""];
+    if (mediaId !== currentMediaId) return;
+    const entries = timestampChapters(sources, duration, existing);
+    if (!entries.length) { failure = text("No new timestamps found.", "Новых таймстампов не найдено."); return; }
+    for (const entry of entries) await oncommand({ type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+    if (mediaId === currentMediaId) view = "chapters";
+  }
   async function loadComments(limit: number) {
     const mediaId = currentMediaId;
     if (!mediaId) return;
     const result = await requestLibrary({ type: "youtube-comments", mediaId, limit });
+    if (mediaId !== currentMediaId) return;
+    showCommentPreview = true;
     commentMediaId = mediaId; commentLimit = limit; commentPreview = result.comments;
     selectedComments = selectedComments.filter(id => commentPreview.some(comment => comment.id === id));
   }
@@ -485,6 +502,7 @@
       if (record?.kind === "text") await oncommand({ type: "save", kind: "text", id: record.id, value: record.value });
     }
     selectedComments = [];
+    showCommentPreview = false;
   }
   async function copyText(value: string) {
     try { await navigator.clipboard.writeText(value); }
@@ -536,6 +554,8 @@
       <UiButton label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={busy || loading || !previousChapter} onclick={() => action(() => onseek(previousChapter!.value.start))} variant="icon" path={iconPaths["back"]} />
       <UiButton label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={busy || loading || !nextChapter} onclick={() => action(() => onseek(nextChapter!.value.start))} variant="icon" path={iconPaths.browserForward} />
       <UiButton label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
+      <UiButton label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
+      <UiButton label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
       {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<UiButton label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /><UiButton label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
     </div>
     {#if currentMediaId && chapterEditorOpen}
@@ -569,9 +589,9 @@
     </div>
   </div>
   <div class="view-tools" hidden={view !== "comments"}>
-    {#if youtube}<div class="actions"><UiButton label={String(text("Comments", "Комментарии"))} disabled={busy || loading} onclick={() => action(() => loadComments(50))} path={iconPaths["download"]} variant="icon" />
-      {#if commentMediaId === currentMediaId && commentLimit < 200}<UiButton label={String(text("More", "Ещё"))} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
-      <UiButton label={String(text("Save selected", "Сохранить выбранные")) + (selectedComments.length ? String(selectedComments.length) : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{#if selectedComments.length}<small>{selectedComments.length}</small>{/if}
+    {#if youtube}<div class="actions"><UiButton label={String(text(previewVisible ? "Hide unsaved comments" : "Find comments", previewVisible ? "Скрыть несохранённые" : "Найти комментарии"))} disabled={busy || loading} onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50)); }} path={iconPaths["download"]} variant="icon" />
+      {#if previewVisible && commentLimit < 200}<UiButton label={String(text("More", "Ещё"))} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
+      {#if previewVisible}<UiButton label={text("Save selected comments", "Сохранить выбранные комментарии")} text={text("Save", "Сохранить") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} />{/if}
     </div>{/if}
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
@@ -636,15 +656,15 @@
       <div class="actions"><UiCheckboxButton compact label={String(comment.author || text("Comment", "Комментарий"))} checked={(selectedComments.includes(comment.id))} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
         <UiButton label={(text("Copy comment", "Копировать комментарий"))} data-icon-action title={text("Copy comment", "Копировать комментарий")} onclick={() => action(() => copyText(comment.text))} variant="icon" path={iconPaths["copy"]} />
         <UiButton label={(text("Copy comment link", "Копировать ссылку комментария"))} data-icon-action title={text("Copy comment link", "Копировать ссылку комментария")} onclick={() => action(() => copyText(comment.url))} variant="icon" path={iconPaths["link"]} />
-      </div><p class="recording-text">{comment.text}</p>
+      </div><p class="recording-text">{comment.text}</p><UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", comment.text))} />
     </article>{/each}
     {#each savedComments as comment (comment.id)}<article>
       <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
         <TextEditor language="markdown" readOnly={!editing} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} maxLength={1000000} value={commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, value)} />
       </form>
-      <UiButton label={(text("Copy saved comment", "Копировать сохранённый комментарий"))} data-icon-action title={text("Copy saved comment", "Копировать сохранённый комментарий")} onclick={() => action(() => copyText(comment.value.edited ?? comment.value.original))} variant="icon" path={iconPaths["copy"]} /><small>{text("Saved", "Сохранён")}</small>
+      <UiButton label={(text("Copy saved comment", "Копировать сохранённый комментарий"))} data-icon-action title={text("Copy saved comment", "Копировать сохранённый комментарий")} onclick={() => action(() => copyText(comment.value.edited ?? comment.value.original))} variant="icon" path={iconPaths["copy"]} /><UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", comment.value.edited ?? comment.value.original))} />
     </article>{/each}</div>
-    {#if !comments.length && !savedComments.length}<p class="empty">{text("No comments loaded", "Комментарии не загружены")}</p>{/if}
+    {#if !comments.length && !savedComments.length}<p class="empty">{text("No saved comments", "Нет сохранённых комментариев")}</p>{/if}
   </div>
   {#if currentMediaId}
     <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
@@ -707,7 +727,6 @@
   small { color: var(--ui-text-muted); font-size: 10px; font-weight: normal; }
   .comment-cards { display: grid; gap: 6px; margin-top: 6px; }
   .comment-cards .actions { margin-top: 0; }
-  .comment-cards article > small { margin-left: 6px; }
   blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: 12px; }
   .cues { margin-top: 0; }
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }

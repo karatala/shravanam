@@ -23,8 +23,9 @@ test("source pages use a separate context and receive no application bridge", as
   let disposed = false;
   let created = 0;
   let hidden = false;
+  let playing = false;
   const window = { setMinSize() {}, setMinimized() {}, focus() {}, hide() { hidden = true; }, show() { hidden = false; }, getInnerSize: () => ({ width: 1000, height: 800 }), on() {}, dispose() { disposed = true; }, createWebview(options) {
-    const view = { options, exposed: [], disposed: false, bounds: { x: options.x, y: options.y, width: options.width, height: options.height }, setBounds(bounds) { this.bounds = bounds; }, expose(name) { this.exposed.push(name); }, on() {}, url: () => options.url, loadUrl(url) { options.url = url; }, evaluateScript() {}, dispose() { this.disposed = true; } };
+    const view = { options, exposed: [], disposed: false, bounds: { x: options.x, y: options.y, width: options.width, height: options.height }, setBounds(bounds) { this.bounds = bounds; }, expose(name) { this.exposed.push(name); }, on() {}, url: () => options.url, loadUrl(url) { options.url = url; }, evaluateScript() {}, evaluateScriptWithCallback(_script, callback) { callback(null, playing ? JSON.stringify({url:options.url,title:"Played recording",kind:"video"}) : "null"); }, dispose() { this.disposed = true; } };
     views.push(view); return view;
   } };
   const app = { createBrowserWindow() { created++; return window; }, createWebContext(options) { const context = { ...options, disposed: false, dispose() { this.disposed = true; } }; contexts.push(context); return context; } };
@@ -53,7 +54,11 @@ test("source pages use a separate context and receive no application bridge", as
     await sources.bridge.command({ type: "open-files" }); expect(opened).toHaveLength(0);
     picked = ["C:/Selected recording.mp3"];
     await sources.bridge.command({ type: "open-files" }); expect(opened).toEqual([picked]);
-    await sources.bridge.command({ type: "navigate", address: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42" });
+    expect((await sources.bridge.getState()).browserHistory).toEqual([]);
+    playing = true;
+    const visited = await sources.bridge.command({ type: "navigate", address: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42" });
+    expect(visited.browserHistory[0]).toMatchObject({url:"https://www.youtube.com/watch?v=dQw4w9WgXcQ",title:"Played recording",kind:"video",thumbnail:"https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"});
+    playing = false;
     await sources.bridge.command({ type: "play", audioOnly: false });
     expect(commands).toEqual([{ type: "open-youtube", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", audioOnly: false }]);
     await sources.bridge.command({ type: "close-browser" });

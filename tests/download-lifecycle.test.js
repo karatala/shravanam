@@ -1,6 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
+import { EventEmitter } from "node:events";
 import * as childProcess from "node:child_process";
 import * as youtube from "../desktop/youtube.js";
 import { createDownloads } from "../desktop/downloads.js";
@@ -36,13 +38,13 @@ console.log('FILE:' + JSON.stringify(output));
   }
   try {
     downloads = await createDownloads(profile, media);
-    downloads.download("https://youtu.be/dQw4w9WgXcQ", true, 720);
+    await downloads.download("https://youtu.be/dQw4w9WgXcQ", true, 720);
     const id = downloads.snapshot()[0].id;
     expect(downloads.snapshot()[0].status).toBe("downloading");
     await expect(downloads.open(id)).rejects.toThrow("not ready");
-    downloads.cancel(id);
+    await downloads.cancel(id);
     await waitFor("interrupted");
-    downloads.retry(id);
+    await downloads.retry(id);
     await waitFor("ready");
     expect(downloads.snapshot()[0].name).toBe("Test media");
     expect(downloads.snapshot()[0]).not.toHaveProperty("filename");
@@ -56,4 +58,49 @@ console.log('FILE:' + JSON.stringify(output));
     expect(saved[0].status).toBe("ready");
     expect(spawning).toHaveBeenCalledTimes(1);
   } finally { await downloads?.close(); spawning.mockRestore(); discovery.mockRestore(); }
+});
+
+test("playlist downloads run sequentially and register source filenames before becoming ready", async () => {
+  const profile = await mkdtemp(join(resolve("tmp"), "download-queue-"));
+  const discovery = spyOn(youtube, "findDownloader").mockResolvedValue("mock-downloader");
+  const registered = [], started = [];
+  let finish;
+  const media = { async registerDownloaded(path, url) { registered.push({path,url}); } };
+  const spawning = spyOn(childProcess, "spawn").mockImplementation((_executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    const url = args.at(-1), output = args[args.indexOf("--output") + 1].replace("%(ext)s", "m4a");
+    started.push(url);
+    finish = async () => {
+      await writeFile(output, "fixture");
+      child.stdout.end("TITLE:" + JSON.stringify("Recording") + "\nFACTS:NA|128\nFILE:" + JSON.stringify(output) + "\n");
+      child.stderr.end();
+      child.emit("close", 0);
+    };
+    return child;
+  });
+  const urls = ["https://www.youtube.com/watch?v=dQw4w9WgXcQ","https://www.youtube.com/watch?v=jNQXAC9IVRw"];
+  let downloads;
+  async function until(condition) {
+    const deadline = Date.now() + 3000;
+    while (!condition()) {
+      if (Date.now() > deadline) throw new Error("The download queue did not finish");
+      await Bun.sleep(20);
+    }
+  }
+  try {
+    downloads = await createDownloads(profile, media);
+    await downloads.playlist(urls, true, 720);
+    expect(downloads.snapshot().map(item => item.status)).toEqual(["downloading","queued"]);
+    await until(() => started.length === 1);
+    await finish();
+    await until(() => started.length === 2);
+    expect(downloads.snapshot()[0].status).toBe("ready");
+    expect(registered[0].path).toEndWith("yt_dQw4w9WgXcQ.m4a");
+    await finish();
+    await until(() => downloads.snapshot().every(item => item.status === "ready"));
+    expect(registered.map(item => item.url)).toEqual(urls);
+    expect(started).toEqual(urls);
+  } finally { if (finish && downloads?.snapshot().some(item => item.status === "downloading")) await finish(); await downloads?.close(); spawning.mockRestore(); discovery.mockRestore(); }
 });

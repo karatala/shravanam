@@ -1,10 +1,16 @@
+import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { sourceAddress, sourceFailure, validSourceCommand } from "../src/sources.ts";
+import { playlistAddress, sourceAddress, sourceFailure, validSourceCommand } from "../src/sources.ts";
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
 import { createDownloads, previewDownload } from "./downloads.js";
 import { chooseSystemMedia } from "./system-file-picker.js";
-import { sourceToolbar } from "../src/source-toolbar.ts";
+import { primaryRecords } from "../src/library.ts";
+import { trashedRecordingIds } from "../src/recording-trash.ts";
+import { feedImportCommand } from "../src/source-feeds.ts";
+import { validSourceIdRules } from "../src/source-file-id.ts";
+import { browserDownloadUrl } from "../src/download-choice.ts";
+import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
 
 export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia }) {
   const scripts = await createSourceScripts(profile);
@@ -18,6 +24,63 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let lastUrl = "https://www.youtube.com/";
   let picker = null;
   let preview = null;
+  let profileWrites = Promise.resolve();
+  const preferencesPath = join(profile, "source-preferences.json");
+  let stored = {};
+  try { stored = JSON.parse(await readFile(preferencesPath, "utf8")) ?? {}; }
+  catch (error) { if (error.code !== "ENOENT") console.error(error); }
+  let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
+  let browserHistory = Array.isArray(stored.browserHistory) ? stored.browserHistory.slice(0, 200) : [];
+  media.setSourceIdRules?.(idRules);
+  function savePreferences(nextRules) {
+    const next = profileWrites.then(async () => {
+      const temporary = preferencesPath + ".pending";
+      await writeFile(temporary, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory }), { mode: 0o600 });
+      await rename(temporary, preferencesPath);
+      if (nextRules) { idRules = nextRules; media.setSourceIdRules?.(idRules); }
+    });
+    profileWrites = next.catch(() => {});
+    return next;
+  }
+  function observePlayback() {
+    const selected = browser, page = selected?.page;
+    if (!page?.evaluateScriptWithCallback) return;
+    const address = currentUrl();
+    if (selected.sampledUrl === address && Date.now() - selected.sampledAt < 2000) return;
+    selected.sampledAt = Date.now();
+    selected.sampledUrl = address;
+    page.evaluateScriptWithCallback(
+      browserPlaybackProbe,
+      (error, value) => {
+        if (error || closing || browser !== selected || browser.page !== page || currentUrl() !== address) return;
+        try {
+          let result = JSON.parse(value);
+          if (typeof result === "string") result = JSON.parse(result);
+          if (!result || result.url !== address || !["audio", "video"].includes(result.kind)) return;
+          const original = new URL(address);
+          if (original.protocol !== "https:" || original.username || original.password) return;
+          const youtube = browserDownloadUrl(address);
+          original.hash = "";
+          if (!youtube) {
+            const query = idRules.find(rule => rule.host === original.hostname && rule.query)?.query;
+            const sourceId = query ? original.searchParams.get(query) : null;
+            original.search = "";
+            if (sourceId && /^[A-Za-z0-9_-]{1,80}$/.test(sourceId)) original.searchParams.set(query, sourceId);
+          }
+          const url = youtube ?? original.href;
+          const previous = browserHistory[0];
+          if (previous?.url === url && previous.kind === result.kind && Date.now() - previous.playedAt < 60000) return;
+          let thumbnail = youtube ? `https://i.ytimg.com/vi/${new URL(youtube).searchParams.get("v")}/mqdefault.jpg` : undefined;
+          if (!thumbnail && result.thumbnail) {
+            const image = new URL(result.thumbnail, url);
+            if (image.origin === original.origin && !image.search && !image.hash && !image.username && !image.password) thumbnail = image.href;
+          }
+          browserHistory = [{ url, title: typeof result.title === "string" && result.title.trim() ? result.title.trim().slice(0, 300) : original.hostname, thumbnail, kind: result.kind, playedAt: Date.now() }, ...browserHistory.filter(visit => visit.url !== url || visit.kind !== result.kind)].slice(0, 200);
+          void savePreferences().catch(console.error);
+        } catch { /* The website did not return usable playback metadata. */ }
+      },
+    );
+  }
   function layout() {
     if (!browser) return;
     const size = browser.window.getInnerSize(true), height = browser.overlay ? size.height : sourceToolbar.height;
@@ -94,7 +157,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     createToolbar();
   }
   const bridge = {
-    async getState() { return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), downloads: downloads.snapshot() }; },
+    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
     async command(command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
@@ -118,15 +181,30 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         const result = await media.command({ type: "open-youtube", url, audioOnly: command.audioOnly });
         if (result.error) throw new Error(sourceFailure(result.error));
       }
-      if (command.type === "download") downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
+      if (command.type === "download") await downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
+      if (command.type === "source-id-rules") await savePreferences(command.rules);
+      if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: feedImportCommand(playlistAddress(command.url)) });
+      if (command.type === "queue-playlist") {
+        const { library } = await media.libraryRequest({ type: "state" });
+        const records = new Map(primaryRecords(library).map(record => [record.id, record]));
+        const playlist = records.get(command.id), trashed = trashedRecordingIds(library);
+        const addresses = playlist?.kind === "playlist" ? playlist.value.mediaIds.flatMap(id => {
+          const item = records.get(id);
+          const source = item?.kind === "media" ? records.get(item.value.sourceId) : undefined;
+          const url = !trashed.has(id) && source?.kind === "source" && browserDownloadUrl(source.value.url);
+          return url ? [url] : [];
+        }) : [];
+        if (!addresses.length) throw new Error("No downloadable recordings in this playlist. / В плейлисте нет записей для скачивания.");
+        await downloads.playlist(addresses, command.audioOnly, command.quality);
+      }
       if (command.type === "preview-download") {
         preview?.abort(); const current = new AbortController(); preview = current;
         try { const downloadPreview = await previewDownload(command.url || currentUrl(), command.audioOnly, command.quality, current.signal); return { ...await bridge.getState(), downloadPreview }; }
         finally { if (preview === current) preview = null; }
       }
       if (command.type === "open-download") await downloads.open(command.id);
-      if (command.type === "cancel-download") downloads.cancel(command.id);
-      if (command.type === "retry-download") downloads.retry(command.id);
+      if (command.type === "cancel-download") await downloads.cancel(command.id);
+      if (command.type === "retry-download") await downloads.retry(command.id);
       if (command.type === "import-script" || command.type === "toggle-script") {
         const next = scriptQueue.then(async () => {
           if (command.type === "import-script") await scripts.import([{ source: command.source, name: command.name }], command.id);
@@ -143,7 +221,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   };
   return {
     bridge,
-    async close() { closing = true; picker?.abort(); media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); } },
+    async close() { closing = true; picker?.abort(); media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); await profileWrites; } },
     terminate() { picker?.abort(); preview?.abort(); media.attachFeedDownloads?.(null); downloads.terminate(); },
   };
 }

@@ -92,3 +92,11 @@ When the user requests a durable behavior change, record it here or in the relev
 ## Child DOX Index
 
 `AGENTS.md` owns the current domain index for `.github`, `.vscode`, `src`, `desktop`, `native`, `scripts`, and `public`. Root data requirements and design live in `DATA_PLAN.md` under the root contract.
+
+### Recording transfer and playback
+
+- Register completed downloads in the library without starting playback. Name new YouTube files with their `yt_ID` prefix. Match imported filenames to a single library recording using the exact source ID. Other service IDs can use a device-local hostname, prefix, and query parameter or path segment.
+- Keep website playback history separate from player history. Record actual audio or video playback from the isolated website view. Store the title, a safe link, and an available thumbnail. Playlist import from the browser uses the normal Library import and does not start playback.
+- Use native text selection in the mobile editor. Keep unsaved online comments hidden until requested. Import timestamps from descriptions, comments, or the clipboard as chapters without replacing existing starts.
+- Show chapter timestamps below the seek bar. Keep the point before navigation in a separate color after a configurable continuous listening interval. The mini-player title opens the player. Keep playback and download queues in playlist order, and keep compact title cleanup local to the playlist view.
+- A manual library-and-files backup publishes the portable library and verified copies of the media available on this device to the selected data folder. The JSON archive alone carries library records. Use the same data folder on another device to read the library and restore media copies.

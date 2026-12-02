@@ -28,6 +28,8 @@ export type PlaybackState = {
   sourceUrl?: string;
   volume?: number;
   offline?: boolean;
+  playlistQueue?: { id: string; mediaIds: string[]; idx: number } | null;
+  playlistQueueSupported?: boolean;
   currentId: string | null;
   libraryMediaId?: string | null;
   time: number;

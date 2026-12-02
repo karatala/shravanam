@@ -9,6 +9,7 @@
   let pendingRemoval = $state<string[]>([]);
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import { requestLibrary } from "./library-client";
   import DownloadIntake from "./DownloadIntake.svelte";
   import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
@@ -19,10 +20,24 @@
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
 
-  let { link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onlibraryrefresh }: { onlibraryrefresh?: () => Promise<unknown>; query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
+  let registeredIds = "";
+  let registering = $state(false);
+  $effect(() => {
+    if (!active || !onlibraryrefresh || registering) return;
+    const readyIds = downloads.items.filter(item => item.status === "ready").map(item => item.id).join(",");
+    if (!readyIds || readyIds === registeredIds) return;
+    registering = true;
+    void requestLibrary({type:"register-offline-recordings"}).then(onlibraryrefresh).then(() => { registeredIds = readyIds; }).catch(problem => {
+      registeredIds = readyIds;
+      error = text("Cannot link offline recordings to Library.", "Не удалось связать скачанные записи с библиотекой.");
+      failureRetry = async () => { await requestLibrary({type:"register-offline-recordings"}); await onlibraryrefresh?.(); error = ""; };
+      console.error(problem);
+    }).finally(() => { registering = false; });
+  });
   let downloads = $state.raw<AndroidDownloadsState>({ items: [], activeId: null });
   let url = $state("");
   let pending = $state(false);

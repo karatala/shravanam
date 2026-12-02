@@ -1,3 +1,4 @@
+import { filenameSourceId, sourceFileId, type SourceIdRule } from "../source-file-id";
 import { validSyncState, type SyncState } from "./causal";
 import { ContentHash } from "./content-identity";
 import { utf8Bytes } from "./utf8";
@@ -36,7 +37,7 @@ export function putPrimary(library: Library, record: LibraryRecord) {
   library.records[idx] = record;
 }
 
-function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text: string) => string): Binding {
+function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[]): Binding {
   if (!/^[a-f0-9]{64}$/.test(file.id)) throw new DataError("identity");
   let binding = store.bindings[file.id];
   let mediaId = binding?.mediaId;
@@ -50,8 +51,22 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
     putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title: file.name, url: file.url, sourceType: "video" } });
     mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + hash(file.url);
   } else if (!mediaId && validFile(file.file)) {
+    const identity = filenameSourceId(file.file.name);
+    const sources = identity ? store.library.records.filter(record => record.kind === "source" && sourceFileId(record.value.url, rules) === identity) : [];
+    if (sources.length === 1) {
+      const media = store.library.records.filter(record => record.kind === "media" && record.value.sourceId === sources[0].id);
+      if (media.length === 1) mediaId = media[0].id;
+    } else if (!sources.length && identity && /^yt_[\w-]{11}$/.test(identity)) {
+      const url = "https://www.youtube.com/watch?v=" + identity.slice(3);
+      const sourceKey = "s-" + hash(url), mediaKey = "m-" + hash(url);
+      if (!store.library.tombstones?.some(record => record.id === sourceKey || record.id === mediaKey)) {
+        putPrimary(store.library, {id:sourceKey, kind:"source", updatedAt:now, value:{title:file.name, url, sourceType:"video"}});
+        mediaId = mediaKey;
+        sourceId = sourceKey;
+      }
+    }
     const matches = new Set(store.library.records.filter(record => record.kind === "media" && record.value.file && canonical(record.value.file) === canonical(file.file)).map(record => record.id));
-    if (matches.size === 1) mediaId = [...matches][0];
+    if (!mediaId && matches.size === 1) mediaId = [...matches][0];
   }
   mediaId ??= "m-" + hash(store.deviceId + ":" + file.id);
   const existing = store.library.records.find(record => record.id === mediaId && record.kind === "media");
@@ -67,11 +82,11 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
   return binding;
 }
 
-export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts, now: number, hash: (text: string) => string) {
+export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[] = []) {
   const ack: Record<string, number> = {};
   for (const { file, marker } of facts.bookmarks ?? []) {
     if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
-    const { mediaId } = bind(store, file, now, hash);
+    const { mediaId } = bind(store, file, now, hash, rules);
     const id = "b-" + hash(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
     if (!existing && !store.library.tombstones?.some(marker => marker.id === id)) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
@@ -79,7 +94,7 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");
-    const { mediaId } = bind(store, span.file, now, hash);
+    const { mediaId } = bind(store, span.file, now, hash, rules);
     delete store.omitted[span.file.id];
     const id = span.id.replace("h-android-", "h-" + store.deviceId + "-");
     putPrimary(store.library, { id, kind: "history", updatedAt: span.value.endedAt, value: { ...span.value, mediaId } });
@@ -88,7 +103,7 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   for (const file of [...facts.files.filter(file => file.id !== facts.currentId), ...facts.files.filter(file => file.id === facts.currentId)]) {
     if (store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
-    const binding = bind(store, file, now, hash);
+    const binding = bind(store, file, now, hash, rules);
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });
   }
   if (!validSettings(facts.settings)) throw new DataError("format");
@@ -100,8 +115,8 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   return ack;
 }
 
-export async function collectPlayback(store: AndroidRecords, facts: PlaybackFacts, now: number) {
-  return collectPlaybackSync(store, facts, now, text => { const hash = new ContentHash(); hash.update(utf8Bytes(text)); return hash.digest(); });
+export async function collectPlayback(store: AndroidRecords, facts: PlaybackFacts, now: number, rules: readonly SourceIdRule[] = []) {
+  return collectPlaybackSync(store, facts, now, text => { const hash = new ContentHash(); hash.update(utf8Bytes(text)); return hash.digest(); }, rules);
 }
 
 export function playerChanges(store: AndroidRecords, from: Library, to: Library, revision?: string): PlayerValues | null {

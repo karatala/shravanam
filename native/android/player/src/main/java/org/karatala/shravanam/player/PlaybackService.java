@@ -149,6 +149,11 @@ public final class PlaybackService extends MediaSessionService {
     private boolean changingMedia;
     private boolean openingFile;
     private long selectionVersion;
+    private long playlistVersion = -1;
+    private String playlistId;
+    private JSONArray playlistItems;
+    private int playlistIndex;
+
     private MediaFile resuming;
     private MediaItem resumeItem;
     private long resumePosition;
@@ -319,6 +324,7 @@ public final class PlaybackService extends MediaSessionService {
                     PlaybackService.this.saveProgress(flush);
                 }
                 if (PlaybackService.this.sleepTimer != null && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_VOLUME_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) PlaybackService.this.sleepTimer.tick();
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this::advancePlaylist);
                 PlaybackService.this.finishResumeNotification();
             }
         });
@@ -1195,7 +1201,7 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
         MediaFile shown = this.resuming != null ? this.resuming : this.current;
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
-        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
+        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
             .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", shown != null && shown.youtube() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
@@ -1207,7 +1213,49 @@ public final class PlaybackService extends MediaSessionService {
 
     void saveProgress() { this.saveProgress(false); }
 
+    private Object playlistSnapshot() {
+        if (this.playlistItems == null || this.playlistVersion != this.selectionVersion) return JSONObject.NULL;
+        JSONArray ids = new JSONArray();
+        for (int idx = 0; idx < this.playlistItems.length(); idx++) ids.put(this.playlistItems.optJSONObject(idx).optString("mediaId"));
+        return new JSObject().put("id", this.playlistId).put("mediaIds", ids).put("idx", this.playlistIndex);
+    }
+
+    private void advancePlaylist() {
+        if (this.playlistItems == null || this.playlistVersion != this.selectionVersion || this.player.getPlaybackState() != Player.STATE_ENDED || !this.player.getPlayWhenReady() || this.openingFile || this.resolvingYouTube) return;
+        if (this.playlistIndex + 1 >= this.playlistItems.length()) { this.playlistItems = null; return; }
+        try {
+            JSObject item = new JSObject(this.playlistItems.optJSONObject(++this.playlistIndex).toString());
+            item.put("time", 0);
+            this.openLibraryTarget(item);
+            this.playlistVersion = this.selectionVersion;
+        } catch (Exception failure) {
+            PlaybackDiagnostics.record("playlist.play.failed", "Cannot start the next recording", failure);
+            this.error = PlaybackService.failure("play", null);
+        }
+    }
+
     void playLibrary(JSObject values) {
+        JSONObject playlist = values.optJSONObject("playlist");
+        JSONArray items = playlist == null ? null : playlist.optJSONArray("items");
+        int idx = playlist == null ? -1 : playlist.optInt("idx", -1);
+        String id = playlist == null ? "" : playlist.optString("id");
+        if (playlist != null && (items == null || items.length() > 20000 || idx < 0 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}"))) throw new IllegalArgumentException("Invalid playlist");
+        if (items != null) {
+            for (int index = 0; index < items.length(); index++) {
+                JSONObject item = items.optJSONObject(index);
+                if (item == null || !item.optString("mediaId").matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid playlist entry");
+                if (item.has("url")) YouTubeSource.parse(item.optString("url"));
+                else if (!item.optString("key").matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid playlist entry");
+            }
+        }
+        this.openLibraryTarget(values);
+        this.playlistItems = items;
+        this.playlistIndex = idx;
+        this.playlistId = id;
+        this.playlistVersion = this.selectionVersion;
+    }
+
+    private void openLibraryTarget(JSObject values) {
         Long start = values.has("time") ? (long) (number(values, "time", 0, Long.MAX_VALUE / 1000.0) * 1000) : null;
         if (values.has("url")) {
             String url = YouTubeSource.parse(values.getString("url", "")).url;

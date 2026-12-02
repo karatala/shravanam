@@ -19,8 +19,9 @@
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoint, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; duration: number; loading: boolean; paused: boolean;
+    chapters?: {id: string; time: number; title: string}[]; returnPoint?: number;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
@@ -105,7 +106,10 @@
 
 <div data-ui-owner="PlaybackTimeline" class="timeline">
   <span>{formatTime(time)}</span>
-  <div class="track">
+  <div class="track" class:has-return={duration > 0}>
+    <div class="return-lane">{#if returnPoint !== undefined && returnPoint <= duration && duration > 0}
+      <span class="return-pin" style:left={`${returnPoint / duration * 100}%`}><UiButton label={text("Return to continuous playback", "Вернуться к непрерывному воспроизведению") + " · " + formatTime(returnPoint)} variant="icon" path={iconPaths.rewind} disabled={loading} onclick={() => returnPoint !== undefined && onseek(returnPoint)} /></span>
+    {/if}</div>
     <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
     <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
@@ -117,6 +121,13 @@
   </div>
   <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
 </div>
+{#if chapters.some(chapter => chapter.time <= duration && duration > 0)}
+  <div class="chapters" aria-label={text("Chapters", "Главы")}>
+    {#each chapters.filter(chapter => chapter.time <= duration) as chapter (chapter.id)}
+      <UiButton label={formatTime(chapter.time) + " · " + chapter.title} text={formatTime(chapter.time) + " · " + chapter.title} variant="text" disabled={loading} onclick={() => onseek(chapter.time)} />
+    {/each}
+  </div>
+{/if}
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} actionsFor={markerActions}>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !onpaste}>
   {#if allMarks.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
@@ -160,6 +171,13 @@
 <style>
   .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
   .timeline > span { padding-top: 4px; }
+  .return-lane { position: relative; height: 24px; }
+  .return-pin { position: absolute; transform: translateX(-50%); color: var(--ui-secondary); }
+  .return-pin :global(.ui-button) { color: #86c4ef; }
+  .timeline:has(.has-return) > span { padding-top: 28px; }
+  .timeline:not(:has(.has-return)) .return-lane { height: 0; }
+  .chapters { display: flex; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
+  .chapters :global(.ui-button) { flex-shrink: 0; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }

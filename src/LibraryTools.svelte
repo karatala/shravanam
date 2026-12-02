@@ -116,7 +116,7 @@
   <p>{text("Save browser library data as a portable archive. Audio and video files are not included.", "Сохраните данные библиотеки браузера в переносимый архив. Аудио и видеофайлы в него не входят.")}</p>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <div class="actions">
-    <UiButton label={String(text("Export data", "Экспорт данных"))} type="button" disabled={busy || !enabled} onclick={exportData} text={String(text("Export data", "Экспорт данных"))} />
+    <UiButton label={String(text("Back up library", "Копия библиотеки"))} type="button" disabled={busy || !enabled} onclick={exportData} text={String(text("Back up library", "Копия библиотеки"))} />
     <UiButton label={String(text("Import archive", "Импорт архива"))} type="button" disabled={busy || !enabled} onclick={() => input.click()} text={String(text("Import archive", "Импорт архива"))} />
     {#if previousDate !== null}<UiButton label={String(text("Previous local copy", "Предыдущая локальная копия"))} type="button" disabled={busy || !enabled} onclick={inspectPrevious} text={String(text("Previous local copy", "Предыдущая локальная копия"))} />{/if}
   </div>

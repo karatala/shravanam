@@ -22,9 +22,12 @@
   import { primaryRecords, type LibraryCommand } from "./library";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
+  import { playlistTrackTitle } from "./playlist-view";
+  import { readDownloadChoice } from "./download-choice";
+  import { sourceBridge } from "./source-client";
   import { trashedRecordingIds } from "./recording-trash";
 
-  let { library, active, russian, supported = true, playlistPlayback = false, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
+  let { library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { ondownloadplaylist?: (playlistId: string) => Promise<void>; cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
   let url = $state("");
@@ -32,6 +35,26 @@
   let busy = $state(false);
   let failure = $state("");
   let failureRetry = $state<(() => Promise<void>)>();
+  function loadViews() {
+    try { return JSON.parse(localStorage.getItem("shravanam-playlist-views") ?? "{}") ?? {}; } catch { return {}; }
+  }
+  let views = $state<Record<string, {compact?: boolean; clean?: boolean}>>(loadViews());
+  function toggleView(id: string, key: "compact" | "clean") {
+    views = {...views, [id]: {...views[id], [key]: !views[id]?.[key]}};
+    try { localStorage.setItem("shravanam-playlist-views", JSON.stringify(views)); } catch { /* Keep the current view. */ }
+  }
+  async function downloadPlaylist(id: string) {
+    if (busy) return;
+    busy = true; failure = "";
+    try {
+      if (ondownloadplaylist) await ondownloadplaylist(id);
+      else {
+        const bridge = sourceBridge();
+        if (bridge) await bridge.command({type:"queue-playlist",id,...readDownloadChoice(localStorage)});
+      }
+    } catch (problem) { failure = sourceFeedFailure(problem, russian); failureRetry = () => downloadPlaylist(id); }
+    finally { busy = false; }
+  }
   let expanded = $state<string | null>(null);
   let editingPlaylist = $state<string | null>(null);
   let limits = $state<Record<string, number>>({});
@@ -119,7 +142,7 @@
   async function play(mediaId: string, playlistId?: string) {
     if (busy) return;
     busy = true; failure = "";
-    try { const operation = playbackCardAction(playback,{mediaId},library); if (operation !== "open" && onplaybackcommand) await onplaybackcommand({type:"pause",value:operation === "pause"}); else await onplay(mediaId, playlistId); }
+    try { const operation = playbackCardAction(playback,{mediaId},library); if (operation !== "open" && onplaybackcommand && (operation === "pause" || !playlistId || playback?.playlistQueue?.id === playlistId)) await onplaybackcommand({type:"pause",value:operation === "pause"}); else await onplay(mediaId, playlistId); }
     catch { failure = text("Cannot play this recording.", "Не удалось воспроизвести запись."); failureRetry = () => play(mediaId, playlistId); }
     finally { busy = false; }
   }
@@ -179,16 +202,24 @@
           {#if targetId}<UiButton label={playbackCardAction(playback,{mediaId:targetId},library) === "pause" ? text("Pause", "Пауза") : text("Play playlist", "Воспроизвести плейлист")} variant="icon" path={iconPaths[playbackCardAction(playback,{mediaId:targetId},library) === "pause" ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined)} />{/if}
         </div></div>
         {#if expanded === playlist.id}
+          <div class="toolbar">
+            <UiCheckboxButton compact label={text("Text only", "Только текст")} checked={!!views[playlist.id]?.compact} onchange={() => toggleView(playlist.id, "compact")} />
+            <UiCheckboxButton compact label={text("Short titles", "Короткие названия")} checked={!!views[playlist.id]?.clean} onchange={() => toggleView(playlist.id, "clean")} />
+            {#if ondownloadplaylist || window.shravanamBunHost || window.shravanamDesktopHost}<UiButton label={text("Download playlist", "Скачать плейлист")} path={iconPaths.download} variant="icon" disabled={busy || !visibleIds.length} onclick={() => downloadPlaylist(playlist.id)} />{/if}
+          </div>
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul>{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
-            {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
+            {@const original = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
+            {@const data = views[playlist.id]?.clean ? {...original, title: playlistTrackTitle(original.title, playlist.value.title)} : original}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
               {#snippet playlistTools()}<UiButton label={text("Move up", "Выше")} variant="icon" path={iconPaths.arrowUp} disabled={busy || idx === 0} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), -1)} /><UiButton label={text("Move down", "Ниже")} variant="icon" path={iconPaths.arrowDown} disabled={busy || idx === visibleIds.length - 1} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)} /><UiButton label={text("Remove from playlist", "Убрать из плейлиста")} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))} />{/snippet}
-            <li class="playlist-recording"><RecordingCard actions={oncommand && editingPlaylist === playlist.id ? playlistTools : undefined} {data} view={cardView} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+            <li class="playlist-recording">{#if views[playlist.id]?.compact}
+              <div class="playlist-text"><UiButton label={(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} path={iconPaths[pausedAction ? "pause" : "play"]} variant="icon" disabled={busy || playback?.loading} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} /><span>{data.title}</span>{#if oncommand && editingPlaylist === playlist.id}{@render playlistTools()}{/if}</div>
+            {:else}<RecordingCard actions={oncommand && editingPlaylist === playlist.id ? playlistTools : undefined} {data} view={cardView} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
               primary={{label:(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + data.title,path:iconPaths[pausedAction ? "pause" : "play"],disabled:busy || playback?.loading,run:() => play(mediaId,playlistPlayback ? playlist.id : undefined)}}
               edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
               share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
-            </RecordingCard></li>
+            </RecordingCard>{/if}</li>
           {/each}</ul>
           <div class="toolbar">{#if visibleIds.length > (limits[playlist.id] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed && feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
         {/if}
@@ -242,6 +273,9 @@
   .empty { color: var(--ui-text-muted); font-size: 12px; }
   .feed-meta { flex-wrap: wrap; }
   .playlist-recording, .playlist-choice { display: block; }
+  .playlist-recording { margin-block: 4px; background: transparent; padding: 0; }
+  .playlist-text { display: flex; align-items: center; gap: 6px; padding: 4px; background: var(--ui-control-surface); border-radius: 4px; }
+  .playlist-text span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   @media (max-width: 540px) { .playlist-heading { flex-direction: column; gap: 4px; } .playlist-heading h3 { width: 100%; } .playlist-heading :global(.recording-cover) { width: 56px; } }
   .feeds{min-width:0}.import,.toolbar,.feed-actions,.feed-meta{display:flex;align-items:center;gap:4px}.import :global(.ui-text-input){flex:1;min-width:0}.toolbar{flex-wrap:wrap}.status{flex:1;min-width:0;height:1.4em;font-size:11px;color:var(--ui-text-muted);overflow:hidden}.cancel-slot{display:flex;width:26px}.inactive{visibility:hidden}.spacer{flex:1}.feed-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px;margin:8px 0}.feed-list article{min-width:0;padding:6px;background:var(--ui-subtle-surface);border-radius:4px}h3{margin:0 0 4px;font-size:13px;font-weight:500;overflow-wrap:anywhere}.feed-actions{flex:0 0 auto}.feed-meta>span{min-width:0;overflow-wrap:anywhere}.feed-meta{justify-content:space-between;font-size:11px;color:var(--ui-text-muted)}ul{list-style:none;padding:0;margin:4px 0}li{display:flex;align-items:center;gap:6px;margin:4px 0;min-width:0}.settings{display:grid;gap:8px}.settings .setting-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {onDestroy} from "svelte";
-  import {registerApplicationWriter} from "./application-writes";
+  import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import ConflictReview from "./ConflictReview.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -48,6 +48,11 @@
   }
   function showPreview(value: NonNullable<typeof preview>) {
     preview = value; preferIncoming = false; dialogOpen = true;
+  }
+  async function prepareBackup() {
+    try { await flushApplicationWrites(); }
+    catch (error) { const labels = libraryFailure(error).split(" / "); failure = labels[russian ? 1 : 0] ?? labels[0]; return; }
+    await action(exportArchive);
   }
   async function exportArchive() {
     const result = await requestLibrary({ type: "export" }) as { archive: string };
@@ -108,7 +113,7 @@
   <div hidden={view !== "backup"}>
   <p class="scope">{text("Library and positions · media stays on this device", "Библиотека и позиции · медиа остаётся на устройстве")}</p>
   <div class="actions">
-    <UiButton label={(text("Export data", "Экспорт данных"))} data-icon-action title={text("Export data", "Экспорт данных")} type="button" disabled={unavailable} onclick={() => action(exportArchive)} variant="icon" path={iconPaths["download"]} />
+    <UiButton label={text("Back up library", "Копия библиотеки")} text={text("Back up library", "Копия библиотеки")} type="button" disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths["download"]} />
     <UiButton label={(text("Import archive", "Импорт архива"))} data-icon-action title={text("Import archive", "Импорт архива")} type="button" disabled={unavailable} onclick={() => archiveInput.click()} variant="icon" path={iconPaths["upload"]} />
     {#if libraryState.recovery}<UiButton label={(text("Previous local copy", "Предыдущая локальная копия"))} data-icon-action title={text("Previous local copy", "Предыдущая локальная копия")} type="button" disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} variant="icon" path={iconPaths["history"]} />{/if}
   </div>

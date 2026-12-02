@@ -13,6 +13,10 @@ import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } fro
 import { removeUnnamedBookmarks, validLibrarySave } from "./library";
 import { androidMediaTools } from "./android-media-tools";
 import { importLocalChapterRecords } from "./local-chapters";
+import { readSourceIdRules } from "./source-file-id";
+import { browserDownloadUrl } from "./download-choice";
+import { trashedRecordingIds } from "./recording-trash";
+import { feedDigest } from "./source-feeds";
 import { boundPlaybackMediaId } from "./playback-target";
 
 let store: AndroidRecords;
@@ -99,7 +103,7 @@ async function load(skipCollection = false) {
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
   reconcilePending(store, facts);
-  const ack = skipCollection || store.pending ? {} : await collectPlayback(store, facts, Date.now());
+  const ack = skipCollection || store.pending ? {} : await collectPlayback(store, facts, Date.now(), readSourceIdRules(localStorage));
   await persist();
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
   await projectEffects();
@@ -151,6 +155,26 @@ async function dispatch(request: LibraryRequest) {
   const sync = await session();
   switch (request.type) {
     case "state": break;
+    case "register-offline-recordings": {
+      const downloads = await androidPlayer.getDownloads();
+      const sources = new Map(store.library.records.filter(record => record.kind === "source").map(record => [record.value.url, record.id]));
+      const recordedSources = new Map(store.library.records.filter(record => record.kind === "media").map(record => [record.value.sourceId, record.id]));
+      const tombstones = new Set(store.library.tombstones?.map(record => record.id));
+      for (const item of downloads.items) {
+        const url = item.status === "ready" && browserDownloadUrl(item.url);
+        if (!url || !/^[a-f0-9]{64}$/.test(item.sourceId)) continue;
+        const hash = feedDigest(url), existingSource = sources.get(url), sourceId = existingSource ?? "s-" + hash;
+        const existingMedia = recordedSources.get(sourceId), mediaId = existingMedia ?? "m-" + hash;
+        if (tombstones.has(sourceId) || tombstones.has(mediaId)) continue;
+        const updatedAt = Date.now(), title = item.title.trim().slice(0, 4096) || url;
+        if (!existingSource) putPrimary(store.library, {id: sourceId, kind:"source", updatedAt, value:{url, title, sourceType:"video"}});
+        if (!existingMedia) putPrimary(store.library, {id: mediaId, kind:"media", updatedAt, value:{title, sourceId, file:null, mediaType:"video"}});
+        store.bindings[item.sourceId] ??= {mediaId,progressId:"p-" + feedDigest(store.deviceId + ":" + mediaId)};
+        sources.set(url, sourceId); recordedSources.set(sourceId, mediaId);
+      }
+      await persist();
+      break;
+    }
     case "resolve-conflict": if (canonical(conflictChoices(store.library, request.id)) !== request.expected) throw new DataError("changed"); await replaceLibrary(resolveConflict(store.library, request.id, request.index), true); break;
     case "media-bind": {
       const media=store.library.records.find(record=>record.id===request.mediaId&&record.kind==="media"),file=facts.files.find(file=>file.id===request.key);
@@ -268,17 +292,28 @@ async function dispatch(request: LibraryRequest) {
         recordLog(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
         return {...state(), materials: payload.acquisition};
       } else {
-        const media = store.library.records.find(record => record.kind === "media" && record.id === command.mediaId);
-        if (media?.kind !== "media") throw new DataError("reference");
-        if (command.playlistId && !store.library.records.some(record => record.kind === "playlist" && record.id === command.playlistId && record.value.mediaIds.includes(command.mediaId))) throw new DataError("reference");
-        const time = command.time === undefined ? {} : { time: command.time };
-        if (media.value.sourceId) await androidPlayer.playLibrary({ url: youtubeLibraryUrl(store.library, command.mediaId), ...time });
-        else {
-          const preferred = store.preferred?.[media.id];
-          const key = preferred && facts.files.some(file => file.id === preferred) ? preferred : facts.files.find(file => store.bindings[file.id]?.mediaId === media.id)?.id;
-          if (!key) throw new Error("Open this local file again on this device, then select its saved position. / Откройте этот файл на устройстве и выберите сохранённую позицию.");
-          await androidPlayer.playLibrary({ key, ...time });
+        const records = new Map(store.library.records.map(record => [record.id, record]));
+        const currentFiles = new Map(facts.files.map(file => [file.id, file]));
+        const boundKeys = new Map(facts.files.flatMap(file => store.bindings[file.id] ? [[store.bindings[file.id].mediaId, file.id] as const] : []));
+        const trashed = trashedRecordingIds(store.library);
+        function target(mediaId: string) {
+          const media = records.get(mediaId);
+          if (media?.kind !== "media" || trashed.has(mediaId)) return;
+          const source = media.value.sourceId ? records.get(media.value.sourceId) : undefined;
+          const preferred = store.preferred?.[media.id], key = preferred && currentFiles.has(preferred) ? preferred : boundKeys.get(media.id);
+          if (key && !currentFiles.get(key)?.url) return { mediaId, key };
+          const url = source?.kind === "source" && browserDownloadUrl(source.value.url);
+          if (url) return { mediaId, url };
+          if (key) return { mediaId, key };
         }
+        const selected = target(command.mediaId);
+        if (!selected) throw new Error("Open this local file again on this device. / Откройте этот файл на устройстве.");
+        const playlist = command.playlistId ? records.get(command.playlistId) : undefined;
+        if (command.playlistId && (playlist?.kind !== "playlist" || !playlist.value.mediaIds.includes(command.mediaId))) throw new DataError("reference");
+        const items = playlist?.kind === "playlist" ? [...new Set(playlist.value.mediaIds)].flatMap(id => target(id) ?? []) : [];
+        const { mediaId, ...address } = selected;
+        const time = command.time === undefined ? {} : { time: command.time };
+        await androidPlayer.playLibrary({ ...address, ...time, ...(playlist ? { playlist: {id:playlist.id, idx:items.findIndex(item => item.mediaId === mediaId), items} } : {}) });
       }
       break;
     }

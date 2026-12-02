@@ -288,6 +288,11 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void sourcePlaybackHistory(PluginCall call) {
+        call.resolve(new JSObject().put("items", SourceBrowserActivity.playbackHistory(this.getContext())));
+    }
+
+    @PluginMethod
     public void sourceScripts(PluginCall call) {
             try { call.resolve(SourceScripts.get(this.getContext()).command(call.getObject("command"))); }
             catch (Exception failure) {

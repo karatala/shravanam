@@ -41,6 +41,29 @@ test("opening a download leaves the previous playlist before handling its EOF", 
   expect(engine.loads.at(-1).path).toBe(paths[2]);
 }));
 
+test("playlist EOF advances in order from zero and a newly downloaded item is editable without playback", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths.slice(0, 2));
+  await media.registerDownloaded(paths[2], "https://youtu.be/jNQXAC9IVRw", "Download");
+  expect(engine.loads.map(load => load.path)).not.toContain(paths[2]);
+  let state = await media.libraryRequest({type:"state"});
+  const items = state.library.records.filter(record => record.kind === "media");
+  const order = [items[0].id, items[1].id, items.find(record => record.value.title === "Download").id];
+  state = await media.libraryRequest({type:"command",command:{type:"save",kind:"playlist",value:{title:"Queue",mediaIds:order}}});
+  const playlistId = state.library.records.find(record => record.kind === "playlist").id;
+  await media.libraryRequest({type:"command",command:{type:"play",mediaId:order[1],playlistId,time:37}});
+  await media.libraryRequest({type:"command",command:{type:"play",mediaId:order[0],playlistId,time:0}});
+  engine.ended = true;
+  engine.state.time = engine.state.duration;
+  engine.state.paused = true;
+  const deadline = Date.now() + 2000;
+  while (media.snapshot().playlistQueue?.idx !== 1 || engine.loads.at(-1)?.path !== paths[1]) {
+    if (Date.now() > deadline) throw new Error("The queue did not advance");
+    await Bun.sleep(20);
+  }
+  expect(engine.loads.at(-1)).toEqual({path:paths[1],position:0});
+  expect(media.snapshot().playlistQueue).toEqual({id:playlistId,mediaIds:order,idx:1});
+}));
+
 test("closing the native engine saves its latest stable time to the authoritative library before reopening", () => fixture(async ({ media, paths, engine }) => {
   await media.openPaths(paths.slice(0, 1));
   const mediaId = media.snapshot().libraryMediaId;

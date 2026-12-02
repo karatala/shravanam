@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { registerApplicationWriter } from "./application-writes";
+  import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import { Capacitor } from "@capacitor/core";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -15,6 +15,8 @@
   import { iconPaths } from "./icon-paths";
   import ErrorNotice from "./ErrorNotice.svelte";
   import FolderCleanup from "./FolderCleanup.svelte";
+  import { mediaFolderRequest } from "./media-folder-client";
+  import type { MediaFolderState } from "./data/media-folder";
   import MediaFolderSettings from "./MediaFolderSettings.svelte";
   import BackgroundWorkSettings from "./BackgroundWorkSettings.svelte";
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
@@ -58,6 +60,38 @@
     await publishFolder(dataFolder, current.deviceId, current.archive);
     await acknowledge(publicationChanges(current.library));
     message = text("Saved in the folder", "Сохранено в папке");
+  }
+  async function backupToFolder() {
+    if (busy) return;
+    try { await flushApplicationWrites(); }
+    catch (error) { const labels = libraryFailure(error).split(" / "); failure = labels[russian ? 1 : 0] ?? labels[0]; return; }
+    await action(async () => {
+      if (Capacitor.getPlatform() === "android") await requestLibrary({type:"register-offline-recordings"});
+      const current = await local();
+      const state: MediaFolderState = await mediaFolderRequest({type:"state"}, true);
+      if (!state.supported || state.job?.status === "copying") throw new Error("Wait for the current media copy or select a folder with media access. / Дождитесь текущего копирования или выберите папку с доступом к медиа.");
+      const ids = new Set(current.library.records.filter(record => record.kind === "media").map(record => record.id));
+      const available = state.availableIds.filter(id => ids.has(id));
+      message = "";
+      await publishFolder(dataFolder, current.deviceId, current.archive);
+      const failures: string[] = [];
+      for (const [idx, mediaId] of available.entries()) {
+        message = text(`Copying files ${idx + 1} / ${available.length}`, `Копирование файлов ${idx + 1} / ${available.length}`);
+        try {
+          const result = await mediaFolderRequest({type:"copy",mediaId});
+          let job = result.job as MediaFolderState["job"];
+          while (job?.status === "copying") {
+            await new Promise(resolve => setTimeout(resolve, 750));
+            const checked: MediaFolderState = await mediaFolderRequest({type:"state"});
+            job = checked.job?.id === job.id ? checked.job : null;
+          }
+          if (job?.status === "cancelled") { message = text("Backup interrupted", "Копирование прервано"); return; }
+          if (job?.status !== "ready") throw new Error("Copy failed");
+        } catch { failures.push(mediaId); }
+      }
+      message = failures.length ? text(`Library saved · ${available.length - failures.length} files copied`, `Библиотека сохранена · файлов скопировано: ${available.length - failures.length}`) : text(`Backup saved · ${available.length} files`, `Копия сохранена · файлов: ${available.length}`);
+      if (failures.length) throw new Error(`Could not copy ${failures.length} files. Check folder access and free space, then retry. / Не скопировано файлов: ${failures.length}. Проверьте доступ к папке и свободное место и повторите.`);
+    });
   }
   async function action(operation: () => Promise<void>) {
     if (busy) return;
@@ -138,6 +172,7 @@
   <div class="folder-heading"><strong>{text("Library folder", "Папка библиотеки")}</strong><span class="spacer"></span><UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[{ title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder that your Google Drive, Syncthing or another sync app transfers between devices. Each device publishes separate checked copies. Only complete copies are merged; different edits remain available for review. Playback caches and credentials stay on this device.", "Выберите папку, которую Google Drive, Syncthing или другой синхронизатор переносит между устройствами. Каждое устройство сохраняет отдельные проверенные копии. Объединяются только целые копии; разные правки остаются для выбора. Кэш воспроизведения и пароли хранятся на устройстве.") }]} /><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></div>
   {#if folder?.configured}<p class="location">{folder.label}</p>
     <div class="folder-actions"><UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} disabled={busy || !folder.available} onclick={() => action(publish)} /><UiButton label={text("Review folder changes", "Изменения из папки")} text={text("Review changes", "Посмотреть изменения")} path={iconPaths.refresh} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} /><span class="spacer"></span><UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} /></div>
+    <UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} />
     <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
   {:else if folder?.supported}<p>{text("Choose a folder for your library texts and positions.", "Выберите папку для текстов и позиций библиотеки.")}</p>{/if}
