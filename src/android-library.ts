@@ -10,6 +10,7 @@ import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
+import { enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeUnnamedBookmarks, validLibrarySave } from "./library";
 import { androidMediaTools } from "./android-media-tools";
 import { importLocalChapterRecords } from "./local-chapters";
@@ -305,6 +306,24 @@ async function dispatch(request: LibraryRequest) {
           const url = source?.kind === "source" && browserDownloadUrl(source.value.url);
           if (url) return { mediaId, url };
           if (key) return { mediaId, key };
+        }
+        if (command.type === "queue" || command.type === "queue-play") {
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const player = await androidPlayer.getPlaybackState();
+            const revision = player.playlistQueueRevision;
+            if (revision === undefined || !player.manualQueueSupported) throw new Error("Update Shravanam to edit the playback queue. / Обновите Shravanam, чтобы менять очередь воспроизведения.");
+            if (command.type === "queue") {
+              const items = command.mediaIds.flatMap(id => target(id) ?? []);
+              if (!items.length) throw new Error(noPlayableQueueEntries);
+              const { queue, insertion: index } = enqueuePlayback(player.playlistQueue, items.map(item => item.mediaId), command.afterCurrent);
+              if ((await androidPlayer.updatePlaylistQueue({ revision, index, id: queue.id, items })).applied) return state();
+            } else {
+              const mediaId = queuedRecording(player.playlistQueue, command.index, command.mediaId);
+              if (trashed.has(mediaId)) throw new Error(noPlayableQueueEntries);
+              if ((await androidPlayer.updatePlaylistQueue({ revision, index: command.index, mediaId })).applied) return state();
+            }
+          }
+          throw new Error("The playback queue changed. Try again. / Очередь изменилась. Повторите действие.");
         }
         const selected = target(command.mediaId);
         if (!selected) throw new Error("Open this local file again on this device. / Откройте этот файл на устройстве.");

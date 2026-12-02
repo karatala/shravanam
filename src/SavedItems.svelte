@@ -1,5 +1,6 @@
 <script lang="ts">
   import ErrorNotice from "./ErrorNotice.svelte";
+  import QueueItemMenu from "./QueueItemMenu.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import { iconPaths } from "./icon-paths";
@@ -21,7 +22,7 @@
   import type { PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
 
-  let { library, currentMediaId, onopen, onread, onedit, ontrash, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; playback?: PlaybackState; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
+  let { library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; playback?: PlaybackState; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let shareDraft = $state<{ title: string; text: string } | null>(null);
   let selected = $state<SavedKind[]>([...savedKinds]);
@@ -120,6 +121,7 @@
           edit={{ label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => action(group.mediaId, () => onedit ? onedit(group.mediaId) : read(group.mediaId)) }}
           share={{ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => action(group.mediaId, () => share(group.mediaId)) }}
           onread={(mediaId, recordId) => action(mediaId, () => read(mediaId, recordId))}>
+          {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={!!busy} {onqueue} />{/if}{/snippet}
           {#if matches.length && (query.trim() || selecting)}
           <div class="material-list">
             {#each matches.slice(0, visibleItems(group.mediaId)) as item (item.id)}

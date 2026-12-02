@@ -87,8 +87,7 @@
 {#snippet scheduleFields(schedule: TimeWindow, timer: boolean)}
   <div class="schedule-fields">
     <div class="schedule-line">
-      <div class="schedule-switches">
-        {#if !timer}<UiCheckboxButton compact label={text("During pause", "На паузе")} checked={speech.whilePaused} onchange={checked => { speech.whilePaused = checked; edited(); }} />{/if}
+      <div class="schedule-switch">
         <UiCheckboxButton compact label={text("Scheduled", "По времени")} checked={schedule.enabled} onchange={checked => { schedule.enabled = checked; edited(); }} />
       </div>
       {#if schedule.enabled}<div class="schedule-times">
@@ -103,14 +102,15 @@
 {/snippet}
 
 <section aria-label={text("Sleep and spoken time", "Сон и озвучивание времени")}>
-  <div class="toolbar">
+  <div class="toolbar" class:clock-toolbar={view === "speech"}>
+    {#if view === "speech"}<UiCheckboxButton compact label={text("During pause", "На паузе")} checked={speech.whilePaused} onchange={checked => { speech.whilePaused = checked; edited(); }} />{/if}
     {#if view === "timer"}<UiButton label={timerEnabled ? text("Sleep timer on", "Таймер сна включён") : text("Sleep timer off", "Таймер сна выключен")} text={(timerEnabled ? text("Sleep on", "Сон включён") : text("Sleep off", "Сон выключен")) + (timerEnabled ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : "")} title={phase + (saving ? ` · ${text("Saving…", "Сохранение…")}` : "")} path={iconPaths.moon} active={timerEnabled} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: timerEnabled ? "stop" : "start" }, !timerEnabled)} />
     {:else}<UiButton label={clockEnabled ? text("Spoken time on", "Озвучивание времени включено") : text("Spoken time off", "Озвучивание времени выключено")} text={clockEnabled ? text("Time voice on", "Озвучивание включено") : text("Time voice off", "Озвучивание выключено")} path={iconPaths.clock} active={clockEnabled} disabled={busy} onclick={() => { const notifications = notificationPreferences(sleepState.settings, sleepState.speech, russian); notifications.clock.speech = !clockEnabled; void action({ type: "notifications", notifications }); }} />{/if}
   </div>
   {#if failure || sleepState.error}<ErrorNotice message={failure || (sleepState.error.includes(" / ") ? sleepState.error.split(" / ")[russian ? 1 : 0] : sleepState.error)} />{/if}
   <form oninput={edited} onchange={edited} onsubmit={event => { event.preventDefault(); void save().catch(report); }}>
     {#if view === "timer"}
-      <div class="timer-fields">
+      <div class="settings-fields">
         <div class="parameter-field" title={text("Delay to first signal", "Задержка до первого сигнала")}><span>{text("First", "Первый")}</span><UiNumberStepper label={String(text("First, min", "Первый, мин"))} value={settings.firstMinutes} min={1} max={240} step={1} field={{ required: true, oninput: event => { settings.firstMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
         <div class="parameter-field" title={text("Delay between signals", "Задержка между сигналами")}><span>{text("Repeat", "Повтор")}</span><UiNumberStepper label={String(text("Repeat, min", "Повтор, мин"))} value={settings.repeatMinutes} min={1} max={60} step={1} field={{ required: true, oninput: event => { settings.repeatMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
         <div class="parameter-field" title={text("Repeats after the first signal", "Повторов после первого сигнала")}><span>{text("Repeats", "Повторов")}</span><UiNumberStepper label={String(text("Repeats", "Повторов"))} value={settings.repeats} min={0} max={10} step={1} field={{ required: true, oninput: event => { settings.repeats = event.currentTarget.valueAsNumber; } }} /></div>
@@ -128,8 +128,8 @@
           <UiButton label={text("Test voice", "Проверить голос")} type="button" title={text("Test voice", "Проверить голос")} disabled={busy} onclick={() => action({ type: "test-voice" }, true)} variant="icon" path={iconPaths.volume} />
         </div>
       </div>
-      <div class="voice-options">
-        <div class="parameter-field interval-field"><span>{text("Every", "Каждые")}</span><UiNumberStepper label={text("Every, min", "Каждые, мин")} value={speech.intervalMinutes} min={1} max={120} step={1} field={{ required: true, oninput: event => { speech.intervalMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
+      <div class="settings-fields voice-options">
+        <div class="parameter-field"><span>{text("Every", "Каждые")}</span><UiNumberStepper label={text("Every, min", "Каждые, мин")} value={speech.intervalMinutes} min={1} max={120} step={1} field={{ required: true, oninput: event => { speech.intervalMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
         <div class="parameter-field format-field"><span>{text("Format", "Формат")}</span><SegmentedControl label={text("Time format", "Формат времени")} value={speech.hourFormat} options={[{ value: 24, label: text("24 h", "24 ч") }, { value: 12, label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value; edited(); }} /></div>
         {#if languages.length}<div class="parameter-field language-field"><span>{text("Language", "Язык")}</span><UiSelect label={text("Language", "Язык")} bind:value={language} onchange={event => { language = event.currentTarget.value; speech.language = language || undefined; if (!language) speech.voice = "system-default"; else { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; } }}><option value="">{text("Automatic", "Автоматически")}</option>{#each languages as item}<option value={item}>{item}</option>{/each}</UiSelect></div>{/if}
       </div>
@@ -143,23 +143,27 @@
 
 <style>
   section { min-width: 0; max-width: 56rem; }
-  .toolbar, .voice-control-row, .voice-options, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .toolbar, .voice-control-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .toolbar { margin-bottom: 6px; justify-content: flex-end; }
-  .timer-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
+  .clock-toolbar { justify-content: space-between; }
+  .settings-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
   .parameter-field { display: grid; min-width: 0; gap: 3px; }
   .parameter-field > span, .field-caption { font-size: 11px; color: var(--ui-text-muted, #aaa); }
-  .timer-fields > .parameter-field { flex: 1 0 100px; max-width: 112px; }
+  .settings-fields > .parameter-field { flex: 1 0 100px; max-width: 112px; }
   .voice-choice { display: grid; gap: 3px; min-width: 0; max-width: 100%; }
   .voice-control-row { flex-wrap: nowrap; }
   .voice-select { flex: 1; min-width: 0; }
   .voice-select :global(.ui-select), .language-field :global(.ui-select) { width: 100%; min-width: 0; }
-  .voice-options { align-items: end; margin-top: 6px; }
-  .interval-field { width: 112px; max-width: 100%; }
-  .format-field { flex: 0 0 auto; }
-  .language-field { width: 144px; max-width: 100%; }
-  .schedule-fields { display: grid; width: min(100%, 410px); margin-top: 8px; gap: 5px; }
-  .schedule-line, .schedule-switches { display: flex; flex-wrap: wrap; align-items: end; gap: 5px 8px; }
-  .schedule-times { display: grid; flex: 1 1 170px; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .voice-options { margin-top: 6px; }
+  .format-field :global(.ui-segmented-group) { display: flex; width: 100%; }
+  .format-field :global(.ui-segmented-button) { flex: 1; }
+  .schedule-fields { display: grid; width: min(100%, 410px); margin-top: 8px; gap: 5px; container-type: inline-size; }
+  .schedule-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 5px 8px; }
+  .schedule-times { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @container (max-width: 265px) { .schedule-line { grid-template-columns: minmax(0, 1fr); } }
   .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
-  @media (max-width: 480px) { .timer-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); } .timer-fields > .parameter-field { min-width: 0; max-width: none; } }
+  @media (max-width: 480px) {
+    .settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); }
+    .settings-fields > .parameter-field { max-width: none; }
+  }
 </style>

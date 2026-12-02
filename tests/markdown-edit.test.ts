@@ -13,6 +13,20 @@ describe("Markdown selection edits", () => {
     expect(apply("a слово b", 2, 7, "italic")).toMatchObject({ result: "a _слово_ b", selected: "слово" });
     expect(apply("left `code` right", 5, 11, "code")).toMatchObject({ result: "left `` `code` `` right", selected: "`code`" });
   });
+  test("highlights and strikes the selection and removes the same formatting on repeat", () => {
+    const highlighted = apply("before important after", 7, 16, "highlight");
+    expect(highlighted).toMatchObject({ result: "before ==important== after", selected: "important" });
+    expect(apply(highlighted.result, highlighted.selectionStart, highlighted.selectionEnd, "highlight")).toMatchObject({ result: "before important after", selected: "important" });
+    const struck = apply("keep remove keep", 5, 11, "strike");
+    expect(struck).toMatchObject({ result: "keep ~~remove~~ keep", selected: "remove" });
+    expect(apply(struck.result, struck.selectionStart, struck.selectionEnd, "strike")).toMatchObject({ result: "keep remove keep", selected: "remove" });
+  });
+  test("changes only selected case and handles length changes", () => {
+    expect(apply("До Слово после", 3, 8, "case")).toMatchObject({ result: "До СЛОВО после", selected: "СЛОВО" });
+    expect(apply("До СЛОВО после", 3, 8, "case")).toMatchObject({ result: "До слово после", selected: "слово" });
+    expect(apply("a Straße b", 2, 8, "case")).toMatchObject({ result: "a STRASSE b", selected: "STRASSE" });
+    expect(apply("word", 2, 2, "case")).toMatchObject({ result: "word", selected: "" });
+  });
   test("empty selections insert selected editable placeholders", () => {
     expect(apply("", 0, 0, "bold")).toMatchObject({ result: "**text**", selected: "text" });
     expect(apply("", 0, 0, "heading")).toMatchObject({ result: "## Heading", selected: "Heading" });

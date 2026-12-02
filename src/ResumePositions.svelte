@@ -2,6 +2,7 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import QueueItemMenu from "./QueueItemMenu.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import { playbackCardAction } from "./playback-target";
@@ -11,7 +12,7 @@
   import { iconPaths } from "./icon-paths";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, russian = false, onopen, ontrash, query = "", cardView = "compact", playback, onplay, onread, onedit, onshare }: {
+  let { library, currentMediaId = null, loading = false, russian = false, onopen, ontrash, query = "", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue }: {
     query?: string;
     library: Library;
     currentMediaId?: string | null;
@@ -19,7 +20,7 @@
     russian?: boolean;
     onopen: (mediaId: string, time: number) => Promise<unknown> | void;
     ontrash?: (mediaId: string) => Promise<unknown> | void;
-    cardView?: "compact" | "covers"; playback?: PlaybackState; onplay?: (mediaId: string) => unknown; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown;
+    cardView?: "compact" | "covers"; playback?: PlaybackState; onplay?: (mediaId: string) => unknown; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let historyLimit = $state(50);
@@ -71,6 +72,7 @@
         primary={{ label: paused ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: paused ? iconPaths.pause : iconPaths.play, disabled: busy || loading, run: () => play(group.mediaId) }}
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(group.mediaId) } : undefined}
         share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}>
+      {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={busy || loading} {onqueue} />{/if}{/snippet}
       {#if group.mediaId === currentMediaId && positions.length}<details><summary>{text("Saved positions", "Сохранённые позиции")} · {positions.length}</summary><ul>{#each positions as position (position.id)}<li><UiButton label={positionLabel(position)} text={positionLabel(position)} path={iconPaths.clock} style="height:auto;white-space:normal" disabled={busy || loading} onclick={() => open(group.mediaId, position.value.position)} /></li>{/each}</ul></details>{/if}
       {#if group.sessions.length}<details><summary>{text("Listening history", "История прослушивания")} · {group.sessions.length}</summary>
       <ul>{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={`${formatTime(item.from)} - ${formatTime(item.to)} · ${new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}`} disabled={busy || loading} onclick={() => open(item.mediaId, item.from)}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>

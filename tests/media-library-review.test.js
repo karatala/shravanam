@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { encodeArchive } from "../src/data/archive.ts";
+import { trashRecordingCommand } from "../src/recording-trash.ts";
 
 async function fixture(check) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -62,6 +63,58 @@ test("playlist EOF advances in order from zero and a newly downloaded item is ed
   }
   expect(engine.loads.at(-1)).toEqual({path:paths[1],position:0});
   expect(media.snapshot().playlistQueue).toEqual({id:playlistId,mediaIds:order,idx:1});
+}));
+
+test("queued recordings can be inserted or appended without starting playback, and EOF skips Trash", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths);
+  const items = (await media.libraryRequest({ type: "state" })).library.records.filter(record => record.kind === "media");
+  const current = media.snapshot().libraryMediaId, first = items.find(item => item.id !== current), last = items.find(item => item.id !== current && item.id !== first.id);
+  const action = command => media.libraryRequest({ type: "command", command });
+  await media.command({ type: "pause", value: true });
+  await media.command({ type: "seek", time: 37 });
+  const loads = engine.loads.length;
+  await action({ type: "queue", mediaIds: [last.id], afterCurrent: false });
+  await action({ type: "queue", mediaIds: [first.id], afterCurrent: true });
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: current, paused: true, time: 37, playlistQueue: { idx: -1, mediaIds: [first.id, last.id] } });
+  expect(engine.loads).toHaveLength(loads);
+  await expect(action({ type: "queue-play", mediaId: last.id, index: 0 })).rejects.toThrow("queue changed");
+  expect(engine.loads).toHaveLength(loads);
+  await action({ type: "queue-play", mediaId: first.id, index: 0 });
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: first.id, paused: false, time: 0, playlistQueue: { idx: 0 } });
+  await action({ type: "queue", mediaIds: [current], afterCurrent: false });
+  await action(trashRecordingCommand(last.id, true));
+  engine.ended = true;
+  engine.state.time = engine.state.duration;
+  engine.state.paused = true;
+  const deadline = Date.now() + 2000;
+  while (media.snapshot().playlistQueue?.idx !== 2 || engine.loads.at(-1)?.path !== paths[0]) {
+    if (Date.now() > deadline) throw new Error("The queue did not skip the trashed recording");
+    await Bun.sleep(20);
+  }
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: current, paused: false, time: 0, playlistQueue: { idx: 2 } });
+}));
+
+test("adding after EOF stays stopped until explicit playback, then advances on the next EOF", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths.slice(0, 2));
+  const current = media.snapshot().libraryMediaId, next = (await media.libraryRequest({ type: "state" })).library.records.find(record => record.kind === "media" && record.id !== current).id;
+  engine.ended = true;
+  engine.state.time = engine.state.duration;
+  engine.state.paused = true;
+  const loads = engine.loads.length;
+  await media.libraryRequest({ type: "command", command: { type: "queue", mediaIds: [next], afterCurrent: true } });
+  await Bun.sleep(300);
+  expect(engine.loads).toHaveLength(loads);
+  await media.command({ type: "toggle" });
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: current, paused: false, time: 0, playlistQueue: { idx: -1 } });
+  engine.ended = true;
+  engine.state.time = engine.state.duration;
+  engine.state.paused = true;
+  const deadline = Date.now() + 2000;
+  while (media.snapshot().libraryMediaId !== next) {
+    if (Date.now() > deadline) throw new Error("The queue did not start after another natural end");
+    await Bun.sleep(20);
+  }
+  expect(engine.loads.at(-1)).toEqual({ path: paths[1], position: 0 });
 }));
 
 test("closing the native engine saves its latest stable time to the authoritative library before reopening", () => fixture(async ({ media, paths, engine }) => {

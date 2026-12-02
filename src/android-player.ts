@@ -10,9 +10,13 @@ export type AndroidDownload = {
 export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null; autoAudio?: boolean; playingId?: string | null; playingSourceId?: string | null; managementSupported?: boolean };
 export type AndroidDownloadCommand = import("./offline-downloads").DownloadCommand;
 
+type PlaylistTarget = { mediaId: string; key?: string; url?: string };
+type PlaylistQueueUpdate = { revision: string; index: number } & ({ id: string; items: PlaylistTarget[] } | { mediaId: string });
+
 interface AndroidPlayerPlugin {
   libraryFacts(): Promise<import("./android-data").PlaybackFacts>;
-  playLibrary(options: { key?: string; url?: string; time?: number; playlist?: { id: string; idx: number; items: { mediaId: string; key?: string; url?: string }[] } }): Promise<PlaybackState>;
+  playLibrary(options: { key?: string; url?: string; time?: number; playlist?: { id: string; idx: number; items: PlaylistTarget[] } }): Promise<PlaybackState>;
+  updatePlaylistQueue(options: PlaylistQueueUpdate): Promise<{ applied: boolean }>;
   libraryValues(values: import("./data/android-records").PlayerValues & { onlyPaused?: boolean }): Promise<{ applied?: boolean; stale?: boolean } | void>;
   acknowledgeHistory(options: { records: Record<string, number> }): Promise<void>;
   sleepCommand(options: { command: import("./sleep").SleepCommand }): Promise<PlaybackState>;

@@ -3,6 +3,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import { downloadFactsLabel } from "./download-facts";
   import RecordingCard from "./RecordingCard.svelte";
+  import QueueItemMenu from "./QueueItemMenu.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
@@ -16,7 +17,7 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
   import DownloadIntake from "./DownloadIntake.svelte";
-  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onlibraryrefresh }: { onlibraryrefresh?: () => Promise<unknown>; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -94,6 +95,7 @@
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
+      {#snippet secondary()}{#if onqueue && data.mediaId && item.status === "ready"}<QueueItemMenu {russian} {onqueue} mediaIds={[data.mediaId]} disabled={busy} />{/if}{/snippet}
       {#snippet actions()}{#if item.status === "downloading" || item.status === "queued"}<UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={() => action({ type: "cancel-download", id: item.id })} variant="icon" path={iconPaths.close} />{:else if item.status !== "ready"}<UiButton label={text("Retry", "Повторить")} disabled={busy} onclick={() => action({ type: "retry-download", id: item.id })} variant="icon" path={iconPaths.refresh} />{/if}{/snippet}
       {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{/snippet}
     </RecordingCard>

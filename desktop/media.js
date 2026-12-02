@@ -15,6 +15,7 @@ import { bindRestoredMedia } from "./media-folder.js";
 import { createWebDav } from "./webdav.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
+import { enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, queuedRecording } from "../src/playback-queue.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -127,7 +128,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
-      volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true,
+      volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true,
       recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
     };
@@ -339,6 +340,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     const settings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
     if (settings) { state.speed = settings.speed; state.backward = settings.backward; state.forward = settings.forward; player.state.speed = settings.speed; }
   }
+  function queueCandidates() {
+    const snapshot = library.snapshot(), records = primaryRecords(snapshot), trashed = trashedRecordingIds(snapshot), local = library.localMediaIds();
+    const sources = new Set(records.filter(record => {
+      if (record.kind !== "source") return false;
+      try { return Boolean(youtubeSource(record.value.url)); } catch { return false; }
+    }).map(record => record.id));
+    return new Set(records.filter(record => record.kind === "media" && !trashed.has(record.id) && (local.has(record.id) || sources.has(record.value.sourceId))).map(record => record.id));
+  }
   async function playLibraryMedia(mediaId, position) {
     const record = primaryRecords(library.snapshot()).find(record => record.id === mediaId && record.kind === "media");
     if (!record) throw new Error("Cannot find this library item. Refresh the library. / Элемент библиотеки не найден. Обновите библиотеку.");
@@ -355,7 +364,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (source) return selectLink(youtubeSource(source.value.url), true, position);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
-  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id ?? null });
+  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
   async function saveSettings() {
     rememberPosition();
     const binding = library.binding(currentId);
@@ -392,11 +401,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await applySleepEffects(await sleep.tick(sleepContext()));
       if (!activePlaylist || !player.ended || endedHandled) return;
       endedHandled = true;
-      const next = activePlaylist.mediaIds[activePlaylist.idx + 1];
-      if (!next) { activePlaylist = null; return; }
+      const candidates = queueCandidates();
+      const idx = activePlaylist.mediaIds.findIndex((mediaId, index) => index > activePlaylist.idx && candidates.has(mediaId));
+      if (idx < 0) { activePlaylist = null; return; }
       await saveSettings();
-      activePlaylist.idx++;
-      try { await playLibraryMedia(next, 0); }
+      activePlaylist = { ...activePlaylist, idx };
+      try { await playLibraryMedia(activePlaylist.mediaIds[idx], 0); }
       catch (error) { console.error(error); state.error = { code: "play" }; }
     }).catch(console.error).finally(() => { advancing = false; });
   }, 250);
@@ -520,7 +530,18 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             else await sleepActivity("button");
           }
           else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
-          else {
+          else if (command.type === "queue") {
+            const candidates = queueCandidates();
+            const mediaIds = command.mediaIds.filter(id => candidates.has(id));
+            if (!mediaIds.length) throw new Error(noPlayableQueueEntries);
+            if (!activePlaylist && player.ended) endedHandled = true;
+            activePlaylist = enqueuePlayback(activePlaylist, mediaIds, command.afterCurrent).queue;
+          } else if (command.type === "queue-play") {
+            const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
+            if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);
+            await playLibraryMedia(mediaId, 0);
+            activePlaylist = { ...activePlaylist, idx: command.index };
+          } else {
             const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
             if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
             const trashed = trashedRecordingIds(library.snapshot());
@@ -646,7 +667,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             state.error = null;
             if (resumePosition !== null) { history.reset(); await player.request(["seek", resumePosition, "absolute+exact"]); player.state.time = resumePosition; }
             await sleepActivity(paused ? "pause" : "button", player.state.time);
-            if (!paused && player.state.duration && player.state.time >= player.state.duration) { await player.request(["seek", 0, "absolute+exact"]); player.state.time = 0; }
+            if (!paused && player.state.duration && player.state.time >= player.state.duration) {
+              await player.request(["seek", 0, "absolute+exact"]);
+              player.state.time = 0;
+              player.ended = false;
+              endedHandled = false;
+            }
             await player.request(["set_property", "pause", paused]);
             player.state.paused = paused;
             await saveSettings();
@@ -659,6 +685,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           await sleepActivity(time < player.state.time ? "rewind" : "seek", time, player.state.time);
           await player.request(["seek", time, "absolute+exact"]);
           player.state.time = time;
+          if (!player.state.duration || time < player.state.duration) { player.ended = false; endedHandled = false; }
           await saveSettings();
         }
         if (command.type === "seek" && !player.loaded && currentId) {

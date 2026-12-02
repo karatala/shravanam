@@ -28,6 +28,8 @@
     "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@karatala/ui-komandir": "file:vendor/shared/packages/ui-komandir",
+    "dompurify": "3.4.8",
+    "marked": "14.0.0",
     "monaco-editor": "0.56.0",
     "@capacitor/core": "8.6.0",
     "@mdi/js": "7.4.47",

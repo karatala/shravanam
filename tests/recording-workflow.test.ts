@@ -21,9 +21,13 @@ test("timestamp import accepts inline comments and uses existing starts as chapt
   ]);
 });
 
-test("compact playlist titles remove repeated words across punctuation", () => {
+test("short playlist titles remove repeated words across punctuation", () => {
   expect(playlistTrackTitle('«Audio (Course)» - Opening lesson', 'Audio - Course')).toBe('Opening lesson');
   expect(playlistTrackTitle('Opening lesson [Audio, Course]', 'AUDIO COURSE')).toBe('Opening lesson');
+  expect(playlistTrackTitle('Источник Вечного Наслаждения: Предисловие.', '«Источник Вечного Наслаждения»')).toBe('Предисловие.');
+  expect(playlistTrackTitle('［ИСТОЧНИК (ВЕЧНОГО) НАСЛАЖДЕНИЯ］：Глава 2 [Источник Вечного Наслаждения].', '«Источник Вечного Наслаждения»')).toBe('Глава 2');
+  expect(playlistTrackTitle('Источник Вечного Наслаждения — (Глава 1)', '«Источник Вечного Наслаждения»')).toBe('(Глава 1)');
+  expect(playlistTrackTitle('Другой источник вдохновения', '«Источник Вечного Наслаждения»')).toBe('Другой источник вдохновения');
   expect(playlistTrackTitle('Audio Course', 'Audio Course')).toBe('Audio Course');
 });
 

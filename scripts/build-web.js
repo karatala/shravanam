@@ -40,6 +40,9 @@ export async function buildWeb(development = false, directory = development ? "t
     await writeFile(resolve(outputDirectory, filename), await readFile(new URL(`../../${name}`, import.meta.resolve("monaco-editor"))));
     files.push(filename);
   }
+  const sanitizeLicense = "licenses/dompurify-LICENSE.txt";
+  await writeFile(resolve(outputDirectory, sanitizeLicense), await readFile(new URL("../LICENSE", import.meta.resolve("dompurify"))));
+  files.push(sanitizeLicense);
   for await (const filename of new Bun.Glob("**/*").scan({ cwd: "public", onlyFiles: true })) {
     if (filename === "AGENTS.md") continue;
     const destination = resolve(outputDirectory, filename);

@@ -1,9 +1,10 @@
 import { canonical, validateLibrary, type Library, type LibraryRecord, type Values } from "./data/model";
 import { validSubtitleLanguage } from "./youtube-library";
+import { playbackQueueLimit } from "./playback-queue";
 import { recordingStateId, trashedRecordingIds } from "./recording-trash";
 
 export type EditableKind = "recording-state" | "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
-export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
+export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind] | { type: "play"; mediaId: string; playlistId?: string; time?: number } | { type: "queue"; mediaIds: string[]; afterCurrent: boolean } | { type: "queue-play"; mediaId: string; index: number } | { type: "import-youtube"; mediaId: string; language: string } | { type: "remove-bookmarks"; ids: string[] };
 
 export function primaryRecords(library: Library): LibraryRecord[] {
   const seen = new Set<string>();
@@ -16,6 +17,8 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   const validId = (value: unknown) => typeof value === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value);
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
+  if (command.type === "queue") return Object.keys(command).every(key => ["type", "mediaIds", "afterCurrent"].includes(key)) && typeof command.afterCurrent === "boolean" && Array.isArray(command.mediaIds) && command.mediaIds.length > 0 && command.mediaIds.length <= playbackQueueLimit && command.mediaIds.every(validId);
+  if (command.type === "queue-play") return Object.keys(command).every(key => ["type", "mediaId", "index"].includes(key)) && validId(command.mediaId) && Number.isInteger(command.index) && command.index >= 0 && command.index < playbackQueueLimit;
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
   if (command.type !== "save" || !["recording-state", "audio-effects", "note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
   if (!Object.keys(command).every(key => ["type", "kind", "id", "value"].includes(key)) || (command.id !== undefined && !validId(command.id))) return false;

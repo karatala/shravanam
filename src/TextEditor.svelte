@@ -6,6 +6,7 @@
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import { iconPaths } from "./icon-paths";
   import { markdownEdit, type MarkdownAction } from "./markdown-edit";
+  import { renderMarkdown } from "./markdown-reader";
   import { onDestroy } from "svelte";
   import type { Snippet } from "svelte";
   import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
@@ -19,6 +20,7 @@
   const nativeSelection = Capacitor.isNativePlatform() || matchMedia("(pointer: coarse), (max-width: 540px)").matches;
   let input = $state<HTMLTextAreaElement>();
   let reader = $state<HTMLDivElement>();
+  const rendered = $derived(readOnly && language === "markdown" && value ? renderMarkdown(value) : undefined);
   export function focus() {
     if (disabled) return;
     if (readOnly) reader?.focus();
@@ -29,18 +31,28 @@
     { action: "bold", path: iconPaths.bold, english: "Bold", russian: "Жирный" }, { action: "italic", path: iconPaths.italic, english: "Italic", russian: "Курсив" },
     { action: "heading", path: iconPaths.heading, english: "Heading", russian: "Заголовок" }, { action: "list", path: iconPaths.list, english: "List", russian: "Список" },
     { action: "link", path: iconPaths.formatLink, english: "Link", russian: "Ссылка" }, { action: "code", path: iconPaths.inlineCode, english: "Code", russian: "Код" },
+    { action: "highlight", path: iconPaths.highlightText, english: "Highlight", russian: "Выделить маркером" }, { action: "strike", path: iconPaths.strikethrough, english: "Strikethrough", russian: "Зачеркнуть" },
+    { action: "case", path: iconPaths.letterCase, english: "Change case", russian: "Сменить регистр" },
   ];
   function format(action: MarkdownAction) {
     onformat?.();
     try {
-      if (!nativeSelection) { editor?.focus(); editor?.applyEdit((source, selection) => markdownEdit(source, selection, action)); return; }
-      if (!input || readOnly || disabled) return;
-      const selected = markdownEdit(value, { start: input.selectionStart, end: input.selectionEnd }, action);
-      const next = value.slice(0, selected.start) + selected.text + value.slice(selected.end);
-      if (maxLength !== undefined && next.length > maxLength) { failed(new RangeError("maxlength")); return; }
-      input.value = value = next;
-      input.focus();
-      input.setSelectionRange(selected.selectionStart, selected.selectionEnd);
+      if (readOnly || disabled) return;
+      if (!nativeSelection) { editor?.applyEdit((source, selection) => markdownEdit(source, selection, action)); return; }
+      const control = input;
+      if (!control) return;
+      const source = control.value;
+      const selected = markdownEdit(source, { start: control.selectionStart, end: control.selectionEnd }, action);
+      if (source.slice(selected.start, selected.end) === selected.text) return;
+      const length = source.length - (selected.end - selected.start) + selected.text.length;
+      if (maxLength !== undefined && length > maxLength) { failed(new RangeError("maxlength")); return; }
+      const { scrollTop, scrollLeft, selectionDirection } = control;
+      control.setRangeText(selected.text, selected.start, selected.end);
+      control.focus({ preventScroll: true });
+      control.setSelectionRange(selected.selectionStart, selected.selectionEnd, selectionDirection);
+      control.scrollTop = scrollTop;
+      control.scrollLeft = scrollLeft;
+      value = control.value;
       oninput?.(value);
     } finally { onformat?.(); }
   }
@@ -59,7 +71,7 @@
       {#if language === "markdown" && !readOnly}
         <div class="leading-tools">
           <UiSegmentedGroup label={russian ? "Форматирование текста" : "Text formatting"}>
-            {#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} size={actions ? 22 : undefined} {disabled} onclick={() => format(tool.action)} />{/each}
+            {#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} size={actions ? 22 : undefined} {disabled} onpointerdown={event => event.preventDefault()} onclick={() => format(tool.action)} />{/each}
           </UiSegmentedGroup>
         </div>
       {/if}
@@ -69,7 +81,7 @@
   <div class="editor-surface">
     {#if readOnly}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll this read-only region.) -->
-      <div bind:this={reader} class="reader" class:placeholder={!value} role="region" aria-label={label} tabindex={disabled ? -1 : 0} style:max-height={fill ? undefined : `calc(${rows * 1.5}em + 8px)`}>{value || placeholder}</div>
+      <div bind:this={reader} class="reader" class:markdown-reader={rendered !== undefined} class:placeholder={!value} role="region" aria-label={label} tabindex={disabled ? -1 : 0} style:max-height={fill ? undefined : `calc(${rows * 1.5}em + 8px)`}>{#if rendered !== undefined}{@html rendered}{:else}{value || placeholder}{/if}</div>
     {:else if nativeSelection}
       <UiTextArea bind:input bind:value {rows} {placeholder} {disabled} maxlength={maxLength} aria-label={label} {onfocus} oninput={event => oninput?.(event.currentTarget.value)} />
     {:else}
@@ -90,6 +102,15 @@
   .reader, .editor-surface :global(.ui-text-area) { user-select: text; -webkit-user-select: text; scrollbar-width: thin; }
   .editor-surface :global(.ui-text-area) { resize: none; }
   .reader { box-sizing: border-box; overflow: auto; padding-block: 4px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .markdown-reader { white-space: normal; }
+  .markdown-reader :global(:first-child) { margin-block-start: 0; }
+  .markdown-reader :global(:last-child) { margin-block-end: 0; }
+  .markdown-reader :global(p), .markdown-reader :global(pre), .markdown-reader :global(blockquote), .markdown-reader :global(ul), .markdown-reader :global(ol) { margin-block: 0 .65em; }
+  .markdown-reader :global(blockquote) { margin-inline: 0; padding-inline: .75em; color: var(--ui-text-muted); }
+  .markdown-reader :global(pre) { white-space: pre-wrap; }
+  .markdown-reader :global(code) { font-family: monospace; background: var(--ui-subtle-surface); }
+  .markdown-reader :global(a) { color: var(--ui-accent); }
+  .markdown-reader :global(mark) { color: #221b0b; background: #f5d76e; }
   .reader.placeholder { color: var(--ui-text-muted); }
   .fill .reader, .fill .editor-surface :global(.ui-text-area) { height: 100%; }
   .fill .editor-surface { flex: 1 1 auto; --ui-text-editor-height: 100%; }

@@ -1,4 +1,4 @@
-export type MarkdownAction = "bold" | "italic" | "heading" | "list" | "link" | "code";
+export type MarkdownAction = "bold" | "italic" | "heading" | "list" | "link" | "code" | "highlight" | "strike" | "case";
 export type MarkdownEdit = { start: number; end: number; text: string; selectionStart: number; selectionEnd: number };
 
 /** A plain-text edit with selection offsets in the resulting document. */
@@ -6,6 +6,11 @@ export function markdownEdit(text: string, selection: { start: number; end: numb
   const clamp = (offset: number) => Math.max(0, Math.min(text.length, Number.isFinite(offset) ? Math.trunc(offset) : 0));
   const start = Math.min(clamp(selection.start), clamp(selection.end)), end = Math.max(clamp(selection.start), clamp(selection.end));
   const selected = text.slice(start, end);
+  if (action === "case") {
+    const upper = selected.toUpperCase();
+    const replacement = selected === upper ? selected.toLowerCase() : upper;
+    return { start, end, text: replacement, selectionStart: start, selectionEnd: start + replacement.length };
+  }
   if (action === "heading" || action === "list") {
     const lineStart = start === 0 ? 0 : Math.max(text.lastIndexOf("\n", start - 1), text.lastIndexOf("\r", start - 1)) + 1;
     let lineEndFrom = end > start && /[\r\n]/.test(text[end - 1]) ? end - 1 : end;
@@ -39,7 +44,10 @@ export function markdownEdit(text: string, selection: { start: number; end: numb
   }
   let longestTicks = 0;
   if (action === "code") for (const match of content.matchAll(/`+/g)) longestTicks = Math.max(longestTicks, match[0].length);
-  const marker = action === "bold" ? "**" : action === "italic" ? "_" : "`".repeat(longestTicks + 1);
+  const marker = action === "bold" ? "**" : action === "italic" ? "_" : action === "highlight" ? "==" : action === "strike" ? "~~" : "`".repeat(longestTicks + 1);
+  if ((action === "highlight" || action === "strike") && selected && start >= marker.length && text.slice(start - marker.length, start) === marker && text.startsWith(marker, end)) {
+    return { start: start - marker.length, end: end + marker.length, text: selected, selectionStart: start - marker.length, selectionEnd: end - marker.length };
+  }
   const padding = action === "code" && (content.startsWith("`") || content.endsWith("`")) ? " " : "";
   return { start, end, text: marker + padding + content + padding + marker, selectionStart: start + marker.length + padding.length, selectionEnd: start + marker.length + padding.length + content.length };
 }

@@ -183,6 +183,13 @@ export async function createLibraryStore(profile) {
     revision: () => store.identity.revision,
     recovery: () => clone(store.previous),
     binding: key => { const binding = activeBinding(store, key); return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
+    localMediaIds() {
+      const records = new Map(primary(store.library).map(record => [record.id, record]));
+      return new Set(Object.values(store.bindings).flatMap(binding => {
+        const progress = records.get(binding.progressId);
+        return binding.path && records.get(binding.mediaId)?.kind === "media" && progress?.kind === "progress" && progress.value.mediaId === binding.mediaId ? [binding.mediaId] : [];
+      }));
+    },
     resolve(mediaId) {
       const entries = Object.entries(store.bindings).filter(([key]) => activeBinding(store, key)?.mediaId === mediaId);
       const entry = entries.find(([, binding]) => binding.path) ?? entries[0];
