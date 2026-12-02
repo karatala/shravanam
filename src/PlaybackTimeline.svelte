@@ -3,7 +3,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
-  import { onDestroy } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { iconPaths, type IconName } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -16,12 +16,15 @@
   import { bookmarkTimeline, combineTimeline, groupTimelinePositions, markerKinds, markerName, sleepPositions } from "./timeline";
   import { activityMergeSeconds } from "./timeline-preferences";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
+  import TimelineTicks from "./TimelineTicks.svelte";
+  import { timelineMarkerColors } from "./timeline-colors";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoint, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, duration, loading, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoint, header, stickyTop, compact = false, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; duration: number; loading: boolean; paused: boolean;
     chapters?: {id: string; time: number; title: string}[]; returnPoint?: number;
+    header: Snippet; stickyTop: number; compact?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
@@ -29,8 +32,15 @@
   } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
-  let filters = $state<SleepTimelineMarker["kind"][]>([...markerKinds]);
+  type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
+  let filters = $state<MarkerFilter[]>([...markerKinds, "chapter"]);
   const markerIcons: Record<SleepTimelineMarker["kind"], IconName> = { pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", bookmark: "bookmark" };
+  const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string }[] = [
+    {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter},
+    ...markerKinds.map(kind => ({value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]})),
+  ];
+  const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
+  const chapterTicks = $derived(visibleChapters.map(chapter => ({id:chapter.id, time:chapter.time, kind:"chapter" as const})));
   let drafts = $state<Record<string, string>>({});
   let checked = $state<string[]>([]);
   let selecting = $state(false);
@@ -104,36 +114,42 @@
 
 <svelte:document onvisibilitychange={() => { if (document.hidden) void autosave.finish(); }} />
 
-<div data-ui-owner="PlaybackTimeline" class="timeline">
-  <span>{formatTime(time)}</span>
-  <div class="track" class:has-return={duration > 0}>
-    <div class="return-lane">{#if returnPoint !== undefined && returnPoint <= duration && duration > 0}
-      <span class="return-pin" style:left={`${returnPoint / duration * 100}%`}><UiButton label={text("Return to continuous playback", "Вернуться к непрерывному воспроизведению") + " · " + formatTime(returnPoint)} variant="icon" path={iconPaths.rewind} disabled={loading} onclick={() => returnPoint !== undefined && onseek(returnPoint)} /></span>
-    {/if}</div>
-    <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
-    <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
-      <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
-        {#each groups.filter(group => duration > 0 && group.marker.time <= duration) as group (group.marker.id)}
-          {@const mark = group.marker}
-          <span class="pin" style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={loading} onclick={() => onseek(mark.time)} /></span>
-        {/each}
-      </div>
+<UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} holdOnControls={false} actionsFor={markerActions}>
+<div class="player-dock" style:--player-dock-top={`${stickyTop}px`}>
+  {@render header()}
+  <div data-ui-owner="PlaybackTimeline" class="timeline">
+    <span>{formatTime(time)}</span>
+    <div class="track" class:has-return={duration > 0}>
+      <div class="return-lane">{#if returnPoint !== undefined && returnPoint <= duration && duration > 0}
+        <span class="return-pin" style:--return-color={timelineMarkerColors.returnPoint} style:left={`${returnPoint / duration * 100}%`}><UiButton label={text("Return to continuous playback", "Вернуться к непрерывному воспроизведению") + " · " + formatTime(returnPoint)} variant="icon" size={20} path={iconPaths.rewind} disabled={loading} onclick={() => returnPoint !== undefined && onseek(returnPoint)} /></span>
+      {/if}</div>
+      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || loading)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
+      <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
+      <TimelineTicks {duration} points={chapterTicks} />
+        <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
+          {#each groups.filter(group => duration > 0 && group.marker.time <= duration) as group (group.marker.id)}
+            {@const mark = group.marker}
+            <span class="pin" style:--marker-color={timelineMarkerColors[mark.kind]} style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={loading} onclick={() => onseek(mark.time)} /></span>
+          {/each}
+        </div>
+    </div>
+    <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
   </div>
-  <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
-</div>
-{#if chapters.some(chapter => chapter.time <= duration && duration > 0)}
-  <div class="chapters" aria-label={text("Chapters", "Главы")}>
-    {#each chapters.filter(chapter => chapter.time <= duration) as chapter (chapter.id)}
-      <UiButton label={formatTime(chapter.time) + " · " + chapter.title} text={formatTime(chapter.time) + " · " + chapter.title} variant="text" disabled={loading} onclick={() => onseek(chapter.time)} />
-    {/each}
-  </div>
-{/if}
-<UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} actionsFor={markerActions}>
-<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !onpaste}>
-  {#if allMarks.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
-    <div class="marker-filter"><SegmentedFilter label={text("Timeline filter", "Фильтр шкалы")} value={filters} options={markerKinds.map(kind => ({ value: kind, label: markerName(kind, russian), icon: markerIcons[kind] }))} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
+  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+    <div class="marker-filter"><SegmentedFilter label={text("Timeline filter", "Фильтр шкалы")} value={filters} options={filterOptions} size={compact ? 22 : undefined} allLabel={text("All", "Все")} allText iconOnly onchange={value => { filters = value; checked = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
+</div>
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !onpaste}>
+  {#if visibleChapters.length}
+    <div class="chapter-list" role="group" aria-label={text("Chapters", "Главы")}>
+      {#each visibleChapters as chapter (chapter.id)}
+        <UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" disabled={loading || duration <= 0} onclick={() => onseek(chapter.time)}>
+          <span class="chapter-time" style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+        </UiButton>
+      {/each}
+    </div>
+  {/if}
   {#if pendingDelete.length}
     <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
       <p>{text(`Remove ${pendingDelete.length} unnamed markers?`, `Удалить безымянные маркеры: ${pendingDelete.length}?`)}</p>
@@ -146,10 +162,10 @@
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
-  {#if sleepRows.length}<div class="sleep-positions" role="group" aria-label={text("Sleep marks", "Метки сна")}>{#each sleepRows as mark (mark.id)}<article class="sleep-position"><UiButton label={text("Sleep", "Сон") + " · " + formatTime(mark.time)} path={iconPaths.moon} text={text("Sleep", "Сон") + " · " + formatTime(mark.time)} disabled={loading} onclick={() => onseek(mark.time)} /><span class="sleep-resume" class:inactive={!paused}><UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(mark.time)} variant="icon" path={iconPaths.play} disabled={loading || !paused} onclick={() => onresume(mark.time)} /></span></article>{/each}</div>{/if}
+  {#if sleepRows.length}<div class="sleep-positions" style:--marker-color={timelineMarkerColors.sleep} role="group" aria-label={text("Sleep marks", "Метки сна")}>{#each sleepRows as mark (mark.id)}<article class="sleep-position"><UiButton label={text("Sleep", "Сон") + " · " + formatTime(mark.time)} path={iconPaths.moon} text={text("Sleep", "Сон") + " · " + formatTime(mark.time)} disabled={loading} onclick={() => onseek(mark.time)} /><span class="sleep-resume" class:inactive={!paused}><UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(mark.time)} variant="icon" path={iconPaths.play} disabled={loading || !paused} onclick={() => onresume(mark.time)} /></span></article>{/each}</div>{/if}
   <div class="marker-groups">{#each markerKinds.filter(kind => kind === "bookmark" && filters.includes(kind)) as kind}
     {@const entries = groups.filter(group => group.marker.kind === kind)}
-    {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)}><div class="cards">
+    {#if entries.length}<section class="marker-group" aria-label={markerName(kind, russian)} style:--marker-color={timelineMarkerColors[kind]}><div class="cards">
       {#each entries as group (group.marker.id)}{@const marker = group.marker}
         <article data-marker-id={marker.id} onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
           <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
@@ -169,18 +185,21 @@
 </UiContextMenu>
 
 <style>
+  .player-dock { position: sticky; top: calc(env(safe-area-inset-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--ui-surface); padding-top: 2px; }
   .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
   .timeline > span { padding-top: 4px; }
-  .return-lane { position: relative; height: 24px; }
-  .return-pin { position: absolute; transform: translateX(-50%); color: var(--ui-secondary); }
-  .return-pin :global(.ui-button) { color: #86c4ef; }
-  .timeline:has(.has-return) > span { padding-top: 28px; }
+  .return-lane { position: relative; height: 20px; }
+  .return-pin { position: absolute; transform: translateX(-50%); --ui-control-text: var(--return-color); }
+  .timeline:has(.has-return) > span { padding-top: 24px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
-  .chapters { display: flex; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
-  .chapters :global(.ui-button) { flex-shrink: 0; }
+  .chapter-list { display: grid; gap: 4px; margin-block: 4px; }
+  .chapter-list :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
+  .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
+  .pin, .sleep-position, .cards :global(.marker-position) { --ui-control-text: var(--marker-color); }
 
   .sleep-positions { display: grid; gap: 4px; margin-bottom: 4px; }
   .sleep-position { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
@@ -198,5 +217,5 @@
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .name-field { flex: 1; min-width: 0; }
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
-  .marker-select { display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
+  .marker-select { color: var(--marker-color); display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
 </style>

@@ -7,8 +7,9 @@
   import { iconPaths } from "./icon-paths";
   import { markdownEdit, type MarkdownAction } from "./markdown-edit";
   import { onDestroy } from "svelte";
+  import type { Snippet } from "svelte";
   import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
-  let { value = $bindable(""), label, language = "plaintext", readOnly = false, disabled = false, rows = 4, fill = false, maxLength, placeholder = "", class: className = "", oninput, onfocus, onformat }: { value?: string; label: string; language?: string; readOnly?: boolean; disabled?: boolean; rows?: number; fill?: boolean; maxLength?: number; placeholder?: string; class?: string; oninput?: (value: string) => void; onfocus?: () => void; onformat?: () => void } = $props();
+  let { value = $bindable(""), label, language = "plaintext", readOnly = false, disabled = false, rows = 4, fill = false, maxLength, placeholder = "", class: className = "", actions, oninput, onfocus, onformat }: { value?: string; label: string; language?: string; readOnly?: boolean; disabled?: boolean; rows?: number; fill?: boolean; maxLength?: number; placeholder?: string; class?: string; actions?: Snippet; oninput?: (value: string) => void; onfocus?: () => void; onformat?: () => void } = $props();
   const russian = document.documentElement.lang === "ru";
   const loadEngine = () => import("./text-editor-runtime").then(module => module.engine);
   let editor: ReturnType<typeof Editor> | undefined = $state();
@@ -17,7 +18,13 @@
   onDestroy(() => dismissNoticeOwner(failureOwner));
   const nativeSelection = Capacitor.isNativePlatform() || matchMedia("(pointer: coarse), (max-width: 540px)").matches;
   let input = $state<HTMLTextAreaElement>();
-  export function focus() { if (nativeSelection) input?.focus(); else editor?.focus(); }
+  let reader = $state<HTMLDivElement>();
+  export function focus() {
+    if (disabled) return;
+    if (readOnly) reader?.focus();
+    else if (nativeSelection) input?.focus();
+    else editor?.focus();
+  }
   const tools: { action: MarkdownAction; path: string; english: string; russian: string }[] = [
     { action: "bold", path: iconPaths.bold, english: "Bold", russian: "Жирный" }, { action: "italic", path: iconPaths.italic, english: "Italic", russian: "Курсив" },
     { action: "heading", path: iconPaths.heading, english: "Heading", russian: "Заголовок" }, { action: "list", path: iconPaths.list, english: "List", russian: "Список" },
@@ -46,17 +53,42 @@
 </script>
 
 <div class={`text-editor ${className}`} class:fill>
-  {#if language === "markdown"}<div class="format-tools" class:inactive={readOnly} inert={readOnly} aria-hidden={readOnly}><UiSegmentedGroup label={russian ? "Форматирование текста" : "Text formatting"}>{#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} disabled={disabled || readOnly} onclick={() => format(tool.action)} />{/each}</UiSegmentedGroup></div>{/if}
-  <div class="editor-surface">{#if nativeSelection}<UiTextArea bind:input bind:value {rows} {placeholder} {disabled} readonly={readOnly} maxlength={maxLength} aria-label={label} onfocus={onfocus} oninput={event => oninput?.(event.currentTarget.value)} />{:else}{#key retrySequence}<Editor bind:this={editor} bind:value {label} {language} {readOnly} {disabled} {rows} {fill} {maxLength} {placeholder} {loadEngine} theme="shravanam-text" {oninput} {onfocus} onerror={failed} />{/key}{/if}</div>
+  {#if language === "markdown" && !readOnly || actions}
+    <div class="format-tools">
+      {#if language === "markdown" && !readOnly}
+        <div class="leading-tools">
+          <UiSegmentedGroup label={russian ? "Форматирование текста" : "Text formatting"}>
+            {#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} size={actions ? 22 : undefined} {disabled} onclick={() => format(tool.action)} />{/each}
+          </UiSegmentedGroup>
+        </div>
+      {/if}
+      {#if actions}<div class="trailing-tools">{@render actions()}</div>{/if}
+    </div>
+  {/if}
+  <div class="editor-surface">
+    {#if readOnly}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll this read-only region.) -->
+      <div bind:this={reader} class="reader" class:placeholder={!value} role="region" aria-label={label} tabindex={disabled ? -1 : 0} style:max-height={fill ? undefined : `calc(${rows * 1.5}em + 8px)`}>{value || placeholder}</div>
+    {:else if nativeSelection}
+      <UiTextArea bind:input bind:value {rows} {placeholder} {disabled} maxlength={maxLength} aria-label={label} {onfocus} oninput={event => oninput?.(event.currentTarget.value)} />
+    {:else}
+      {#key retrySequence}<Editor bind:this={editor} bind:value {label} {language} {disabled} {rows} {fill} {maxLength} {placeholder} {loadEngine} theme="shravanam-text" {oninput} {onfocus} onerror={failed} />{/key}
+    {/if}
+  </div>
 </div>
 
 <style>
-  .text-editor { display: flex; flex-direction: column; gap: 4px; min-width: 0; --theme-editor-background: var(--ui-surface); }
+  .text-editor { display: flex; flex-direction: column; gap: 4px; min-width: 0; --theme-editor-background: transparent; }
   .text-editor.fill { height: var(--ui-text-editor-height, 100%); min-height: 0; }
-  .format-tools { display: flex; flex: 0 0 auto; min-width: 0; }
-  .format-tools.inactive { visibility: hidden; pointer-events: none; }
-  .editor-surface { min-width: 0; min-height: 0; }
-  .editor-surface :global(textarea) { resize: none; user-select: text; -webkit-user-select: text; font-size: max(16px, 1em); }
-  .fill .editor-surface :global(textarea) { height: 100%; }
+  .format-tools, .trailing-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .format-tools { flex: 0 0 auto; }
+  .leading-tools { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .trailing-tools { flex-shrink: 0; margin-inline-start: auto; }
+  .editor-surface { min-width: 0; min-height: 0; --ui-field-surface: transparent; }
+  .reader, .editor-surface :global(.ui-text-area) { user-select: text; -webkit-user-select: text; scrollbar-width: thin; }
+  .editor-surface :global(.ui-text-area) { resize: none; }
+  .reader { box-sizing: border-box; overflow: auto; padding-block: 4px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reader.placeholder { color: var(--ui-text-muted); }
+  .fill .reader, .fill .editor-surface :global(.ui-text-area) { height: 100%; }
   .fill .editor-surface { flex: 1 1 auto; --ui-text-editor-height: 100%; }
 </style>

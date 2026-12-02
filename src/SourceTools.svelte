@@ -14,6 +14,7 @@
   import { playlistAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
   import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
+  let { touchHintActive = false }: { touchHintActive?: boolean } = $props();
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
   function initialChoice() { try { return readDownloadChoice(localStorage); } catch { return { ...defaultDownloadChoice }; } }
@@ -53,7 +54,7 @@
   });
   $effect(() => {
     if (!window.shravanamSources) return;
-    const value = downloadOpen || $noticeQueue.length > 0;
+    const value = downloadOpen || touchHintActive || $noticeQueue.length > 0;
     if (value === overlayRequested) return;
     overlayRequested = value;
     void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error);

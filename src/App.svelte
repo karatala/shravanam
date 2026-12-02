@@ -27,6 +27,7 @@
   const native = desktop || bunHost || Capacitor.isNativePlatform();
   let offlineStatus = $state(bunHost ? text("Local player controls. Keep the application terminal running.", "Управление локальным плеером. Оставьте терминал приложения запущенным.") : native ? text("Application is stored on this device", "Приложение хранится на этом устройстве") : text("Preparing application for offline use…", "Подготовка приложения к работе без сети…"));
   let online = $state(navigator.onLine);
+  let sourceTouchHintActive = $state(false);
   onMount(() => {
     if (Capacitor.getPlatform() === "android") void androidPlayer.interfaceReady().catch(() => {});
     let active = true;
@@ -77,7 +78,7 @@
 </header>
 {/if}
 {#if window.shravanamSourceTools}
-  <SourceTools />
+  <SourceTools touchHintActive={sourceTouchHintActive} />
 {:else}
 <main>
   <Player connectionStatus={bunHost ? text("Local player", "Локальный плеер") : offlineStatus} {online} />
@@ -85,7 +86,7 @@
 {/if}
 
 <AppNotice />
-<UiTooltip delayMs={500} />
+<UiTooltip delayMs={500} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 
 <style>
   :global(body) { font-size: 13px; }
