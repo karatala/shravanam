@@ -67,6 +67,17 @@ public final class OfflineDownloadsTest {
         assertEquals("media.m4a", new JSONObject(index).getJSONArray("items").getJSONObject(0).getString("filename"));
     }
 
+    @Test public void aNewSourceNamedAudioFileRemainsReadyAfterIndexReload() throws Exception {
+        File root = this.files.newFolder("source-name");
+        OfflineDownloads store = new OfflineDownloads(root);
+        OfflineDownloads.Job job = store.start(URL, true, 720, null);
+        File audio = new File(store.directory(job.id), "yt_" + job.source.videoId + ".m4a");
+        Files.write(audio.toPath(), new byte[] { 1, 2, 3 });
+        store.finish(job.id, "ready", "", audio);
+        assertEquals(audio.getCanonicalFile(), store.exact(job.id).file);
+        assertEquals(audio.getCanonicalFile(), new OfflineDownloads(root).exact(job.id).file);
+    }
+
     @Test public void cancellationWinsAgainstLateCompletionAndRetryKeepsPartialBytes() throws Exception {
         OfflineDownloads store = new OfflineDownloads(this.files.newFolder());
         OfflineDownloads.Job job = store.start(URL, false, 720, null);

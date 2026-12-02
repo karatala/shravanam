@@ -26,6 +26,7 @@
   import { androidMediaLibraryId } from "./android-library";
 
   import { iconPaths } from "./icon-paths";
+  import { readSourceClipboard } from "./source-clipboard";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
   import type { BrowserMediaVisit } from "./sources";
@@ -446,7 +447,7 @@
     materialsLoading = true;
     materialsError = "";
     rememberMaterialAttempt(mediaId, language, materialStorage());
-    try { const result = await requestLibrary({ type: "command", command: { type: "import-youtube", mediaId, language } }); await refreshLibrary(); const status = result.materials; recordLog(status?.subtitles === "failed" ? "warning" : "info", "materials.acquire", status ? `Import finished; subtitles=${status.subtitles}; cover=${status.cover}` : "Materials imported"); }
+    try { await requestLibrary({ type: "command", command: { type: "import-youtube", mediaId, language } }); await refreshLibrary(); }
     catch (problem) { recordLog("error", "materials.acquire", problem); if (!automatic && request === materialRequest && mediaId === currentLibraryId) materialsError = text("Cannot update materials.", "Не удалось обновить материалы."); }
     finally { if (request === materialRequest) materialsLoading = false; }
   }
@@ -548,7 +549,7 @@
     finally { openingLink = false; }
   }
   async function clipboardLink() {
-    try { link = await navigator.clipboard.readText(); navigate("saved"); await openLink(); }
+    try { link = await readSourceClipboard(); navigate("saved"); await openLink(); }
     catch { androidBrowserError = text("Cannot read clipboard. Paste the link in Library.", "Не удалось прочитать буфер. Вставьте ссылку в библиотеке."); navigate("saved"); }
   }
   function intakeActions() {

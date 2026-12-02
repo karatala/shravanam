@@ -28,6 +28,8 @@ interface AndroidPlayerPlugin {
   sourcePlaybackHistory(): Promise<{ items: import("./sources").BrowserMediaVisit[] }>;
   showDiagnostics(): Promise<void>;
   readDiagnostics(): Promise<{ report: string }>;
+  readSourceClipboard(): Promise<{ text: string }>;
+  copySourceLink(options: { url: string }): Promise<void>;
   interfaceReady(): Promise<void>;
   showDevelopmentServer(): Promise<void>;
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;

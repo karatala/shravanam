@@ -2,6 +2,7 @@ package org.karatala.shravanam.player;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
@@ -254,6 +255,47 @@ public final class ShravanamPlayerPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("report", PlaybackDiagnostics.report(this.getContext()));
         call.resolve(result);
+    }
+
+    @PluginMethod
+    public void readSourceClipboard(PluginCall call) {
+        Activity activity = this.getActivity();
+        activity.runOnUiThread(() -> {
+            if (!activity.hasWindowFocus()) { call.reject("Cannot use the clipboard while Shravanam is in the background."); return; }
+            try {
+                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+                ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) { call.reject("No text link in the clipboard."); return; }
+                ClipData.Item item = clip.getItemAt(0);
+                CharSequence supplied = item.getText();
+                Uri uri = item.getUri();
+                if (supplied == null && uri != null && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) supplied = uri.toString();
+                if (supplied == null || supplied.length() > 8192) { call.reject("No text link in the clipboard."); return; }
+                JSObject result = new JSObject();
+                result.put("text", supplied.toString().trim());
+                call.resolve(result);
+            } catch (RuntimeException error) { call.reject("Cannot read the clipboard."); }
+        });
+    }
+
+    @PluginMethod
+    public void copySourceLink(PluginCall call) {
+        String url = call.getString("url", "");
+        Uri uri = Uri.parse(url);
+        if (url.length() > 8192 || uri.getHost() == null || uri.getUserInfo() != null || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+            call.reject("Cannot copy an invalid source link.");
+            return;
+        }
+        Activity activity = this.getActivity();
+        activity.runOnUiThread(() -> {
+            if (!activity.hasWindowFocus()) { call.reject("Cannot use the clipboard while Shravanam is in the background."); return; }
+            try {
+                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+                if (clipboard == null) { call.reject("Cannot open the clipboard."); return; }
+                clipboard.setPrimaryClip(ClipData.newPlainText("Shravanam link", url));
+                call.resolve();
+            } catch (RuntimeException error) { call.reject("Cannot copy the link."); }
+        });
     }
 
     @PluginMethod

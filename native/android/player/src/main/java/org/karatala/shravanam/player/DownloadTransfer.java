@@ -34,15 +34,18 @@ final class DownloadTransfer {
         this.context = context.getApplicationContext(); this.store = OfflineDownloads.get(context); this.jobId = jobId; this.processId = "shravanam-download-" + processes.incrementAndGet(); this.progress = progress;
     }
     void cancel(boolean interrupted) { this.cancelTransfer(interrupted); }
-    void run() {
+    void run() throws DownloadFailure, InterruptedException {
         this.task = Thread.currentThread();
         File completed = null;
+        String stage = "initialize";
         try {
+            this.checkCancelled();
             OfflineDownloads.Job job = this.store.job(this.jobId);
             File directory = this.store.directory(this.jobId);
             YouTubeRuntime.initialize(this.context);
             FFmpeg.INSTANCE.init(this.context);
             this.checkCancelled();
+            stage = "transfer";
             PlaybackDiagnostics.record("download.extract.start", this.processId + " audioOnly=" + job.audioOnly + " quality=" + job.quality);
             YoutubeDLResponse response;
             try { response = this.execute(this.request(job, directory, YouTubeRuntime.PRIMARY_CLIENT)); }
@@ -54,15 +57,16 @@ final class DownloadTransfer {
             }
             PlaybackDiagnostics.record("download.extract.done", this.processId + " exit=" + response.getExitCode() + "\n" + response.getErr());
             this.checkCancelled();
+            stage = "verify-file";
             DownloadProtocol.Facts formatFacts = new DownloadProtocol.Facts("0|0");
             for (String line : response.getOut().split("\\r?\\n")) {
                 if (line.startsWith(DownloadProtocol.FACTS)) formatFacts = new DownloadProtocol.Facts(line.substring(DownloadProtocol.FACTS.length()));
                 if (line.startsWith(DownloadProtocol.FILE)) {
-                    completed = DownloadProtocol.ownedFile(directory, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
-                    DownloadProtocol.completedFile(directory, completed.getPath());
+                    completed = DownloadProtocol.completedFile(directory, job.source.videoId, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
                 }
             }
             if (completed == null) throw new IOException("No completed offline file was reported");
+            stage = "verify-tracks";
             this.store.finishing(this.jobId);
             try (MetadataRetriever metadata = new MetadataRetriever.Builder(this.context, MediaItem.fromUri(Uri.fromFile(completed))).build()) {
                 TrackGroupArray tracks = metadata.retrieveTrackGroups().get(30, TimeUnit.SECONDS);
@@ -82,15 +86,21 @@ final class DownloadTransfer {
                 this.store.mediaFacts(this.jobId, height > 0 ? height : formatFacts.height, audioBitrateKbps > 0 ? audioBitrateKbps : formatFacts.audioBitrateKbps);
             }
             this.checkCancelled();
-            this.finishIndex(this.jobId, "ready", "", completed);
+            stage = "save-index";
+            this.store.finish(this.jobId, "ready", "", completed);
             if (this.store.job(this.jobId).status.equals("ready")) PlaybackDiagnostics.record("download.ready", this.processId + " bytes=" + completed.length());
         } catch (Exception | LinkageError failure) {
-            PlaybackDiagnostics.record(this.cancelled || this.stopping ? "download.cancelled" : "download.failed", this.processId, failure);
-            if (completed != null && !this.cancelled && !this.stopping) {
+            if (this.cancelled || this.stopping || failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                this.finishIndex(this.jobId, this.cancelled ? "cancelled" : "interrupted", "", null);
+                throw new InterruptedException("Download stopped");
+            }
+            DownloadFailure issue = DownloadFailure.from(stage, failure);
+            if (completed != null && !"save-index".equals(stage)) {
                 try { this.store.quarantine(this.jobId, completed); }
                 catch (IOException retained) { PlaybackDiagnostics.record("download.file.retain.failed", "Cannot move the failed output aside", retained); }
             }
-            this.finishIndex(this.jobId, this.cancelled ? "cancelled" : this.stopping ? "interrupted" : "failed", this.cancelled || this.stopping ? "" : "download", null);
+            this.finishIndex(this.jobId, "failed", issue.code, null);
+            throw issue;
         } finally {
             this.task = null;
         }
@@ -98,8 +108,12 @@ final class DownloadTransfer {
 
     private void output(String line) {
         try {
-            if (line.startsWith(DownloadProtocol.TITLE)) { this.downloadStarted = true; this.store.title(this.jobId, DownloadProtocol.string(line.substring(DownloadProtocol.TITLE.length()))); }
-            else if (line.startsWith(DownloadProtocol.PROGRESS)) { this.downloadStarted = true; this.store.progress(this.jobId, new DownloadProtocol.Progress(line.substring(DownloadProtocol.PROGRESS.length()))); }
+            if (line.startsWith(DownloadProtocol.TITLE)) this.store.title(this.jobId, DownloadProtocol.string(line.substring(DownloadProtocol.TITLE.length())));
+            else if (line.startsWith(DownloadProtocol.PROGRESS)) {
+                DownloadProtocol.Progress update = new DownloadProtocol.Progress(line.substring(DownloadProtocol.PROGRESS.length()));
+                if (update.downloaded > 0) this.downloadStarted = true;
+                this.store.progress(this.jobId, update);
+            }
             else if (line.startsWith(DownloadProtocol.FINISH)) this.store.finishing(this.jobId);
             OfflineDownloads.Job current = this.store.job(this.jobId); if (current != null) this.progress.accept(current);
         } catch (Exception failure) { PlaybackDiagnostics.record("download.progress.invalid", "Ignored an invalid structured progress record", failure); }

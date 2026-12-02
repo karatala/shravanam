@@ -88,6 +88,32 @@
     finally { pending = false; }
   }
   function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
+  function issue(code: string) {
+    switch (code) {
+      case "missing": return { label: text("File missing", "Файл недоступен"), message: text("The offline file is missing or changed. Download it again.", "Офлайн-файл недоступен или изменился. Скачайте его снова.") };
+      case "storage": return { label: text("Storage error", "Ошибка сохранения"), message: text("Cannot save the download. Check free space and retry.", "Не удалось сохранить загрузку. Проверьте свободное место и повторите.") };
+      case "permission": return { label: text("Storage access denied", "Нет доступа к хранилищу"), message: text("Android denied access to the download storage.", "Android запретил доступ к хранилищу загрузок.") };
+      case "background": return { label: text("Android blocked the start", "Android не разрешил запуск"), message: text("Android did not start the download. Keep the app open and retry.", "Android не запустил загрузку. Оставьте приложение открытым и повторите.") };
+      case "extractor": return { label: text("Download engine unavailable", "Модуль загрузки недоступен"), message: text("Cannot start the download engine. Reopen Shravanam and retry.", "Не удалось запустить модуль загрузки. Откройте Shravanam снова и повторите.") };
+      case "network": return { label: text("Connection interrupted", "Соединение прервано"), message: text("The connection to YouTube was interrupted. Check the connection and retry.", "Соединение с YouTube прервалось. Проверьте сеть и повторите.") };
+      case "source": return { label: text("Source unavailable", "Источник недоступен"), message: text("YouTube did not provide the video for download. Check that the link opens a public video.", "YouTube не предоставил ролик для скачивания. Проверьте, что ссылка ведёт на публичный ролик.") };
+      case "file": return { label: text("File check failed", "Файл не прошёл проверку"), message: text("The downloaded file did not pass the offline check. Retry the download.", "Скачанный файл не прошёл проверку. Повторите загрузку.") };
+      case "format": return { label: text("Format unavailable", "Формат недоступен"), message: text("YouTube did not provide a playable file in this format. Try another format.", "YouTube не предоставил воспроизводимый файл в этом формате. Попробуйте другой формат.") };
+      default: return { label: text("Download failed", "Ошибка загрузки"), message: text("Cannot finish the download. The local log shows the failed step.", "Не удалось завершить загрузку. Шаг сбоя указан в локальном журнале.") };
+    }
+  }
+  function queueIssue(job: TransferJob) {
+    if (job.request.type !== "download") return undefined;
+    return issue(downloads.items.find(item => matchingDownload(job, item))?.error ?? "");
+  }
+  const lastDownloadFailure = $derived.by(() => {
+    if (!active) return undefined;
+    const job = background?.queue.jobs.filter(item => item.origin === "manual" && item.request.type === "download" && item.status === "failed").sort((first, second) => second.updatedAt - first.updatedAt)[0];
+    return job ? { id: job.id, message: queueIssue(job)!.message } : undefined;
+  });
+  async function retryDownloadJob(id: string) {
+    try { await queueAction({ type: "retry", id }); } catch { /* The download actions present the failed request. */ }
+  }
   async function action(command: AndroidDownloadCommand) {
     if (pending) return;
     if (!validDownloadCommand(command)) { error = text("Check the download format and link.", "Проверьте формат загрузки и ссылку."); return; }
@@ -130,7 +156,7 @@
 
 <section data-ui-owner="AndroidDownloads" aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
   <DownloadIntake bind:url disabled={!loaded || pending || !background && downloads.activeId !== null} {russian} ondownload={(address, choice) => action({type:"start",url:address,...choice})} />
-  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} disabled={pending} />{/if}
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} />{/if}
 
   {#if downloads.managementSupported}
     <div class="management">
@@ -141,6 +167,10 @@
   {/if}
 
   <ErrorNotice message={error} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
+  {#if lastDownloadFailure}
+    {@const capture = lastDownloadFailure}
+    {#key capture.id}<ErrorNotice message={capture.message} action={{label:text("Retry", "Повторить"),run:() => retryDownloadJob(capture.id)}} />{/key}
+  {/if}
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
   <ul class="download-cards">{#each group.items as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
@@ -156,7 +186,7 @@
       {/snippet}
       {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian)}</span>{:else}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
-      {#if item.error}<ErrorNotice message={item.error === "missing" ? text("File is missing or changed. Retry to download it again.", "Файл недоступен или изменён. Нажмите «Повторить», чтобы скачать его снова.") : item.error === "storage" ? text("Cannot save the file. Check free storage and retry.", "Не удалось сохранить файл. Проверьте свободное место и повторите попытку.") : item.error === "background" ? text("Android could not start the transfer. Open the app and retry.", "Android не разрешил запустить загрузку. Откройте приложение и повторите попытку.") : text("Download failed. Check the connection, free storage, and video availability, then retry. Details are in Playback diagnostics.", "Загрузка не завершилась. Проверьте соединение, свободное место и доступность ролика, затем повторите попытку. Подробности есть в диагностике плеера.")} />{/if}</RecordingCard>
+      {#if active && item.status === "failed" && item.error}<ErrorNotice message={issue(item.error).message} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
     </li>
   {/each}</ul>
   {/each}

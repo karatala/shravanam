@@ -105,7 +105,7 @@ final class OfflineDownloads {
                 job.status = value.getString("status");
                 if (!Arrays.asList("ready", "cancelled", "interrupted", "failed").contains(job.status)) job.status = "interrupted";
                 job.error = value.optString("error", job.status.equals("failed") ? "download" : "");
-                if (!Arrays.asList("", "download", "storage", "missing", "background").contains(job.error)) job.error = "download";
+                if (!DownloadFailure.validCode(job.error)) job.error = "download";
                 if (job.title.length() > 300) throw new IOException("Invalid download title");
                 this.jobs.put(job.id, job);
                 if (job.status.equals("ready") && this.copy(job) == null) { job.status = "failed"; job.error = "missing"; }
@@ -134,7 +134,7 @@ final class OfflineDownloads {
         if (previous != null) job = previous;
         this.directory(job.id);
         if (!job.filename.isEmpty()) {
-            File old = DownloadProtocol.ownedFile(this.directory(job.id), new File(this.directory(job.id), job.filename).getPath());
+            File old = DownloadProtocol.ownedFile(this.directory(job.id), job.source.videoId, new File(this.directory(job.id), job.filename).getPath());
             if (old.exists() && (!old.isFile() || old.length() != job.bytes || old.length() == 0)) this.quarantine(job.id, old);
         }
         job.status = "downloading";
@@ -213,7 +213,9 @@ final class OfflineDownloads {
     }
 
     synchronized void quarantine(String id, File file) throws IOException {
-        File owned = DownloadProtocol.ownedFile(this.directory(id), file.getPath());
+        Job job = this.jobs.get(id);
+        if (job == null) throw new IOException("Unknown completed download");
+        File owned = DownloadProtocol.ownedFile(this.directory(id), job.source.videoId, file.getPath());
         if (!owned.exists()) return;
         File rejected = new File(this.directory(id), ".rejected").getCanonicalFile();
         if (!this.directory(id).equals(rejected.getParentFile()) || (!rejected.isDirectory() && !rejected.mkdir())) throw new IOException("Cannot retain the damaged file");
@@ -230,7 +232,7 @@ final class OfflineDownloads {
         Job saved = this.jobs.get(id);
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
-        copy.title = saved.title; copy.status = saved.status; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
+        copy.title = saved.title; copy.status = saved.status; copy.error = saved.error; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
         copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.format = saved.format;
         return copy;
     }
@@ -269,7 +271,7 @@ final class OfflineDownloads {
         Job job = this.jobs.get(id);
         try {
             if (job.status.equals("cancelling")) { status = "cancelled"; error = ""; file = null; }
-            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; }
+            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), job.source.videoId, file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; }
             job.status = status;
             job.error = error;
             this.save();
@@ -281,7 +283,7 @@ final class OfflineDownloads {
     private Copy copy(Job job) {
         if (!job.status.equals("ready") || job.filename.isEmpty()) return null;
         try {
-            File file = DownloadProtocol.completedFile(this.directory(job.id), new File(this.directory(job.id), job.filename).getPath());
+            File file = DownloadProtocol.completedFile(this.directory(job.id), job.source.videoId, new File(this.directory(job.id), job.filename).getPath());
             return file.length() == job.bytes ? new Copy(job, file) : null;
         } catch (IOException failure) { return null; }
     }

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { Capacitor } from "@capacitor/core";
+  import { backgroundWork } from "./background-client";
   import { uiScale } from "./ui-scale";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -12,7 +14,18 @@
   import { iconPaths } from "./icon-paths";
   let { active = true, bottomOffset = 0, nativeDiagnostics }: { active?: boolean; bottomOffset?: number; nativeDiagnostics?: () => unknown | Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru", text = (english: string, translation: string) => russian ? translation : english;
-  const host = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  const desktop = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  const android = Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamBackground");
+  const host = desktop || android;
+  async function hostLog(command: "read" | "clear") {
+    if (desktop) return requestLibrary({type:"log",command});
+    if (!android) return { entries: [] };
+    try { return await backgroundWork.log(command); }
+    catch (error) {
+      if (error && typeof error === "object" && "code" in error && ["UNIMPLEMENTED", "UNAVAILABLE"].includes(String(error.code))) return { entries: [] };
+      throw error;
+    }
+  }
   let section = $state<HTMLElement>();
   let logTop = $state(120);
   function measureTop() {
@@ -29,9 +42,9 @@
   let retry = $state<() => Promise<void>>(refresh);
   const entries = $derived(boundedLog([...$appLog, ...hostEntries].sort((first, second) => first.at - second.at)).filter(entry => (level === "all" || entry.level === level) && `${entry.event} ${entry.message}`.toLowerCase().includes(query.toLowerCase())));
   const report = $derived(entries.map(entry => `${new Date(entry.at).toISOString()} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"));
-  async function refresh() { if (!host) return; busy = true; failure = ""; retry = refresh; try { const result = await requestLibrary({type:"log",command:"read"}); hostEntries = boundedLog(result.entries); } catch (problem) { recordLog("warning", "log.read", problem); failure = text("Cannot read the local log.", "Не удалось прочитать локальный журнал."); } finally { busy = false; } }
+  async function refresh() { if (!host) return; busy = true; failure = ""; retry = refresh; try { const result = await hostLog("read"); hostEntries = boundedLog(result.entries); } catch (problem) { recordLog("warning", "log.read", problem); failure = text("Cannot read the local log.", "Не удалось прочитать локальный журнал."); } finally { busy = false; } }
   async function copy() { failure = ""; retry = copy; try { await navigator.clipboard.writeText(report); } catch { failure = text("Cannot copy the log.", "Не удалось скопировать журнал."); } }
-  async function clear() { busy = true; failure = ""; retry = clear; try { if (host) await requestLibrary({type:"log",command:"clear"}); hostEntries = []; clearAppLog(); } catch { failure = text("Cannot clear the log.", "Не удалось очистить журнал."); } finally { busy = false; } }
+  async function clear() { busy = true; failure = ""; retry = clear; try { if (host) await hostLog("clear"); hostEntries = []; clearAppLog(); } catch { failure = text("Cannot clear the log.", "Не удалось очистить журнал."); } finally { busy = false; } }
   $effect(() => { if (active) void refresh(); });
 </script>
 <section bind:this={section} style:--log-top={`${logTop}px`} style:--log-footer={`${bottomOffset > 0 ? bottomOffset + 18 : 12}px`} data-ui-owner="LogSettings" aria-label={text("Local log", "Локальный журнал")}>

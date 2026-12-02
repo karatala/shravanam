@@ -46,14 +46,19 @@ final class DownloadProtocol {
         return decoded.getString(0);
     }
 
-    static File ownedFile(File directory, String path) throws IOException {
-        File file = new File(path).getCanonicalFile();
-        if (!directory.getCanonicalFile().equals(file.getParentFile()) || !file.getName().matches("media\\.(m4a|aac|mp3|opus|ogg|flac|wav|mp4|mkv|webm)")) throw new IOException("Invalid completed download path");
+    static File ownedFile(File directory, String videoId, String path) throws IOException {
+        if (!videoId.matches("[A-Za-z0-9_-]{11}")) throw new IOException("Invalid download source");
+        File requested = new File(path).getAbsoluteFile();
+        File file = requested.getCanonicalFile();
+        String name = file.getName(), prefix = "yt_" + videoId + ".";
+        if (!directory.getCanonicalFile().equals(file.getParentFile()) || !requested.getName().equals(name) || !(name.startsWith("media.") && supportedExtension(name.substring(6)) || name.startsWith(prefix) && supportedExtension(name.substring(prefix.length())))) throw new IOException("Invalid completed download path");
         return file;
     }
 
-    static File completedFile(File directory, String path) throws IOException {
-        File file = ownedFile(directory, path);
+    private static boolean supportedExtension(String extension) { return extension.matches("m4a|aac|mp3|opus|ogg|flac|wav|mp4|mkv|webm"); }
+
+    static File completedFile(File directory, String videoId, String path) throws IOException {
+        File file = ownedFile(directory, videoId, path);
         if (!file.isFile() || !file.canRead() || file.length() <= 0) throw new IOException("The downloaded file is missing or empty");
         return file;
     }

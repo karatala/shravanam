@@ -4,6 +4,8 @@ import { playlistTrackTitle } from "../src/playlist-view";
 import { timestampChapters } from "../src/timestamp-import";
 import { createPlaybackReturn } from "../src/playback-return";
 import { playlistAddress } from "../src/sources";
+import { recordingShare } from "../src/recording-share";
+import { validateLibrary } from "../src/data/model";
 
 test("filename source IDs are exact, and alternate sites use explicit rules", () => {
   const rules = [{ host:"talks.example.org", prefix:"talk", segment:1 }];
@@ -13,6 +15,19 @@ test("filename source IDs are exact, and alternate sites use explicit rules", ()
   expect(filenameSourceId("talk_Session_399.opus")).toBe(sourceFileId("https://talks.example.org/recordings/Session_399", rules));
   expect(sourceFileId("https://talks.example.org.other.net/recordings/Session_399", rules)).toBeUndefined();
   expect(playlistAddress("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLreview1234567890")).toBe("https://www.youtube.com/playlist?list=PLreview1234567890");
+});
+
+test("share separates a canonical video link from text and local-only recordings", () => {
+  const library = validateLibrary({schemaVersion:1,records:[
+    {id:"source-video",kind:"source",updatedAt:1,value:{sourceType:"video",title:"Public video",url:"https://youtu.be/dQw4w9WgXcQ?t=25&si=tracking"}},
+    {id:"online-recording",kind:"media",updatedAt:1,value:{title:"Public video",mediaType:"video",file:null,sourceId:"source-video"}},
+    {id:"local-recording",kind:"media",updatedAt:1,value:{title:"Local recording",mediaType:"audio",file:null,sourceId:null}},
+    {id:"recording-note",kind:"note",updatedAt:1,value:{targetId:"online-recording",time:null,text:"Saved note"}},
+  ]});
+  const shared = recordingShare(library,"online-recording");
+  expect(shared.videoUrl).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  expect(shared.text).toContain("Saved note");
+  expect(recordingShare(library,"local-recording")).toEqual({title:"Local recording",text:"Local recording",videoUrl:null});
 });
 
 test("timestamp import accepts inline comments and uses existing starts as chapter boundaries", () => {

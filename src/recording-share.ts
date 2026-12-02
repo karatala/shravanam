@@ -1,3 +1,4 @@
+import { browserDownloadUrl } from "./download-choice";
 import type { Library } from "./data/model";
 import { primaryRecords } from "./library";
 import { formatTime } from "./playback";
@@ -24,5 +25,6 @@ export function recordingShare(library: Library, mediaId: string) {
     else if (record.kind === "bookmark" && record.value.mediaId === mediaId) chunks.push(`${position(record.value.time)}\n${record.value.label}`);
     else if (record.kind === "chapter" && record.value.mediaId === mediaId) chunks.push(`${position(record.value.start)}\n${record.value.title}`);
   }
-  return { title: media.value.title, text: chunks.join("\n\n") };
+  const videoUrl = source?.kind === "source" && source.value.sourceType === "video" ? browserDownloadUrl(url) ?? url : null;
+  return { title: media.value.title, text: chunks.join("\n\n"), videoUrl };
 }

@@ -12,6 +12,7 @@
   import { androidData } from "./android-data";
   import { exportSelected, selectionFormats, type SelectedExport, type SelectionFormat } from "./selected-export";
   import { recordingShare } from "./recording-share";
+  import { copySourceLink } from "./source-clipboard";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import Icon from "./Icon.svelte";
@@ -24,7 +25,10 @@
 
   let { library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; playback?: PlaybackState; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  let shareDraft = $state<{ title: string; text: string } | null>(null);
+  let shareDraft = $state.raw<ReturnType<typeof recordingShare> | null>(null);
+  let shareFailure = $state("");
+  let sharing = $state(false);
+  const canSystemShare = typeof navigator.share === "function";
   let selected = $state<SavedKind[]>([...savedKinds]);
   let itemLimits = $state<Record<string, number>>({});
   let groupLimit = $state(40);
@@ -61,19 +65,34 @@
     catch (error) { failedTrashId = mediaId; failure = text("Cannot move this recording to Trash.", "Не удалось переместить запись в корзину."); if (retry) throw error; }
     finally { busy = ""; }
   }
-  async function share(mediaId: string) {
-    const data = recordingShare(library, mediaId);
-    if (navigator.share) {
-      try { await navigator.share(data); return; }
-      catch (error) { if (error instanceof Error && error.name === "AbortError") return; }
-    }
-    shareDraft = data;
+  function share(mediaId: string) {
+    shareFailure = "";
+    shareDraft = recordingShare(library, mediaId);
   }
   export async function shareRecording(mediaId: string) { await action(mediaId, () => share(mediaId)); }
-  async function copyShare() {
-    failedTrashId = ""; failure = "";
-    try { await navigator.clipboard.writeText(shareDraft!.text); shareDraft = null; }
-    catch { failure = text("Cannot copy. Select the text and copy it manually.", "Не удалось скопировать. Выделите текст и скопируйте вручную."); }
+  function closeShare() { shareDraft = null; shareFailure = ""; }
+  async function copyShare(linkOnly: boolean) {
+    const draft = shareDraft;
+    const contents = linkOnly ? draft?.videoUrl : draft?.text;
+    if (!draft || !contents || sharing) return;
+    shareFailure = ""; sharing = true;
+    try {
+      if (linkOnly) await copySourceLink(contents);
+      else await navigator.clipboard.writeText(contents);
+      if (shareDraft === draft) closeShare();
+    } catch { if (shareDraft === draft) shareFailure = text("Cannot copy. Select what you need in the preview and copy it manually.", "Не удалось скопировать. Выделите нужное в предпросмотре и скопируйте вручную."); }
+    finally { sharing = false; }
+  }
+  async function systemShare() {
+    const draft = shareDraft;
+    if (!draft || sharing) return;
+    shareFailure = ""; sharing = true;
+    try {
+      await navigator.share({ title: draft.title, text: draft.text });
+      if (shareDraft === draft) closeShare();
+    } catch (error) {
+      if (shareDraft === draft && !(error instanceof Error && error.name === "AbortError")) shareFailure = text("Cannot open system sharing.", "Не удалось открыть системное меню доступа.");
+    } finally { sharing = false; }
   }
   const read = (mediaId: string, recordId?: string) => onread ? onread(mediaId, recordId) : onopen(mediaId);
   async function prepareExport() {
@@ -144,7 +163,17 @@
     {#if groups.length > groupLimit}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text(`More recordings · ${groups.length - groupLimit}`, `Ещё записи · ${groups.length - groupLimit}`)} onclick={() => { groupLimit += 40; }} />{/if}
   {/if}
 </section>
-{#if shareDraft}<ModalDialog title={text("Share texts and links", "Поделиться текстами и ссылками")} layoutKey="share-recording" onclose={() => shareDraft = null}><ErrorNotice message={failure} /><TextEditor label={text("Texts and links", "Тексты и ссылки")} value={shareDraft.text} readOnly rows={16} />{#snippet actions()}<UiButton label={text("Copy", "Копировать")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={copyShare} />{/snippet}</ModalDialog>{/if}
+{#if shareDraft}
+  <ModalDialog title={text("Share texts and links", "Поделиться текстами и ссылками")} layoutKey="share-recording" onclose={closeShare}>
+    <ErrorNotice message={shareFailure} />
+    <TextEditor label={text("Texts and links", "Тексты и ссылки")} value={shareDraft.text} readOnly rows={16} />
+    {#snippet actions()}
+      {#if shareDraft?.videoUrl}<UiButton label={text("Copy video link", "Копировать ссылку на видео")} text={text("Link", "Ссылка")} path={iconPaths.link} disabled={sharing} onclick={() => copyShare(true)} />{/if}
+      <UiButton label={text("Copy all text", "Копировать весь текст")} text={text("Text", "Текст")} path={iconPaths.copy} disabled={sharing} onclick={() => copyShare(false)} />
+      {#if canSystemShare}<UiButton label={text("System share", "Системное меню «Поделиться»")} path={iconPaths.share} variant="icon" disabled={sharing} onclick={systemShare} />{/if}
+    {/snippet}
+  </ModalDialog>
+{/if}
 {#if exportDraft}<ModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</ModalDialog>{/if}
 
 <style>

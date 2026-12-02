@@ -14,6 +14,7 @@
   import { recordingCards, recordingCardData } from "./recording-card";
   import { recordingCover } from "./recording-cover";
   import { iconPaths } from "./icon-paths";
+  import { readSourceClipboard } from "./source-clipboard";
   import { registerApplicationWriter } from "./application-writes";
   import { requestFeeds, sourceFeedFailure } from "./source-feed-client";
   import { feedAddress, feedImportCommand, sourceFeeds, type FeedCommand } from "./source-feeds";
@@ -203,7 +204,7 @@
   async function clipboardImport() {
     const subscribed = subscribe;
     let captured: string;
-    try { captured = await navigator.clipboard.readText(); }
+    try { captured = await readSourceClipboard(); }
     catch { failure = text("Cannot read the clipboard.", "Не удалось прочитать буфер обмена."); failureRetry = clipboardImport; return; }
     await importLink(captured, subscribed);
   }

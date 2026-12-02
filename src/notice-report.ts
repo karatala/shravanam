@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { appLog } from "./app-log";
 import { requestLibrary } from "./library-client";
 import { androidPlayer } from "./android-player";
+import { backgroundWork } from "./background-client";
 import { boundedLog, formatLogReport, redactDiagnosticText, type LogEntry } from "./local-log";
 import type { AppNotice } from "./notices";
 
@@ -22,8 +23,9 @@ export async function collectNoticeReport(notice: AppNotice) {
     catch { unavailable.push("Host log unavailable; interface history is included."); }
   }
   if (Capacitor.getPlatform() === "android") {
-    try { native = (await boundedRead(androidPlayer.readDiagnostics())).report; }
-    catch { unavailable.push("Native diagnostic report unavailable in this APK; interface history is included."); }
+    const [transfers, details] = await Promise.allSettled([boundedRead(backgroundWork.log("read")), boundedRead(androidPlayer.readDiagnostics())]);
+    if (transfers.status === "fulfilled") host = boundedLog(transfers.value.entries);
+    if (details.status === "fulfilled") native = details.value.report;
   }
   return formatNoticeReport(notice, boundedLog([...get(appLog), ...host].sort((first, second) => first.at - second.at)), native, unavailable);
 }

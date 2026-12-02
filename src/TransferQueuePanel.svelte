@@ -15,7 +15,7 @@
   import { validTransferLimits, type TransferQueue, type TransferUserCommand, type TransferJob, type TransferLimits } from "./transfer-queue";
   import type { Library } from "./data/model";
 
-  let { queue, oncommand, russian = false, library = null, titleFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
+  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const gib = 1024 ** 3;
   const cards = $derived(recordingCards(library));
@@ -39,6 +39,10 @@
   }
   async function recordingAction(work: () => unknown) { if (busy || disabled) return; busy = true; failure = ""; try { await work(); } catch { failure = text("Cannot open recording tools.", "Не удалось открыть инструменты записи."); failureRetry = () => recordingAction(work); } finally { busy = false; } }
   function status(job: TransferJob) {
+    if (job.status === "failed") {
+      const issue = issueFor?.(job);
+      if (issue) return issue;
+    }
     if (job.status === "waiting" && job.reason) return ({ network: text("Waiting for network", "Ожидание сети"), wifi: text("Waiting for Wi-Fi", "Ожидание Wi-Fi"), storage: text("Storage limit", "Недостаточно места"), "job-limit": text("File size limit", "Лимит размера файла"), "metered-budget": text("Daily traffic limit", "Дневной лимит трафика"), retry: text("Retry scheduled", "Ожидание повтора"), interrupted: text("Resuming later", "Продолжится позже"), transient: text("Retry scheduled", "Ожидание повтора"), permission: text("Folder access needed", "Нужен доступ к папке"), validation: text("Source changed", "Исходный файл изменился"), permanent: text("Cannot transfer", "Передача невозможна") })[job.reason];
     return ({ queued: text("Queued", "В очереди"), running: text("Transferring", "Передача"), paused: text("Paused", "Пауза"), cancelled: text("Cancelled", "Отменено"), failed: text("Failed", "Ошибка"), interrupted: text("Interrupted", "Прервано"), ready: text("Complete", "Готово"), waiting: text("Waiting", "Ожидание") })[job.status];
   }
