@@ -1,10 +1,10 @@
 # Sources, downloads, and site scripts
 
-Desktop and Android provide an audible website browser, manual offline audio/video downloads and library playlists. `bun run dev` provides browser controls and can open a native source window; `bun run desktop` provides the same actions in the native app. Android also supports manually imported site scripts. Standalone PWA acquisition remains pending.
+Desktop and Android provide an audible website browser, manual offline audio/video downloads and library playlists. `bun run dev:desktop` (Debug Desktop) opens Browser inside the main native app window. `bun run dev` provides controls in a normal browser and opens a separate native source window. Packaged desktop mode also uses a separate source window. Android also supports manually imported site scripts. Standalone PWA acquisition remains pending.
 
 ## Browse and download
 
-Use **Browser** to open the website window. Its toolbar has Back, Forward, Reload and Search, one primary Download split button, and Close. Wide windows show the address field. On a phone, Search replaces the toolbar with address/Search/Close; closing it keeps the draft. Local files open from **Library**, not from this toolbar.
+Use **Browser** to open the website. Its toolbar has Back, Forward, Reload and Search, one primary Download split button, and Close. Wide windows show the address field. On a phone, Search replaces the toolbar with address/Search/Close; closing it keeps the draft. Local files open from **Library**, not from this toolbar.
 
 Play the website with its own controls and normal sound. The toolbar no longer has a second Listen/Watch row. Opening Browser alone does not pause the application. The website has no application file, playback or window bridge. It permits HTTPS only and blocks new windows, file/content access and mixed content. Android uses a separate website profile when supported and destroys the page on backgrounding; returning reloads the last address. Website sessions stay outside library archives.
 
@@ -24,7 +24,7 @@ Use **Download** in the source toolbar, or open **Library → Downloads** and pa
 
 The first version runs one manual download at a time. Cancel stops it and retains partial files for retry. A download is ready only after the extractor finishes and the output media file is checked. **Play offline** opens that saved file and shares the online video's position. The last local file can restore paused after restart without fetching YouTube.
 
-Closing the source window releases its WebViews and keeps playback/downloading active. An empty hidden native window remains for reopening; it is disposed when the host exits. Exiting the host cancels the download and saves its interrupted state. Files and the download index live in the current native profile; `Shravanam-dev` and `Shravanam` stay separate. Browser data export does not back them up yet.
+Closing Browser releases its WebViews and keeps playback and downloads active. Debug Desktop returns to the previous app screen. In modes with a separate source window, the host hides and retains the empty window until exit. Exiting the host cancels the download and saves its interrupted state. Files and the download index live in the current native profile; `Shravanam-dev` and `Shravanam` stay separate. Browser data export does not back them up yet.
 
 ## Import or edit a userscript
 

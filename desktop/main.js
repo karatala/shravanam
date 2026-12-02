@@ -89,10 +89,16 @@ export async function runDesktop(assets, { development = false } = {}) {
       if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Playback resumed. Pause it and retry the update. / Воспроизведение продолжилось. Поставьте его на паузу и повторите обновление.");
     });
     void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
-    const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, getApplication: async () => app }));
-    void sourcesReady.catch(() => {});
     let closing = false;
     let content = null;
+    const embedded = development ? { window, setActive(active) {
+      if (!content || closing) return;
+      content.webview.setWebviewVisibility(!active);
+      if (!active) content.webview.focus();
+    } } : undefined;
+    const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, getApplication: async () => app, embedded }));
+    let sources;
+    void sourcesReady.then(value => { sources = value; }).catch(() => {});
     let backgroundTimer;
     let tray;
     const playbackSnapshot = media => ({ ...media.snapshot(), systemControls: systemControls?.snapshot() });
@@ -129,7 +135,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         if (!tray.available()) { focusWindow(); return; }
         windowState.capture(window);
         window.hide();
-        try { disposeContent(); }
+        try { if (embedded) sources?.closeBrowser(); disposeContent(); }
         catch (error) { console.error("Could not unload the interface", error); focusWindow(); }
         void windowState.flush(window);
       });
@@ -212,7 +218,12 @@ export async function runDesktop(assets, { development = false } = {}) {
     });
     window.on("move", () => windowState.schedule(window));
     window.on("close", event => { event.preventDefault(); void requestWindowClose(); });
-    acceptPaths = paths => { void mediaReady.then(media => media.openPaths(paths)).catch(error => console.error("Could not open media", error)); };
+    acceptPaths = paths => {
+      if (embedded && paths.length) {
+        try { sources?.closeBrowser(); } catch (error) { console.error("Could not close the source browser", error); }
+      }
+      void mediaReady.then(media => media.openPaths(paths)).catch(error => console.error("Could not open media", error));
+    };
     tray = createDesktopTray({ app, icon: Buffer.from(icon), getPlaybackState: async () => (await mediaReady).snapshot(), command: async command => (await mediaReady).command(command), openWindow: focusWindow, quit: requestWindowClose, onUnavailable: () => { if (!closing && !content) focusWindow(); } });
     createContent();
     window.show();
@@ -221,8 +232,6 @@ export async function runDesktop(assets, { development = false } = {}) {
     if (!pendingBatches.some(paths => paths.length)) void mediaReady.then(media => media.restoreLast()).catch(error => console.error("Could not restore last media", error));
     app.on("application-close-requested", () => { void requestWindowClose(); });
     const media = await mediaReady;
-    let sources;
-    void sourcesReady.then(value => { sources = value; }).catch(() => {});
     process.once("exit", () => { if (!closing) void stopFolderPublishing().catch(error=>console.error("Cannot finish folder publication",error)); systemControls?.terminate(); sources?.terminate(); media.terminate(); });
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void requestWindowClose().finally(() => process.exit(0)); });
     app.run();

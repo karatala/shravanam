@@ -73,3 +73,97 @@ test("source pages use a separate context and receive no application bridge", as
     expect(views).toHaveLength(4);
   } finally { await sources.close(); }
 });
+
+test("an embedded browser uses the main window and releases only its own views", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "source-browser-embedded-"));
+  const origin = "http://127.0.0.1:47870";
+  const views = [], contexts = [], windowEvents = new Map(), activeStates = [];
+  let size = { width: 900, height: 700 };
+  let failToolbar = true, hidden = 0, disposed = 0;
+  const window = {
+    setMinimized() {}, show() {}, focus() {},
+    hide() { hidden++; },
+    dispose() { disposed++; },
+    getInnerSize() { return size; },
+    on(name, listener) { windowEvents.set(name, listener); },
+    off(name, listener) { if (windowEvents.get(name) === listener) windowEvents.delete(name); },
+    createWebview(options) {
+      if (failToolbar && options.url.startsWith(origin)) throw new Error("Cannot create fixture toolbar");
+      const { x, y, width, height } = options;
+      const view = {
+        options, bounds: { x, y, width, height }, exposed: [], disposed: false,
+        on() {}, focus() {},
+        url() { return this.options.url; },
+        loadUrl(url) { this.options.url = url; },
+        setBounds(bounds) { this.bounds = bounds; },
+        expose(name) { this.exposed.push(name); },
+        dispose() { this.disposed = true; },
+      };
+      views.push(view);
+      return view;
+    },
+  };
+  const app = {
+    createBrowserWindow() { throw new Error("The main window already exists"); },
+    createWebContext(options) {
+      const context = { ...options, disposed: false, dispose() { this.disposed = true; } };
+      contexts.push(context);
+      return context;
+    },
+  };
+  const sources = await createSourceBrowser({ profile, origin, media: {}, getApplication: async () => app, embedded: { window, setActive(active) { activeStates.push(active); } } });
+  try {
+    await expect(sources.bridge.command({ type: "open-browser" })).rejects.toThrow("Cannot create fixture toolbar");
+    expect(views[0].disposed).toBe(true);
+    expect(contexts[0].disposed).toBe(true);
+    expect(activeStates.at(-1)).toBe(false);
+    expect((await sources.bridge.getState()).browser.open).toBe(false);
+
+    failToolbar = false;
+    await sources.bridge.command({ type: "open-browser" });
+    await sources.bridge.command({ type: "open-browser" });
+    expect(views).toHaveLength(3);
+    expect(activeStates.at(-1)).toBe(true);
+    expect(windowEvents.has("close")).toBe(false);
+    const [, page, toolbar] = views;
+    expect(page.options).toMatchObject({ child: true, webContext: contexts[1] });
+    expect(page.exposed).toEqual([]);
+    expect(page.options.navigationHandler("https://example.com/")).toBe(true);
+    expect(page.options.navigationHandler(origin)).toBe(false);
+    expect(page.options.newWindowHandler()).toBe(false);
+    expect(toolbar.options).toMatchObject({ child: true, transparent: true, url: `${origin}/?tool=sources` });
+    expect(toolbar.exposed).toContain("shravanamSources");
+    expect(toolbar.options.navigationHandler("https://example.com/")).toBe(false);
+
+    await sources.bridge.command({ type: "toolbar-overlay", value: true });
+    size = { width: 720, height: 540 };
+    windowEvents.get("resize")();
+    expect(toolbar.bounds).toEqual({ x: 0, y: 0, width: 720, height: 540 });
+    expect(page.bounds).toEqual({ x: 0, y: 48, width: 720, height: 492 });
+    await sources.bridge.command({ type: "toolbar-overlay", value: false });
+    expect(toolbar.bounds.height).toBe(48);
+    expect(page.bounds.height).toBe(492);
+
+    const address = "https://example.com/recording";
+    await sources.bridge.command({ type: "navigate", address });
+    await sources.bridge.command({ type: "close-browser" });
+    expect(activeStates.at(-1)).toBe(false);
+    expect(page.disposed).toBe(true);
+    expect(toolbar.disposed).toBe(true);
+    expect(contexts[1].disposed).toBe(true);
+    await sources.bridge.command({ type: "open-browser" });
+    expect(views[3].options.url).toBe(address);
+    expect(views[4].bounds).toEqual({ x: 0, y: 0, width: 720, height: 48 });
+    await sources.closeBrowser();
+    expect(activeStates.at(-1)).toBe(false);
+    expect((await sources.bridge.getState()).browser.open).toBe(false);
+    await sources.bridge.command({ type: "open-browser" });
+  } finally { await sources.close(); }
+  expect(activeStates.at(-1)).toBe(false);
+  expect(views.every(view => view.disposed)).toBe(true);
+  expect(contexts.every(context => context.disposed)).toBe(true);
+  expect(windowEvents.has("resize")).toBe(false);
+  expect(hidden).toBe(0);
+  expect(disposed).toBe(0);
+});

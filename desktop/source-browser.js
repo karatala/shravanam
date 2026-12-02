@@ -12,7 +12,7 @@ import { validSourceIdRules } from "../src/source-file-id.ts";
 import { browserDownloadUrl } from "../src/download-choice.ts";
 import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
 
-export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia }) {
+export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded }) {
   const scripts = await createSourceScripts(profile);
   const downloads = await createDownloads(profile, media);
   media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
@@ -99,12 +99,16 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     if (!browser) return;
     picker?.abort();
     const previous = browser;
-    currentUrl();
-    browser = null;
-    previous.window.hide();
-    previous.page?.dispose();
-    previous.toolbar?.dispose();
-    previous.context.dispose();
+    try { currentUrl(); }
+    finally {
+      browser = null;
+      try {
+        if (!embedded) previous.window.hide();
+        try { previous.toolbar?.dispose(); } finally { previous.page?.dispose(); }
+      } finally {
+        try { previous.context.dispose(); } finally { embedded?.setActive(false); }
+      }
+    }
   }
   function createPage() {
     const selected = browser;
@@ -124,7 +128,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     opening = (async () => {
       const app = await getApplication();
       if (closing) return;
-      if (!sourceWindow) {
+      if (!embedded && !sourceWindow) {
         sourceWindow = app.createBrowserWindow({ title: "Shravanam · YouTube", width: 1000, height: 800, decorations: false, resizable: true });
         sourceWindow.setMinSize(320, 360, true);
         const window = sourceWindow;
@@ -134,15 +138,17 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         });
         window.on("close", event => { event.preventDefault(); setImmediate(disposeBrowser); });
       }
-      const window = sourceWindow;
+      const window = embedded?.window ?? sourceWindow;
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
       browser = { window, context, toolbar: null, page: null, title: "YouTube", overlay: false };
       try {
         createPage();
         createToolbar();
+        embedded?.setActive(true);
         window.setMinimized(false);
         window.show();
         window.focus();
+        if (embedded) browser.toolbar.focus();
       } catch (error) { disposeBrowser(); throw error; }
     })();
     try { await opening; } finally { opening = null; }
@@ -150,11 +156,16 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   function refreshScripts() {
     if (!browser) return;
     currentUrl();
-    browser.page.dispose();
-    browser.page = null;
-    browser.toolbar.dispose(); browser.overlay = false;
-    createPage();
-    createToolbar();
+    try {
+      browser.toolbar.dispose();
+      browser.toolbar = null;
+      browser.page.dispose();
+      browser.page = null;
+      browser.overlay = false;
+      createPage();
+      createToolbar();
+      if (embedded) browser.toolbar.focus();
+    } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
     async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
@@ -219,9 +230,18 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       return state;
     },
   };
+  embedded?.window.on("resize", layout);
   return {
     bridge,
-    async close() { closing = true; picker?.abort(); media.attachFeedDownloads?.(null); try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; } finally { await downloads.close(); await profileWrites; } },
+    closeBrowser: disposeBrowser,
+    async close() {
+      closing = true;
+      embedded?.window.off("resize", layout);
+      picker?.abort();
+      media.attachFeedDownloads?.(null);
+      try { await opening; await scriptQueue; disposeBrowser(); sourceWindow?.dispose(); sourceWindow = null; }
+      finally { await downloads.close(); await profileWrites; }
+    },
     terminate() { picker?.abort(); preview?.abort(); media.attachFeedDownloads?.(null); downloads.terminate(); },
   };
 }
