@@ -18,12 +18,16 @@ test("subtitle preferences keep a bounded ordered list and put preferred tracks 
   expect(preferredSubtitleTracks(tracks, ["ru"], true).map(track => track.id)).toEqual(["ru", "de", "en"]);
 });
 
-test("metadata commands permit title and bounded covers while preserving media identity", () => {
+test("metadata commands permit title, album and bounded covers while preserving media identity", () => {
   const media = { id: "media-a", kind: "media" as const, updatedAt: 0, value: { title: "Old", mediaType: "audio" as const, file: { name: "Book.mp3", size: 123, lastModified: 0 }, sourceId: null } };
   const library: Library = { schemaVersion: 1, records: [media] };
   const command = { type: "save" as const, kind: "media" as const, id: media.id, value: { ...media.value, title: "New" } };
   expect(validLibraryCommand(command)).toBe(true);
   expect(validLibrarySave(library, command)).toBe(true);
+  const editedAlbum = { ...command, value: { ...command.value, album: "My album" } };
+  expect(validLibraryCommand(editedAlbum)).toBe(true);
+  expect(validLibrarySave(library, editedAlbum)).toBe(true);
+  expect(validLibraryCommand({ ...editedAlbum, value: { ...editedAlbum.value, album: "two\nlines" } })).toBe(false);
   expect(validLibraryCommand({ ...command, id: undefined })).toBe(false);
   expect(validLibrarySave(library, { ...command, value: { ...command.value, file: null } })).toBe(false);
   expect(validLibrarySave(library, { ...command, value: { ...command.value, mediaType: "video" } })).toBe(false);
@@ -31,7 +35,7 @@ test("metadata commands permit title and bounded covers while preserving media i
   expect(validLibraryCommand({ type: "save", kind: "image", value: { targetId: media.id, role: "cover", dataUrl: "data:image/svg+xml;base64," + btoa("<svg/>") } })).toBe(false);
 });
 
-test("edited titles survive Android checkpoints and descriptor title changes", async () => {
+test("edited titles and albums survive Android checkpoints and descriptor title changes", async () => {
   const store = newAndroidRecords();
   const file = { id: "a".repeat(64), name: "Original", kind: "video" as const, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", position: 10, duration: 100, completed: false };
   const sample = { currentId: file.id, files: [file], settings: defaultSettings, history: [] };
@@ -41,13 +45,13 @@ test("edited titles survive Android checkpoints and descriptor title changes", a
   if (media.kind !== "media") throw new Error("Missing media");
   await collectPlayback(store, { ...sample, files: [{ ...file, name: "New descriptor" }] }, 2);
   expect(store.library.records.find(record => record.id === media.id)?.value).toMatchObject({ title: "New descriptor" });
-  putPrimary(store.library, { ...media, value: { ...media.value, title: "My title" } });
+  putPrimary(store.library, { ...media, value: { ...media.value, title: "My title", album: "My album" } });
   await collectPlayback(store, { ...sample, files: [{ ...file, name: "Third descriptor", position: 25 }] }, 3);
-  expect(store.library.records.find(record => record.id === media.id)?.value).toMatchObject({ title: "My title" });
+  expect(store.library.records.find(record => record.id === media.id)?.value).toMatchObject({ title: "My title", album: "My album" });
   expect(store.library.records.find(record => record.kind === "progress")?.value).toMatchObject({ position: 25 });
 });
 
-test("edited desktop titles survive source refresh and a store restart", async () => {
+test("edited desktop titles and albums survive source refresh and a store restart", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const directory = await mkdtemp(join(resolve("tmp"), "reader-metadata-"));
   const store = await createLibraryStore(directory);
@@ -56,9 +60,9 @@ test("edited desktop titles survive source refresh and a store restart", async (
   await store.bindSource({ ...source, title: "New descriptor" });
   const media = store.snapshot().records.find(record => record.id === binding.mediaId)!;
   expect(media.value.title).toBe("New descriptor");
-  await store.put("media", { ...media.value, title: "My title" }, media.id);
+  await store.put("media", { ...media.value, title: "My title", album: "My album" }, media.id);
   await store.bindSource({ ...source, title: "Third descriptor" });
   const reopened = await createLibraryStore(directory);
   await reopened.bindSource({ ...source, title: "Fourth descriptor" });
-  expect(reopened.snapshot().records.find(record => record.id === binding.mediaId)?.value.title).toBe("My title");
+  expect(reopened.snapshot().records.find(record => record.id === binding.mediaId)?.value).toMatchObject({ title: "My title", album: "My album" });
 });

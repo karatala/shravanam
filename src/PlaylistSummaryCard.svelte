@@ -2,11 +2,10 @@
   import RecordingCard from "./RecordingCard.svelte";
   import { iconPaths } from "./icon-paths";
   import type { PlaylistRow } from "./library-playlists";
-  import { playlistTrackTitle } from "./playlist-view";
   import { playbackCardAction } from "./playback-target";
   import type { PlaybackState } from "./playback";
   import type { Library } from "./data/model";
-  import type { LibraryView, RecordingCardData } from "./recording-card";
+  import { recordingTrackTitle, type LibraryView, type RecordingCardData } from "./recording-card";
 
   let { row, cards, library, russian, view, playback, disabled = false, onopen, onplay, onqueue }: {
     row: PlaylistRow; cards: ReadonlyMap<string, RecordingCardData>; library: Library; russian: boolean; view: LibraryView;
@@ -27,9 +26,11 @@
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) }]}
   onqueue={onqueue ? afterCurrent => onqueue?.(playlist.mediaIds, afterCurrent) : undefined} queueDisabled={disabled}>
-  {#if playlist.last}
-    <small title={playlist.last.title}>{text("Last played", "Последняя запись")} · {playlistTrackTitle(playlist.last.title, playlist.title)}</small>
-  {/if}
+  {#snippet subtitle()}
+    {#if playlist.last}
+      <small title={playlist.last.title}>{text("Last played", "Последняя запись")} · {recordingTrackTitle(artwork ?? playlist.last, playlist.title)}</small>
+    {/if}
+  {/snippet}
 </RecordingCard>
 
 <style>

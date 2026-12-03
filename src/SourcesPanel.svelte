@@ -137,7 +137,7 @@
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; margin: 0; }
   .download-cards > li { display: block; padding: 0; margin: 0; background: transparent; }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { activityHeatmap, bookmarkTimeline, combineTimeline, groupTimelinePositions, sleepPositions } from "../src/timeline";
+import { timelineSeekMarkers } from "../src/timeline-marker-presentation";
+import { timelineMarkerColors } from "../src/timeline-colors";
 import { activityMergeSeconds, defaultActivityMergeSeconds, setActivityMergeSeconds, validActivityMergeSeconds } from "../src/timeline-preferences";
 import { get } from "svelte/store";
 import { collectPlayback, newAndroidRecords } from "../src/data/android-records";
@@ -55,6 +57,24 @@ test("pause and rewind remain statistical events instead of editable bookmark ca
   expect(bins.flatMap(bin => bin.labels)).toContain("Old pause name");
   expect(bins.some(bin => bin.kinds.bookmark)).toBe(false);
   expect(JSON.stringify(marks)).toBe(before);
+});
+
+test("seek popup markers preserve nearby distinctions, labels, icons and cue ranges", () => {
+  const points = [
+    { id: "cue", kind: "subtitle", time: 22, end: 70, label: " Transcription " },
+    { id: "point", kind: "bookmark", time: 21.3 },
+    { id: "point", kind: "chapter", time: 21, end: 75, label: "Part one" },
+    { id: "outside", kind: "rewind", time: 90 },
+  ] as const;
+  const result = timelineSeekMarkers(points, 60, true);
+  expect(result.map(point => point.id)).toEqual(["chapter:point", "bookmark:point", "subtitle:cue"]);
+  expect(result.map(point => [point.color, point.label, point.end])).toEqual([
+    [timelineMarkerColors.chapter, "Part one", undefined],
+    [timelineMarkerColors.bookmark, "Закладка", undefined],
+    [timelineMarkerColors.subtitle, "Transcription", 60],
+  ]);
+  expect(new Set(result.map(point => point.icon)).size).toBe(3);
+  expect(timelineSeekMarkers(points, 0, true)).toEqual([]);
 });
 
 test("activity density is bounded for long recordings and keeps counts, filter input and endpoints", () => {

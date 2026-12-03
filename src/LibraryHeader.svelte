@@ -4,14 +4,16 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
+  import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { iconPaths, type IconName } from "./icon-paths";
   import { librarySortOptions, type LibrarySort } from "./library-sort";
   import type { LibraryView } from "./recording-card";
 
-  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), searching = $bindable(false), view = "compact", onview, sort, onsort }: {
+  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), searching = $bindable(false), view = "compact", onview, sort, onsort, middleAction }: {
     russian: boolean; savedView: string; downloads: boolean; playlists: boolean; onnavigate: (tab: string) => void;
     query?: string; searching?: boolean; view?: LibraryView; onview: (view: LibraryView) => void; sort: LibrarySort; onsort: (sort: LibrarySort) => void;
+    middleAction?: { label: string; title: string; path: string; disabled: boolean; run: () => void };
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const tabs: { value: string; label: string; icon: IconName }[] = $derived([
@@ -25,7 +27,6 @@
   let input: HTMLInputElement | undefined = $state();
   let toolbar: HTMLDivElement;
   let sortMenu = $state<UiContextMenu>();
-  let viewMenu = $state<UiContextMenu>();
   const size = $derived(width > 0 && width < 220 ? 22 : 26);
   const caption = $derived(tabs.find(tab => tab.value === savedView)?.label ?? text("Library", "Библиотека"));
   const searchLabel = $derived(text("Search the library", "Поиск по библиотеке"));
@@ -41,6 +42,7 @@
   const viewLabels = $derived({ compact: text("Cards", "Карточки"), covers: text("Large covers", "Крупные обложки"), text: text("Compact rows", "Компактные строки") });
   const viewIcons = { compact: iconPaths.list, covers: iconPaths.dashboard, text: mdiViewListOutline };
   const views: LibraryView[] = ["compact", "covers", "text"];
+  const viewOptions = $derived(views.map(value => ({ value, label: viewLabels[value], path: viewIcons[value] })));
 
   async function openSearch() {
     searching = true;
@@ -60,7 +62,7 @@
     <span class="caption" title={caption}>{caption}</span>
     <SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} {size} iconOnly options={tabs} onchange={onnavigate} />
   </div>
-  <div class="tools">
+  <div class="tools" class:with-middle={!!middleAction}>
       {#if searching}
         <form role="search" onsubmit={event => { event.preventDefault(); input?.blur(); }}>
           <UiTextInput type="search" bind:input bind:value={query} maxlength={300} aria-label={searchLabel} placeholder={searchLabel} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void closeSearch(); } }} />
@@ -69,18 +71,24 @@
       {:else}
         <div class="search-slot"><UiButton data-library-search label={searchLabel} variant="icon" path={iconPaths.search} {size} onclick={openSearch} /></div>
       {/if}
-      <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
-        <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
-      </UiContextMenu>
-      <UiContextMenu bind:this={viewMenu} label={viewLabel} holdOnControls={false} actionsFor={() => views.map(mode => ({label: viewLabels[mode], path: mode === view ? iconPaths.check : viewIcons[mode], run: () => onview(mode)}))}>
-        <UiButton variant="icon" {size} label={viewLabel} title={viewLabel + " · " + viewLabels[view]} path={viewIcons[view]} aria-haspopup="menu" onclick={event => viewMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
-      </UiContextMenu>
+      {#if middleAction}
+        <UiButton label={middleAction.label} title={middleAction.title} path={middleAction.path} disabled={middleAction.disabled}
+          text={width >= 240 ? middleAction.label : undefined} variant={width >= 240 ? "control" : "icon"} onclick={middleAction.run} />
+      {/if}
+      <div class="display-actions">
+        <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
+          <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
+        </UiContextMenu>
+        <UiWheelButton cycleOnClick {size} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
+      </div>
   </div>
 </div>
 
 <style>
   .library-header { display: grid; gap: 4px; min-width: 0; margin-bottom: 6px; }
-  .section-row, form, .tools { display: flex; align-items: center; min-width: 0; gap: 4px; }
+  .section-row, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
+  .tools.with-middle { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .display-actions { justify-self: end; flex: none; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
   .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); }
   form :global(input) { flex: 1; min-width: 0; }

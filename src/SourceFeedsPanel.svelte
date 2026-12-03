@@ -14,7 +14,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData } from "./recording-card";
+  import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
   import { recordingCover } from "./recording-cover";
   import { iconPaths } from "./icon-paths";
   import { registerApplicationWriter } from "./application-writes";
@@ -26,7 +26,6 @@
   import { primaryRecords, type LibraryCommand } from "./library";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
-  import { playlistTrackTitle } from "./playlist-view";
   import { readDownloadChoice } from "./download-choice";
   import { sourceBridge } from "./source-client";
   import { trashedRecordingIds } from "./recording-trash";
@@ -242,7 +241,7 @@
       {@const visibleIds = playlistItems(playlist.value.mediaIds)}
       {@const targetId = playlistTarget(playlist.value.mediaIds)}
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
-      {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => playlistTrackTitle(itemTitle(id), playlist.value.title), russian)}
+      {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" data-playlist-id={playlist.id}>
         <header class="playlist-header">
           <div class="playlist-heading">
@@ -264,10 +263,9 @@
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul class="playlist-entries" class:card-grid={cardView !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
-            {@const original = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
-            {@const data = {...original, title: playlistTrackTitle(original.title, playlist.value.title)}}
+            {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
-            <li class="playlist-recording"><RecordingCard {data} view={cardView}
+            <li class="playlist-recording"><RecordingCard {data} view={cardView} playlistTitle={playlist.value.title}
               onqueue={onqueue ? afterCurrent => queueTracks([mediaId], afterCurrent) : undefined} queueDisabled={busy}
               ontrash={ontrash ? () => recordingAction(() => ontrash!(mediaId)) : undefined} trashDisabled={busy}
               menuActions={oncommand && editingPlaylist === playlist.id ? [
@@ -346,7 +344,7 @@
 
 <style>
   .feeds, .playlist { min-width: 0; }
-  .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block: 8px; }
+  .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
   .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 6px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }

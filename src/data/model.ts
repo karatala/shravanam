@@ -8,7 +8,7 @@ export type TextFragment = { textId: string; start: number; end: number; quote: 
 export type Values = {
   "recording-state": { mediaId: string; trashed: boolean };
   "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
-  media: { title: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
+  media: { title: string; album?: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site"; feed?: SourceFeed };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
@@ -100,8 +100,9 @@ export function validateLibrary(input: unknown): Library {
       case "recording-state":
         object(value, "mediaId trashed"); reference(value.mediaId, ["media"]); assert(typeof value.trashed === "boolean" && record.id === recordingStateId(value.mediaId as string), "identity"); break;
       case "media":
-        object(value, "title mediaType file sourceId");
+        object(value, "title mediaType file sourceId", "album");
         assert(string(value.title, 4096) && string(value.mediaType, 16) && ["audio", "video"].includes(value.mediaType) && (value.file === null || validFile(value.file)));
+        assert(value.album === undefined || (string(value.album, 4096) && value.album.length > 0 && value.album === value.album.trim() && !/[\r\n\u2028\u2029]/.test(value.album)));
         if (value.sourceId !== null) reference(value.sourceId, ["source"]);
         break;
       case "source": {

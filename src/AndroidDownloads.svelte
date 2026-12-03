@@ -213,10 +213,11 @@
 
 <style>
   .management { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; margin-top: 8px; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
+  .download-cards + .download-cards { margin-top: 8px; }
   ul { list-style: none; padding: 0; margin: 0; }
   p, small { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
-  .management { margin-top: 6px; }
+  .management { margin-bottom: 6px; }
   :global([data-ui-owner="AndroidDownloads"]) :global(.management .cleanup) { margin-left: auto; }
 
   p { margin: 8px 0; }

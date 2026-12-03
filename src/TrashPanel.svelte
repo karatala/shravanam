@@ -24,6 +24,12 @@
   const activeWarning = $derived(text("Open another recording before deleting the current one.", "Чтобы удалить текущую запись, откройте другую."));
   let deletion = $state.raw<{ targets: TrashTarget[]; title: string; recording?: string } | null>(null);
   let deleting = $state(false), deleteFailure = $state("");
+  export function emptyAction() {
+    if (!targets.length) return undefined;
+    const active = !!currentMediaId && byId.has(currentMediaId);
+    return { label: emptyLabel, title: active ? activeWarning : emptyLabel, path: iconPaths.delete,
+      disabled: !!busy || deleting || active, run: () => review(targets, emptyLabel) };
+  }
   function review(targets: TrashTarget[], title: string, recording?: string) {
     if (!targets.length || busy || deleting) return;
     deleteFailure = "";
@@ -49,11 +55,6 @@
 
 <section class="trash-panel" aria-label={text("Trash", "Корзина")}>
   <ErrorNotice message={failure} action={recovery} />
-  {#if targets.length}
-    <div class="trash-tools"><UiButton label={emptyLabel} text={emptyLabel} path={iconPaths.delete}
-      title={currentMediaId && byId.has(currentMediaId) ? activeWarning : emptyLabel}
-      disabled={!!busy || deleting || !!currentMediaId && byId.has(currentMediaId)} onclick={() => review(targets, emptyLabel)} /></div>
-  {/if}
   {#if !records.length}<p class="empty">{query.trim() ? text("No matching recordings", "Подходящих записей нет") : text("Trash is empty", "Корзина пуста")}</p>{/if}
   <div class="trash-recordings">
     {#each records as record (record.id)}
@@ -81,6 +82,5 @@
 
 <style>
   .trash-recordings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  .trash-tools { display: flex; justify-content: flex-end; margin-bottom: 6px; }
   .empty { color: var(--ui-text-muted); }
 </style>

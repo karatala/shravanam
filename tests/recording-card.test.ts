@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { recordingCover, recordingMediaId } from "../src/recording-cover";
-import { recordingCards, recordingCardData } from "../src/recording-card";
+import { recordingCards, recordingCardData, recordingTrackTitle } from "../src/recording-card";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
 import { recordingStateId } from "../src/recording-trash";
 
@@ -56,4 +56,25 @@ test("all recording cards share the same full title, saved-resource counts and l
   expect(data.resources).toEqual([{ kind: "note", count: 1, recordId: "note" }, { kind: "description", count: 1, recordId: "description" }]);
   expect(recordingCardData(cards, library, { mediaId: "media" })).toBe(data);
   expect(canonical({ ...library, records: library.records.filter(record => record.kind !== "recording-state" && record.id !== "cleared-description") })).toBe(before);
+});
+
+test("track display uses an explicit album or derives it from playlist membership", () => {
+  const library = fixture();
+  const media = library.records.find(record => record.kind === "media")!;
+  if (media.kind !== "media") throw new Error("Missing media fixture");
+  media.value.title = "«Book of Stories» — Chapter 2";
+  library.records.push(
+    { id: "album", kind: "playlist", updatedAt: 1, value: { title: "Book of Stories", mediaIds: [media.id] } },
+    { id: "chapter", kind: "playlist", updatedAt: 1, value: { title: "Chapter 2", mediaIds: [media.id] } },
+  );
+  const card = () => recordingCards(library).get(media.id)!;
+  expect(card()).toMatchObject({ title: "«Book of Stories» — Chapter 2", album: "Book of Stories" });
+  expect(recordingTrackTitle(card())).toBe("Chapter 2");
+  library.records.push({ id: "book", kind: "playlist", updatedAt: 1, value: { title: "Book", mediaIds: [media.id] } });
+  expect(card().album).toBeUndefined();
+  expect(recordingTrackTitle(card(), "Book of Stories")).toBe("Chapter 2");
+  media.value.album = "My reading";
+  expect(card().album).toBe("My reading");
+  expect(recordingTrackTitle(card(), "Book of Stories")).toBe(media.value.title);
+  expect(card().title).toBe("«Book of Stories» — Chapter 2");
 });

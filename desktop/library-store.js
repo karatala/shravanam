@@ -97,7 +97,7 @@ function bindSource(store, entry) {
   putRecord(store, "source", { title: sourceTitle, url: entry.url, sourceType: "video" }, sourceId);
   const previous = matchingMedia?.value;
   const title = previous?.title && previous.title !== matching?.value.title ? previous.title : sourceTitle;
-  putRecord(store, "media", { title, mediaType: entry.kind ?? "video", file: previous?.file ?? null, sourceId }, mediaId);
+  putRecord(store, "media", { ...previous, title, mediaType: entry.kind ?? "video", file: previous?.file ?? null, sourceId }, mediaId);
   const existing = Object.hasOwn(store.bindings, entry.key) ? store.bindings[entry.key] : {};
   return bindMedia(store, entry.key, mediaId, { ...(existing.path ? { path: existing.path } : {}), source: entry.url });
 }

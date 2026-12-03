@@ -1,6 +1,9 @@
+import type { LibraryRecord } from "./data/model";
+
+const words = (value: string) => [...value.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
+
 export function playlistTrackTitle(title: string, playlist: string) {
-  const words = (value: string) => [...value.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
-  const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
   const sequence = words(playlist).map(match => normalized(match[0]));
   const matches = words(title);
   if (!sequence.length || sequence.length >= matches.length) return title;
@@ -19,4 +22,31 @@ export function playlistTrackTitle(title: string, playlist: string) {
     cleaned = left && right ? left + " " + right : left || right;
   }
   return cleaned.trim() || title;
+}
+
+export function playlistTitlesByMedia(records: readonly LibraryRecord[]) {
+  const titles = new Map<string, Set<string>>();
+  for (const record of records) {
+    if (record.kind !== "playlist") continue;
+    const title = record.value.title.trim();
+    if (!title) continue;
+    for (const mediaId of record.value.mediaIds) {
+      const membership = titles.get(mediaId);
+      if (membership) membership.add(title);
+      else titles.set(mediaId, new Set([title]));
+    }
+  }
+  return titles;
+}
+
+export function inferRecordingAlbum(title: string, playlists?: ReadonlySet<string>) {
+  if (!playlists?.size) return "";
+  const names = [...playlists];
+  if (names.length === 1) return names[0];
+  const titleWords = words(title).map(match => normalized(match[0]));
+  const matches = names.filter(playlist => {
+    const prefix = words(playlist).map(match => normalized(match[0]));
+    return prefix.length > 0 && prefix.length < titleWords.length && prefix.every((word, index) => titleWords[index] === word);
+  });
+  return matches.length === 1 ? matches[0] : "";
 }

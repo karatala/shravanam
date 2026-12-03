@@ -25,7 +25,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 
 | Kind | Value fields | References |
 | --- | --- | --- |
-| `media` | `title`, `mediaType` (audio/video), `file` (name/size/lastModified, optional lowercase SHA-256, or null), `sourceId` (ID or null) | Source |
+| `media` | `title`, optional `album` (nonempty, single line, at most 4096 characters), `mediaType` (audio/video), `file` (name/size/lastModified, optional lowercase SHA-256, or null), `sourceId` (ID or null) | Source |
 | `recording-state` | `mediaId`, `trashed` (boolean) | Media; portable soft-trash state |
 | `source` | `title`, `url`, `sourceType` (video/channel/playlist/site) | None; HTTP(S) URLs without embedded username/password |
 | `progress` | `mediaId`, `position`, `duration`, `completed` | Media |
@@ -41,6 +41,8 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `settings` | `speed`, `backward`, `forward` | None |
 
 Playback and cue positions are nonnegative seconds, including fractional values. History dates use integer Unix milliseconds. Settings keep the player's speed bounds of 0.25 to 3 and seek intervals of 1 to 600 seconds. Original retrieved text and its local edited copy remain separate. Desktop and Android record listening spans, create bookmarks and import available chapters and selected-language captions from YouTube. Imported text and local edits use the same records as manual SRT/VTT import.
+
+An explicit media album travels with the record. When omitted, the interface may derive an album from exact playlist membership and shorten the displayed track title. The original `title` stays in the archive and remains searchable.
 
 A note's optional `fragment` has exactly `textId`, `start`, `end` and `quote`. It retains the selected subtitle span and up to 50,000 quote characters, even after the current subtitle text is edited. The referenced text record must remain in the library. YouTube descriptions and manually selected comments use existing text records. A saved comment retains its author and public comment/source URL in its original text. Unsaved comment previews are not exported or synchronized.
 

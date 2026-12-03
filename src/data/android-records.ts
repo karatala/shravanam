@@ -78,7 +78,8 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
   if (identity && existing?.kind === "media" && existing.value.file?.sha256 && identity.name === existing.value.file.name && identity.size === existing.value.file.size && identity.lastModified === existing.value.file.lastModified) identity = {...identity,sha256:existing.value.file.sha256};
   if(existing?.kind === "media" && !file.url && existing.value.sourceId) sourceId = existing.value.sourceId;
   if (existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle)) title = existing.value.title;
-  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: sourceId && existing?.kind === "media" ? existing.value.mediaType : file.kind } });
+  const previous = existing?.kind === "media" ? existing.value : undefined;
+  putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { ...previous, title, sourceId, file: identity, mediaType: sourceId && previous ? previous.mediaType : file.kind } });
   if (!binding || binding.mediaId !== mediaId) {
     binding = { mediaId, progressId: "p-" + hash(store.deviceId + ":" + mediaId) };
     store.bindings[file.id] = binding;

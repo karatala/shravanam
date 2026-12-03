@@ -29,6 +29,7 @@
   import { tick, untrack, onDestroy, onMount } from "svelte";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, type LibraryCommand } from "./library";
+  import { inferRecordingAlbum, playlistTitlesByMedia } from "./playlist-view";
   import { validSubtitleLanguage, savedCommentEditorText, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
   import { formatTime } from "./playback";
@@ -135,6 +136,8 @@
   let youtubeLanguage = $state(primarySubtitleLanguage($subtitlePreferences));
   let allSubtitleLanguages = $state(false);
   let titleDrafts = $state<Record<string, string>>({});
+  let albumDrafts = $state<Record<string, string>>({});
+  let albumInput = $state<HTMLInputElement>();
   let coverInput = $state<HTMLInputElement>();
   let descriptionDrafts: Record<string, { id?: string; targetId: string; text: string }> = {};
   let subtitleDrafts: Record<string, { targetId: string; text: string; language: string }> = {};
@@ -146,12 +149,15 @@
   const records = $derived(primaryRecords(library));
   const media = $derived(records.filter(record => record.kind === "media"));
   const currentMedia = $derived(media.find(item => item.id === currentMediaId));
+  const playlistTitles = $derived(playlistTitlesByMedia(records));
+  const automaticAlbum = $derived(currentMedia ? inferRecordingAlbum(currentMedia.value.title, playlistTitles.get(currentMedia.id)) : "");
+  const albumLabel = text("Album (playlist)", "Альбом (плейлист)");
   const cover = $derived(records.find(record => record.kind === "image" && record.value.targetId === currentMediaId && record.value.role === "cover"));
   let failedCover = $state("");
   const coverImage = $derived(cover?.kind === "image" && cover.value.dataUrl !== failedCover ? cover.value.dataUrl : "");
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
-  const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl));
+  const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl || !!currentMedia?.value.album || !!automaticAlbum));
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
   const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
@@ -461,6 +467,29 @@
       });
     });
   }
+  function updateAlbum(value: string) {
+    const record = currentMedia;
+    if (!record) return;
+    const key = record.id + ":album";
+    recordEdit(key, albumDrafts[record.id] ?? record.value.album ?? "", singleLineTitle(value), draft => {
+      albumDrafts[record.id] = draft;
+      autosave.schedule(key, async () => {
+        const current = records.find(item => item.id === record.id);
+        if (current?.kind !== "media") throw new Error(text("Open the recording again to edit its album.", "Откройте запись снова, чтобы изменить альбом."));
+        const { album, ...metadata } = current.value;
+        const next = draft.trim();
+        if (next !== (album ?? "")) await oncommand({ type: "save", kind: "media", id: record.id, value: { ...metadata, ...(next ? { album: next } : {}) } });
+        if (albumDrafts[record.id] === draft && (currentMedia?.id !== record.id || document.activeElement !== albumInput)) delete albumDrafts[record.id];
+      });
+    });
+  }
+  async function finishAlbum(mediaId: string) {
+    const draft = albumDrafts[mediaId];
+    if (draft === undefined) return;
+    await autosave.finish();
+    const current = records.find(item => item.id === mediaId);
+    if (albumDrafts[mediaId] === draft && current?.kind === "media" && (current.value.album ?? "") === draft.trim()) delete albumDrafts[mediaId];
+  }
   function updateBookmark(record: Extract<LibraryRecord, { kind: "bookmark" }>, value: string) {
     const key = record.value.mediaId + ":bookmark:" + record.id;
     recordEdit(key, bookmarkDrafts[record.id] ?? record.value.label, value, label => {
@@ -743,8 +772,17 @@
       {:else}<p class="source-url">{currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>{/if}
       {#if editing}<form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
         <UiTextArea aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required rows={2} enterkeyhint="done" maxlength={4096} value={singleLineTitle(titleDrafts[currentMedia.id] ?? currentMedia.value.title)} onfocus={() => focusHistory(currentMedia!.id + ":title")} oninput={event => updateTitle(event.currentTarget)} onkeydown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void autosave.finish(); } }} />
+        <div class="album-editor">
+          <span>{albumLabel}</span>
+          <UiTextInput bind:input={albumInput} aria-label={albumLabel} placeholder={automaticAlbum || text("Album name", "Название альбома")} title={text("Clear the field to use the detected playlist.", "Очистите поле, чтобы вернуть название определённого плейлиста.")}
+            maxlength={4096} value={albumDrafts[currentMedia.id] ?? currentMedia.value.album ?? automaticAlbum} onfocus={() => focusHistory(currentMedia!.id + ":album")}
+            oninput={event => updateAlbum(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAlbum(currentMedia.id); }} />
+        </div>
       </form>
-      {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}{/if}
+      {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}
+      {:else if currentMedia.value.album || automaticAlbum}
+        <p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>
+      {/if}
     </div>{/if}
     {#if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
@@ -878,7 +916,9 @@
   .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 2px #000); }
   .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: 10px; }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
-  .title-editor { margin: 0; }
+  .title-editor { display: grid; gap: 6px; margin: 0; }
+  .album-editor { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .album-editor :global(.ui-text-input) { width: 100%; }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }
   .source-url { min-width: 0; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }

@@ -18,6 +18,7 @@
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import TimelineTicks from "./TimelineTicks.svelte";
   import { timelineMarkerColors } from "./timeline-colors";
+  import { timelineMarkerIcons as markerIcons, timelineSeekMarkers } from "./timeline-marker-presentation";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
@@ -34,7 +35,6 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
   let filters = $state<MarkerFilter[]>([...markerKinds, "chapter"]);
-  const markerIcons: Record<SleepTimelineMarker["kind"], IconName> = { pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", bookmark: "bookmark" };
   const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string }[] = [
     {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter},
     ...markerKinds.map(kind => ({value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]})),
@@ -61,6 +61,13 @@
   const groups = $derived(groupTimelinePositions(bookmarkTimeline(marks), $activityMergeSeconds));
   const removable = $derived(groups.filter(group => !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
   const sleepRows = $derived(filters.includes("sleep") ? sleepPositions(timeline, sleepMarker) : []);
+  const seekMarkers = $derived(timelineSeekMarkers([
+    ...visibleChapters.map(chapter => ({ ...chapter, kind: "chapter" as const, label: chapter.title })),
+    ...marks,
+    ...visibleReturnPoints.map(point => ({ id: String(point), kind: "returnPoint" as const, time: point })),
+    ...sleepRows.filter(point => point.time !== point.pausedAt)
+      .map(point => ({ ...point, id: `start:${point.id}`, kind: "sleep" as const, label: text("Sleep", "Сон") })),
+  ], duration, russian));
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
   async function change(action: () => Promise<void>) {
     busy = true; failure = "";
@@ -126,7 +133,9 @@
           <span class="return-pin" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>
         {/each}
       </div>
-      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{presentation: "overlay", openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
+      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)}
+        precision={{presentation: "overlay", openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход"), rulerUnits: "seconds", markers: seekMarkers}}
+        oncommit={value => onseek(value)} />
       <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <TimelineTicks {duration} points={chapterTicks} />
         <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>

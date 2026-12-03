@@ -66,7 +66,8 @@ export function validLibrarySave(library: Library, command: Extract<LibraryComma
   }
   if (command.kind !== "media") return true;
   const existing = library.records.find(record => record.id === command.id);
-  return existing?.kind === "media" && canonical({ ...existing.value, title: "" }) === canonical({ ...command.value, title: "" });
+  return existing?.kind === "media" && existing.value.mediaType === command.value.mediaType && existing.value.sourceId === command.value.sourceId
+    && canonical(existing.value.file) === canonical(command.value.file);
 }
 
 export function removeBookmarksById(library: Library, ids: string[]): Library {

@@ -10,11 +10,11 @@
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
-  import type { RecordingCardData } from "./recording-card";
+  import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
   let { queue, current, paused, russian, editing, disabled, hiddenIds, describe, onplay, onedit, onclose }: {
     queue?: PlaybackQueue | null;
-    current?: Pick<RecordingCardData, "title" | "cover" | "video">;
+    current?: Pick<RecordingCardData, "title" | "album" | "cover" | "video">;
     paused: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
     describe: (mediaId: string) => RecordingCardData;
     onplay: (mediaId?: string, index?: number) => void;
@@ -298,23 +298,24 @@
     {#if earlier.length > earlierLimit}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
     {#each previous as { index, mediaId, key } (key)}
       {@const data = describe(mediaId)}
-      {@const name = data.title || text("Untitled recording", "Запись без названия")}
+      {@const name = recordingTrackTitle(data) || text("Untitled recording", "Запись без названия")}
       <div class="queue-row previous">
         {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
-        <span class="title track-title">{name}</span>
+        <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
         <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.check} size={16} /></span>
       </div>
     {/each}
     {#if current}
+      {@const name = recordingTrackTitle(current)}
       <div class="queue-row now" bind:this={currentRow} bind:offsetHeight={currentHeight} aria-current="true">
-        {@render artwork(current, !paused, () => onplay())}
-        <span class="title track-title">{current.title}</span>
+        {@render artwork({ ...current, title: name }, !paused, () => onplay())}
+        <span class="title track-title" title={name === current.title ? undefined : current.title}>{name}</span>
         <span class="row-position">{text("Now", "Сейчас")}</span>
       </div>
     {/if}
     {#each upcoming as { index, mediaId, key }, offset (key)}
       {@const data = describe(mediaId)}
-      {@const name = data.title || text("Untitled recording", "Запись без названия")}
+      {@const name = recordingTrackTitle(data) || text("Untitled recording", "Запись без названия")}
       {@const position = offset + (current ? 2 : 1)}
       {@const offsetY = rowOffset(index)}
       <div class="queue-slot" data-queue-index={index} class:dragging={moving?.index === index} class:held={moving?.index === index && moving.pointer !== null}
@@ -324,7 +325,7 @@
           removeLabel={text("Remove from queue", "Убрать из очереди")} onremove={editing ? () => edit(index) : undefined}>
           <div class="queue-row">
             {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
-            <span class="title track-title">{name}</span>
+            <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
             {#if editing}
               <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
                 class="queue-handle" variant="text" text={String(position)} filled={false} size={34} width={44} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"

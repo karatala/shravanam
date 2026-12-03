@@ -55,6 +55,18 @@ test("renaming a bookmark does not create another automatic bookmark marker", ()
   expect(state.library.records.find(record => record.id === bookmark.id).value.label).toBe("Named place");
 }));
 
+test("the desktop edit command saves an album and can restore automatic detection", () => fixture(async ({ media, paths }) => {
+  await media.openPaths([paths[0]]);
+  const mediaId = media.snapshot().libraryMediaId;
+  const initial = await media.libraryRequest({ type: "state" });
+  const recording = initial.library.records.find(record => record.id === mediaId);
+  const save = value => media.libraryRequest({ type: "command", command: { type: "save", id: mediaId, kind: "media", value } });
+  const edited = await save({ ...recording.value, album: "My album" });
+  expect(edited.library.records.find(record => record.id === mediaId).value).toEqual({ ...recording.value, album: "My album" });
+  const reset = await save(recording.value);
+  expect(reset.library.records.find(record => record.id === mediaId).value).toEqual(recording.value);
+}));
+
 test("a pending YouTube library import does not block playback or attach subtitles to a newer selection", async () => {
   const videoId = "jNQXAC9IVRw";
   const url = `https://www.youtube.com/watch?v=${videoId}`;

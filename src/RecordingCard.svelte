@@ -8,16 +8,18 @@
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
-  import type { LibraryView, RecordingCardAction, RecordingCardData } from "./recording-card";
-  let { data, view = "compact", russian = false, query = "", primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, footer, children }: {
-    data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string;
+  import { recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
+  let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children }: {
+    data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
     ontrash?: () => unknown; queueDisabled?: boolean; trashDisabled?: boolean;
-    selection?: Snippet; details?: Snippet; footer?: Snippet; children?: Snippet;
+    selection?: Snippet; details?: Snippet; subtitle?: Snippet; footer?: Snippet; children?: Snippet;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
+  const displayTitle = $derived(query.trim() ? data.title : recordingTrackTitle(data, playlistTitle));
+  const originalTitle = $derived(displayTitle === data.title ? undefined : data.title);
   const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
@@ -41,7 +43,7 @@
   {/if}
 {/snippet}
 {#snippet title()}
-  {#each highlightedExcerpt(data.title || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
+  {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
 
 <UiSwipeAction label={data.title || text("Recording", "Запись")} {leftActions} {rightActions}>
@@ -49,7 +51,7 @@
   {#if view === "text"}
     <div class="text-row">
       {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
-      <h3 class="text-title">{@render title()}</h3>
+      <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
       {@render selection?.()}
       {@render more()}
     </div>
@@ -57,7 +59,7 @@
   {:else}
   <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4}>
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
-    {#if titleBesideCover}<h3 class="compact-title">{@render title()}</h3>{/if}
+    {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
       {#if data.listenedSeconds >= 60}<small title={`${text("Listened about", "Прослушано около")} ${Math.max(1, Math.round(data.listenedSeconds / 60))} ${text("min", "мин")}`}>~{Math.max(1, Math.round(data.listenedSeconds / 60))} {text("min", "мин")}</small>{/if}
@@ -69,7 +71,7 @@
       {@render more()}
     </div>
   </div>
-  {#if !titleBesideCover}<h3>{@render title()}</h3>{/if}
+  {#if !titleBesideCover}<div class="title-copy"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
   {/if}
   {#if footer}<div class="card-footer">{@render footer()}</div>{/if}
   {#if children}<div class="card-content">{@render children()}</div>{/if}
@@ -87,7 +89,9 @@
   .compact-title { grid-area: 1 / 2; }
   .text-only { gap: 2px; padding: 4px; }
   .text-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .text-title { flex: 1; font-weight: 500; }
+  .title-copy { min-width: 0; display: grid; gap: 2px; }
+  .text-title { flex: 1; }
+  .text-title h3 { font-weight: 500; }
   .recording-info { grid-area: 1 / 2; display: grid; align-content: start; gap: 2px; min-width: 0; }
   .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
   .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
