@@ -126,7 +126,7 @@
           <span class="return-pin" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>
         {/each}
       </div>
-      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), applyLabel: text("Seek here", "Перейти"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
+      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)} precision={{presentation: "overlay", openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход")}} oncommit={value => onseek(value)} />
       <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <TimelineTicks {duration} points={chapterTicks} />
         <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>

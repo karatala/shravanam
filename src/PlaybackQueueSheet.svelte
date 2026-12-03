@@ -3,9 +3,11 @@
   import { fly } from "svelte/transition";
   import { mdiDragHorizontal } from "@mdi/js";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
+  import { uiScale } from "./ui-scale";
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import type { RecordingCardData } from "./recording-card";
 
@@ -27,6 +29,14 @@
   let list: HTMLDivElement;
   let header: HTMLElement;
   let sheet: HTMLElement;
+  let measuredHeight = $state(0), headerHeight = $state(0), currentHeight = $state(0);
+  let height = $state<number>(), viewportHeight = $state(0), bottomPadding = $state(0), swipeOffset = $state(0);
+  const scale = $derived($uiScale / 100);
+  const maxHeight = $derived(viewportHeight ? Math.min(620, Math.max(1, Math.floor(viewportHeight * .86))) : 620);
+  const minHeight = $derived(Math.min(maxHeight, Math.ceil(headerHeight + (current ? currentHeight : 0) + bottomPadding + 34)));
+  const handleHeight = $derived(Math.max(minHeight, Math.min(maxHeight, height ?? measuredHeight)));
+  let resizeSwipe: { pointer: number; x: number; y: number; start: number; height: number } | null = null;
+  let dismissOnRelease = false;
   let drag = $state<{ pointer: number; index: number; to: number; y: number; start: number; active: boolean; queueId: string; mediaId: string } | null>(null);
   let frame = 0;
   let announcement = $state("");
@@ -36,6 +46,62 @@
   onDestroy(() => cancelAnimationFrame(frame));
   $effect(() => { if (disabled) stopDrag(); });
 
+  $effect(() => {
+    const zoom = scale;
+    const viewport = window.visualViewport;
+    const measure = () => {
+      viewportHeight = (viewport?.height ?? window.innerHeight) / zoom;
+      bottomPadding = parseFloat(getComputedStyle(sheet).paddingBlockEnd) || 0;
+      resizeSwipe = null;
+      swipeOffset = 0;
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    viewport?.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      viewport?.removeEventListener("resize", measure);
+    };
+  });
+
+  function beginSheetResize(event: PointerEvent) {
+    if (drag) { event.stopPropagation(); return; }
+    if (event.button !== 0 || resizeSwipe) return;
+    resizeSwipe = { pointer: event.pointerId, x: event.clientX, y: event.clientY, start: event.timeStamp, height: handleHeight };
+  }
+
+  function moveSheetResize(event: PointerEvent) {
+    if (resizeSwipe?.pointer !== event.pointerId) return;
+    swipeOffset = Math.max(0, (event.clientY - resizeSwipe.y) / scale - (resizeSwipe.height - minHeight));
+  }
+
+  function releaseSheetResize(event: PointerEvent) {
+    if (resizeSwipe?.pointer !== event.pointerId) return;
+    const distance = event.clientY - resizeSwipe.y;
+    const elapsed = event.timeStamp - resizeSwipe.start;
+    const verticalSwipe = distance > Math.abs(event.clientX - resizeSwipe.x);
+    const flick = distance >= 50 && elapsed > 0 && distance / elapsed >= .5;
+    const overshoot = distance - (resizeSwipe.height - minHeight) * scale;
+    dismissOnRelease = verticalSwipe && (flick || overshoot >= 44);
+    resizeSwipe = null;
+  }
+
+  function cancelSheetResize(event: PointerEvent) {
+    if (resizeSwipe?.pointer !== event.pointerId) return;
+    resizeSwipe = null;
+    swipeOffset = 0;
+  }
+
+  function commitSheetHeight(next: number) {
+    if (dismissOnRelease) {
+      dismissOnRelease = false;
+      onclose();
+    } else {
+      height = next;
+      swipeOffset = 0;
+    }
+  }
+
   function stopDrag() {
     cancelAnimationFrame(frame);
     frame = 0;
@@ -43,7 +109,7 @@
   }
 
   function beginDrag(event: PointerEvent, index: number) {
-    if (!queue || drag || event.button !== 0 || disabled || upcoming.length < 2) return;
+    if (!queue || drag || resizeSwipe || event.button !== 0 || disabled || upcoming.length < 2) return;
     const handle = event.currentTarget as HTMLButtonElement;
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
@@ -131,14 +197,22 @@
   </div>
 {/snippet}
 
-<aside bind:this={sheet} class="queue-sheet" aria-label={title}
+<aside bind:this={sheet} bind:offsetHeight={measuredHeight} class="queue-sheet" aria-label={title}
+  style:height={height === undefined ? undefined : `${handleHeight}px`}
+  style:--queue-min-height={`${minHeight}px`} style:--queue-max-height={viewportHeight ? `${maxHeight}px` : undefined}
+  style:translate={swipeOffset ? `0 ${swipeOffset}px` : undefined}
   transition:fly={{ y: "100%", opacity: 1, duration: reducedMotion ? 0 : 180 }}>
-  <header bind:this={header}>
+  <header bind:this={header} bind:offsetHeight={headerHeight}>
+    <div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
+      onpointerupcapture={releaseSheetResize} onpointercancelcapture={cancelSheetResize} onlostpointercapture={cancelSheetResize}>
+      <UiResizeHandle label={text("Playback queue height", "Высота очереди воспроизведения")} value={handleHeight} minimum={minHeight} maximum={maxHeight}
+        orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
+    </div>
     <h2>{title}</h2>
     <UiButton label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
   </header>
   {#if current}
-    <div class="queue-row now">
+    <div class="queue-row now" bind:offsetHeight={currentHeight}>
       {@render artwork(current, !paused, () => onplay())}
       <div class="title"><small>{text("Now", "Сейчас")}</small><span class="track-title">{current.title}</span></div>
     </div>
@@ -172,10 +246,14 @@
 </aside>
 
 <style>
-  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; margin-inline: auto; width: min(100%, 640px); max-height: min(620px, calc(var(--app-viewport-height, 100dvh) * .76)); display: flex; flex-direction: column; gap: 5px; padding: 6px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: var(--ui-canvas); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
-  header { display: flex; align-items: center; justify-content: space-between; padding-inline-start: 4px; }
+  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: var(--ui-canvas); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
+  header { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0 4px; }
+  .queue-resize { position: absolute; inset: 0 32px 0 0; }
+  .queue-resize > :global(.ui-resize-handle) { width: 100%; height: 100%; border-radius: 6px; }
+  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 3px; inset-inline-start: 50%; width: 32px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
+  .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   h2 { margin: 0; font: inherit; font-weight: 600; }
-  .queue-list { display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .queue-list { flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 4px; }
   .now { flex-shrink: 0; }
   .artwork { position: relative; flex: none; --recording-cover-width: 56px; }

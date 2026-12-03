@@ -151,6 +151,7 @@
   const coverImage = $derived(cover?.kind === "image" && cover.value.dataUrl !== failedCover ? cover.value.dataUrl : "");
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
+  const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl));
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
   const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
@@ -628,12 +629,16 @@
 
 <svelte:document onvisibilitychange={flushHidden} />
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && (editing || currentSourceUrl) ? metadataHeight + 8 : 0}px`}>
+{#snippet metadataCover()}
+  <img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
+{/snippet}
+
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
-    <div class="editor-actions" hidden={!editableView}>
+    <div class="editor-actions" hidden={!editableView || view === "description" && !editing}>
       <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
       <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
       <div class="section-actions">
@@ -712,13 +717,22 @@
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if currentMedia && (editing || currentSourceUrl)}<div class="metadata-layout" class:read-metadata={!editing} bind:clientHeight={metadataHeight}>
-      {#if editing}<div class="cover-editor"><UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
-        {#if coverImage}<img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
-        {:else}<span class="cover-placeholder"><Icon name="imageAdd" size={20} /><span>{text("Add cover", "Обложка")}</span></span>{/if}
-      </UiButton>
-        <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
-      </div>{/if}
+    {#if currentMedia && showMetadata}<div class="metadata-layout" class:without-cover={!editing && !coverImage} bind:clientHeight={metadataHeight}>
+      {#if editing}
+        <div class="cover-editor">
+          <UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
+            {#if coverImage}
+              {@render metadataCover()}
+              <span class="replace-cover-icon" aria-hidden="true"><Icon name="upload" size={22} /></span>
+            {:else}
+              <span class="cover-placeholder"><Icon name="imageAdd" size={20} /><span>{text("Add cover", "Обложка")}</span></span>
+            {/if}
+          </UiButton>
+          <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
+        </div>
+      {:else if coverImage}
+        <div class="cover-preview">{@render metadataCover()}</div>
+      {/if}
       {#if currentSourceUrl}
         {@const addressCopied = copiedAddress === currentSourceUrl}
         <div class="source-address">
@@ -857,10 +871,11 @@
   .editor .actions { margin: 0; }
   .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
   .metadata-layout { margin-bottom: 8px; display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 6px 8px; }
-  .metadata-layout.read-metadata { grid-template-columns: minmax(0, 1fr); }
+  .metadata-layout.without-cover { grid-template-columns: minmax(0, 1fr); }
   .cover-editor { min-width: 0; }
-  .cover-editor :global(.cover-button) { width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; }
-  .cover-editor img { width: 100%; height: 100%; object-fit: cover; }
+  .cover-preview, .cover-editor :global(.cover-button) { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border-radius: 4px; }
+  .metadata-layout img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 2px #000); }
   .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: 10px; }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
   .title-editor { margin: 0; }
