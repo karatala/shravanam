@@ -90,7 +90,7 @@ public final class SystemControlsTest {
         MediaFile saved = MediaFile.youtube(YouTubeSource.parse("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), "Last YouTube recording");
         settings.edit().putString("last-media", saved.id).putString("recent-youtube", new org.json.JSONArray().put(saved.stored()).toString()).putLong("position." + saved.id, 18250).putLong("duration." + saved.id, 120000).commit();
         ReflectionHelpers.setField(this.service, "current", null);
-        this.audio.clearMediaItems();
+        this.audio.setMediaItems(ImmutableList.of());
         ReflectionHelpers.callInstanceMethod(this.service, "restoreForInterface");
         assertEquals(saved.id, this.service.snapshot().getString("currentId"));
         assertEquals(18.25, this.service.snapshot().getDouble("time"), 0.0001);
