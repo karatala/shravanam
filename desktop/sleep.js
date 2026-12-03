@@ -42,7 +42,7 @@ export async function createSleepController(profile) {
     markerSignature = markerState();
     error = "";
   }
-  if (!error && saved.defaultsVersion !== 1) { try { await save(); } catch { /* Keep the storage error visible in the timer state. */ } }
+  if (!error && (saved.defaultsVersion !== 1 || saved.speech?.onlyWhilePaused === undefined)) { try { await save(); } catch { /* Keep the storage error visible in the timer state. */ } }
   return {
     snapshot() { return { ...timer.snapshot(), error }; },
     async resumePosition(context, wallNow = Date.now()) {

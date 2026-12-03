@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { LibraryView } from "./recording-card";
   import { onDestroy } from "svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -15,7 +16,7 @@
   import { validTransferLimits, type TransferQueue, type TransferUserCommand, type TransferJob, type TransferLimits } from "./transfer-queue";
   import type { Library } from "./data/model";
 
-  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
+  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const gib = 1024 ** 3;
   const cards = $derived(recordingCards(library));

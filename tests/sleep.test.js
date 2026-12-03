@@ -156,7 +156,7 @@ test("no media cannot start a timer and overnight schedules use the starting day
 });
 
 test("speech follows selected clock boundaries and is silent after a sleep pause", () => {
-  const speech = { ...structuredClone(defaultSpeechSettings), enabled: true, intervalMinutes: 15, whilePaused: true, schedule: { enabled: false, start: "00:00", end: "00:00", days: [0] } };
+  const speech = { ...structuredClone(defaultSpeechSettings), enabled: true, intervalMinutes: 15, onlyWhilePaused: false, schedule: { enabled: false, start: "00:00", end: "00:00", days: [0] } };
   const check = simulation({ ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech);
   expect(check.step(1, new Date(2026, 10, 15, 21, 0))).toContainEqual({ type: "speech", text: "21:00", voice: "system-default" });
   expect(check.step(1, new Date(2026, 10, 15, 21, 0, 1)).some(effect => effect.type === "speech")).toBe(false);
@@ -194,7 +194,7 @@ test("timer settings and sleep markers survive restart without starting playback
 });
 
 test("speech during pause requires playback in the current session and an available player", () => {
-  const speech = { ...structuredClone(defaultSpeechSettings), enabled: true, whilePaused: true, schedule: { enabled: false, start: "00:00", end: "00:00", days: [0] } };
+  const speech = { ...structuredClone(defaultSpeechSettings), enabled: true, schedule: { enabled: false, start: "00:00", end: "00:00", days: [0] } };
   const check = simulation(defaultSleepSettings, speech);
   check.context.playing = false;
   expect(check.step(1, new Date(2026, 10, 15, 12, 0)).some(effect => effect.type === "speech")).toBe(false);
@@ -204,6 +204,34 @@ test("speech during pause requires playback in the current session and an availa
   expect(check.step(1, new Date(2026, 10, 15, 12, 30))).toContainEqual({ type: "speech", text: "12:30", voice: "system-default" });
   check.context.available = false;
   expect(check.step(1, new Date(2026, 10, 15, 13, 0)).some(effect => effect.type === "speech")).toBe(false);
+});
+
+test("clock announcements default to paused playback and stop when playback resumes", () => {
+  const speech = { ...structuredClone(defaultSpeechSettings), enabled: true };
+  const check = simulation(defaultSleepSettings, speech);
+  expect(check.step(1, new Date(2026, 10, 15, 12, 0)).some(effect => effect.type === "speech")).toBe(false);
+  check.context.playing = false;
+  expect(check.step(1, new Date(2026, 10, 15, 12, 0, 1))).toContainEqual({ type: "speech", text: "12:00", voice: "system-default" });
+  expect(check.step(.25, new Date(2026, 10, 15, 12, 0, 1, 250)).some(effect => effect.type === "speech")).toBe(false);
+  check.context.playing = true;
+  expect(check.step(1, new Date(2026, 10, 15, 12, 0, 2))).toContainEqual({ type: "speech-stop" });
+});
+
+test("legacy clock settings migrate without overwriting an explicit choice", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "clock-migration-"));
+  const { onlyWhilePaused, ...legacySpeech } = defaultSpeechSettings;
+  const save = speech => writeFile(join(profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: defaultSleepSettings, speech }));
+  await save({ ...legacySpeech, intervalMinutes: 15, voice: "selected" });
+  const first = await createSleepController(profile);
+  expect(first.snapshot().speech).toMatchObject({ onlyWhilePaused: true, intervalMinutes: 15, voice: "selected" });
+  expect(JSON.parse(await readFile(join(profile, "sleep.json"), "utf8")).speech.onlyWhilePaused).toBe(true);
+  await save({ ...legacySpeech, whilePaused: true });
+  const second = await createSleepController(profile);
+  expect(second.snapshot().speech.onlyWhilePaused).toBe(false);
+  const reopened = await createSleepController(profile);
+  expect(reopened.snapshot().speech.onlyWhilePaused).toBe(false);
+  expect(validSleepCommand({ type: "configure", settings: defaultSleepSettings, speech: { ...legacySpeech, onlyWhilePaused: "yes" } })).toBe(false);
 });
 
 test("stopping speech during voice discovery cancels the pending announcement", async () => {

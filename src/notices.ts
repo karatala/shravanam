@@ -1,20 +1,29 @@
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { recordLog } from "./app-log";
 import { redactDiagnosticText } from "./local-log";
 
 export type NoticeAction = { label: string; run: () => unknown | Promise<unknown>; dismissOnSuccess?: boolean };
 export type AppNotice = { id: number; message: string; details: string; createdAt: number; ownerId?: number; action?: NoticeAction; busy?: boolean };
 export const noticeQueue = writable<AppNotice[]>([]);
-export type UndoNotice = { id: number; ownerId: number; message: string; label: string; run: () => Promise<void>; dismiss: () => void; bottomOffset: number; busy?: boolean };
+export type UndoRecording = { mediaId: string; title: string; cover?: string; video?: boolean };
+export type UndoNotice = { id: number; ownerId: number; message: string; label: string; recording?: UndoRecording; run: () => Promise<void>; dismiss: () => void; bottomOffset: number; busy?: boolean };
 export const undoNotice = writable<UndoNotice | null>(null);
 const undoRunning = new Set<number>();
 let noticeSequence = 0;
 let ownerSequence = 0;
 export function noticeOwner() { return ++ownerSequence; }
 export function notifyUndo(notice: Omit<UndoNotice, "id">) { undoNotice.set({ ...notice, id: ++noticeSequence }); }
-export function dismissUndo(ownerId: number) { undoNotice.update(notice => notice?.ownerId === ownerId ? null : notice); }
+export function updateUndoOffset(ownerId: number, bottomOffset: number) {
+  undoNotice.update(notice => notice?.ownerId === ownerId && notice.bottomOffset !== bottomOffset ? { ...notice, bottomOffset } : notice);
+}
+export function dismissUndo(ownerId: number, id?: number) {
+  const notice = get(undoNotice);
+  if (notice?.ownerId !== ownerId || id !== undefined && notice.id !== id) return false;
+  undoNotice.set(null);
+  return true;
+}
 export async function runUndoAction(notice: UndoNotice) {
-  if (notice.busy || undoRunning.has(notice.id)) return;
+  if (notice.busy || undoRunning.has(notice.id) || get(undoNotice)?.id !== notice.id) return;
   undoRunning.add(notice.id);
   undoNotice.update(current => current?.id === notice.id ? { ...current, busy: true } : current);
   try { await notice.run(); undoNotice.update(current => current?.id === notice.id ? null : current); }

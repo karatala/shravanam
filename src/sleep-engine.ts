@@ -1,4 +1,4 @@
-import { defaultSleepSettings, defaultSpeechSettings, normalizedSleepSettings, validSleepSettings, validSpeechSettings, validSleepCommand, type SleepCommand, type SleepEffect, type SleepMarker, type SleepTimelineMarker, type SleepPhase, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
+import { defaultSleepSettings, defaultSpeechSettings, normalizedSleepSettings, normalizedSpeechSettings, validSleepSettings, validSpeechSettings, validSleepCommand, type SleepCommand, type SleepEffect, type SleepMarker, type SleepTimelineMarker, type SleepPhase, type SleepSettings, type SleepState, type SpeechSettings, type StoredSpeechSettings, type TimeWindow } from "./sleep";
 import { notificationPreferences, notificationText, type NotificationEvent } from "./notifications";
 import { sleepResumePosition } from "./sleep-resume";
 
@@ -54,9 +54,9 @@ export class AdaptiveSleepTimer {
   private waitingFor: SleepState["waitingFor"];
   private pauseSpeechPending: boolean;
 
-  constructor(settings = defaultSleepSettings, speech = defaultSpeechSettings, markers: Record<string, SleepMarker> = {}, timelineMarkers: Record<string, SleepTimelineMarker[]> = {}) {
+  constructor(settings = defaultSleepSettings, speech: StoredSpeechSettings = defaultSpeechSettings, markers: Record<string, SleepMarker> = {}, timelineMarkers: Record<string, SleepTimelineMarker[]> = {}) {
     this.settings = clone(normalizedSleepSettings(settings));
-    this.speech = clone(speech);
+    this.speech = clone(normalizedSpeechSettings(speech));
     this.markers = clone(markers);
     this.timelineMarkers = clone(timelineMarkers);
     this.markerSequence = Object.keys(timelineMarkers).reduce((total, key) => total + timelineMarkers[key].length, 0);
@@ -84,6 +84,9 @@ export class AdaptiveSleepTimer {
     return { settings: clone(this.settings), speech: clone(this.speech), phase: this.phase, remainingSeconds: Math.max(0, this.remainingSeconds), totalRemainingSeconds: this.totalRemainingSeconds(), repeatsDone: this.repeatsDone, mediaId: this.mediaId, marker: this.mediaId ? clone(this.markers[this.mediaId] ?? null) : null, timeline: this.mediaId ? clone(this.timelineMarkers[this.mediaId] ?? []) : [], voices: [], error: "", notificationSettingsSupported: true, notificationPatternSupported: true, ...(this.waitingFor ? { waitingFor: this.waitingFor } : {}) };
   }
   clockNotificationsEnabled() { const setting = notificationPreferences(this.settings, this.speech).clock; return setting.sound || setting.speech; }
+  canAnnounceClock(context: SleepContext) {
+    return !!context.mediaId && context.available !== false && (context.playing ? !this.speech.onlyWhilePaused : this.seenPlaying) && this.clockNotificationsEnabled();
+  }
   private notify(event: NotificationEvent, date: Date, seconds = 0.2): SleepEffect[] {
     const setting = notificationPreferences(this.settings, this.speech)[event];
     const effects: SleepEffect[] = [];
@@ -109,10 +112,10 @@ export class AdaptiveSleepTimer {
     if (this.phase === "signal") return Math.max(0, this.remainingSeconds) + repeats * (this.settings.repeatMinutes * 60 + this.settings.signalSeconds);
     return 0;
   }
-  configure(settings: SleepSettings, speech: SpeechSettings) {
+  configure(settings: SleepSettings, speech: StoredSpeechSettings) {
     if (!validSleepSettings(settings) || !validSpeechSettings(speech)) throw badSettings();
     this.settings = clone(normalizedSleepSettings(settings));
-    this.speech = clone(speech);
+    this.speech = clone(normalizedSpeechSettings(speech));
     this.speechBucket = null;
   }
   private addMarker(kind: SleepTimelineMarker["kind"], context: SleepContext, createdAt: number, from?: number) {
@@ -349,8 +352,10 @@ export class AdaptiveSleepTimer {
     }
     if (!counting && this.signalActive) { this.signalActive = false; effects.push({ type: "signal-stop" }); }
     if (!context.playing && wasPlaying) {
-      if (!this.speech.whilePaused && !this.pauseSpeechPending) effects.push({ type: "speech-stop" });
+      if (this.speech.onlyWhilePaused && !this.pauseSpeechPending) effects.push({ type: "speech-stop" });
       this.pauseSpeechPending = false;
+    } else if (context.playing && !wasPlaying && this.speech.onlyWhilePaused && this.clockNotificationsEnabled()) {
+      if (!effects.some(effect => effect.type === "speech-stop")) effects.push({ type: "speech-stop" });
     }
     const minutes = Math.ceil(this.totalRemainingSeconds() / 60);
     if (minutes < this.debugMinutes) {
@@ -359,9 +364,11 @@ export class AdaptiveSleepTimer {
     }
     const minute = wallDate.getHours() * 60 + wallDate.getMinutes();
     const bucket = `${wallDate.getFullYear()}-${wallDate.getMonth()}-${wallDate.getDate()}-${minute}`;
-    if (minute % this.speech.intervalMinutes === 0 && bucket !== this.speechBucket) {
+    if (minute % this.speech.intervalMinutes === 0 && bucket !== this.speechBucket && wallDate.getSeconds() < 2 &&
+      scheduleKey(wallDate, this.speech.schedule) && !["signal", "paused", "expired"].includes(this.phase) &&
+      this.canAnnounceClock(context) && !effects.some(effect => effect.type === "pause" || effect.type === "speech")) {
       this.speechBucket = bucket;
-      if (this.clockNotificationsEnabled() && context.mediaId && context.available !== false && wallDate.getSeconds() < 2 && scheduleKey(wallDate, this.speech.schedule) && (context.playing || (this.speech.whilePaused && this.seenPlaying)) && !["signal", "paused", "expired"].includes(this.phase) && !effects.some(effect => effect.type === "pause" || effect.type === "speech")) effects.push(...this.notify("clock", wallDate));
+      effects.push(...this.notify("clock", wallDate));
     }
     this.waitingFor = this.waitReason(context);
     return effects;

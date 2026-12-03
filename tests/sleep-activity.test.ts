@@ -309,3 +309,25 @@ test("the packaged Android resume dispatch consumes persisted sleep policy witho
   send({ type: "command", command: { type: "activity", kind: "seek", time: 60 } });
   expect(send({ type: "resume" }).resumePosition).toBeUndefined();
 });
+
+test("the packaged Android clock schedules while manually paused after playback", async () => {
+  await mkdir("tmp", { recursive: true });
+  const directory = await mkdtemp(join(resolve("tmp"), "sleep-clock-runtime-"));
+  await prepareSleepAssets(directory);
+  const script = await readFile(join(directory, "shravanam_sleep.js"), "utf8");
+  const runtime: { shravanamSleep?: (input: string) => string } = {};
+  runInNewContext(script, runtime);
+  const context = { mediaId: "book", time: 60, playing: false, volume: 100, screenLocked: false };
+  const saved = { defaultsVersion: 1, settings: defaultSleepSettings, speech: { ...defaultSpeechSettings, enabled: true } };
+  const wallMs = new Date(2026, 10, 15, 12, 0).getTime();
+  const send = (request: object, offset = 0) => JSON.parse(runtime.shravanamSleep!(JSON.stringify({ ...request, context, elapsedMs: offset, wallMs: wallMs + offset })));
+  expect(send({ type: "init", saved }).clock).toBe(false);
+  context.playing = true;
+  const playing = send({ type: "tick" }, 500);
+  expect(playing.clock).toBe(false);
+  expect(playing.effects.some((effect: SleepEffect) => effect.type === "speech")).toBe(false);
+  context.playing = false;
+  const paused = send({ type: "tick" }, 1000);
+  expect(paused.clock).toBe(true);
+  expect(paused.effects).toContainEqual({ type: "speech", text: "12:00", voice: "system-default" });
+});

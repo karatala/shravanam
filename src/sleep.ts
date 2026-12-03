@@ -2,17 +2,18 @@ import type { NotificationPattern } from "./notification-pattern";
 import { notificationEvents, validNotificationPreferences, type NotificationEvent, type NotificationPreferences, type NotificationSound } from "./notifications";
 export type TimeWindow = { enabled: boolean; start: string; end: string; days: number[] };
 export type SleepSettings = { firstMinutes: number; repeatMinutes: number; signalSeconds: number; signalGain: number; reductionPercent: number; repeats: number; responseMinutes: number; schedule: TimeWindow; debugCountdown?: boolean; notifications?: NotificationPreferences };
-export type SpeechSettings = { enabled: boolean; intervalMinutes: number; voice: string; phrase: string; hourFormat: 12 | 24; whilePaused: boolean; schedule: TimeWindow; language?: string };
+export type SpeechSettings = { enabled: boolean; intervalMinutes: number; voice: string; phrase: string; hourFormat: 12 | 24; whilePaused: boolean; onlyWhilePaused: boolean; schedule: TimeWindow; language?: string };
+export type StoredSpeechSettings = SpeechSettings | (Omit<SpeechSettings, "onlyWhilePaused"> & { onlyWhilePaused?: undefined });
 export type SleepPhase = "idle" | "countdown" | "signal" | "repeat" | "paused" | "expired";
 export type SleepMarker = { mediaId: string; time: number; pausedAt: number | null; resumePending?: boolean };
 export type SleepActivity = "pause" | "rewind" | "seek" | "volume" | "button" | "screen" | "bookmark";
 export type SleepTimelineMarker = { id: string; kind: "pause" | "rewind" | "signal" | "sleep" | "bookmark"; time: number; createdAt: number; from?: number; label?: string };
 export type SpeechVoice = { id: string; name: string; language: string };
 export type SleepState = { settings: SleepSettings; speech: SpeechSettings; phase: SleepPhase; remainingSeconds: number; totalRemainingSeconds: number; repeatsDone: number; mediaId: string | null; marker: SleepMarker | null; timeline: SleepTimelineMarker[]; voices: SpeechVoice[]; error: string; notificationSettingsSupported?: boolean; notificationPatternSupported?: boolean; waitingFor?: "lock" | "playback" | "screen-state" };
-export type SleepCommand = { type: "test-notification"; event: NotificationEvent } | { type: "configure"; settings: SleepSettings; speech: SpeechSettings } | { type: "notifications"; notifications: NotificationPreferences } | { type: "activity"; kind: SleepActivity; time?: number; from?: number; mediaId?: string; recordMarker?: false } | { type: "marker-name"; mediaId: string; id: string; label: string } | { type: "markers-delete"; mediaId: string; ids: string[] } | { type: "start" | "stop" | "respond" | "voices" | "test-voice" | "stop-notification" };
+export type SleepCommand = { type: "test-notification"; event: NotificationEvent } | { type: "configure"; settings: SleepSettings; speech: StoredSpeechSettings } | { type: "notifications"; notifications: NotificationPreferences } | { type: "activity"; kind: SleepActivity; time?: number; from?: number; mediaId?: string; recordMarker?: false } | { type: "marker-name"; mediaId: string; id: string; label: string } | { type: "markers-delete"; mediaId: string; ids: string[] } | { type: "start" | "stop" | "respond" | "voices" | "test-voice" | "stop-notification" };
 export type SleepEffect = { type: "signal-start"; seconds: number; gain: number; sound?: NotificationSound; pattern?: NotificationPattern } | { type: "reset-signal"; seconds: number; gapSeconds: number; gain: number; sound?: NotificationSound; independent?: boolean; pattern?: NotificationPattern } | { type: "notification-sound"; seconds: number; gain: number; sound: NotificationSound; pattern?: NotificationPattern } | { type: "signal-stop" | "pause" | "resume" | "speech-stop" | "notification-stop" } | { type: "seek"; time: number } | { type: "volume"; value: number } | { type: "speech"; text: string; voice: string; language?: string };
 export const defaultSleepSettings: SleepSettings = { firstMinutes: 15, repeatMinutes: 5, signalSeconds: 5, signalGain: 1 / 3, reductionPercent: 30, repeats: 2, responseMinutes: 3, debugCountdown: true, schedule: { enabled: false, start: "21:00", end: "06:00", days: [0, 1, 2, 3, 4, 5, 6] } };
-export const defaultSpeechSettings: SpeechSettings = { enabled: false, intervalMinutes: 30, voice: "system-default", phrase: "{hour}:{minute}", hourFormat: 24, whilePaused: false, schedule: { enabled: true, start: "09:00", end: "22:00", days: [0, 1, 2, 3, 4, 5, 6] } };
+export const defaultSpeechSettings: SpeechSettings = { enabled: false, intervalMinutes: 30, voice: "system-default", phrase: "{hour}:{minute}", hourFormat: 24, whilePaused: false, onlyWhilePaused: true, schedule: { enabled: true, start: "09:00", end: "22:00", days: [0, 1, 2, 3, 4, 5, 6] } };
 
 export function normalizedSleepSettings(settings: SleepSettings) {
   const result = { ...defaultSleepSettings };
@@ -23,9 +24,15 @@ export function normalizedSleepSettings(settings: SleepSettings) {
   return result;
 }
 
+export function normalizedSpeechSettings(settings: StoredSpeechSettings): SpeechSettings {
+  const onlyWhilePaused = settings.onlyWhilePaused ?? !settings.whilePaused;
+  // Keep the legacy field in configure payloads accepted by older service builds.
+  return { ...settings, whilePaused: !onlyWhilePaused, onlyWhilePaused };
+}
+
 export function savedSleepPreferences(saved: { settings?: unknown; speech?: unknown; defaultsVersion?: number }) {
   const settings = normalizedSleepSettings(validSleepSettings(saved.settings) ? saved.settings : defaultSleepSettings);
-  const speech = { ...defaultSpeechSettings, ...(validSpeechSettings(saved.speech) ? saved.speech : {}) };
+  const speech = normalizedSpeechSettings(validSpeechSettings(saved.speech) ? saved.speech : defaultSpeechSettings);
   if (saved.defaultsVersion !== 1) {
     settings.debugCountdown = true;
     if (speech.voice === "Milena" || speech.voice === "system-default") {
@@ -58,10 +65,10 @@ export function validSleepSettings(value: unknown): value is SleepSettings {
   const settings = value as SleepSettings;
   return finite(settings.firstMinutes, 1, 240) && finite(settings.repeatMinutes, 1, 60) && finite(settings.signalSeconds, 1, 30) && finite(settings.signalGain, 0, 1) && finite(settings.reductionPercent, 0, 100) && Number.isInteger(settings.repeats) && finite(settings.repeats, 0, 10) && finite(settings.responseMinutes, 0, 30) && (settings.debugCountdown === undefined || typeof settings.debugCountdown === "boolean") && (settings.notifications === undefined || validNotificationPreferences(settings.notifications)) && validTimeWindow(settings.schedule);
 }
-export function validSpeechSettings(value: unknown): value is SpeechSettings {
+export function validSpeechSettings(value: unknown): value is StoredSpeechSettings {
   if (!value || typeof value !== "object") return false;
-  const settings = value as SpeechSettings;
-  return typeof settings.enabled === "boolean" && Number.isInteger(settings.intervalMinutes) && finite(settings.intervalMinutes, 1, 120) && typeof settings.voice === "string" && settings.voice.length > 0 && settings.voice.length <= 256 && typeof settings.phrase === "string" && settings.phrase.trim().length > 0 && settings.phrase.length <= 256 && [12, 24].includes(settings.hourFormat) && typeof settings.whilePaused === "boolean" && (settings.language === undefined || (typeof settings.language === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(settings.language))) && validTimeWindow(settings.schedule);
+  const settings = value as StoredSpeechSettings;
+  return typeof settings.enabled === "boolean" && Number.isInteger(settings.intervalMinutes) && finite(settings.intervalMinutes, 1, 120) && typeof settings.voice === "string" && settings.voice.length > 0 && settings.voice.length <= 256 && typeof settings.phrase === "string" && settings.phrase.trim().length > 0 && settings.phrase.length <= 256 && [12, 24].includes(settings.hourFormat) && typeof settings.whilePaused === "boolean" && (settings.onlyWhilePaused === undefined || typeof settings.onlyWhilePaused === "boolean") && (settings.language === undefined || (typeof settings.language === "string" && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(settings.language))) && validTimeWindow(settings.schedule);
 }
 export function validSleepCommand(value: unknown): value is SleepCommand {
   if (!value || typeof value !== "object") return false;

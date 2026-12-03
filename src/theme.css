@@ -40,6 +40,7 @@
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--ui-canvas); pointer-events: none; }
 #app::before { top: 0; height: var(--app-safe-top); }
 #app::after { bottom: 0; height: var(--app-safe-bottom); }
+[data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
 body { font-size: 12px; }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--ui-accent); }

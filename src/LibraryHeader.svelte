@@ -1,16 +1,17 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { mdiSort } from "@mdi/js";
+  import { mdiSort, mdiViewListOutline } from "@mdi/js";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { iconPaths, type IconName } from "./icon-paths";
-  import { librarySortModes, type LibrarySort } from "./library-sort";
+  import { librarySortOptions, type LibrarySort } from "./library-sort";
+  import type { LibraryView } from "./recording-card";
 
-  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), view = $bindable("compact"), sort = $bindable("default") }: {
+  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), view = $bindable("compact"), sort, onsort }: {
     russian: boolean; savedView: string; downloads: boolean; playlists: boolean; onnavigate: (tab: string) => void;
-    query?: string; view?: "compact" | "covers"; sort?: LibrarySort;
+    query?: string; view?: LibraryView; sort: LibrarySort; onsort: (sort: LibrarySort) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const tabs: { value: string; label: string; icon: IconName }[] = $derived([
@@ -24,10 +25,21 @@
   let input: HTMLInputElement | undefined = $state();
   let toolbar: HTMLDivElement;
   let sortMenu = $state<UiContextMenu>();
+  let viewMenu = $state<UiContextMenu>();
   const size = $derived(width ? Math.max(20, Math.min(28, Math.floor((width - 6 - 2 * (tabs.length - 1)) / (tabs.length + 3)))) : 26);
   const searchLabel = $derived(text("Search the library", "Поиск по библиотеке"));
   const sortLabel = $derived(text("Sort library", "Сортировка библиотеки"));
-  const labels = $derived({ default: text("Default order", "Исходный порядок"), "title-asc": text("Title · A to Z", "Название · А–Я"), "title-desc": text("Title · Z to A", "Название · Я–А") });
+  const sortLabels = $derived({
+    default: text("Default order", "Исходный порядок"), "title-asc": text("Title · A to Z", "Название · А–Я"), "title-desc": text("Title · Z to A", "Название · Я–А"),
+    updated: text("Recently changed", "Недавно изменённые"), played: text("Recently played", "Недавно прослушанные"),
+    listened: text("Most listened", "По времени прослушивания"), materials: text("Most saved materials", "По числу материалов"),
+    tracks: text("Most tracks", "По числу записей"), "size-desc": text("Largest files", "Сначала большие файлы"),
+    "size-asc": text("Smallest files", "Сначала маленькие файлы"), trashed: text("Recently removed", "Недавно удалённые"),
+  });
+  const viewLabel = $derived(text("Library layout", "Вид библиотеки"));
+  const viewLabels = $derived({ compact: text("Cards", "Карточки"), covers: text("Large covers", "Крупные обложки"), text: text("Compact rows", "Компактные строки") });
+  const viewIcons = { compact: iconPaths.list, covers: iconPaths.dashboard, text: mdiViewListOutline };
+  const views: LibraryView[] = ["compact", "covers", "text"];
 
   async function openSearch() {
     searching = true;
@@ -39,10 +51,6 @@
     searching = false;
     await tick();
     toolbar.querySelector<HTMLButtonElement>("[data-library-search]")?.focus();
-  }
-  function chooseSort(mode: LibrarySort) {
-    sort = mode;
-    try { localStorage.setItem("shravanam-library-sort", mode); } catch { /* The choice applies for this session. */ }
   }
 </script>
 
@@ -57,10 +65,12 @@
     <SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} {size} iconOnly options={tabs} onchange={onnavigate} />
     <div class="tools">
       <UiButton data-library-search label={query ? searchLabel + " · " + query : searchLabel} variant="icon" path={iconPaths.search} {size} active={!!query} onclick={openSearch} />
-      <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortModes.map(mode => ({label: labels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => chooseSort(mode)}))}>
-        <UiButton label={sortLabel} title={sortLabel + " · " + labels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
+      <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
+        <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
       </UiContextMenu>
-      <UiButton variant="icon" {size} label={view === "compact" ? text("Large covers", "Крупные обложки") : text("Compact list", "Компактный список")} path={iconPaths[view === "compact" ? "dashboard" : "list"]} onclick={() => view = view === "compact" ? "covers" : "compact"} />
+      <UiContextMenu bind:this={viewMenu} label={viewLabel} holdOnControls={false} actionsFor={() => views.map(mode => ({label: viewLabels[mode], path: mode === view ? iconPaths.check : viewIcons[mode], run: () => view = mode}))}>
+        <UiButton variant="icon" {size} label={viewLabel} title={viewLabel + " · " + viewLabels[view]} path={viewIcons[view]} aria-haspopup="menu" onclick={event => viewMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
+      </UiContextMenu>
     </div>
   {/if}
 </div>

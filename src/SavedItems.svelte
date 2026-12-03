@@ -1,8 +1,11 @@
 <script lang="ts">
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
+  import { loadMoreOnView } from "./load-more-on-view";
   import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData } from "./recording-card";
+  import PlaylistSummaryCard from "./PlaylistSummaryCard.svelte";
+  import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
+  import { groupPlaylistRows, libraryPlaylistIndex } from "./library-playlists";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import TextEditor from "./TextEditor.svelte";
@@ -22,7 +25,12 @@
   import type { PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
 
-  let { sort = "default", library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; playback?: PlaybackState; sort?: LibrarySort; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
+  let { sort = "default", library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, onopenplaylist, onplayplaylist, playback, query = $bindable(""), view = $bindable<LibraryView>("compact"), russian }: {
+    library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>;
+    onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>;
+    onopenplaylist: (id: string) => void | Promise<void>; onplayplaylist: (playlistId: string, mediaId: string) => void | Promise<void>;
+    playback?: PlaybackState; sort?: LibrarySort; query?: string; view?: LibraryView; russian: boolean;
+  } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let shareDraft = $state.raw<ReturnType<typeof recordingShare> | null>(null);
   let shareFailure = $state("");
@@ -41,9 +49,16 @@
   const exportIds = $derived(selectedIds.filter(id => library.records.some(record => record.id === id)));
   const labels = $derived({ bookmark: text("Bookmarks", "Закладки"), note: text("Notes", "Заметки"), description: text("Descriptions", "Описания"), subtitle: text("Subtitles", "Субтитры"), comment: text("Comments", "Комментарии"), chapter: text("Chapters", "Главы") });
   const icons = { bookmark: "bookmark", note: "note", description: "description", subtitle: "subtitles", comment: "comment", chapter: "chapter" } as const;
-  const groups = $derived(sortLibraryItems(savedItemGroups(library, selected, query), sort, group => group.title, russian));
+  const { memberships, played } = $derived(libraryPlaylistIndex(library));
+  const groups = $derived(savedItemGroups(library, selected, query).map(group => ({
+    kind: "recording" as const, key: `media:${group.mediaId}`, group, title: group.title, updatedAt: group.updatedAt, listenedSeconds: group.listenedSeconds,
+    playedAt: played.get(group.mediaId), materialCount: Object.values(savedResourceCounts(group.items)).reduce((count, amount) => count + amount, 0)
+  })));
+  const grouped = $derived(!selecting && !query.trim() && selected.length === savedKinds.length
+    ? groupPlaylistRows(groups, memberships, row => row.group.mediaId) : groups);
+  const rows = $derived(sortLibraryItems(grouped, sort, row => row.title, russian, row => ({ updated: row.updatedAt, played: row.playedAt, listened: row.listenedSeconds, materials: row.materialCount })));
   const cards = $derived(recordingCards(library));
-  const itemCount = $derived(groups.reduce((total, group) => total + Object.values(savedResourceCounts(group.items)).reduce((count, amount) => count + amount, 0), 0));
+  const itemCount = $derived(groups.reduce((total, group) => total + group.materialCount, 0));
   const visibleItems = (mediaId: string) => itemLimits[mediaId] ?? (query.trim() || selecting ? 20 : 2);
   const matchedItems = (group: SavedGroup) => {
     if (selecting) return group.items;
@@ -126,15 +141,20 @@
   <div class="saved-toolbar" bind:clientWidth={toolbarWidth}>
     <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
     <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; itemLimits = {}; groupLimit = 40; }} />
-    <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
+    <span class="count" title={text(`${groups.length} recordings · ${itemCount} saved materials`, `${groups.length} записей · ${itemCount} сохранённых материалов`)}>{rows.length} {text("items", "элементов")} · {itemCount}</span>
     {#if selecting}<UiButton label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
   </div>
   {#if failure}<ErrorNotice message={failure} action={trashRetry} />{/if}
-  {#if !groups.length}
+  {#if !rows.length}
     <p class="empty">{query || selected.length !== savedKinds.length ? text("No matching materials", "Подходящих материалов нет") : text("Saved bookmarks, notes and texts will appear here", "Здесь будут сохранённые закладки, заметки и тексты")}</p>
   {:else}
     <div class="saved-groups" class:covers={view === "covers"}>
-      {#each groups.slice(0, groupLimit) as group (group.mediaId)}
+      {#each rows.slice(0, groupLimit) as row (row.key)}
+        {#if row.kind === "playlist"}
+          <PlaylistSummaryCard {row} {cards} {library} {view} {russian} {playback} disabled={!!busy} onopen={onopenplaylist}
+            onplay={(playlistId, mediaId) => action(mediaId, () => onplayplaylist(playlistId, mediaId))} {onqueue} />
+        {:else}
+        {@const group = row.group}
         {@const matches = matchedItems(group)}
         {@const playing = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
         <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} {view} {russian} {query}
@@ -160,9 +180,10 @@
           {#if matches.length > visibleItems(group.mediaId)}<UiButton label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
           {/if}
         </RecordingCard>
+        {/if}
       {/each}
     </div>
-    {#if groups.length > groupLimit}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text(`More recordings · ${groups.length - groupLimit}`, `Ещё записи · ${groups.length - groupLimit}`)} onclick={() => { groupLimit += 40; }} />{/if}
+    {#if rows.length > groupLimit}{#key groupLimit}<div aria-hidden="true" use:loadMoreOnView={() => { groupLimit += 40; }}></div>{/key}{/if}
   {/if}
 </section>
 {#if shareDraft}
@@ -180,7 +201,7 @@
 
 <style>
   .saved-items { display: grid; gap: 8px; }
-  .saved-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block-end: 4px; background: var(--ui-canvas); }
   .count { font-size: 10px; color: var(--ui-text-muted); }
   .count { margin-inline-start: auto; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }

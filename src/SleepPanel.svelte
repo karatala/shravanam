@@ -12,7 +12,7 @@
   import { notificationPreferences } from "./notifications";
   import SegmentedControl from "./SegmentedControl.svelte";
   import HoldSegmentedControl from "./HoldSegmentedControl.svelte";
-  import { defaultSleepSettings, defaultSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
+  import { defaultSleepSettings, defaultSpeechSettings, normalizedSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
   import { formatTime } from "./playback";
   let { state: sleepState, oncommand, onseek, view = "timer" }: { view?: "timer" | "speech"; state: SleepState; oncommand: (command: SleepCommand) => Promise<unknown>; onseek?: (time: number) => void } = $props();
   const russian = document.documentElement.lang === "ru";
@@ -40,7 +40,7 @@
   $effect(() => {
     if (!dirty && !saving) {
       const config = JSON.parse(configKey);
-      const nextSpeech = { ...defaultSpeechSettings, ...config.speech };
+      const nextSpeech = normalizedSpeechSettings(validSpeechSettings(config.speech) ? config.speech : defaultSpeechSettings);
       settings = { ...defaultSleepSettings, ...config.settings };
       speech = nextSpeech;
       language = nextSpeech.language ?? "";
@@ -59,7 +59,8 @@
   }
   async function save() {
     clearTimeout(saveTimer);
-    const draftSettings = { ...$state.snapshot(settings), notifications: sleepState.settings.notifications }, draftSpeech = { ...$state.snapshot(speech), enabled: sleepState.speech.enabled, phrase: sleepState.speech.phrase };
+    const draftSettings = { ...$state.snapshot(settings), notifications: sleepState.settings.notifications };
+    const draftSpeech = normalizedSpeechSettings({ ...$state.snapshot(speech), enabled: sleepState.speech.enabled, phrase: sleepState.speech.phrase });
     if (!validSleepSettings(draftSettings) || !validSpeechSettings(draftSpeech)) throw new Error(text("Enter valid timer values, then try again.", "Укажите допустимые значения таймера и повторите."));
     const currentRevision = revision;
     saving = true;
@@ -134,21 +135,24 @@
       <section class="settings-group" aria-labelledby="voice-schedule">
         <h3 id="voice-schedule">{text("When to announce", "Когда озвучивать")}</h3>
         <div class="parameter-row"><span>{text("Announce every", "Озвучивать каждые")}</span><UiNumberStepper label={text("Announcement interval", "Интервал озвучивания")} value={speech.intervalMinutes} min={1} max={120} step={1} field={{ required: true, oninput: event => { speech.intervalMinutes = event.currentTarget.valueAsNumber; } }} suffix={text("min", "мин")} /></div>
-        <div class="paused-option"><UiCheckboxButton compact label={text("Also while paused", "Также на паузе")} checked={speech.whilePaused} onchange={checked => { speech.whilePaused = checked; edited(); }} /></div>
+        <div class="paused-option"><UiCheckboxButton compact label={text("Only while paused", "Только на паузе")} checked={speech.onlyWhilePaused} onchange={checked => { speech.onlyWhilePaused = checked; edited(); }} /></div>
         {@render scheduleFields(speech.schedule, false)}
       </section>
       <section class="settings-group" aria-labelledby="voice-presentation">
         <h3 id="voice-presentation">{text("How to announce", "Как озвучивать")}</h3>
-        <div class="settings-fields voice-options">
-          {#if languages.length}<div class="parameter-field language-field"><span>{text("Language", "Язык")}</span><UiSelect label={text("Language", "Язык")} bind:value={language} onchange={event => { language = event.currentTarget.value; speech.language = language || undefined; if (!language) speech.voice = "system-default"; else { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; } }}><option value="">{text("Automatic", "Автоматически")}</option>{#each languages as item}<option value={item}>{item}</option>{/each}</UiSelect></div>{/if}
+        {#if languages.length}<div class="parameter-field language-field"><span>{text("Language", "Язык")}</span><UiSelect label={text("Language", "Язык")} bind:value={language} onchange={event => { language = event.currentTarget.value; speech.language = language || undefined; if (!language) speech.voice = "system-default"; else { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; } }}><option value="">{text("Automatic", "Автоматически")}</option>{#each languages as item}<option value={item}>{item}</option>{/each}</UiSelect></div>{/if}
+        <div class="voice-options">
           <div class="parameter-field format-field"><span>{text("Time format", "Формат времени")}</span><SegmentedControl label={text("Time format", "Формат времени")} value={speech.hourFormat} options={[{ value: 24, label: text("24 h", "24 ч") }, { value: 12, label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value; edited(); }} /></div>
-        </div>
-        <div class="voice-choice">
-          <span class="field-caption">{text("Voice", "Голос")}</span>
-          <div class="voice-control-row"><div class="voice-select"><UiSelect label={text("Voice", "Голос")} bind:value={speech.voice}><option value="system-default">{text("Automatic", "Автоматически")}</option>{#if speech.voice !== "system-default" && !voices.some(voice => voice.id === speech.voice)}<option value={speech.voice}>{speech.voice}</option>{/if}{#each voices as voice}<option value={voice.id}>{voice.name} ({voice.language})</option>{/each}</UiSelect></div>
-            <UiButton label={text("Refresh voices", "Обновить список голосов")} type="button" disabled={busy} onclick={() => action({ type: "voices" })} variant="icon" path={iconPaths.refresh} />
-            <UiButton label={text("Test voice", "Проверить голос")} type="button" disabled={busy} onclick={() => action({ type: "test-voice" }, true)} variant="icon" path={iconPaths.volume} />
+          <div class="parameter-field">
+            <span>{text("Voice", "Голос")}</span>
+            <div class="voice-control-row">
+              <div class="voice-select"><UiSelect label={text("Voice", "Голос")} bind:value={speech.voice}><option value="system-default">{text("Automatic", "Автоматически")}</option>{#if speech.voice !== "system-default" && !voices.some(voice => voice.id === speech.voice)}<option value={speech.voice}>{speech.voice}</option>{/if}{#each voices as voice}<option value={voice.id}>{voice.name} ({voice.language})</option>{/each}</UiSelect></div>
+              <UiButton label={text("Refresh voices", "Обновить список голосов")} type="button" disabled={busy} onclick={() => action({ type: "voices" })} variant="icon" path={iconPaths.refresh} />
+            </div>
           </div>
+        </div>
+        <div class="voice-test">
+          <UiButton label={text("Test voice", "Проверить голос")} text={text("Test voice", "Проверить голос")} filled type="button" disabled={busy} onclick={() => action({ type: "test-voice" }, true)} path={iconPaths.volume} />
         </div>
       </section>
     {/if}
@@ -167,13 +171,13 @@
   .settings-group h3 { margin: 0; font-size: 13px; font-weight: 600; }
   .settings-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 90px), 1fr)); align-items: end; gap: 5px 8px; }
   .parameter-field { display: grid; min-width: 0; gap: 3px; }
-  .parameter-field > span, .parameter-row > span, .field-caption { font-size: 11px; color: var(--ui-text-muted, #aaa); }
+  .parameter-field > span, .parameter-row > span { font-size: 11px; color: var(--ui-text-muted, #aaa); }
   .parameter-row { display: grid; grid-template-columns: minmax(0, 1fr) min(112px, 48%); gap: 8px; align-items: center; }
-  .voice-choice { display: grid; gap: 3px; min-width: 0; max-width: 100%; }
-  .voice-control-row { flex-wrap: nowrap; }
+  .voice-control-row { flex-wrap: nowrap; gap: 4px; }
   .voice-select { flex: 1; min-width: 0; }
   .voice-select :global(.ui-select), .language-field :global(.ui-select) { width: 100%; min-width: 0; }
-  .voice-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .voice-options { display: grid; align-items: end; gap: 8px; grid-template-columns: minmax(70px, 2fr) minmax(0, 3fr); }
+  .voice-test { justify-self: end; }
   .format-field :global(.ui-segmented-group) { display: flex; width: 100%; }
   .format-field :global(.ui-segmented-button) { flex: 1; }
   .schedule-fields { display: grid; width: 100%; gap: 5px; container-type: inline-size; }

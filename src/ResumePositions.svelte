@@ -2,12 +2,15 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import type { Snippet } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import { loadMoreOnView } from "./load-more-on-view";
   import { recentHistoryRows, type RecentFile, type HistoryFilter } from "./recent-history";
   import type { LibrarySort } from "./library-sort";
   import type { BrowserMediaVisit } from "./sources";
   import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData } from "./recording-card";
+  import PlaylistSummaryCard from "./PlaylistSummaryCard.svelte";
+  import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
+  import { libraryPlaylistIndex } from "./library-playlists";
   import { playbackCardAction } from "./playback-target";
   import type { PlaybackState } from "./playback";
   import { resumeHistory, matchingFilePositions, primaryRecords } from "./library";
@@ -15,7 +18,7 @@
   import { iconPaths } from "./icon-paths";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, files, fileCard, visits, onvisit, historyLoading }: {
+  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, historyLoading }: {
     query?: string;
     sort?: LibrarySort;
     files: RecentFile[];
@@ -30,7 +33,9 @@
     russian?: boolean;
     onopen: (mediaId: string, time: number) => Promise<unknown> | void;
     ontrash?: (mediaId: string) => Promise<unknown> | void;
-    cardView?: "compact" | "covers"; playback?: PlaybackState; onplay?: (mediaId: string) => unknown; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>;
+    cardView?: LibraryView; playback?: PlaybackState; onplay?: (mediaId: string) => unknown; onread?: (mediaId: string, recordId?: string) => unknown;
+    onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>;
+    onopenplaylist: (id: string) => unknown; onplayplaylist: (playlistId: string, mediaId: string) => unknown;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let historyLimit = $state(50);
@@ -45,7 +50,7 @@
   let failure = $state("");
   let failedPosition = $state<{ mediaId: string; time: number } | null>(null);
   let failedTrashId = $state("");
-  let failedPlayId = $state("");
+  let failedPlay = $state<{ mediaId: string; playlistId?: string } | null>(null);
   const cards = $derived(recordingCards(library));
   const records = $derived(primaryRecords(library));
   const positions = $derived([
@@ -53,33 +58,34 @@
     ...matchingFilePositions(records, currentMediaId).filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress"),
   ].sort((first, second) => second.updatedAt - first.updatedAt));
   const groups = $derived(resumeHistory(library, "", currentMediaId));
-  const history = $derived(recentHistoryRows(groups, files, visits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian));
+  const playlists = $derived(libraryPlaylistIndex(library));
+  const history = $derived(recentHistoryRows(groups, files, visits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists));
   const recovery = $derived.by(() => {
-    const target = failedTrashId, position = failedPosition, playId = failedPlayId;
-    return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playId ? { label: text("Retry", "Повторить"), run: () => play(playId, true) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
+    const target = failedTrashId, position = failedPosition, playbackTarget = failedPlay;
+    return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playbackTarget ? { label: text("Retry", "Повторить"), run: () => play(playbackTarget.mediaId, true, playbackTarget.playlistId) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
   });
   const date = $derived(new Intl.DateTimeFormat(russian ? "ru" : "en"));
   const seekDisabled = (id: string) => busy || (loading && !(id === currentMediaId && currentSeekEnabled));
   async function open(mediaId: string, time: number) {
     if (busy) return;
-    busy = true; failure = ""; failedTrashId = ""; failedPlayId = "";
+    busy = true; failure = ""; failedTrashId = ""; failedPlay = null;
     try { await onopen(mediaId, time); failedPosition = null; }
     catch { failedPosition = { mediaId, time }; failure = text("Cannot resume this recording.", "Не удалось продолжить запись."); }
     finally { busy = false; }
   }
   async function trash(mediaId: string, retry = false) {
     if (busy || !ontrash) return;
-    busy = true; failure = ""; failedPosition = null; failedPlayId = "";
+    busy = true; failure = ""; failedPosition = null; failedPlay = null;
     try { await ontrash(mediaId); failedTrashId = ""; }
     catch (error) { failedTrashId = mediaId; failure = text("Cannot move this recording to Trash.", "Не удалось переместить запись в корзину."); if (retry) throw error; }
     finally { busy = false; }
   }
-  async function play(mediaId: string, retry = false) {
-    if (!onplay) { const position = records.find(record => record.kind === "progress" && record.value.mediaId === mediaId); return open(mediaId, position?.kind === "progress" ? position.value.position : 0); }
+  async function play(mediaId: string, retry = false, playlistId?: string) {
+    if (!onplay && !playlistId) { const position = records.find(record => record.kind === "progress" && record.value.mediaId === mediaId); return open(mediaId, position?.kind === "progress" ? position.value.position : 0); }
     if (busy) return;
     busy = true; failure = ""; failedPosition = null; failedTrashId = "";
-    try { await onplay(mediaId); failedPlayId = ""; }
-    catch (error) { failedPlayId = mediaId; failure = text("Cannot open this recording.", "Не удалось открыть запись."); if (retry) throw error; }
+    try { await (playlistId ? onplayplaylist(playlistId, mediaId) : onplay?.(mediaId)); failedPlay = null; }
+    catch (error) { failedPlay = { mediaId, playlistId }; failure = text("Cannot open this recording.", "Не удалось открыть запись."); if (retry) throw error; }
     finally { busy = false; }
   }
 </script>
@@ -95,6 +101,9 @@
           primary={{ label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(row.visit.url) }} />
       {:else if row.kind === "file"}
         {@render fileCard(row.file)}
+      {:else if row.kind === "playlist"}
+        <PlaylistSummaryCard {row} {cards} {library} view={cardView} {russian} {playback} disabled={busy || loading} onopen={onopenplaylist}
+          onplay={(playlistId, mediaId) => play(mediaId, false, playlistId)} {onqueue} />
       {:else}
       {@const group = row.group}
       {@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
@@ -148,7 +157,7 @@
       {/if}
     {/each}
   </div>
-    {#if history.length > historyLimit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => { historyLimit += 50; }} />{/if}
+    {#if history.length > historyLimit}{#key historyLimit}<div aria-hidden="true" use:loadMoreOnView={() => { historyLimit += 50; }}></div>{/key}{/if}
     {#if !history.length && !historyLoading}<p>{query.trim() ? text("No matching recordings.", "Записи не найдены.") : text("No playback history yet.", "История воспроизведения пока пуста.")}</p>{/if}
   <ErrorNotice message={failure} action={recovery} />
 </section>

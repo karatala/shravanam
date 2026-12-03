@@ -6,6 +6,7 @@
   import { collectNoticeReport } from "./notice-report";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import TextEditor from "./TextEditor.svelte";
+  import RecordingCover from "./RecordingCover.svelte";
   import { onDestroy } from "svelte";
   let { ownerId }: { ownerId?: number } = $props();
   const notice = $derived(ownerId ? $noticeQueue.find(item => item.ownerId === ownerId) : $noticeQueue[0]);
@@ -32,12 +33,32 @@
     <UiButton class="ui-notice-close" variant="icon" tone="close" path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} onclick={() => dismissNotice(notice.id)} />
   </aside>
 {/if}
-{#if !ownerId && $undoNotice}{@const undo = $undoNotice}<aside class="app-undo ui-notice ui-toast has-close" role="status" style:bottom={`${undo.bottomOffset + 8}px`}><p>{undo.message}</p><UiButton text={undo.label} label={undo.label} path={iconPaths.undo} disabled={undo.busy} onclick={() => { void runUndoAction(undo).catch(problem => recordException("trash.undo", problem)); }} /><UiButton class="ui-notice-close" variant="icon" tone="close" label={russian ? "Закрыть" : "Close"} path={iconPaths.close} onclick={() => { dismissUndo(undo.ownerId); undo.dismiss(); }} /></aside>{/if}
+{#if !ownerId && $undoNotice}
+  {@const undo = $undoNotice}
+  <aside class="app-undo ui-notice ui-toast is-error" role="status" style:--undo-bottom-offset={`${undo.bottomOffset}px`}>
+    <RecordingCover src={undo.recording?.cover} video={undo.recording?.video} />
+    <div class="undo-copy">
+      {#if undo.recording?.title}<span class="undo-state">{undo.message}</span>{/if}
+      <p class="undo-title">{undo.recording?.title || undo.message}</p>
+      <div class="undo-actions">
+        <UiButton text={russian ? "Отменить" : "Undo"} label={undo.label} path={iconPaths.undo} disabled={undo.busy} onclick={() => { void runUndoAction(undo).catch(problem => recordException("trash.undo", problem)); }} />
+        <UiButton text={russian ? "ОК" : "OK"} label={russian ? "ОК" : "OK"} disabled={undo.busy} onclick={() => {
+          const target = undo;
+          if (dismissUndo(target.ownerId, target.id)) target.dismiss();
+        }} />
+      </div>
+    </div>
+  </aside>
+{/if}
 {#if reportDraft !== null}<ModalDialog title={russian ? "Диагностический отчёт" : "Diagnostic report"} layoutKey="notice-report" onclose={() => reportDraft = null}><TextEditor readOnly value={reportDraft} label={russian ? "Выделите и скопируйте отчёт" : "Select and copy the report"} rows={16} />{#snippet actions()}<UiButton label={russian ? "Копировать отчёт" : "Copy report"} text={russian ? "Копировать" : "Copy"} path={iconPaths.copy} onclick={() => { void navigator.clipboard.writeText(reportDraft!).then(() => reportDraft = null).catch(() => {}); }} />{/snippet}</ModalDialog>{/if}
 
 <style>
   .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px)); }
-  .app-undo { position: fixed; z-index: 180; left: 50%; transform: translateX(-50%); width: min(500px, calc(100% - 16px)); }
+  .app-undo { position: fixed; z-index: 180; left: 50%; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--undo-bottom-offset) + 2px); transform: translateX(-50%); width: min(640px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr); gap: 6px; padding: 4px 6px; --recording-cover-width: 100%; }
+  .undo-copy { display: grid; min-width: 0; gap: 3px; }
+  .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
+  .undo-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .undo-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :global(body:has([role="dialog"][aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has([role="dialog"][aria-modal="true"])) .app-undo { display: none; }
   p { margin: 0; font-size: 12px; line-height: 1.45; }

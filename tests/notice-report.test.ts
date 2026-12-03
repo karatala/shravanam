@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { get } from "svelte/store";
 import { diagnosticErrorLines, createSessionLog } from "../src/local-log";
 import { formatNoticeReport } from "../src/notice-report";
-import { notifyUndo, runUndoAction, undoNotice } from "../src/notices";
+import { dismissUndo, notifyUndo, runUndoAction, undoNotice, updateUndoOffset } from "../src/notices";
 
 test("copied diagnostics retain the full notice and cause codes while removing secrets", () => {
   const cause = Object.assign(new Error("Access denied C:\\Users\\nick\\private\\library.json password=secret"), { code: "EACCES" });
@@ -24,12 +24,17 @@ test("copied diagnostics retain the full notice and cause codes while removing s
 test("an older Undo runs once and cannot dismiss a newer removal", async () => {
   undoNotice.set(null);
   let finish!: () => void, calls = 0;
-  notifyUndo({ownerId:8,message:"First",label:"Undo",bottomOffset:0,dismiss() {},run:() => { calls++; return new Promise<void>(resolve => finish = resolve); }});
+  notifyUndo({ownerId:8,message:"First",label:"Undo",bottomOffset:0,recording:{mediaId:"first",title:"First recording",cover:"/first.png"},dismiss() {},run:() => { calls++; return new Promise<void>(resolve => finish = resolve); }});
   const first = get(undoNotice)!;
   const pending = runUndoAction(first); await runUndoAction(first);
   expect(calls).toBe(1);
-  notifyUndo({ownerId:8,message:"Second",label:"Undo",bottomOffset:0,dismiss() {},async run() {}});
+  updateUndoOffset(8, 39);
+  expect(get(undoNotice)).toMatchObject({ id:first.id, bottomOffset:39, busy:true, recording:{ title:"First recording" } });
+  notifyUndo({ownerId:8,message:"Second",label:"Undo",bottomOffset:0,recording:{mediaId:"second",title:"Second recording"},dismiss() {},async run() {}});
+  expect(dismissUndo(first.ownerId, first.id)).toBe(false);
   finish(); await pending;
-  expect(get(undoNotice)?.message).toBe("Second");
+  await runUndoAction(first);
+  expect(calls).toBe(1);
+  expect(get(undoNotice)?.recording?.mediaId).toBe("second");
   await runUndoAction(get(undoNotice)!); expect(get(undoNotice)).toBe(null);
 });

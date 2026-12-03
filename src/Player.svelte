@@ -15,16 +15,17 @@
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData } from "./recording-card";
+  import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
   import RecordingStatus from "./RecordingStatus.svelte";
   import LogSettings from "./LogSettings.svelte";
   import LibraryHeader from "./LibraryHeader.svelte";
-  import { readLibrarySort } from "./library-sort";
+  import { readLibrarySort, saveLibrarySort, type LibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
   import type { DownloadAvailability, DownloadStatus } from "./offline-downloads";
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
+  import type { UndoRecording } from "./notices";
   import { trashRecordingCommand, trashedRecordingIds } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
   import { androidMediaLibraryId } from "./android-library";
@@ -236,15 +237,32 @@
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   let savedView = $state("materials");
-  let libraryQuery = $state(""), libraryView = $state<"compact" | "covers">("compact");
-  let librarySort = $state(readLibrarySort());
-  let lastTrashedId = $state<string | null>(null), trashBusy = $state(false);
+  function initialLibraryView(): LibraryView {
+    try {
+      const saved = localStorage.getItem("shravanam-library-view");
+      if (saved === "covers" || saved === "text") return saved;
+    } catch { }
+    return "compact";
+  }
+  let libraryQuery = $state(""), libraryView = $state<LibraryView>(initialLibraryView());
+  let libraryControlsHeight = $state(0);
+  let librarySorts = $state<Record<string, LibrarySort>>({});
+  const librarySort = $derived(librarySorts[savedView] ?? readLibrarySort(savedView));
+  function chooseLibrarySort(mode: LibrarySort) {
+    librarySorts[savedView] = mode;
+    saveLibrarySort(savedView, mode);
+  }
+  $effect(() => {
+    const view = libraryView;
+    try { localStorage.setItem("shravanam-library-view", view); } catch { }
+  });
+  let lastTrashed = $state.raw<UndoRecording | null>(null), trashBusy = $state(false);
   let trashWrites: Promise<void> = Promise.resolve(), libraryRead = 0;
   let downloadAvailability = $state<DownloadAvailability>("unknown"), currentDownloadUrl = $state("");
   let currentDownloads = $state.raw<readonly DownloadStatus[]>([]);
   let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
-  let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void> }>();
+  let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void>; openPlaylist: (id: string) => Promise<void> }>();
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let libraryPanel = $state<LibraryPanel>();
@@ -514,6 +532,18 @@
     }
     navigate("player");
   }
+  async function openSavedPlaylist(id: string) {
+    navigate("saved", { savedView: "feeds" });
+    await tick();
+    await playlistsPanel?.openPlaylist(id);
+  }
+  async function playSavedPlaylist(playlistId: string, mediaId: string) {
+    const operation = playbackCardAction(cardPlayback, { mediaId }, savedLibrary);
+    const supportsPlaylist = nativePlayer && (nativeDesktop || playback.playlistQueueSupported);
+    if (!supportsPlaylist || operation === "pause" || operation === "resume" && playlistQueue?.id === playlistId) return openSaved(mediaId);
+    await libraryCommand({ type: "play", mediaId, playlistId, ...(operation === "resume" ? { time: playback.time } : {}) }, false);
+    navigate("player");
+  }
   function logicalMediaId(item: import("./playback").MediaItem) { return item.libraryMediaId ?? (android ? androidMediaLibraryId(item.id) : undefined) ?? (item.id === playback.currentId ? currentLibraryId ?? undefined : undefined); }
   function libraryItemTitle(item: import("./playback").MediaItem) { const record = savedLibrary?.records.find(record => record.kind === "media" && record.id === logicalMediaId(item)); return record?.kind === "media" ? record.value.title : item.name; }
   function itemAction(item: import("./playback").MediaItem) { return playbackCardAction(cardPlayback, { currentId: item.id, mediaId: logicalMediaId(item) }, savedLibrary); }
@@ -527,12 +557,19 @@
     trashWrites = write;
     return write;
   }
-  async function trashRecording(mediaId: string) { if (trashBusy || !mediaId) return; trashBusy = true; try { await setTrashed(mediaId, true); lastTrashedId = mediaId; } finally { trashBusy = false; } }
+  async function trashRecording(mediaId: string) {
+    if (trashBusy || !mediaId) return;
+    const { title, cover, video } = recordingCardData(libraryCards, savedLibrary, { mediaId });
+    trashBusy = true;
+    try { await setTrashed(mediaId, true); lastTrashed = { mediaId, title, cover, video }; }
+    finally { trashBusy = false; }
+  }
   async function trashLibraryItem(mediaId: string) {
     try { await trashRecording(mediaId); }
     catch (problem) { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }
   }
-  async function restoreRecording(mediaId: string) { await setTrashed(mediaId, false); if (lastTrashedId === mediaId) lastTrashedId = null; }
+  function closeTrashUndo(mediaId: string) { if (lastTrashed?.mediaId === mediaId) lastTrashed = null; }
+  async function restoreRecording(mediaId: string) { await setTrashed(mediaId, false); closeTrashUndo(mediaId); }
   function editSaved(mediaId: string) { readSaved(mediaId); readerMode = "edit"; }
   function shareSaved(mediaId: string) { return savedItemsPanel?.shareRecording(mediaId); }
   function readSaved(mediaId: string, recordId?: string) { readerMediaId = mediaId; focusedRecordId = recordId ?? null; readerMode = "read"; readerRequest++; navigate("editor"); }
@@ -848,9 +885,11 @@
     {/if}
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
-  <div class="workspace-panel" data-notice-page="saved" hidden={panel !== "saved"}>
+  <div class="workspace-panel" data-notice-page="saved" hidden={panel !== "saved"}
+    style:--library-sticky-top={`calc(var(--app-safe-top) + ${navigationHeight}px)`} style:--library-controls-height={`${libraryControlsHeight}px`}>
+    <div class="library-controls" bind:clientHeight={libraryControlsHeight}>
     <LibraryHeader {russian} {savedView} downloads={!!(nativeDesktop || android && playback.downloadsSupported)} playlists={!!(feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist"))}
-      onnavigate={value => navigate("saved", {savedView:value})} bind:query={libraryQuery} bind:view={libraryView} bind:sort={librarySort} />
+      onnavigate={value => navigate("saved", {savedView:value})} bind:query={libraryQuery} bind:view={libraryView} sort={librarySort} onsort={chooseLibrarySort} />
   <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds" || savedView === "trash"}>
     <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
     {#if nativeDesktop || android}
@@ -861,12 +900,14 @@
       </form>
     {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
   </div>
+    </div>
 
-    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView} playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} />{/if}</div>
+    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView}
+      playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} onopenplaylist={openSavedPlaylist} onplayplaylist={playSavedPlaylist} />{/if}</div>
     <div hidden={savedView !== "recent"}>
       <ResumePositions library={savedLibrary ?? emptyHistoryLibrary} files={recentFiles} fileCard={recordingRow}
         visits={browserHistory} onvisit={historySupported ? revisitBrowserMedia : undefined} {historyLoading} sort={librarySort}
-        onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)}
+        onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)} onopenplaylist={openSavedPlaylist} onplayplaylist={playSavedPlaylist}
         onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId}
         currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />
     </div>
@@ -930,7 +971,7 @@
     describe={mediaId => recordingCardData(libraryCards, savedLibrary, {mediaId})} onplay={playFromQueue}
     onedit={change => queueAction({ type: "queue-edit", ...change })} onclose={closeQueue} />
 {/if}
-<TrashUndo mediaId={lastTrashedId} bottomOffset={panel === "player" ? 0 : miniHeight + 6} {russian} onundo={restoreRecording} onclose={() => lastTrashedId = null} />
+<TrashUndo recording={lastTrashed} bottomOffset={panel !== "player" && current ? miniHeight + 4 : 0} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />
 
 {#if panel !== "player" && current}
   <div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div>
@@ -1032,6 +1073,8 @@
   .mini-position.seek-preview { color: var(--ui-accent); }
   .mini-position { display: block; color: var(--ui-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
   .workspace-panel { min-width: 0; }
+  .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
+  .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--ui-canvas); padding-top: 4px; }
   .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }

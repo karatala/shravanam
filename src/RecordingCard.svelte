@@ -8,10 +8,10 @@
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
-  import type { RecordingCardAction, RecordingCardData } from "./recording-card";
+  import type { LibraryView, RecordingCardAction, RecordingCardData } from "./recording-card";
   let { data, view = "compact", russian = false, query = "", primary, edit, share, onread, onqueue, ontrash,
     queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, footer, children }: {
-    data: RecordingCardData; view?: "compact" | "covers" | "text"; russian?: boolean; query?: string;
+    data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
     ontrash?: () => unknown; queueDisabled?: boolean; trashDisabled?: boolean;
@@ -19,6 +19,7 @@
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details);
+  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
   const menuLabel = $derived(text("Recording actions", "Действия с записью"));
   const actions = $derived({
@@ -46,12 +47,17 @@
 <UiSwipeAction label={data.title || text("Recording", "Запись")} {leftActions} {rightActions}>
 <article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"}>
   {#if view === "text"}
-    {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
-    <span class="text-title">{@render title()}</span>
-    {@render more()}
+    <div class="text-row">
+      {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
+      <h3 class="text-title">{@render title()}</h3>
+      {@render selection?.()}
+      {@render more()}
+    </div>
+    {@render details?.()}
   {:else}
-  <div class="card-overview" class:artwork-strip={view === "compact" && !hasSummary} class:many-resources={data.resources.length >= 4}>
+  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4}>
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
+    {#if titleBesideCover}<h3 class="compact-title">{@render title()}</h3>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
       {#if data.listenedSeconds >= 60}<small title={`${text("Listened about", "Прослушано около")} ${Math.max(1, Math.round(data.listenedSeconds / 60))} ${text("min", "мин")}`}>~{Math.max(1, Math.round(data.listenedSeconds / 60))} {text("min", "мин")}</small>{/if}
@@ -63,10 +69,10 @@
       {@render more()}
     </div>
   </div>
-  <h3>{@render title()}</h3>
+  {#if !titleBesideCover}<h3>{@render title()}</h3>{/if}
+  {/if}
   {#if footer}<div class="card-footer">{@render footer()}</div>{/if}
   {#if children}<div class="card-content">{@render children()}</div>{/if}
-  {/if}
 </article>
 </UiSwipeAction>
 
@@ -76,12 +82,12 @@
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
   .artwork :global(.recording-cover) { position: absolute; inset: 0; height: 100%; }
-  .artwork-strip { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-  .artwork-strip .artwork { height: clamp(36px, 16cqi, 54px); }
-  .artwork-strip .artwork::before { content: none; }
-  .artwork-strip .recording-actions { grid-column: 2; }
-  .text-only { display: flex; align-items: center; gap: 6px; padding: 4px; }
-  .text-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .title-beside-cover { align-items: center; }
+  .title-beside-cover .artwork { align-self: center; }
+  .compact-title { grid-area: 1 / 2; }
+  .text-only { gap: 2px; padding: 4px; }
+  .text-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .text-title { flex: 1; font-weight: 500; }
   .recording-info { grid-area: 1 / 2; display: grid; align-content: start; gap: 2px; min-width: 0; }
   .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
   .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
@@ -98,6 +104,7 @@
   .covers .recording-info { grid-column: 2; grid-row: 2; align-self: end; justify-items: end; text-align: end; }
   .covers .resources { justify-content: flex-end; gap: 0; }
   @container (max-width: 248px) {
+    .compact-title { grid-area: 2 / 1 / auto / -1; }
     .recording-card .many-resources { grid-template-columns: minmax(0, 1fr) auto; }
     .many-resources .artwork { grid-area: 1 / 1; }
     .many-resources .recording-actions { grid-area: 1 / 2; }
