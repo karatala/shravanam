@@ -39,13 +39,15 @@
     <RecordingCover src={undo.recording?.cover} video={undo.recording?.video} />
     <div class="undo-copy">
       {#if undo.recording?.title}<span class="undo-state">{undo.message}</span>{/if}
-      <p class="undo-title">{undo.recording?.title || undo.message}</p>
-      <div class="undo-actions">
-        <UiButton text={russian ? "Отменить" : "Undo"} label={undo.label} path={iconPaths.undo} disabled={undo.busy} onclick={() => { void runUndoAction(undo).catch(problem => recordException("trash.undo", problem)); }} />
-        <UiButton text={russian ? "ОК" : "OK"} label={russian ? "ОК" : "OK"} disabled={undo.busy} onclick={() => {
+      <div class="undo-heading">
+        <p class="undo-title">{undo.recording?.title || undo.message}</p>
+        <UiButton variant="icon" filled={false} path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} disabled={undo.busy} onclick={() => {
           const target = undo;
           if (dismissUndo(target.ownerId, target.id)) target.dismiss();
         }} />
+      </div>
+      <div class="undo-actions">
+        <UiButton filled={false} text={russian ? "Отменить" : "Undo"} label={undo.label} path={iconPaths.undo} disabled={undo.busy} onclick={() => { void runUndoAction(undo).catch(problem => recordException("trash.undo", problem)); }} />
       </div>
     </div>
   </aside>
@@ -56,11 +58,12 @@
   .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px)); }
   .app-undo { position: fixed; z-index: 180; left: 50%; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--undo-bottom-offset) + 2px); transform: translateX(-50%); width: min(640px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr); gap: 6px; padding: 4px 6px; --recording-cover-width: 100%; }
   .undo-copy { display: grid; min-width: 0; gap: 3px; }
+  .undo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
   .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
-  .undo-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .undo-actions { display: flex; justify-content: flex-end; }
   .undo-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  :global(body:has([role="dialog"][aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
-  :global(body:has([role="dialog"][aria-modal="true"])) .app-undo { display: none; }
+  :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
+  :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-undo { display: none; }
   p { margin: 0; font-size: 12px; line-height: 1.45; }
   small { opacity: .7; }
 </style>

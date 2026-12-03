@@ -12,7 +12,7 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { requestLibrary } from "./library-client";
-  import DownloadIntake from "./DownloadIntake.svelte";
+  import type { DownloadChoice } from "./download-choice";
   import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
@@ -22,7 +22,7 @@
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
 
-  let { sort = "default", link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -41,7 +41,6 @@
     }).finally(() => { registering = false; });
   });
   let downloads = $state.raw<AndroidDownloadsState>({ items: [], activeId: null });
-  let url = $state("");
   let pending = $state(false);
   let error = $state("");
   let failureRetry = $state<() => Promise<void>>();
@@ -51,7 +50,6 @@
   let refreshing = false;
   let disposed = false;
   let version = 0;
-  $effect(() => { url = link.trim() || sourceUrl; });
   function matchingDownload(job: TransferJob, item: AndroidDownloadsState["items"][number]) {
     return job.request.type === "download" && canonicalTransferUrl(item.url) === job.request.url && job.request.audioOnly === item.audioOnly && (item.audioOnly || job.request.quality === item.quality);
   }
@@ -122,6 +120,13 @@
   async function retryDownloadJob(id: string) {
     try { await queueAction({ type: "retry", id }); } catch { /* The download actions present the failed request. */ }
   }
+  export function canDownload() { return loaded && !pending && (!!background || downloads.activeId === null); }
+  export async function download(url: string, choice: DownloadChoice) {
+    if (!canDownload()) return false;
+    await action({ type: "start", url, ...choice });
+    return !error;
+  }
+
   async function action(command: AndroidDownloadCommand) {
     if (pending) return;
     if (!validDownloadCommand(command)) { error = text("Check the download format and link.", "Проверьте формат загрузки и ссылку."); return; }
@@ -163,7 +168,6 @@
 </script>
 
 <section data-ui-owner="AndroidDownloads" aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
-  <DownloadIntake bind:url disabled={!loaded || pending || !background && downloads.activeId !== null} {russian} ondownload={(address, choice) => action({type:"start",url:address,...choice})} />
   {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} />{/if}
 
   {#if downloads.managementSupported}

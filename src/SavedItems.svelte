@@ -25,11 +25,11 @@
   import type { PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
 
-  let { sort = "default", library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, onopenplaylist, onplayplaylist, playback, query = $bindable(""), view = $bindable<LibraryView>("compact"), russian }: {
+  let { sort = "default", library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, onopenplaylist, onplayplaylist, playback, query = "", searching = false, view = "compact", russian }: {
     library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>;
     onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>;
     onopenplaylist: (id: string) => void | Promise<void>; onplayplaylist: (playlistId: string, mediaId: string) => void | Promise<void>;
-    playback?: PlaybackState; sort?: LibrarySort; query?: string; view?: LibraryView; russian: boolean;
+    playback?: PlaybackState; sort?: LibrarySort; query?: string; searching?: boolean; view?: LibraryView; russian: boolean;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let shareDraft = $state.raw<ReturnType<typeof recordingShare> | null>(null);
@@ -43,7 +43,7 @@
   let failure = $state("");
   let failedTrashId = $state("");
   let selecting = $state(false), toolbarWidth = $state(0);
-  const filterSize = $derived(toolbarWidth > 0 ? Math.max(20, Math.min(26, Math.floor((toolbarWidth - 16) / 8))) : 26);
+  const filterSize = $derived(toolbarWidth > 0 ? Math.max(20, Math.min(26, Math.floor((toolbarWidth - 54) / 8))) : 26);
   let selectedIds = $state<string[]>([]);
   let exportDraft = $state.raw<{ library: Library; ids: string[]; format: SelectionFormat; file: SelectedExport } | null>(null);
   const exportIds = $derived(selectedIds.filter(id => library.records.some(record => record.id === id)));
@@ -68,6 +68,13 @@
   const trashRetry = $derived.by(() => { const target = failedTrashId; return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : undefined; });
   let previousQuery = "";
   $effect(() => { if (query !== previousQuery) { previousQuery = query; itemLimits = {}; groupLimit = 40; } });
+  $effect(() => {
+    if (!searching) {
+      selected = [...savedKinds];
+      selecting = false;
+      selectedIds = [];
+    }
+  });
 
   async function action(id: string, operation: () => void | Promise<void>) {
     if (busy) return;
@@ -138,12 +145,12 @@
 </script>
 
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
-  <div class="saved-toolbar" bind:clientWidth={toolbarWidth}>
+  {#if searching}<div class="saved-toolbar" bind:clientWidth={toolbarWidth}>
     <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
+    <span class="count" title={text(`${rows.length} items · ${itemCount} saved materials`, `${rows.length} элементов · ${itemCount} сохранённых материалов`)}>{rows.length}<span> {text("items", "элементов")}</span> · {itemCount}</span>
     <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; itemLimits = {}; groupLimit = 40; }} />
-    <span class="count" title={text(`${groups.length} recordings · ${itemCount} saved materials`, `${groups.length} записей · ${itemCount} сохранённых материалов`)}>{rows.length} {text("items", "элементов")} · {itemCount}</span>
-    {#if selecting}<UiButton label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
-  </div>
+    {#if selecting}<UiButton class="export-selection" label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
+  </div>{/if}
   {#if failure}<ErrorNotice message={failure} action={trashRetry} />{/if}
   {#if !rows.length}
     <p class="empty">{query || selected.length !== savedKinds.length ? text("No matching materials", "Подходящих материалов нет") : text("Saved bookmarks, notes and texts will appear here", "Здесь будут сохранённые закладки, заметки и тексты")}</p>
@@ -171,9 +178,15 @@
                 {#if selecting}<UiCheckboxButton compact label={text(`Select ${item.preview || labels[item.kind]}`, `Выбрать ${item.preview || labels[item.kind]}`)} text="" checked={selectedIds.includes(item.id)} onchange={checked => { selectedIds = checked ? [...selectedIds, item.id] : selectedIds.filter(id => id !== item.id); }} />{/if}
                 <Icon name={icons[item.kind]} size={17} />
                 <div class="material-copy">{#if item.language}<span class="kind">{item.language}</span>{/if}
-                  {#each item.matches?.length ? item.matches : [{preview:item.preview,time:item.time}] as match}<div class="match">{#if match.time !== undefined}<UiButton label={text(`Play from ${formatTime(match.time)}`, `Слушать с ${formatTime(match.time)}`)} text={formatTime(match.time)} path={iconPaths.play} disabled={!!busy} onclick={() => action(item.id, () => onopen(group.mediaId, match.time))} />{/if}<span class="preview">{#each highlightedExcerpt(match.preview || text("Untitled", "Без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</span></div>{/each}
+                  {#each item.matches?.length ? item.matches : [{preview:item.preview,time:item.time}] as match}
+                    <div class="match">
+                      {#if match.time !== undefined}<UiButton class="preview-time" variant="text" filled={false} label={text(`Play from ${formatTime(match.time)}`, `Слушать с ${formatTime(match.time)}`)} text={formatTime(match.time)} path={iconPaths.play} iconSize={12} disabled={!!busy} onclick={() => action(item.id, () => onopen(group.mediaId, match.time))} />{/if}
+                      <UiButton class="preview-action" variant="text" filled={false} label={match.preview || labels[item.kind]} title={text("Read material", "Читать материал")} disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))}>
+                        <span class="preview">{#each highlightedExcerpt(match.preview || text("Untitled", "Без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
+                      </UiButton>
+                    </div>
+                  {/each}
                 </div>
-                <UiButton label={text("Read material", "Читать материал")} path={iconPaths.eye} variant="icon" disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))} />
               </div>
             {/each}
           </div>
@@ -200,15 +213,17 @@
 {#if exportDraft}<ModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</ModalDialog>{/if}
 
 <style>
-  .saved-items { display: grid; gap: 8px; }
-  .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block-end: 4px; background: var(--ui-canvas); }
-  .count { font-size: 10px; color: var(--ui-text-muted); }
-  .count { margin-inline-start: auto; }
+  .saved-items { display: grid; gap: 8px; container-type: inline-size; }
+  .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 4px; padding-block-end: 4px; background: var(--ui-canvas); }
+  .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--ui-text-muted); }
+  .saved-toolbar > :global(.export-selection) { grid-column: 3; justify-self: end; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   .material-list { display: grid; gap: 6px; }
   .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
   .material-copy { flex: 1; min-width: 0; text-align: left; }
-  .match { display: flex; align-items: start; gap: 5px; min-width: 0; }
+  .match { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .match > :global(.preview-time) { flex: none; width: auto; height: auto; min-height: 0; padding: 0; gap: 3px; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .match > :global(.preview-action) { display: block; flex: 1; min-width: 0; height: auto; min-height: 0; padding: 0; text-align: start; white-space: normal; }
   .match + .match { margin-top: 4px; }
   .kind { color: var(--ui-text-muted); font-size: 10px; }
   .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; }
@@ -216,9 +231,9 @@
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
+  @container (max-width: 300px) { .count span { display: none; } }
   @media (max-width: 540px) {
     .saved-items { gap: 5px; }
-    .saved-toolbar { gap: 4px; }
     .material-list { gap: 4px; }
   }
 </style>

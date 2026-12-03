@@ -19,6 +19,10 @@
   import RecordingStatus from "./RecordingStatus.svelte";
   import LogSettings from "./LogSettings.svelte";
   import LibraryHeader from "./LibraryHeader.svelte";
+  import LibraryAddPopup from "./LibraryAddPopup.svelte";
+  import DownloadIntake from "./DownloadIntake.svelte";
+  import { mdiPlaylistPlus } from "@mdi/js";
+  import { readLibraryView, readSeparateLibraryViews, saveLibraryView, saveSeparateLibraryViews } from "./library-layout";
   import { readLibrarySort, saveLibrarySort, type LibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
@@ -39,6 +43,7 @@
   import { transferQueueBounds } from "./transfer-queue";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -113,8 +118,8 @@
   let browserVersion = 0;
   let dragging = $state(false);
   let ready = $state(false);
-  let link = $state("");
-  let openingLink = $state(false);
+  let link = $state(""), downloadLink = $state<string>(), playlistLink = $state("");
+  let openingLink = $state(false), libraryClipboardFailure = $state<"recording" | "playlist" | null>(null);
   let androidBrowserError = $state("");
   let diagnosticsError = $state("");
   let nativeLibrary = $state.raw<NativeLibraryState | null>(null);
@@ -237,14 +242,25 @@
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   let savedView = $state("materials");
-  function initialLibraryView(): LibraryView {
-    try {
-      const saved = localStorage.getItem("shravanam-library-view");
-      if (saved === "covers" || saved === "text") return saved;
-    } catch { }
-    return "compact";
+  let libraryQuery = $state(""), librarySearching = $state(false), libraryAdding = $state(false);
+  let separateLibraryViews = $state(readSeparateLibraryViews());
+  let commonLibraryView = $state(readLibraryView()), tabLibraryViews = $state<Record<string, LibraryView>>({});
+  const libraryView = $derived(separateLibraryViews ? tabLibraryViews[savedView] ?? readLibraryView(savedView) : commonLibraryView);
+  let androidDownloadsPanel = $state<AndroidDownloads>(), desktopDownloadsPanel = $state<SourcesPanel>();
+  const downloadPanel = $derived(android ? androidDownloadsPanel : desktopDownloadsPanel);
+  function chooseLibraryView(view: LibraryView) {
+    if (separateLibraryViews) tabLibraryViews[savedView] = view;
+    else commonLibraryView = view;
+    saveLibraryView(view, separateLibraryViews ? savedView : undefined);
   }
-  let libraryQuery = $state(""), libraryView = $state<LibraryView>(initialLibraryView());
+  function setSeparateLibraryViews(enabled: boolean) {
+    if (!enabled) {
+      commonLibraryView = libraryView;
+      saveLibraryView(commonLibraryView);
+    }
+    separateLibraryViews = enabled;
+    saveSeparateLibraryViews(enabled);
+  }
   let libraryControlsHeight = $state(0);
   let librarySorts = $state<Record<string, LibrarySort>>({});
   const librarySort = $derived(librarySorts[savedView] ?? readLibrarySort(savedView));
@@ -252,17 +268,13 @@
     librarySorts[savedView] = mode;
     saveLibrarySort(savedView, mode);
   }
-  $effect(() => {
-    const view = libraryView;
-    try { localStorage.setItem("shravanam-library-view", view); } catch { }
-  });
   let lastTrashed = $state.raw<UndoRecording | null>(null), trashBusy = $state(false);
   let trashWrites: Promise<void> = Promise.resolve(), libraryRead = 0;
   let downloadAvailability = $state<DownloadAvailability>("unknown"), currentDownloadUrl = $state("");
   let currentDownloads = $state.raw<readonly DownloadStatus[]>([]);
   let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
-  let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void>; openPlaylist: (id: string) => Promise<void> }>();
+  let playlistsPanel = $state<SourceFeedsPanel>();
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let libraryPanel = $state<LibraryPanel>();
@@ -488,6 +500,7 @@
     catch (error) { if (request === libraryRead) libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); }
   }
   function showPanel(next: string, scroll: number) {
+    libraryAdding = false;
     panel = next;
     const revision = ++navigationRevision;
     void tick().then(() => { if (revision === navigationRevision) window.scrollTo(0, scroll); });
@@ -683,6 +696,7 @@
     event?.preventDefault();
     if (openingLink || !link.trim()) return;
     openingLink = true;
+    libraryAdding = false;
     try {
       if (feedsSupported && isCollectionLink(link)) {
         navigate("saved", {savedView:"feeds"});
@@ -692,8 +706,22 @@
     finally { openingLink = false; }
   }
   async function clipboardLink() {
+    libraryClipboardFailure = null;
     try { link = await readSourceClipboard(); navigate("saved"); await openLink(); }
-    catch { androidBrowserError = text("Cannot read clipboard. Paste the link in Library.", "Не удалось прочитать буфер. Вставьте ссылку в библиотеке."); navigate("saved"); }
+    catch { libraryClipboardFailure = "recording"; navigate("saved"); }
+  }
+  async function pastePlaylistLink() {
+    libraryClipboardFailure = null;
+    try { playlistLink = await readSourceClipboard(); }
+    catch { libraryClipboardFailure = "playlist"; }
+  }
+  async function importPlaylistLink(event: SubmitEvent) {
+    event.preventDefault();
+    if (!feedsSupported || openingLink || !playlistLink.trim()) return;
+    openingLink = true;
+    libraryAdding = false;
+    try { await playlistsPanel?.importLink(playlistLink); }
+    finally { openingLink = false; }
   }
   function intakeActions() {
     return [{ label: text("Open files", "Открыть файлы"), path: iconPaths.folderOpen, run: () => { void openFiles(); } }, ...(youtubeAvailable ? [{ label: text("Link from clipboard", "Ссылка из буфера"), path: iconPaths.link, run: () => { void clipboardLink(); } }] : []), { label: text("Library", "Библиотека"), path: iconPaths.library, run: () => navigate("saved") }, ...(desktop ? [{ label: text("Continue in tray", "Продолжить в трее"), path: iconPaths.minimize, run: backgroundWindow }] : [])];
@@ -831,7 +859,7 @@
     <div class="player-intake">
       <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
       <UiButton label={text("Choose from library", "Выбрать из библиотеки")} text={text("From library", "Из библиотеки")} path={iconPaths.library} onclick={() => navigate("saved")} />
-      {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
+      {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
   {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={displayedTime} previewing={seekPending} duration={playback.duration} navigationDisabled={!canSeek} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
@@ -840,7 +868,7 @@
         <h2 class:empty={!current} title={currentTitle}>{currentTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2>
         <div class="source-actions">
           <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
-          {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}
+          {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}
         </div>
         <div class="resources">
           {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
@@ -889,20 +917,10 @@
     style:--library-sticky-top={`calc(var(--app-safe-top) + ${navigationHeight}px)`} style:--library-controls-height={`${libraryControlsHeight}px`}>
     <div class="library-controls" bind:clientHeight={libraryControlsHeight}>
     <LibraryHeader {russian} {savedView} downloads={!!(nativeDesktop || android && playback.downloadsSupported)} playlists={!!(feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist"))}
-      onnavigate={value => navigate("saved", {savedView:value})} bind:query={libraryQuery} bind:view={libraryView} sort={librarySort} onsort={chooseLibrarySort} />
-  <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds" || savedView === "trash"}>
-    <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
-    {#if nativeDesktop || android}
-      <form class="link-form" onsubmit={openLink}>
-        <UiButton label={text("Open link from clipboard", "Открыть ссылку из буфера")} variant="icon" path={iconPaths.link} disabled={!ready || !youtubeAvailable || playback.loading || openingLink} onclick={clipboardLink} />
-        <UiTextInput type="url" aria-label={text("Recording or playlist link", "Ссылка на запись или плейлист")} bind:value={link} required maxlength={2048} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} />
-        <UiButton label={text("Open link", "Открыть ссылку")} type="submit" disabled={!ready || !youtubeAvailable || !link.trim() || playback.loading || openingLink} variant="icon" path={iconPaths.browserForward} />
-      </form>
-    {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
-  </div>
+      onnavigate={value => navigate("saved", {savedView:value})} bind:query={libraryQuery} bind:searching={librarySearching} view={libraryView} onview={chooseLibraryView} sort={librarySort} onsort={chooseLibrarySort} />
     </div>
 
-    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView}
+    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} query={libraryQuery} searching={librarySearching} view={libraryView}
       playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} onopenplaylist={openSavedPlaylist} onplayplaylist={playSavedPlaylist} />{/if}</div>
     <div hidden={savedView !== "recent"}>
       <ResumePositions library={savedLibrary ?? emptyHistoryLibrary} files={recentFiles} fileCard={recordingRow}
@@ -912,9 +930,34 @@
         currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />
     </div>
   </div>
-  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
-  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? libraryCommand : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
+  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
+  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} onrestore={restoreRecording} />{/if}</div>
+  {#if panel === "saved"}
+    <LibraryAddPopup label={text("Add to library", "Добавить в библиотеку")} bottomOffset={current ? miniHeight : 0} bind:open={libraryAdding}>
+      {#if savedView === "downloads"}
+        <DownloadIntake bind:url={() => downloadLink ?? (android ? link.trim() || playback.sourceUrl || "" : ""), value => downloadLink = value} {russian} disabled={!downloadPanel?.canDownload()} ondownload={(url, choice) => downloadPanel?.download(url, choice) ?? Promise.resolve(false)} onqueued={() => libraryAdding = false} />
+      {:else if savedView === "feeds"}
+        {#if feedsSupported}
+          <form class="link-form" onsubmit={importPlaylistLink}>
+            <UiButton label={text("Paste link from clipboard", "Вставить ссылку из буфера")} variant="icon" path={iconPaths.link} onclick={pastePlaylistLink} />
+            <UiTextInput type="url" aria-label={text("Channel or playlist link", "Ссылка на канал или плейлист")} bind:value={playlistLink} required maxlength={2048} placeholder={text("Channel or playlist link", "Ссылка на канал или плейлист")} />
+            <UiButton label={text("Import playlist", "Импортировать плейлист")} type="submit" variant="icon" path={mdiPlaylistPlus} disabled={openingLink || !playlistLink.trim()} />
+          </form>
+        {/if}
+        <UiButton label={text("New playlist", "Новый плейлист")} text={text("New playlist", "Новый плейлист")} path={iconPaths.plus} disabled={!nativePlayer} onclick={() => { libraryAdding = false; void playlistsPanel?.openCreate(); }} />
+      {:else}
+        {#if youtubeAvailable}
+          <form class="link-form" onsubmit={openLink}>
+            <UiButton label={text("Open link from clipboard", "Открыть ссылку из буфера")} variant="icon" path={iconPaths.link} disabled={!ready || playback.loading || openingLink} onclick={clipboardLink} />
+            <UiTextInput type="url" aria-label={text("Recording or playlist link", "Ссылка на запись или плейлист")} bind:value={link} required maxlength={2048} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} />
+            <UiButton label={text("Open link", "Открыть ссылку")} type="submit" disabled={!ready || !link.trim() || playback.loading || openingLink} variant="icon" path={iconPaths.browserForward} />
+          </form>
+        {/if}
+        <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} disabled={!ready} path={iconPaths.folderOpen} onclick={() => { libraryAdding = false; void openFiles(); }} />
+      {/if}
+    </LibraryAddPopup>
+  {/if}
   <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"}>
     <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
 
@@ -923,6 +966,7 @@
     <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
       <UpdateSettings playing={!playback.paused || playback.loading} {russian} beforeActivate={async () => { await playbackCommands; if (!playback.paused || playback.loading) throw new Error("Pause playback before applying an update. / Поставьте воспроизведение на паузу перед обновлением."); await browserPlayer?.flush(); if (nativePlayer) await requestLibrary({ type: "export" }); }} />
     <div class="scale-setting"><div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div></div>
+    <UiCheckboxButton compact label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} />
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} /><UiButton label={text("Server", "Сервер")} variant="icon" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} path={iconPaths.settings} />{/if}</div>{/if}
     {#if nativeDesktop}
       <h3>MPV Player</h3>
@@ -956,8 +1000,9 @@
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
   </div>
-  {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
+  {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel bind:this={desktopDownloadsPanel} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
   {#if libraryError}<ErrorNotice message={libraryError} action={{label: text("Retry", "Повторить"), run: refreshLibrary}} />{/if}
+  {#if libraryClipboardFailure}<ErrorNotice message={text("Cannot read the clipboard.", "Не удалось прочитать буфер.")} action={{label: text("Retry", "Повторить"), run: libraryClipboardFailure === "playlist" ? pastePlaylistLink : clipboardLink}} />{/if}
   {#if androidBrowserError}<ErrorNotice message={androidBrowserError} action={{label: text("Retry", "Повторить"), run: openSourceBrowser}} />{/if}
 </section>
 
@@ -973,6 +1018,7 @@
 {/if}
 <TrashUndo recording={lastTrashed} bottomOffset={panel !== "player" && current ? miniHeight + 4 : 0} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />
 
+{#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && current}
   <div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div>
   <div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}>
@@ -986,10 +1032,13 @@
     <div class="mini-info">
       <UiButton label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={() => navigate("player")}>
         <span class="mini-title">{currentTitle ?? current.name}</span>
-        <small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}</small>
+        <small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}{#if playback.duration > 0}<span class="mini-duration"> / {formatTime(playback.duration)}</span>{/if}</small>
       </UiButton>
-      {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} /></div>{/if}
     </div>
+    {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} /></div>{/if}
+    {#if playback.duration > 0}
+      <progress class="mini-progress" aria-label={text("Playback progress", "Прогресс воспроизведения")} aria-valuetext={`${formatTime(displayedTime)} / ${formatTime(playback.duration)}`} max={playback.duration} value={Math.max(0, Math.min(displayedTime, playback.duration))}></progress>
+    {/if}
   </div>
 {/if}
 <style>
@@ -997,10 +1046,8 @@
   .player-status { height: 20px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-muted); font-size: 11px; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
   .player.dragging { background: #322a18; }
-  .source-row[hidden] { display: none; }
-  .source-row { margin-bottom: 8px; }
-  .source-row, .link-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .link-form { flex: 1; min-width: 200px; flex-wrap: nowrap; }
+  .link-form { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .link-form :global(input) { flex: 1; min-width: 0; }
   .player { container-type: inline-size; }
   .player-layout { display: grid; align-items: start; gap: 6px; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ui-canvas); }
@@ -1053,7 +1100,6 @@
   .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .source-panel { margin-top: 6px; }
-  .source-row { margin-bottom: 6px; min-height: 28px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
   .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: var(--app-safe-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; }
@@ -1062,25 +1108,28 @@
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
 
   .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
-  .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
-  .mini-artwork { position: relative; width: clamp(52px, 20%, 72px); flex: 0 0 auto; }
+  .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
+  .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
   .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }
-  .mini-info { position: relative; flex: 1; min-width: 0; }
-  .mini-queue { position: absolute; inset-inline-end: 0; bottom: 0; display: flex; }
-  .mini-info:has(.mini-queue) .mini-position { display: flex; align-items: center; min-height: 26px; padding-inline-end: 30px; }
+  .mini-info { min-width: 0; }
+  .mini-queue { display: flex; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
   .mini-position.seek-preview { color: var(--ui-accent); }
-  .mini-position { display: block; color: var(--ui-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .mini-position { display: block; color: var(--ui-text); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .mini-duration { color: var(--ui-text-muted); }
+  .mini-progress { grid-column: 1 / -1; display: block; width: 100%; height: 2px; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--ui-control-surface); accent-color: var(--ui-accent-fill); }
+  .mini-progress::-webkit-progress-bar { background: var(--ui-control-surface); }
+  .mini-progress::-webkit-progress-value { background: var(--ui-accent-fill); }
+  .mini-progress::-moz-progress-bar { background: var(--ui-accent-fill); }
   .workspace-panel { min-width: 0; }
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
   .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--ui-canvas); padding-top: 4px; }
+  .library-add-space { height: 42px; }
   .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
   .path-field { flex: 1; min-width: 180px; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
-  .intake-hint { margin: 0; }
   @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }
-  @media (max-width: 540px) { .source-row { gap: 6px; } .link-form { min-width: 160px; } }
 </style>

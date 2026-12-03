@@ -9,9 +9,9 @@
   import { librarySortOptions, type LibrarySort } from "./library-sort";
   import type { LibraryView } from "./recording-card";
 
-  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), view = $bindable("compact"), sort, onsort }: {
+  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), searching = $bindable(false), view = "compact", onview, sort, onsort }: {
     russian: boolean; savedView: string; downloads: boolean; playlists: boolean; onnavigate: (tab: string) => void;
-    query?: string; view?: LibraryView; sort: LibrarySort; onsort: (sort: LibrarySort) => void;
+    query?: string; searching?: boolean; view?: LibraryView; onview: (view: LibraryView) => void; sort: LibrarySort; onsort: (sort: LibrarySort) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const tabs: { value: string; label: string; icon: IconName }[] = $derived([
@@ -21,7 +21,7 @@
     ...(playlists ? [{ value: "feeds", label: text("Playlists", "Плейлисты"), icon: "playlist" as const }] : []),
     { value: "trash", label: text("Trash", "Корзина"), icon: "delete" },
   ]);
-  let searching = $state(false), width = $state(0);
+  let width = $state(0);
   let input: HTMLInputElement | undefined = $state();
   let toolbar: HTMLDivElement;
   let sortMenu = $state<UiContextMenu>();
@@ -56,7 +56,7 @@
 
 <div class="library-header" bind:this={toolbar} bind:clientWidth={width}>
   {#if searching}
-    <form role="search" onsubmit={event => {event.preventDefault(); void closeSearch(false);}}>
+    <form role="search" onsubmit={event => { event.preventDefault(); input?.blur(); }}>
       <UiTextInput type="search" bind:input bind:value={query} maxlength={300} aria-label={searchLabel} placeholder={searchLabel} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void closeSearch(true); } }} />
       <UiButton label={text("Show results", "Показать результаты")} variant="icon" path={iconPaths.search} type="submit" {size} />
       <UiButton label={text("Close search", "Закрыть поиск")} variant="icon" path={iconPaths.close} onclick={() => closeSearch(true)} {size} />
@@ -68,7 +68,7 @@
       <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
         <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
       </UiContextMenu>
-      <UiContextMenu bind:this={viewMenu} label={viewLabel} holdOnControls={false} actionsFor={() => views.map(mode => ({label: viewLabels[mode], path: mode === view ? iconPaths.check : viewIcons[mode], run: () => view = mode}))}>
+      <UiContextMenu bind:this={viewMenu} label={viewLabel} holdOnControls={false} actionsFor={() => views.map(mode => ({label: viewLabels[mode], path: mode === view ? iconPaths.check : viewIcons[mode], run: () => onview(mode)}))}>
         <UiButton variant="icon" {size} label={viewLabel} title={viewLabel + " · " + viewLabels[view]} path={viewIcons[view]} aria-haspopup="menu" onclick={event => viewMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
       </UiContextMenu>
     </div>

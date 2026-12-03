@@ -11,14 +11,14 @@
     if (!anchor) return;
     anchor.dispatchEvent(new CustomEvent("notice-source", { bubbles: true }));
     await tick();
-    const scope = anchor.closest("form, section, [role=dialog]") ?? anchor.parentElement;
+    const scope = anchor.closest("form, section, dialog, [role=dialog]") ?? anchor.parentElement;
     scope?.scrollIntoView({ block: "nearest", inline: "nearest" });
     Array.from(scope?.querySelectorAll<HTMLElement>('input:invalid, textarea:invalid, input:not(:disabled):not([type=hidden]), button:not(:disabled)') ?? []).find(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden")?.focus({ preventScroll: true });
   } };
   function recoveryAction(): NoticeAction { return action ? { ...action, dismissOnSuccess: action.dismissOnSuccess ?? false } : openSource; }
   $effect(() => {
     if (!anchor) return;
-    insideDialog = !!anchor.closest('[role="dialog"]');
+    insideDialog = !!anchor.closest('dialog, [role="dialog"]');
     const next = message ?? "";
     if (next === reportedMessage) return;
     reportedMessage = next;

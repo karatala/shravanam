@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
   import { fly } from "svelte/transition";
-  import { mdiDragHorizontal } from "@mdi/js";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import RecordingCover from "./RecordingCover.svelte";
@@ -23,10 +23,15 @@
 
   const text = (english: string, translation: string) => russian ? translation : english;
   const title = $derived(text("Playback queue", "Очередь воспроизведения"));
-  const first = $derived((queue?.idx ?? -1) + 1);
+  const cursor = $derived(queue?.idx ?? -1);
+  const first = $derived(cursor + 1);
+  let earlierLimit = $state(75);
   let limit = $state(75);
+  const earliest = $derived(Math.max(0, cursor - earlierLimit));
+  const previous = $derived(cursor > 0 ? queue?.mediaIds.slice(earliest, cursor) ?? [] : []);
   const upcoming = $derived(queue?.mediaIds.slice(first, first + limit) ?? []);
   let list: HTMLDivElement;
+  let currentRow = $state<HTMLElement>();
   let header: HTMLElement;
   let sheet: HTMLElement;
   let measuredHeight = $state(0), headerHeight = $state(0), currentHeight = $state(0);
@@ -45,6 +50,19 @@
   onMount(() => header.querySelector("button")?.focus({ preventScroll: true }));
   onDestroy(() => cancelAnimationFrame(frame));
   $effect(() => { if (disabled) stopDrag(); });
+
+  $effect(() => {
+    const active = currentRow;
+    const queueId = queue?.id;
+    const activeIndex = cursor;
+    if (!active) return;
+    void tick().then(() => {
+      if (currentRow !== active || queue?.id !== queueId || cursor !== activeIndex || !active.isConnected) return;
+      if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight || active.offsetTop < list.scrollTop) {
+        list.scrollTop = Math.max(0, active.offsetTop - Math.max(0, (list.clientHeight - active.offsetHeight) / 3));
+      }
+    });
+  });
 
   $effect(() => {
     const zoom = scale;
@@ -150,12 +168,13 @@
   async function edit(index: number, destination?: number, fromKeyboard = false) {
     if (!queue || !editing || disabled) return;
     const mediaId = queue.mediaIds[index];
+    const position = destination === undefined ? undefined : destination - first + (current ? 2 : 1);
     const change: PlaybackQueueEdit = { queueId: queue.id, index, mediaId };
     if (destination !== undefined) change.destination = { index: destination, mediaId: queue.mediaIds[destination] };
     if (!await onedit(change)) return;
     const track = describe(mediaId).title;
-    announcement = destination === undefined ? text(`${track} removed from the queue`, `${track} удалено из очереди`)
-      : text(`${track} moved to position ${destination - first + 1}`, `${track} перемещено на позицию ${destination - first + 1}`);
+    announcement = position === undefined ? text(`${track} removed from the queue`, `${track} удалено из очереди`)
+      : text(`${track} moved to position ${position}`, `${track} перемещено на позицию ${position}`);
     if (fromKeyboard) {
       await tick();
       const focus = list.querySelector<HTMLButtonElement>(`[data-queue-index="${destination ?? Math.min(index, first + upcoming.length - 1)}"] .queue-handle`);
@@ -211,17 +230,29 @@
     <h2>{title}</h2>
     <UiButton label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
   </header>
-  {#if current}
-    <div class="queue-row now" bind:offsetHeight={currentHeight}>
-      {@render artwork(current, !paused, () => onplay())}
-      <div class="title"><small>{text("Now", "Сейчас")}</small><span class="track-title">{current.title}</span></div>
-    </div>
-  {/if}
   <div class="queue-list" bind:this={list}>
+    {#if earliest > 0}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
+    {#each previous as mediaId, offset (`${earliest + offset}:${mediaId}`)}
+      {@const data = describe(mediaId)}
+      {@const name = data.title || text("Untitled recording", "Запись без названия")}
+      <div class="queue-row previous">
+        {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, earliest + offset))}
+        <span class="title track-title">{name}</span>
+        <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.check} size={16} /></span>
+      </div>
+    {/each}
+    {#if current}
+      <div class="queue-row now" bind:this={currentRow} bind:offsetHeight={currentHeight} aria-current="true">
+        {@render artwork(current, !paused, () => onplay())}
+        <span class="title track-title">{current.title}</span>
+        <span class="row-position">{text("Now", "Сейчас")}</span>
+      </div>
+    {/if}
     {#each upcoming as mediaId, offset (`${first + offset}:${mediaId}`)}
       {@const index = first + offset}
       {@const data = describe(mediaId)}
       {@const name = data.title || text("Untitled recording", "Запись без названия")}
+      {@const position = offset + (current ? 2 : 1)}
       <div data-queue-index={index} class:dragging={drag?.active && drag.index === index}
         class:target={drag?.active && drag.to === index && drag.index !== index}>
         <UiSwipeAction label={name} {disabled} path={iconPaths.delete}
@@ -230,15 +261,17 @@
             {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
             <span class="title track-title">{name}</span>
             {#if editing}
-              <UiButton label={text("Reorder", "Изменить порядок") + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
-                class="queue-handle" variant="icon" path={mdiDragHorizontal} iconSize={21} size={34} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"
+              <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
+                class="queue-handle" variant="text" text={String(position)} filled={false} size={34} width={44} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"
                 onpointerdown={event => beginDrag(event, index)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={stopDrag} onlostpointercapture={stopDrag} onkeydown={event => handleKey(event, index)} />
+            {:else}
+              <span class="row-position">{position}</span>
             {/if}
           </div>
         </UiSwipeAction>
       </div>
     {:else}
-      <p>{text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
+      <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
     {/each}
     {#if (queue?.mediaIds.length ?? 0) > first + limit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
   </div>
@@ -253,14 +286,17 @@
   .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 3px; inset-inline-start: 50%; width: 32px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   h2 { margin: 0; font: inherit; font-weight: 600; }
-  .queue-list { flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 4px; }
-  .now { flex-shrink: 0; }
+  .now { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }
+  .previous .title { color: var(--ui-text-muted); }
+  .row-position { display: grid; place-items: center; flex: 0 0 44px; color: var(--ui-text-muted); font-size: 11px; }
+  .now .row-position { color: var(--ui-text); font-weight: 600; }
   .artwork { position: relative; flex: none; --recording-cover-width: 56px; }
   .artwork :global(button.ui-button) { position: absolute; inset: 0; width: 100%; height: 100%; background: linear-gradient(transparent, #0009); color: #fff; filter: drop-shadow(0 1px 2px #000); }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.3; }
   .track-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-  small, p { color: var(--ui-text-muted); }
+  p { color: var(--ui-text-muted); }
   p { margin: 5px 4px; }
   .queue-row :global(.queue-handle) { flex-shrink: 0; touch-action: none; cursor: grab; }
   .dragging { opacity: .68; }

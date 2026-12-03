@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DownloadFormatOptions from "./DownloadFormatOptions.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
@@ -256,13 +257,7 @@
 <UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={224} align="end" initialFocus={'button[aria-pressed="true"], button:not(:disabled)'} restoreFocus={downloadKeyboard}>
   <div class="download-options ui-field is-stacked">
     {#if !playlistOnly}
-      <UiSegmentedGroup label={text("Download format", "Формат скачивания")}>
-        <UiSegmentedButton label={text("Audio", "Аудио")} text={text("Audio", "Аудио")} path={iconPaths.volume} fillWidth active={choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: true })} />
-        <UiSegmentedButton label={text("Video", "Видео")} text={text("Video", "Видео")} path={iconPaths.watch} fillWidth active={!choice.audioOnly} onclick={() => chooseFormat({ ...choice, audioOnly: false })} />
-      </UiSegmentedGroup>
-      {#if !choice.audioOnly}<UiSegmentedGroup label={text("Video quality", "Качество видео")}>
-        {#each sourceToolbar.qualities as value}<UiSegmentedButton label={`${value}p`} text={`${value}p`} fillWidth active={choice.quality === value} onclick={() => chooseFormat({ ...choice, quality: value })} />{/each}
-      </UiSegmentedGroup>{/if}
+      <DownloadFormatOptions {russian} {choice} onchange={chooseFormat} />
       <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
       <div class="download-confirm"><UiButton label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
     {/if}

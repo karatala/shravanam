@@ -17,7 +17,7 @@
   import type { SourceCommand, SourceState } from "./sources";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
-  import DownloadIntake from "./DownloadIntake.svelte";
+  import type { DownloadChoice } from "./download-choice";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
@@ -41,7 +41,6 @@
   let busy = $state(false);
   let failure = $state("");
   let failureRetry = $state<() => Promise<void>>();
-  let url = $state("");
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
   let scriptBaseline = $state(template), scriptFilenameBaseline = $state("cleanup.user.js");
@@ -59,6 +58,12 @@
     finally { polling = false; }
   }
   async function retryRefresh() { failure = ""; await refresh(true); }
+  export function canDownload() { return ready && !busy; }
+  export async function download(url: string, choice: DownloadChoice) {
+    if (!canDownload()) return false;
+    await action({ type: "download", url, ...choice });
+    return !failure;
+  }
   $effect(() => { if (active) void refresh(); });
   async function action(command: SourceCommand) {
     if (busy) return;
@@ -96,7 +101,6 @@
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
-  <DownloadIntake bind:url disabled={!ready || busy} {russian} ondownload={(address, choice) => action({type:"download",url:address,...choice})} />
   {#if downloadRows.length}<ul class="download-cards">{#each downloadRows as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
     <RecordingCard data={{...data, video: !item.audioOnly}} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={busy}
