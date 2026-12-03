@@ -21,6 +21,34 @@ test("end of file survives late position, pause, and duration updates", () => {
   expect(player.state.paused).toBe(false);
 });
 
+test("mpv stop or quit saves the last position and reports a normal stop once", () => {
+  for (const reason of ["stop", "quit"]) {
+    const changes = [];
+    const player = new MpvPlayer("unused", code => changes.push({ code, loaded: player.loaded, time: player.state.time }));
+    player.loaded = true;
+    player.state.paused = false;
+    player.state.time = 48.5;
+    player.receive({ event: "property-change", name: "vo-configured", data: true });
+    expect(player.videoWindowOpen).toBe(true);
+    player.receive({ event: "end-file", reason });
+    player.disconnected(new Error("Late connection close"));
+    expect(changes.slice(-2)).toEqual([
+      { code: undefined, loaded: true, time: 48.5 },
+      { code: "player-stopped", loaded: false, time: 48.5 },
+    ]);
+    expect(player.state.paused).toBe(true);
+    expect(player.videoWindowOpen).toBe(false);
+  }
+});
+
+test("an unexpected IPC disconnection still reports a playback error", () => {
+  const changes = [];
+  const player = new MpvPlayer("unused", code => changes.push(code));
+  player.loaded = true;
+  player.disconnected(new Error("Socket lost"));
+  expect(changes).toEqual([undefined, "player-closed"]);
+});
+
 function loadPlayer() {
   const player = new MpvPlayer("unused", () => {});
   const commands = [];

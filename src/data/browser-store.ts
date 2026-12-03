@@ -4,7 +4,7 @@ import { canonical, DataError, defaultSettings, validFile, validSettings, valida
 import { mergeLibraries, hashText } from "./archive";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection, validTapeRate } from "../playback";
-import { trashRecordingCommand } from "../recording-trash";
+import { purgeRecordingData, trashRecordingCommand, verifyTrashTargets, type TrashTarget } from "../recording-trash";
 
 type Row = { key?: number; record: LibraryRecord };
 type Identity = { prefix: string; counter: number; generation: number; skippedLegacy: number };
@@ -160,6 +160,28 @@ async function connect() {
             finish();
           });
         });
+      });
+    },
+    purgeRecordings(targets: TrashTarget[], activeId?: string | null) {
+      return transaction<void>(db, ["records", "meta", "bindings", "recovery"], "readwrite", (tx, read, finish) => {
+        const records = tx.objectStore("records"), meta = tx.objectStore("meta"), bindings = tx.objectStore("bindings"), recovery = tx.objectStore("recovery");
+        read(records.getAll(), (rows: Row[]) => read(meta.get("tombstones"), (markers: Tombstone[] | undefined) => {
+          const before = documentFrom(rows, markers);
+          const ids = verifyTrashTargets(before, targets, activeId);
+          const next = purgeRecordingData(before, ids);
+          records.clear();
+          for (const record of next.records) records.add({ record });
+          read(bindings.getAllKeys(), keys => read(bindings.getAll(), (saved: Binding[]) => {
+            for (const [idx, binding] of saved.entries()) if (ids.has(binding.mediaId)) bindings.delete(keys[idx]);
+            read(meta.get("recent"), (recent: BrowserRecent[] | undefined) => {
+              if (recent) meta.put(recent.filter(entry => !ids.has(entry.id)), "recent");
+              read(recovery.get("previous"), (previous: Recovery | undefined) => {
+                if (previous) recovery.put({ ...previous, library: purgeRecordingData(previous.library, ids) }, "previous");
+                finish();
+              });
+            });
+          }));
+        }));
       });
     },
     resolveConflict(id:string,index:number,expected:string) {

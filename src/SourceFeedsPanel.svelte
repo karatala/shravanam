@@ -8,7 +8,6 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
-  import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
@@ -230,10 +229,9 @@
 </script>
 
 <section class="feeds" bind:this={feedPanel} aria-label={text("Playlists", "Плейлисты")}>
-  {#if supported}<div class="toolbar feed-tools">
+  {#if supported && importing}<div class="toolbar feed-tools">
     <span class="status" role="status">{status}</span>
     {#if importing}<UiButton label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy} onclick={() => action({ type: "cancel" })} />{/if}
-    <UiHelp label={text("Sources help", "Справка об источниках")} sections={[{ title: text("Import and subscriptions", "Импорт и подписки"), text: text("Titles use the first supported language in Settings → Subtitles. Refresh a list to update its imported titles. Use a public YouTube channel or playlist. Import proceeds in pages of 100, up to 5000 videos per source. Cancel keeps imported pages; Load more continues the list. The same video is stored once. Import does not start playback or download media. Subscriptions refresh the list in the background when the computer player is running, or when Android allows scheduled work. Enable audio or video downloads separately for future new videos. Removing a source keeps its recordings, playlists and notes.", "Язык названий берётся из настроек субтитров. Для уже добавленного плейлиста нажмите «Обновить список». Вставьте ссылку на публичный канал или плейлист YouTube. Импорт идёт страницами по 100, до 5000 видео на источник. Отмена сохраняет полученные страницы; «Загрузить ещё» продолжает список. Одно видео хранится один раз. Импорт не запускает плеер и не скачивает медиа. Подписки обновляют список в фоне, пока плеер компьютера работает или Android разрешает отложенное задание. Аудио и видео новых записей можно включить отдельно. Удаление источника сохраняет записи, плейлисты и заметки.") }]} />
   </div>{/if}
   <UiContextMenu bind:this={playlistMenu} label={text("Playlist actions", "Действия с плейлистом")} actionsFor={playlistActions} holdOnControls={false}>
   <div class="feed-list">

@@ -43,7 +43,7 @@
   let failure = $state("");
   let failedTrashId = $state("");
   let selecting = $state(false), toolbarWidth = $state(0);
-  const filterSize = $derived(toolbarWidth > 0 ? Math.max(20, Math.min(26, Math.floor((toolbarWidth - 54) / 8))) : 26);
+  const filterSize = $derived(toolbarWidth > 0 ? Math.max(20, Math.min(26, Math.floor((toolbarWidth - 66) / 9))) : 26);
   let selectedIds = $state<string[]>([]);
   let exportDraft = $state.raw<{ library: Library; ids: string[]; format: SelectionFormat; file: SelectedExport } | null>(null);
   const exportIds = $derived(selectedIds.filter(id => library.records.some(record => record.id === id)));
@@ -145,11 +145,13 @@
 </script>
 
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
-  {#if searching}<div class="saved-toolbar" bind:clientWidth={toolbarWidth}>
-    <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
-    <span class="count" title={text(`${rows.length} items · ${itemCount} saved materials`, `${rows.length} элементов · ${itemCount} сохранённых материалов`)}>{rows.length}<span> {text("items", "элементов")}</span> · {itemCount}</span>
+  {#if searching}<div class="saved-toolbar" class:selecting bind:clientWidth={toolbarWidth}>
+    <div class="selection-actions">
+      <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
+      {#if selecting}<UiButton size={filterSize} variant="icon" label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
+    </div>
+    <span class="count" title={text(`${rows.length} items · ${itemCount} saved materials`, `${rows.length} элементов · ${itemCount} сохранённых материалов`)}>{rows.length}<span>{text(" items", " элементов")}</span> · {itemCount}</span>
     <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; itemLimits = {}; groupLimit = 40; }} />
-    {#if selecting}<UiButton class="export-selection" label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
   </div>{/if}
   {#if failure}<ErrorNotice message={failure} action={trashRetry} />{/if}
   {#if !rows.length}
@@ -216,7 +218,7 @@
   .saved-items { display: grid; gap: 8px; container-type: inline-size; }
   .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 4px; padding-block-end: 4px; background: var(--ui-canvas); }
   .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--ui-text-muted); }
-  .saved-toolbar > :global(.export-selection) { grid-column: 3; justify-self: end; }
+  .selection-actions { display: flex; align-items: center; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   .material-list { display: grid; gap: 6px; }
   .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
@@ -232,6 +234,10 @@
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   @container (max-width: 300px) { .count span { display: none; } }
+  @container (max-width: 216px) {
+    .saved-toolbar.selecting { column-gap: 2px; }
+    .selecting .count { opacity: 0; }
+  }
   @media (max-width: 540px) {
     .saved-items { gap: 5px; }
     .material-list { gap: 4px; }

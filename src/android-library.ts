@@ -11,12 +11,12 @@ import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normali
 import { recordLog } from "./app-log";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
-import { removeUnnamedBookmarks, validLibrarySave } from "./library";
+import { removeBookmarksById, validLibrarySave } from "./library";
 import { androidMediaTools } from "./android-media-tools";
 import { importLocalChapterRecords } from "./local-chapters";
 import { readSourceIdRules } from "./source-file-id";
 import { browserDownloadUrl } from "./download-choice";
-import { trashedRecordingIds } from "./recording-trash";
+import { purgeRecordingData, tombstonedRecordings, trashedRecordingIds, verifyTrashTargets } from "./recording-trash";
 import { feedDigest } from "./source-feeds";
 import { boundPlaybackMediaId } from "./playback-target";
 
@@ -25,6 +25,10 @@ let facts: PlaybackFacts;
 let version = 0;
 let persisted = "";
 export function androidMediaLibraryId(nativeId: string) { return boundPlaybackMediaId(nativeId,store?.bindings,store?.library); }
+export function androidPurgedNativeIds(library: Library) {
+  const purged = tombstonedRecordings(library);
+  return new Set(Object.keys(store?.bindings ?? {}).filter(key => purged.has(store.bindings[key].mediaId)));
+}
 let relinkCandidate: {token:string;key:string;kind:"audio"|"video";file:import("./data/model").FileIdentity;mediaId:string;expected:string} | null = null;
 const appliedEffects = new Map<string, string>();
 async function projectEffects() {
@@ -276,8 +280,19 @@ async function dispatch(request: LibraryRequest) {
             if (player.sleep?.notificationSettingsSupported) await androidPlayer.sleepCommand({ command: { type: "activity", kind: "bookmark", mediaId: facts.currentId, time: command.value.time, recordMarker: false } });
           } catch (failure) { console.warn("Bookmark saved, but its notification could not play", failure); }
         }
+      } else if (command.type === "purge-recordings") {
+        const ids = verifyTrashTargets(store.library, command.targets, facts.currentId ? store.bindings[facts.currentId]?.mediaId : null);
+        store.library = purgeRecordingData(store.library, ids);
+        if (store.previous) store.previous.library = purgeRecordingData(store.previous.library, ids);
+        if (store.preferred) for (const id of ids) delete store.preferred[id];
+        for (const [key, binding] of Object.entries(store.bindings)) {
+          if (!ids.has(binding.mediaId)) continue;
+          delete store.omitted[key];
+          if (store.pending?.positions) delete store.pending.positions[key];
+        }
+        await persist();
       } else if (command.type === "remove-bookmarks") {
-        const next = removeUnnamedBookmarks(store.library, command.ids);
+        const next = removeBookmarksById(store.library, command.ids);
         if (next.records.length !== store.library.records.length) {
           store.previous = { createdAt: Date.now(), library: structuredClone(store.library) };
           store.library = next;
@@ -324,7 +339,7 @@ async function dispatch(request: LibraryRequest) {
               if ((await androidPlayer.updatePlaylistQueue({ revision, edit })).applied) return state();
             } else {
               const mediaId = queuedRecording(player.playlistQueue, command.index, command.mediaId);
-              if (trashed.has(mediaId)) throw new Error(noPlayableQueueEntries);
+              if (!target(mediaId)) throw new Error(noPlayableQueueEntries);
               if ((await androidPlayer.updatePlaylistQueue({ revision, index: command.index, mediaId })).applied) return state();
             }
           }

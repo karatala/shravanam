@@ -30,9 +30,9 @@
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
   import type { UndoRecording } from "./notices";
-  import { trashRecordingCommand, trashedRecordingIds } from "./recording-trash";
+  import { tombstonedRecordings, trashRecordingCommand, trashedRecordingIds, type TrashTarget } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
-  import { androidMediaLibraryId } from "./android-library";
+  import { androidMediaLibraryId, androidPurgedNativeIds } from "./android-library";
 
   import { iconPaths } from "./icon-paths";
   import { readSourceClipboard } from "./source-clipboard";
@@ -133,6 +133,7 @@
   let savingMpvPath = $state(false);
   let miniHeight = $state(0);
   let controlsWidth = $state(0);
+  const narrowTransport = $derived(controlsWidth > 0 && controlsWidth < 236);
   let navigationWidth = $state(0), navigationHeight = $state(0);
   const navigationSize = $derived(navigationWidth > 0 ? Math.max(20, Math.min(26, Math.floor((navigationWidth - 14) / 9))) : 26);
   let settingsWidth = $state(0);
@@ -295,10 +296,11 @@
   const emptyHistoryLibrary: Library = { schemaVersion: 1, records: [] };
   const recentFiles = $derived.by(() => {
     const files: RecentFile[] = [];
+    const purged = android && savedLibrary ? androidPurgedNativeIds(savedLibrary) : new Set<string>();
     function add(items: import("./playback").MediaItem[], target: RecentFile["target"]) {
       for (const item of items) {
         const mediaId = logicalMediaId(item);
-        if (!mediaId || !trashedIds.has(mediaId)) files.push({ item, mediaId, title: libraryItemTitle(item), target });
+        if (!purged.has(item.id) && (!mediaId || !trashedIds.has(mediaId))) files.push({ item, mediaId, title: libraryItemTitle(item), target });
       }
     }
     if (playback.items.length > 1) add(playback.items, "select");
@@ -361,7 +363,7 @@
     if (failure.code === "offline") return text("Cannot open the offline file. Open Downloads and retry the download. The saved position is kept.", "Не удалось открыть офлайн-файл. Откройте «Загрузки» и скачайте его повторно. Сохранённая позиция останется.");
     const name = failure.name ? ` «${failure.name}»` : "";
     if (failure.code === "video" && android) return text("Cannot open video. Choose a video file or a recorded YouTube video, check the connection, and select Watch again. Audio playback continues.", "Не удалось открыть видео. Выберите видеофайл или записанный ролик YouTube, проверьте соединение и снова выберите «Смотреть». Звук продолжает идти.");
-    if (failure.code === "video") return text("Cannot open video. Audio playback continues. Check the connection and yt-dlp, then select Listen and Watch to retry.", "Не удалось подключить видео. Звук продолжает воспроизводиться. Проверьте соединение и yt-dlp, затем переключите «Слушать» и «Смотреть» для повторной попытки.");
+    if (failure.code === "video") return text("Cannot open video.", "Не удалось открыть видео.");
     if (failure.code === "youtube-link") return text(`Cannot open link${name}. Paste an HTTPS link to one YouTube video, for example https://www.youtube.com/watch?v=dQw4w9WgXcQ. Playlist-only links and other sites are not supported yet.`, `Не удалось открыть ссылку${name}. Вставьте HTTPS-ссылку на один ролик YouTube, например https://www.youtube.com/watch?v=dQw4w9WgXcQ. Ссылки только на плейлист и другие сайты пока не поддерживаются.`);
     if (failure.code === "missing-downloader") return text("Cannot open YouTube: yt-dlp was not found. Add a current yt-dlp executable to PATH, or update IINA in Applications, then open the link again.", "Не удалось открыть YouTube: yt-dlp не найден. Добавьте актуальный исполняемый файл yt-dlp в PATH или обновите IINA в папке «Программы», затем откройте ссылку снова.");
     if (failure.code === "youtube" && android) return text(`Cannot open YouTube${name}. Check the connection and that the video plays without signing in, then open the link again. If it still fails, update the Android app.`, `Не удалось открыть YouTube${name}. Проверьте соединение и доступность ролика без входа в аккаунт, затем откройте ссылку снова. Если ошибка остаётся, обновите Android-приложение.`);
@@ -372,7 +374,7 @@
     if (failure.code === "player-settings") return text("Cannot read or save the mpv path. Check free space and access to the application data folder, then apply the path again.", "Не удалось прочитать или сохранить путь к mpv. Проверьте свободное место и доступ к папке данных приложения, затем примените путь снова.");
     if (failure.code === "player-path") return text(`Cannot use mpv${name}. Enter the full path to its executable file, for example ${mpvExample}, without quotes or arguments. Check that it exists and can run, apply the path, then press Play. Clear the field to use automatic search.`, `Не удалось использовать mpv${name}. Укажите полный путь к исполняемому файлу, например ${mpvExample}, без кавычек и параметров. Проверьте, что файл существует и запускается, примените путь и нажмите «Воспроизвести». Очистите поле для автоматического поиска.`);
     if (failure.code === "iina-player") return text("Cannot connect to the IINA player started by Shravanam. Restart Shravanam and open the file again. If this continues, open IINA from Applications to check that macOS allows it to run.", "Не удалось подключиться к IINA, запущенному из Shravanam. Перезапустите Shravanam и откройте файл снова. Если ошибка осталась, откройте IINA из папки «Программы» и проверьте, что macOS разрешает его запуск.");
-    if (failure.code === "player-closed") return text("Playback stopped or the player closed. Press Play to reopen the file at the last saved position.", "Воспроизведение остановлено или плеер закрыт. Нажмите «Воспроизвести», чтобы открыть файл с последней сохранённой позиции.");
+    if (failure.code === "player-closed") return text("Playback stopped unexpectedly.", "Воспроизведение неожиданно прервалось.");
     if (failure.code === "host") return text("Cannot connect to the local player. Start or restart bun run dev in the terminal, then reload this page.", "Нет связи с локальным плеером. Запустите или перезапустите bun run dev в терминале и обновите страницу.");
     if (failure.code === "picker") return text("Cannot open the system file dialog. Close any existing dialog and try again. On Linux, install zenity or kdialog if neither is available.", "Не удалось открыть системный диалог выбора файла. Закройте уже открытый диалог и повторите попытку. На Linux установите zenity или kdialog, если их нет.");
     if (failure.code === "native-drop") return text("Use Open files to select this file on the computer. A browser drop does not provide its disk path to the local player. File drops are supported in the desktop app window.", "Выберите этот файл через «Открыть файлы». При перетаскивании браузер не передаёт локальному плееру путь на диске. Перетаскивание доступно в окне desktop-приложения.");
@@ -583,6 +585,21 @@
   }
   function closeTrashUndo(mediaId: string) { if (lastTrashed?.mediaId === mediaId) lastTrashed = null; }
   async function restoreRecording(mediaId: string) { await setTrashed(mediaId, false); closeTrashUndo(mediaId); }
+  function purgeRecordings(targets: TrashTarget[]) {
+    const write = trashWrites.catch(() => {}).then(async () => {
+      const ids = new Set(targets.map(target => target.mediaId));
+      if (nativePlayer) await requestLibrary({ type: "command", command: { type: "purge-recordings", targets } });
+      else {
+        await (await browserLibrary()).purgeRecordings(targets, currentLibraryId);
+        browserPlayer?.forgetRecordings(ids);
+      }
+      if (lastTrashed && ids.has(lastTrashed.mediaId)) lastTrashed = null;
+      if (readerMediaId && ids.has(readerMediaId)) readerMediaId = null;
+      await refreshLibrary();
+    });
+    trashWrites = write;
+    return write;
+  }
   function editSaved(mediaId: string) { readSaved(mediaId); readerMode = "edit"; }
   function shareSaved(mediaId: string) { return savedItemsPanel?.shareRecording(mediaId); }
   function readSaved(mediaId: string, recordId?: string) { readerMediaId = mediaId; focusedRecordId = recordId ?? null; readerMode = "read"; readerRequest++; navigate("editor"); }
@@ -626,9 +643,9 @@
   }
   async function deleteMarkers(markers: SleepTimelineMarker[], mediaId: string, libraryMediaId: string | null) {
     if (!mediaId) return;
-    const unnamed = markers.filter(marker => !marker.label?.trim());
-    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && !record.value.label.trim() && unnamed.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
-    const ids = unnamed.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
+    const bookmarks = markers.filter(marker => marker.kind === "bookmark");
+    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && bookmarks.some(marker => marker.id === `library-${record.id}` || !marker.id.startsWith("library-") && Math.abs(marker.time - record.value.time) < 0.1 && (!record.value.label.trim() || record.value.label.trim() === marker.label?.trim())));
+    const ids = bookmarks.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
     for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
     for (let offset = 0; offset < portable.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: portable.slice(offset, offset + 500).map(record => record.id) });
   }
@@ -868,23 +885,22 @@
         <h2 class:empty={!current} title={currentTitle}>{currentTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2>
         <div class="source-actions">
           <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
-          {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}
         </div>
         <div class="resources">
           {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
         </div>
         <div class="mode">
           {#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); }} />{/if}
-          {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
+          {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
         </div>
         <div class="playback-group">
           <div class="bookmark-control"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
           </div><div class="transport">
-            <div class="seek-step"><UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} /><span aria-hidden="true">{playback.backward}</span></div>
-            <UiButton tone="primary" shape="circle" size={48} iconSize={30} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-            <div class="seek-step"><UiButton label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size={32} width={36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} /><span aria-hidden="true">{playback.forward}</span></div>
+            <div class="seek-step"><UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size={32} width={narrowTransport ? 24 : 36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} /><span aria-hidden="true">{playback.backward}</span></div>
+            <UiButton tone="primary" shape="circle" size={narrowTransport ? 42 : 48} iconSize={30} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+            <div class="seek-step"><UiButton label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size={32} width={narrowTransport ? 24 : 36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} /><span aria-hidden="true">{playback.forward}</span></div>
           </div>
-          <div class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></div>
+          <div class="transport-side"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /> {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" size={26} iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
         </div>
       </div>
     {/snippet}
@@ -923,7 +939,7 @@
     <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} query={libraryQuery} searching={librarySearching} view={libraryView}
       playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} onopenplaylist={openSavedPlaylist} onplayplaylist={playSavedPlaylist} />{/if}</div>
     <div hidden={savedView !== "recent"}>
-      <ResumePositions library={savedLibrary ?? emptyHistoryLibrary} files={recentFiles} fileCard={recordingRow}
+      <ResumePositions library={savedLibrary ?? emptyHistoryLibrary} files={recentFiles} fileCard={recordingRow} searching={librarySearching}
         visits={browserHistory} onvisit={historySupported ? revisitBrowserMedia : undefined} {historyLoading} sort={librarySort}
         onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)} onopenplaylist={openSavedPlaylist} onplayplaylist={playSavedPlaylist}
         onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId}
@@ -932,7 +948,7 @@
   </div>
   {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
-  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} onrestore={restoreRecording} />{/if}</div>
+  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved"}
     <LibraryAddPopup label={text("Add to library", "Добавить в библиотеку")} bottomOffset={current ? miniHeight : 0} bind:open={libraryAdding}>
       {#if savedView === "downloads"}
@@ -1013,6 +1029,7 @@
 {#if queueOpen}
   <PlaybackQueueSheet queue={playlistQueue} current={current ? { title: currentTitle ?? current.name, cover: playerCover, video: current.kind === "video" } : undefined}
     paused={playback.paused} {russian} editing={!!playback.playlistQueueEditingSupported} disabled={queueBusy || libraryLoading || playback.loading}
+    hiddenIds={savedLibrary ? tombstonedRecordings(savedLibrary) : undefined}
     describe={mediaId => recordingCardData(libraryCards, savedLibrary, {mediaId})} onplay={playFromQueue}
     onedit={change => queueAction({ type: "queue-edit", ...change })} onclose={closeQueue} />
 {/if}
@@ -1070,12 +1087,12 @@
   @container (max-width: 540px) { .recording-art, video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
   .control-field { display: flex; align-items: center; gap: 6px; color: var(--ui-text-muted); font-size: 12px; }
 
-  .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
+  .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
   .transport { display: flex; align-items: center; justify-content: center; gap: 4px; }
   .seek-step { display: grid; justify-items: center; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
   .seek-step > span { line-height: 10px; margin-top: -5px; pointer-events: none; }
   .bookmark-control { justify-self: end; }
-  .speed-control { justify-self: start; }
+  .transport-side { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
   @container (max-width: 210px) { .player-header, .playback-group, .transport { gap: 2px; } }
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
   .nav-mode { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
@@ -1116,7 +1133,7 @@
   .mini-queue { display: flex; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
   .mini-position.seek-preview { color: var(--ui-accent); }
-  .mini-position { display: block; color: var(--ui-text); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .mini-position { justify-self: end; color: var(--ui-text); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mini-duration { color: var(--ui-text-muted); }
   .mini-progress { grid-column: 1 / -1; display: block; width: 100%; height: 2px; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--ui-control-surface); accent-color: var(--ui-accent-fill); }
   .mini-progress::-webkit-progress-bar { background: var(--ui-control-surface); }

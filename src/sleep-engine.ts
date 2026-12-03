@@ -244,7 +244,8 @@ export class AdaptiveSleepTimer {
         if (command.mediaId !== context.mediaId) return [];
         const timeline = this.timelineMarkers[command.mediaId];
         if (!timeline) return [];
-        const removed = timeline.filter(marker => command.ids.includes(marker.id) && !marker.label?.trim());
+        const selected = new Set(command.ids);
+        const removed = timeline.filter(marker => selected.has(marker.id) && (marker.kind === "bookmark" || !marker.label?.trim()));
         if (!removed.length) return [];
         this.timelineMarkers[command.mediaId] = timeline.filter(marker => !removed.includes(marker));
         const sleep = this.markers[command.mediaId];

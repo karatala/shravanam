@@ -9,9 +9,9 @@ import { encodeArchive, decodeArchive, mergeLibraries } from "../src/data/archiv
 import { newSyncState, stampLocalChanges, conflictChoices } from "../src/data/causal";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
 import { validLibraryCommand, validLibrarySave, groupedHistory } from "../src/library";
-import { recordingStateId, trashRecordingCommand, trashedRecordings, isRecordingTrashed } from "../src/recording-trash";
+import { purgeRecordingData, recordingStateId, trashRecordingCommand, trashTargets, trashedRecordings, isRecordingTrashed, verifyTrashTargets } from "../src/recording-trash";
 import { savedItemGroups, savedKinds } from "../src/saved-items";
-import { newAndroidRecords, readAndroidRecords } from "../src/data/android-records";
+import { collectPlayback, newAndroidRecords, readAndroidRecords } from "../src/data/android-records";
 
 const device = "d" + "a".repeat(32), otherDevice = "d" + "b".repeat(32);
 const base: Library = validateLibrary({ schemaVersion: 1, records: [
@@ -97,4 +97,68 @@ test("desktop persists trash and restore without removing a bound file or changi
   expect(canonical(reopened.snapshot().records.filter(record => record.kind !== "recording-state"))).toBe(before);
   await reopened.put(command.kind, { ...command.value, trashed: false }, command.id);
   expect(isRecordingTrashed((await createLibraryStore(directory)).snapshot(), binding.mediaId)).toBe(false);
+});
+
+test("permanent deletion removes only reviewed trash entries and the links to them", () => {
+  const hidden = stateChange(base, true, 3);
+  const targets = trashTargets(hidden);
+  expect(validLibraryCommand({ type: "purge-recordings", targets })).toBe(true);
+  expect(validLibraryCommand({ type: "purge-recordings", targets: [...targets, ...targets] })).toBe(false);
+  expect(() => verifyTrashTargets(stateChange(hidden, false, 4), targets)).toThrow("changed");
+  expect(() => verifyTrashTargets(stateChange(hidden, true, 4), targets)).toThrow("changed");
+  expect(() => verifyTrashTargets(hidden, targets, "book")).toThrow("Open another recording");
+  const withReferences: Library = validateLibrary({ ...hidden, records: [
+    ...hidden.records,
+    { id: "another", kind: "media", updatedAt: 1, value: { title: "Keep", mediaType: "audio", sourceId: null, file: null } },
+    { id: "excerpt", kind: "text", updatedAt: 1, value: { targetId: "book", role: "subtitle", language: "en", original: "Phrase", edited: null, cues: [{ start: 0, end: 1, text: "Phrase" }] } },
+    { id: "cross-note", kind: "note", updatedAt: 1, value: { targetId: "another", time: null, text: "Independent note", fragment: { textId: "excerpt", start: 0, end: 1, quote: "Phrase" } } },
+    { id: "channel-list", kind: "playlist", updatedAt: 1, value: { title: "Channel", mediaIds: ["another", "book"], sourceId: "channel" } },
+    { id: "channel", kind: "source", updatedAt: 1, value: { title: "Channel", url: "https://www.youtube.com/playlist?list=PLabcdefghij", sourceType: "playlist", feed: { subscription: { enabled: false, intervalHours: 24, autoDownload: "off", quality: 720 }, playlistId: "channel-list", items: [{ mediaId: "book", index: 1 }, { mediaId: "another", index: 2 }] } } },
+  ] });
+  const ids = verifyTrashTargets(withReferences, targets);
+  const result = purgeRecordingData(withReferences, ids);
+  expect(result.records.map(record => record.id)).toEqual(["list", "another", "cross-note", "channel-list", "channel"]);
+  expect(result.records.find(record => record.id === "cross-note")?.value).toEqual({ targetId: "another", time: null, text: "Independent note" });
+  expect(result.records.find(record => record.id === "channel-list")?.value).toMatchObject({ mediaIds: ["another"] });
+  expect(result.records.find(record => record.id === "channel")?.value).toMatchObject({ feed: { items: [{ mediaId: "another", index: 2 }] } });
+});
+
+test("desktop purge preserves the source file and local recovery cannot resurrect purged records", async () => {
+  const directory = await mkdtemp(join(resolve("tmp"), "recording-purge-")), path = join(directory, "book.mp3");
+  await writeFile(path, "keep audio");
+  const store = await createLibraryStore(directory);
+  const binding = await store.bindLocal({ key: "book-file", name: "book.mp3", path, kind: "audio", file: { name: "book.mp3", size: 10, lastModified: 1 } });
+  await store.saveProgress(binding, 42, 100, false);
+  const command = trashRecordingCommand(binding.mediaId, true);
+  await store.put(command.kind, command.value, command.id);
+  const before = store.snapshot(), targets = trashTargets(before);
+  await store.importLibrary({ schemaVersion: 1, records: [{ id: "list-alone", kind: "playlist", updatedAt: 10, value: { title: "Unrelated list", mediaIds: [] } }] }, false);
+  expect(store.recovery()?.library.records.some(record => record.id === binding.mediaId)).toBe(true);
+  await expect(store.purgeRecordings(targets, binding.mediaId)).rejects.toThrow("Open another recording");
+  await store.purgeRecordings(targets);
+  const reopened = await createLibraryStore(directory);
+  const after = reopened.snapshot();
+  expect(after.records.map(record => record.kind)).toEqual(["settings", "playlist"]);
+  expect(after.tombstones?.map(record => record.kind)).toEqual(["media", "progress", "recording-state"]);
+  expect(mergeLibraries(after, before, true).library.records.some(record => record.id === binding.mediaId)).toBe(false);
+  expect(reopened.recovery()?.library.records.some(record => record.id === binding.mediaId)).toBe(false);
+  expect(reopened.purgedBindingKeys()).toEqual(new Set(["book-file"]));
+  expect(reopened.binding("book-file")).toBeUndefined();
+  expect(await readFile(path, "utf8")).toBe("keep audio");
+  await reopened.purgeRecordings(targets);
+  expect(reopened.snapshot()).toEqual(after);
+});
+
+test("Android collection acknowledges old history without recreating a purged recording", async () => {
+  const saved = newAndroidRecords(device), fileId = "a".repeat(64);
+  const file = { id: fileId, kind: "audio" as const, name: "book.mp3", file: { name: "book.mp3", size: 12, lastModified: 1 }, position: 13, duration: 100, completed: false };
+  const settings = { speed: 1, backward: 15, forward: 30 };
+  const facts = { files: [file], currentId: fileId, settings, history: [] };
+  await collectPlayback(saved, facts, 20);
+  const initial = stampLocalChanges({ schemaVersion: 1, records: [] }, saved.library, saved.deviceId, newSyncState());
+  const binding = saved.bindings[fileId];
+  saved.library = stampLocalChanges(initial, purgeRecordingData(initial, new Set([binding.mediaId])), saved.deviceId, newSyncState());
+  const next = { ...facts, history: [{ id: "h-android-old", file, value: { mediaId: fileId, startedAt: 0, endedAt: 40, from: 0, to: 20 } }] };
+  expect(await collectPlayback(saved, next, 50)).toEqual({ "h-android-old": 40 });
+  expect(saved.library.records.map(record => record.kind)).toEqual(["settings"]);
 });

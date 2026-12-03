@@ -59,7 +59,7 @@
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(bookmarkTimeline(marks), $activityMergeSeconds));
-  const removable = $derived(groups.filter(group => !group.marker.label?.trim() && !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
+  const removable = $derived(groups.filter(group => !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
   const sleepRows = $derived(filters.includes("sleep") ? sleepPositions(timeline, sleepMarker) : []);
   const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
   async function change(action: () => Promise<void>) {
@@ -95,7 +95,7 @@
       ...(autosaveState.error ? [{ label: text("Retry saving names", "Повторить сохранение названий"), path: iconPaths.refresh, disabled: busy, run: () => { void autosave.retry(); } }] : []),
       { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void change(async () => { await navigator.clipboard.writeText(markerClipboardText(selected)); }); } },
       { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !paste, run: () => { void change(async () => { const entries = parseMarkerClipboard(await navigator.clipboard.readText(), pasteDuration); await paste!(entries); }); } },
-      { label: text("Delete unnamed", "Удалить безымянные"), path: iconPaths.delete, disabled: busy || !toDelete.length, run: () => pendingDelete = toDelete },
+      { label: text("Delete", "Удалить"), path: iconPaths.delete, disabled: busy || !ondelete || !toDelete.length, run: () => pendingDelete = toDelete },
     ];
   }
   function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
@@ -164,7 +164,7 @@
   {/if}
   {#if pendingDelete.length}
     <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
-      <p>{text(`Remove ${pendingDelete.length} unnamed markers?`, `Удалить безымянные маркеры: ${pendingDelete.length}?`)}</p>
+      <p>{text(`Delete selected bookmarks (${pendingDelete.length})?`, `Удалить выбранные закладки (${pendingDelete.length})?`)}</p>
       {#if failure}<ErrorNotice message={failure} />{/if}
       {#snippet actions()}
         <UiButton tone="danger" label={text("Remove", "Удалить")} text={text("Remove", "Удалить")} disabled={busy} onclick={() => remove(pendingDelete)} />

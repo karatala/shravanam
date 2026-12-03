@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { encodeArchive } from "../src/data/archive.ts";
-import { trashRecordingCommand } from "../src/recording-trash.ts";
+import { trashRecordingCommand, trashTargets } from "../src/recording-trash.ts";
 
 async function fixture(check) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -114,6 +114,28 @@ test("queue edits reorder and remove upcoming tracks without changing playback o
   expect(engine.loads).toHaveLength(loads);
   const playlist = (await media.libraryRequest({ type: "state" })).library.records.find(record => record.id === queueId);
   expect(playlist.value.mediaIds).toEqual(mediaIds);
+}));
+
+test("emptying reviewed Trash removes queued references while current playback and original bytes stay available", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths);
+  const action = command => media.libraryRequest({ type: "command", command });
+  const ids = (await media.libraryRequest({ type: "state" })).library.records.filter(record => record.kind === "media").map(record => record.id);
+  const current = media.snapshot().libraryMediaId, remaining = ids.filter(id => id !== current);
+  await action({ type: "queue", mediaIds: remaining, afterCurrent: false });
+  await action(trashRecordingCommand(remaining[0], true));
+  const stale = trashTargets((await media.libraryRequest({ type: "state" })).library);
+  await action(trashRecordingCommand(remaining[0], false));
+  await expect(action({ type: "purge-recordings", targets: stale })).rejects.toThrow("changed");
+  for (const id of remaining) await action(trashRecordingCommand(id, true));
+  const before = await media.libraryRequest({ type: "state" });
+  const loads = engine.loads.length;
+  await action({ type: "purge-recordings", targets: trashTargets(before.library) });
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: current, playlistQueue: null });
+  expect(engine.loads).toHaveLength(loads);
+  const after = await media.libraryRequest({ type: "state" });
+  expect(after.library.records.filter(record => record.kind === "media").map(record => record.id)).toEqual([current]);
+  expect(after.library.tombstones.filter(marker => marker.kind === "media").map(marker => marker.id).sort()).toEqual([...remaining].sort());
+  for (const path of paths) expect(await readFile(path, "utf8")).toBe("fixture");
 }));
 
 test("adding after EOF stays stopped until explicit playback, then advances on the next EOF", () => fixture(async ({ media, paths, engine }) => {

@@ -5,6 +5,7 @@ import { ContentHash } from "./content-identity";
 import { utf8Bytes } from "./utf8";
 import { canonical, DataError, validFile, validSettings, validateLibrary, type Library, type LibraryRecord, type Values } from "./model";
 import type { NativeFile, PlaybackFacts } from "../android-data";
+import { tombstonedRecordings } from "../recording-trash";
 
 type Binding = { mediaId: string; progressId: string };
 type Progress = Omit<Values["progress"], "mediaId">;
@@ -87,10 +88,14 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
 
 export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[] = []) {
   const ack: Record<string, number> = {};
+  const purged = tombstonedRecordings(store.library);
+  const purgedFile = (file: NativeFile) => purged.size > 0 && (purged.has(store.bindings[file.id]?.mediaId) ||
+    purged.has("m-" + hash(file.url ?? store.deviceId + ":" + file.id)));
   let feedIds: Set<string> | undefined;
   const inFeed = (id: string) => (feedIds ??= feedRecordingIds(store.library)).has(id);
   for (const { file, marker } of facts.bookmarks ?? []) {
     if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
+    if (purgedFile(file)) continue;
     const { mediaId } = bind(store, file, now, hash, rules, inFeed);
     const id = "b-" + hash(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
@@ -99,14 +104,15 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");
+    ack[span.id] = span.value.endedAt;
+    if (purgedFile(span.file)) continue;
     const { mediaId } = bind(store, span.file, now, hash, rules, inFeed);
     delete store.omitted[span.file.id];
     const id = span.id.replace("h-android-", "h-" + store.deviceId + "-");
     putPrimary(store.library, { id, kind: "history", updatedAt: span.value.endedAt, value: { ...span.value, mediaId } });
-    ack[span.id] = span.value.endedAt;
   }
   for (const file of [...facts.files.filter(file => file.id !== facts.currentId), ...facts.files.filter(file => file.id === facts.currentId)]) {
-    if (store.omitted[file.id] === canonical(file)) continue;
+    if (purgedFile(file) || store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
     const binding = bind(store, file, now, hash, rules, inFeed);
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });

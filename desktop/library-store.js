@@ -5,7 +5,8 @@ import { isAbsolute, join } from "node:path";
 import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSettings, validateLibrary } from "../src/data/model.ts";
 import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { importYouTubeRecords } from "../src/youtube-library.ts";
-import { removeUnnamedBookmarks } from "../src/library.ts";
+import { removeBookmarksById } from "../src/library.ts";
+import { purgeRecordingData, tombstonedRecordings, verifyTrashTargets } from "../src/recording-trash.ts";
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 import { feedRecordingIds } from "../src/source-feeds.ts";
 
@@ -185,6 +186,10 @@ export async function createLibraryStore(profile) {
     revision: () => store.identity.revision,
     recovery: () => clone(store.previous),
     binding: key => { const binding = activeBinding(store, key); return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
+    purgedBindingKeys() {
+      const deleted = tombstonedRecordings(store.library);
+      return new Set(Object.keys(store.bindings).filter(key => deleted.has(store.bindings[key].mediaId)));
+    },
     localMediaIds() {
       const records = new Map(primary(store.library).map(record => [record.id, record]));
       return new Set(Object.values(store.bindings).flatMap(binding => {
@@ -212,10 +217,24 @@ export async function createLibraryStore(profile) {
     }),
     removeBookmarks(ids) {
       return transaction(draft => {
-        const next = removeUnnamedBookmarks(draft.library, ids);
+        const next = removeBookmarksById(draft.library, ids);
         if (next.records.length === draft.library.records.length) return;
         draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
         draft.library = next;
+      });
+    },
+    purgeRecordings(targets, activeId) {
+      return transaction(draft => {
+        const ids = verifyTrashTargets(draft.library, targets, activeId);
+        draft.library = purgeRecordingData(draft.library, ids);
+        if (draft.previous) draft.previous.library = purgeRecordingData(draft.previous.library, ids);
+        const keys = [];
+        for (const [key, binding] of Object.entries(draft.bindings)) {
+          if (!ids.has(binding.mediaId)) continue;
+          draft.bindings[key] = { mediaId: binding.mediaId, progressId: binding.progressId };
+          keys.push(key);
+        }
+        return keys;
       });
     },
     importYouTube(mediaId, payload, language, generation) {

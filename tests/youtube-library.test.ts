@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, savedCommentEditorText, youtubeCommentRecord, commentExtractorArguments, shouldAutoLoadYouTubeMaterials, youtubeCover } from "../src/youtube-library";
-import { groupedHistory, matchingFilePositions, removeUnnamedBookmarks, searchHistory, validLibraryCommand } from "../src/library";
+import { groupedHistory, matchingFilePositions, removeBookmarksById, searchHistory, validLibraryCommand } from "../src/library";
 import { validLibraryRequest } from "../src/library-client";
 import { createListeningHistory } from "../src/listening-history";
 import { validateLibrary, validImageDataUrl, MAX_IMAGE_BYTES } from "../src/data/model";
@@ -69,7 +69,7 @@ test("quoted subtitle notes retain the text reference and exact source span", ()
   expect(validLibraryCommand({ type: "save", kind: "note", value: { ...value, fragment: { ...value.fragment, end: 0 } } })).toBe(false);
 });
 
-test("history groups by recording and removes identical spans while unnamed bookmark removal protects named variants", () => {
+test("history groups identical spans and bookmark removal includes selected named variants only", () => {
   const span = { mediaId: "recording", startedAt: 1000, endedAt: 61000, from: 0, to: 60 };
   const records = [...library.records, { id: "history-a", kind: "history", updatedAt: 1, value: span }, { id: "history-copy", kind: "history", updatedAt: 1, value: span },
     { id: "unnamed", kind: "bookmark", updatedAt: 1, value: { mediaId: "recording", time: 1, label: "" } },
@@ -79,9 +79,9 @@ test("history groups by recording and removes identical spans while unnamed book
   const [group] = groupedHistory(saved, "кассета");
   expect(group.sessions).toHaveLength(1); expect(group.listenedSeconds).toBe(60);
   expect(validLibraryCommand({ type: "remove-bookmarks", ids: ["unnamed", "protected"] })).toBe(true);
-  const next = removeUnnamedBookmarks(saved, ["unnamed", "protected", "recording"]);
+  const next = removeBookmarksById(saved, ["unnamed", "protected", "recording"]);
   expect(next.records.some(record => record.id === "unnamed")).toBe(false);
-  expect(next.records.filter(record => record.id === "protected")).toHaveLength(2);
+  expect(next.records.some(record => record.id === "protected")).toBe(false);
   expect(next.records.some(record => record.id === "recording")).toBe(true);
 });
 

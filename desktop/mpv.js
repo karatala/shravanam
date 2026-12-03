@@ -17,6 +17,7 @@ export class MpvPlayer {
     this.pending = new Map();
     this.sequence = 0;
     this.socket = null;
+    this.disconnecting = null;
     this.process = null;
     this.starting = null;
     this.closed = false;
@@ -25,6 +26,7 @@ export class MpvPlayer {
     this.waitForLoad = null;
     this.backend = null;
     this.audioOnly = true;
+    this.videoWindowOpen = false;
     this.executablePath = "";
     this.systemMediaOwner = false;
     this.mediaKeyDefault = undefined;
@@ -48,6 +50,7 @@ export class MpvPlayer {
   }
 
   async start() {
+    if (this.disconnecting) await this.disconnecting;
     if (this.socket && !this.socket.destroyed) return;
     if (this.starting) return this.starting;
     this.starting = this.startProcess(this.backend === "iina" && !this.executablePath);
@@ -113,7 +116,7 @@ export class MpvPlayer {
     const backend = this.backend;
     child.stderr.on("data", chunk => console.error(`[${backend}] ${chunk.toString().trim().replace(/https?:\/\/[^\s"'<>]+/g, "[stream URL]")}`));
     child.on("error", error => { startupError = error; if (this.process === child) this.disconnected(error); });
-    child.on("exit", () => { if (this.process === child) this.disconnected(new Error("mpv exited")); });
+    child.on("exit", (code, signal) => { if (this.process === child) this.disconnected(new Error("mpv exited"), code === 0 && signal === null); });
     try {
       for (let attempt = 0; attempt < (this.backend === "iina" ? 300 : 100); attempt++) {
         if (startupError) throw startupError;
@@ -143,7 +146,15 @@ export class MpvPlayer {
         }
       });
       socket.on("error", error => { if (this.socket === socket) this.disconnected(error); });
-      socket.on("close", () => { if (this.socket === socket) this.disconnected(new Error("mpv connection closed")); });
+      socket.on("close", () => {
+        // A clean child exit can arrive just after its IPC stream closes.
+        if (this.socket !== socket) return;
+        this.disconnecting = new Promise(resolve => setTimeout(() => {
+          if (this.socket === socket) this.disconnected(new Error("mpv connection closed"), child.exitCode === 0);
+          this.disconnecting = null;
+          resolve();
+        }, 100));
+      });
       if (bootstrap) {
         // IPC can be ready before IINA opens its launch file. Wait before replacing it.
         const loaded = new Promise((resolve, reject) => { this.waitForLoad = { path: bootstrap, resolve, reject }; });
@@ -156,7 +167,7 @@ export class MpvPlayer {
           await loaded;
         } finally { clearTimeout(timer); this.waitForLoad = null; }
       }
-      for (const [idx, name] of ["time-pos", "duration", "pause", "speed", "eof-reached", "volume"].entries()) await this.request(["observe_property", idx + 1, name]);
+      for (const [idx, name] of ["time-pos", "duration", "pause", "speed", "eof-reached", "volume", "vo-configured"].entries()) await this.request(["observe_property", idx + 1, name]);
       this.mediaKeyDefault = undefined;
       if (this.systemMediaOwner) await this.setSystemMediaOwner(true);
       await this.setAudioOnly(this.audioOnly);
@@ -192,6 +203,7 @@ export class MpvPlayer {
       if (message.name === "speed" && Number.isFinite(message.data)) this.state.speed = message.data;
       if (message.name === "volume" && Number.isFinite(message.data)) this.state.volume = Math.max(0, Math.min(100, message.data));
       if (message.name === "eof-reached" && typeof message.data === "boolean") this.ended = message.data;
+      if (message.name === "vo-configured") this.videoWindowOpen = message.data === true;
       // Late position and pause updates must not erase a completed file.
       if (this.ended) { this.state.time = this.state.duration; this.state.paused = true; }
       this.onChange();
@@ -202,12 +214,13 @@ export class MpvPlayer {
         if (this.waitForLoad === waiting && path === waiting.path) waiting.resolve();
       }).catch(error => waiting.reject(error));
     }
-    if (message.event === "end-file" && this.loaded && ["stop", "quit"].includes(message.reason)) {
-      this.loaded = false;
-      this.state.paused = true;
-      this.onChange("player-closed");
+    if (message.event === "shutdown" || message.event === "end-file" && message.reason === "quit") {
+      this.disconnected(new Error("mpv quit"), true);
+    } else if (message.event === "end-file" && message.reason === "stop" && this.loaded) {
+      this.unload("player-stopped");
     }
     if (message.event === "end-file" && message.reason === "error") {
+      this.videoWindowOpen = false;
       this.loaded = false;
       this.state.loading = false;
       this.state.paused = true;
@@ -216,7 +229,19 @@ export class MpvPlayer {
     }
   }
 
-  disconnected(error) {
+  unload(code) {
+    const wasLoaded = this.loaded;
+    if (wasLoaded && !this.closed) this.onChange();
+    this.loaded = false;
+    this.ended = false;
+    this.videoWindowOpen = false;
+    this.state.paused = true;
+    this.state.loading = false;
+    if (wasLoaded && !this.closed && !this.starting) this.onChange(code);
+  }
+
+  disconnected(error, stopped = false) {
+    if (stopped) error.code = "player-stopped";
     this.socket?.destroy();
     this.socket = null;
     const child = this.process;
@@ -225,10 +250,7 @@ export class MpvPlayer {
     for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
     this.pending.clear();
     this.waitForLoad?.reject(error);
-    this.loaded = false;
-    this.state.paused = true;
-    this.state.loading = false;
-    if (!this.closed && !this.starting) this.onChange("player-closed");
+    this.unload(stopped ? "player-stopped" : "player-closed");
   }
 
   request(command, timeout = 5000, asynchronous = false) {
@@ -242,6 +264,7 @@ export class MpvPlayer {
   }
 
   async setAudioOnly(audioOnly) {
+    if (this.disconnecting) await this.disconnecting;
     if (audioOnly) this.videoGeneration++;
     if (this.socket && !this.socket.destroyed) {
       if (this.backend === "iina") {
@@ -251,7 +274,13 @@ export class MpvPlayer {
         await this.request(["set_property", "demuxer-max-back-bytes", (audioOnly ? 8 : 32) * 1024 * 1024]);
         await this.request(["set_property", "hwdec", "auto-safe"]);
       }
-      await this.request(["set_property", "vid", audioOnly || (this.audioMaster && this.videoTrackId === null) ? "no" : this.videoTrackId ?? "auto"]);
+      const video = audioOnly || (this.audioMaster && this.videoTrackId === null) ? "no" : this.videoTrackId ?? "auto";
+      if (video !== "no" && this.loaded && !this.audioOnly && !this.videoWindowOpen) await this.request(["set_property", "vid", "no"]);
+      await this.request(["set_property", "vid", video]);
+      if (video !== "no" && this.backend === "mpv" && this.loaded) {
+        try { await this.request(["set_property", "window-minimized", false]); }
+        catch { /* Some video outputs cannot be unminimized by IPC. */ }
+      }
       if (audioOnly) {
         const tracks = this.videoTracks;
         this.videoTracks = [];
@@ -260,6 +289,7 @@ export class MpvPlayer {
       }
     }
     this.audioOnly = audioOnly;
+    if (audioOnly) this.videoWindowOpen = false;
   }
 
   async removeVideoTracks(tracks, mediaGeneration, socket) {
@@ -367,6 +397,7 @@ export class MpvPlayer {
     this.videoGeneration++;
     this.videoTrackId = null;
     this.videoTracks = [];
+    this.videoWindowOpen = false;
     this.audioMaster = Boolean(stream && !stream.audio && !stream.hasVideo);
     this.audioHeaders = stream?.headers ?? [];
     this.audioSource = stream?.audio?.url ?? path; this.audioSourceHeaders = stream?.audio?.headers ?? stream?.headers ?? [];
@@ -400,7 +431,11 @@ export class MpvPlayer {
       }
       const duration = await this.request(["get_property", "duration"]).catch(() => 0);
       if (Number.isFinite(duration)) this.state.duration = duration;
-      if (position > 0 && (!this.state.duration || position < this.state.duration)) { await this.request(["seek", position, "absolute+exact"]); this.state.time = position; }
+      if (position > 0 && (!autoplay || !this.state.duration || position < this.state.duration)) {
+        const start = this.state.duration > 0 ? Math.min(position, this.state.duration) : position;
+        await this.request(["seek", start, "absolute+exact"]);
+        this.state.time = start;
+      }
       await this.setAudioRate(speed, tapeRate);
       await this.setAudioEffects(effects);
       await this.setAudioLoop(null);

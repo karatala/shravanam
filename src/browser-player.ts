@@ -206,6 +206,17 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   }
   return {
     addFiles,
+    forgetRecordings(ids: ReadonlySet<string>) {
+      recent = recent.filter(entry => !ids.has(entry.id));
+      state.items = state.items.filter(item => !ids.has(item.id));
+      state.recent = state.recent.filter(item => !ids.has(item.id));
+      for (const id of ids) {
+        const url = sources.get(id);
+        if (url) URL.revokeObjectURL(url);
+        sources.delete(id); bindings.delete(id); opened.delete(id);
+      }
+      emit();
+    },
     async beforeFolderMerge() {
       if (disposed || merging || !element.paused || state.loading) throw new DataError("changed");
       merging = true; autoplayOnLoad = false;

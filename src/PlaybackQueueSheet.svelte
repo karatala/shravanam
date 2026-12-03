@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
+  import { flip } from "svelte/animate";
   import { fly } from "svelte/transition";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
@@ -11,10 +12,10 @@
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import type { RecordingCardData } from "./recording-card";
 
-  let { queue, current, paused, russian, editing, disabled, describe, onplay, onedit, onclose }: {
+  let { queue, current, paused, russian, editing, disabled, hiddenIds, describe, onplay, onedit, onclose }: {
     queue?: PlaybackQueue | null;
     current?: Pick<RecordingCardData, "title" | "cover" | "video">;
-    paused: boolean; russian: boolean; editing: boolean; disabled: boolean;
+    paused: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
     describe: (mediaId: string) => RecordingCardData;
     onplay: (mediaId?: string, index?: number) => void;
     onedit: (edit: PlaybackQueueEdit) => Promise<boolean>;
@@ -27,9 +28,20 @@
   const first = $derived(cursor + 1);
   let earlierLimit = $state(75);
   let limit = $state(75);
-  const earliest = $derived(Math.max(0, cursor - earlierLimit));
-  const previous = $derived(cursor > 0 ? queue?.mediaIds.slice(earliest, cursor) ?? [] : []);
-  const upcoming = $derived(queue?.mediaIds.slice(first, first + limit) ?? []);
+  type QueueRow = { index: number; mediaId: string; key: string };
+  const rows = $derived.by(() => {
+    const occurrences = new Map<string, number>();
+    return (queue?.mediaIds ?? []).flatMap((mediaId, index) => {
+      if (hiddenIds?.has(mediaId)) return [];
+      const occurrence = occurrences.get(mediaId) ?? 0;
+      occurrences.set(mediaId, occurrence + 1);
+      return [{ index, mediaId, key: `${mediaId}:${occurrence}` }];
+    });
+  });
+  const earlier = $derived(rows.filter(row => row.index < cursor));
+  const previous = $derived(earlier.slice(-earlierLimit));
+  const later = $derived(rows.filter(row => row.index >= first));
+  const upcoming = $derived(later.slice(0, limit));
   let list: HTMLDivElement;
   let currentRow = $state<HTMLElement>();
   let header: HTMLElement;
@@ -42,14 +54,23 @@
   const handleHeight = $derived(Math.max(minHeight, Math.min(maxHeight, height ?? measuredHeight)));
   let resizeSwipe: { pointer: number; x: number; y: number; start: number; height: number } | null = null;
   let dismissOnRelease = false;
-  let drag = $state<{ pointer: number; index: number; to: number; y: number; start: number; active: boolean; queueId: string; mediaId: string } | null>(null);
+  type QueueDrag = {
+    pointer: number | null; handle: HTMLButtonElement; slot: HTMLElement;
+    index: number; to: number; y: number; start: number; grabOffset: number; shift: number; offset: number;
+    active: boolean; queueId: string; order: QueueRow[];
+  };
+  let drag = $state<QueueDrag | null>(null);
+  let pointerDrop = $state(false);
+  const dragMatches = $derived(!!drag && queue?.id === drag.queueId && drag.order.length === upcoming.length &&
+    upcoming.every((row, index) => row.key === drag!.order[index].key && row.index === drag!.order[index].index));
+  const moving = $derived(dragMatches && drag?.active ? drag : null);
   let frame = 0;
   let announcement = $state("");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   onMount(() => header.querySelector("button")?.focus({ preventScroll: true }));
   onDestroy(() => cancelAnimationFrame(frame));
-  $effect(() => { if (disabled) stopDrag(); });
+  $effect(() => { if (drag && (!dragMatches || disabled && drag.pointer !== null)) stopDrag(); });
 
   $effect(() => {
     const active = currentRow;
@@ -73,17 +94,21 @@
       resizeSwipe = null;
       swipeOffset = 0;
     };
+    const resize = () => {
+      if (drag && drag.pointer !== null) stopDrag();
+      measure();
+    };
     measure();
-    window.addEventListener("resize", measure);
-    viewport?.addEventListener("resize", measure);
+    window.addEventListener("resize", resize);
+    viewport?.addEventListener("resize", resize);
     return () => {
-      window.removeEventListener("resize", measure);
-      viewport?.removeEventListener("resize", measure);
+      window.removeEventListener("resize", resize);
+      viewport?.removeEventListener("resize", resize);
     };
   });
 
   function beginSheetResize(event: PointerEvent) {
-    if (drag) { event.stopPropagation(); return; }
+    if (drag || pointerDrop) { event.stopPropagation(); return; }
     if (event.button !== 0 || resizeSwipe) return;
     resizeSwipe = { pointer: event.pointerId, x: event.clientX, y: event.clientY, start: event.timeStamp, height: handleHeight };
   }
@@ -120,39 +145,65 @@
     }
   }
 
-  function stopDrag() {
+  function stopDrag(event?: PointerEvent) {
+    const active = drag;
+    if (event && active?.pointer !== event.pointerId) return;
     cancelAnimationFrame(frame);
     frame = 0;
     drag = null;
+    if (active && active.pointer !== null && active.handle.hasPointerCapture(active.pointer)) active.handle.releasePointerCapture(active.pointer);
   }
 
   function beginDrag(event: PointerEvent, index: number) {
-    if (!queue || drag || resizeSwipe || event.button !== 0 || disabled || upcoming.length < 2) return;
+    if (!queue || drag || pointerDrop || resizeSwipe || event.button !== 0 || disabled || upcoming.length < 2) return;
     const handle = event.currentTarget as HTMLButtonElement;
+    const slot = handle.closest<HTMLElement>("[data-queue-index]");
+    if (!slot) return;
+    const box = slot.getBoundingClientRect();
     event.preventDefault();
     handle.setPointerCapture(event.pointerId);
-    drag = { pointer: event.pointerId, index, to: index, y: event.clientY, start: event.clientY, active: false, queueId: queue.id, mediaId: queue.mediaIds[index] };
+    drag = {
+      pointer: event.pointerId, handle, slot, index, to: index, y: event.clientY, start: event.clientY,
+      grabOffset: event.clientY - box.top, shift: box.height / scale + (parseFloat(getComputedStyle(list).rowGap) || 0), offset: 0,
+      active: false, queueId: queue.id, order: upcoming,
+    };
   }
 
-  function findDrop(y: number) {
-    if (!drag) return;
-    for (const row of list.querySelectorAll<HTMLElement>("[data-queue-index]")) {
-      const rect = row.getBoundingClientRect();
-      drag.to = Number(row.dataset.queueIndex);
-      if (y <= rect.bottom) break;
+  function updateDragPosition() {
+    if (!drag?.active || drag.pointer === null) return;
+    const source = drag.slot.getBoundingClientRect(), viewport = list.getBoundingClientRect();
+    const top = drag.y - drag.grabOffset;
+    const visibleTop = Math.max(viewport.top, Math.min(top, viewport.bottom - source.height));
+    const center = top + source.height / 2;
+    drag.offset = (visibleTop - source.top) / scale;
+    let target = drag.index;
+    for (const slot of list.querySelectorAll<HTMLElement>("[data-queue-index]")) {
+      const index = Number(slot.dataset.queueIndex);
+      const bounds = slot.getBoundingClientRect(), midpoint = (bounds.top + bounds.bottom) / 2;
+      if (index < drag.index && center <= midpoint) { target = index; break; }
+      if (index > drag.index && center >= midpoint) target = index;
     }
+    drag.to = target;
+  }
+
+  function rowOffset(index: number) {
+    if (!moving) return 0;
+    if (index === moving.index) return moving.offset;
+    if (index > moving.index && index <= moving.to) return -moving.shift;
+    if (index < moving.index && index >= moving.to) return moving.shift;
+    return 0;
   }
 
   function scrollForDrag() {
     frame = 0;
-    if (!drag?.active || !list) return;
+    if (!drag?.active || drag.pointer === null) return;
     const box = list.getBoundingClientRect();
-    const margin = 30;
-    const step = drag.y < box.top + margin ? -6 : drag.y > box.bottom - margin ? 6 : 0;
+    const margin = Math.min(42, box.height / 3);
+    const step = drag.y < box.top + margin ? -6 / scale : drag.y > box.bottom - margin ? 6 / scale : 0;
     if (!step) return;
     const before = list.scrollTop;
     list.scrollTop += step;
-    findDrop(drag.y);
+    updateDragPosition();
     if (list.scrollTop !== before) frame = requestAnimationFrame(scrollForDrag);
   }
 
@@ -161,14 +212,15 @@
     drag.y = event.clientY;
     if (!drag.active && Math.abs(drag.y - drag.start) < 5) return;
     drag.active = true;
-    findDrop(drag.y);
+    updateDragPosition();
     if (!frame) frame = requestAnimationFrame(scrollForDrag);
   }
 
   async function edit(index: number, destination?: number, fromKeyboard = false) {
     if (!queue || !editing || disabled) return;
     const mediaId = queue.mediaIds[index];
-    const position = destination === undefined ? undefined : destination - first + (current ? 2 : 1);
+    const visibleIndex = upcoming.findIndex(row => row.index === index);
+    const position = destination === undefined ? undefined : upcoming.findIndex(row => row.index === destination) + (current ? 2 : 1);
     const change: PlaybackQueueEdit = { queueId: queue.id, index, mediaId };
     if (destination !== undefined) change.destination = { index: destination, mediaId: queue.mediaIds[destination] };
     if (!await onedit(change)) return;
@@ -177,26 +229,38 @@
       : text(`${track} moved to position ${position}`, `${track} перемещено на позицию ${position}`);
     if (fromKeyboard) {
       await tick();
-      const focus = list.querySelector<HTMLButtonElement>(`[data-queue-index="${destination ?? Math.min(index, first + upcoming.length - 1)}"] .queue-handle`);
-      (focus ?? header.querySelector("button"))?.focus();
+      const focusIndex = destination ?? upcoming[Math.min(visibleIndex, upcoming.length - 1)]?.index;
+      const focus = list?.querySelector<HTMLButtonElement>(`[data-queue-index="${focusIndex}"] .queue-handle`);
+      (focus ?? header?.querySelector("button"))?.focus();
     }
   }
 
-  function endDrag(event: PointerEvent) {
+  async function endDrag(event: PointerEvent) {
     if (!drag || event.pointerId !== drag.pointer) return;
-    const { index, to, queueId, mediaId, active } = drag;
-    stopDrag();
-    if (active && index !== to && queue?.id === queueId && queue.mediaIds[index] === mediaId) void edit(index, to);
+    moveDrag(event);
+    const active = drag, { index, to } = active;
+    const target = list.querySelector<HTMLElement>(`[data-queue-index="${to}"]`);
+    if (!dragMatches || !active.active || index === to || !target) { stopDrag(); return; }
+    const sourceBox = active.slot.getBoundingClientRect(), targetBox = target.getBoundingClientRect();
+    active.offset = (index < to ? targetBox.bottom - sourceBox.bottom : targetBox.top - sourceBox.top) / scale;
+    active.pointer = null;
+    pointerDrop = true;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    try { await edit(index, to); }
+    finally { stopDrag(); await tick(); pointerDrop = false; }
   }
 
   function handleKey(event: KeyboardEvent, index: number) {
+    if (drag || pointerDrop) return;
     if (event.key === "Delete") {
       event.preventDefault();
       void edit(index, undefined, true);
     } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
-      const target = index + (event.key === "ArrowUp" ? -1 : 1);
-      if (target >= first && target < first + upcoming.length) void edit(index, target, true);
+      const currentIndex = upcoming.findIndex(row => row.index === index);
+      const target = upcoming[currentIndex + (event.key === "ArrowUp" ? -1 : 1)];
+      if (target) void edit(index, target.index, true);
     }
   }
 </script>
@@ -230,13 +294,13 @@
     <h2>{title}</h2>
     <UiButton label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
   </header>
-  <div class="queue-list" bind:this={list}>
-    {#if earliest > 0}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
-    {#each previous as mediaId, offset (`${earliest + offset}:${mediaId}`)}
+  <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} onscroll={updateDragPosition}>
+    {#if earlier.length > earlierLimit}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
+    {#each previous as { index, mediaId, key } (key)}
       {@const data = describe(mediaId)}
       {@const name = data.title || text("Untitled recording", "Запись без названия")}
       <div class="queue-row previous">
-        {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, earliest + offset))}
+        {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
         <span class="title track-title">{name}</span>
         <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.check} size={16} /></span>
       </div>
@@ -248,13 +312,14 @@
         <span class="row-position">{text("Now", "Сейчас")}</span>
       </div>
     {/if}
-    {#each upcoming as mediaId, offset (`${first + offset}:${mediaId}`)}
-      {@const index = first + offset}
+    {#each upcoming as { index, mediaId, key }, offset (key)}
       {@const data = describe(mediaId)}
       {@const name = data.title || text("Untitled recording", "Запись без названия")}
       {@const position = offset + (current ? 2 : 1)}
-      <div data-queue-index={index} class:dragging={drag?.active && drag.index === index}
-        class:target={drag?.active && drag.to === index && drag.index !== index}>
+      {@const offsetY = rowOffset(index)}
+      <div class="queue-slot" data-queue-index={index} class:dragging={moving?.index === index} class:held={moving?.index === index && moving.pointer !== null}
+        animate:flip={{ duration: reducedMotion || pointerDrop ? 0 : 160 }}>
+        <div class="queue-item" style:translate={offsetY ? `0 ${offsetY}px` : undefined}>
         <UiSwipeAction label={name} {disabled} path={iconPaths.delete}
           removeLabel={text("Remove from queue", "Убрать из очереди")} onremove={editing ? () => edit(index) : undefined}>
           <div class="queue-row">
@@ -269,11 +334,12 @@
             {/if}
           </div>
         </UiSwipeAction>
+        </div>
       </div>
     {:else}
       <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
     {/each}
-    {#if (queue?.mediaIds.length ?? 0) > first + limit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
+    {#if later.length > limit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
   </div>
   <span class="announcement" role="status">{announcement}</span>
 </aside>
@@ -299,7 +365,13 @@
   p { color: var(--ui-text-muted); }
   p { margin: 5px 4px; }
   .queue-row :global(.queue-handle) { flex-shrink: 0; touch-action: none; cursor: grab; }
-  .dragging { opacity: .68; }
-  .target .queue-row { background: color-mix(in srgb, var(--ui-accent) 32%, var(--ui-subtle-surface)); }
+  .queue-slot { position: relative; }
+  .queue-item { border-radius: var(--karatala-radius-control, 5px); transition: translate 150ms ease-out; }
+  .dragging { z-index: 1; }
+  .dragging .queue-item { box-shadow: 0 5px 14px rgb(0 0 0 / 48%); }
+  .dragging .queue-row { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }
+  .dragging :global(.queue-handle) { cursor: grabbing; }
+  .held .queue-item, .commit-drag .queue-item { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .queue-item { transition: none; } }
   .announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

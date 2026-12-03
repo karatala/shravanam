@@ -41,6 +41,7 @@
 #app::before { top: 0; height: var(--app-safe-top); }
 #app::after { bottom: 0; height: var(--app-safe-bottom); }
 [data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
+[data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
 body { font-size: 12px; }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--ui-accent); }

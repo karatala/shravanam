@@ -18,8 +18,8 @@
   import { iconPaths } from "./icon-paths";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, historyLoading }: {
-    query?: string;
+  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", searching = false, sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, historyLoading }: {
+    query?: string; searching?: boolean;
     sort?: LibrarySort;
     files: RecentFile[];
     fileCard: Snippet<[RecentFile]>;
@@ -40,6 +40,7 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let historyLimit = $state(50);
   let filter = $state<HistoryFilter>("all");
+  $effect(() => { if (!searching) { filter = "all"; historyLimit = 50; } });
   const filters = $derived([
     { value: "all" as const, label: text("All", "Все") },
     { value: "player" as const, label: text("Player", "Плеер") },
@@ -91,7 +92,7 @@
 </script>
 
 <section data-ui-owner="ResumePositions" aria-label={text("Listening history", "История прослушивания")}>
-  {#if onvisit}
+  {#if onvisit && searching}
     <div><SegmentedControl label={text("History source", "Источник истории")} value={filter} options={filters} onchange={value => { filter = value; historyLimit = 50; }} /></div>
   {/if}
   <div class="history-groups">

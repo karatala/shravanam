@@ -26,11 +26,13 @@
 </script>
 
 {#if notice}
-  <aside class="app-notice ui-notice ui-toast has-close is-error" class:dialog-notice={!!ownerId} role="alert">
+  <aside class="app-notice ui-notice ui-toast is-error" class:dialog-notice={!!ownerId} role="alert">
     <p>{notice.message}{#if $noticeQueue.length > 1}<small> · +{$noticeQueue.length - 1}</small>{/if}</p>
-    {#if notice.action}<UiButton label={notice.action.label} text={notice.action.label} path={iconPaths.refresh} disabled={notice.busy} onclick={() => { const target = notice; void runNoticeAction(target).catch(problem => { recordException("notice.action", problem); notifyError(russian ? "Не удалось выполнить действие." : "Cannot complete this action.", target.ownerId, target.action); }); }} />{/if}
-    <UiButton variant="icon" path={iconPaths[copiedId === notice.id ? "check" : "copy"]} label={copiedId === notice.id ? (russian ? "Отчёт скопирован" : "Report copied") : (russian ? "Копировать сообщение и журнал" : "Copy message and log")} disabled={copying} onclick={copyReport} />
-    <UiButton class="ui-notice-close" variant="icon" tone="close" path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} onclick={() => dismissNotice(notice.id)} />
+    <div class="notice-actions">
+      {#if notice.action}<UiButton label={notice.action.label} text={notice.action.label} path={iconPaths.refresh} disabled={notice.busy} onclick={() => { const target = notice; void runNoticeAction(target).catch(problem => { recordException("notice.action", problem); notifyError(russian ? "Не удалось выполнить действие." : "Cannot complete this action.", target.ownerId, target.action); }); }} />{/if}
+      <UiButton variant="icon" size={24} path={iconPaths[copiedId === notice.id ? "check" : "copy"]} label={copiedId === notice.id ? (russian ? "Отчёт скопирован" : "Report copied") : (russian ? "Копировать сообщение и журнал" : "Copy message and log")} disabled={copying} onclick={copyReport} />
+      <UiButton variant="icon" size={24} tone="close" path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} onclick={() => dismissNotice(notice.id)} />
+    </div>
   </aside>
 {/if}
 {#if !ownerId && $undoNotice}
@@ -55,7 +57,11 @@
 {#if reportDraft !== null}<ModalDialog title={russian ? "Диагностический отчёт" : "Diagnostic report"} layoutKey="notice-report" onclose={() => reportDraft = null}><TextEditor readOnly value={reportDraft} label={russian ? "Выделите и скопируйте отчёт" : "Select and copy the report"} rows={16} />{#snippet actions()}<UiButton label={russian ? "Копировать отчёт" : "Copy report"} text={russian ? "Копировать" : "Copy"} path={iconPaths.copy} onclick={() => { void navigator.clipboard.writeText(reportDraft!).then(() => reportDraft = null).catch(() => {}); }} />{/snippet}</ModalDialog>{/if}
 
 <style>
-  .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px)); }
+  .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px; container-type: inline-size; }
+  .notice-actions { display: flex; align-items: center; gap: 3px; }
+  .notice-actions > :global(.ui-button) { justify-content: center; }
+  .notice-actions > :global(.ui-button.is-control) { height: 24px; min-height: 24px; padding: 0 6px; }
+  @container (max-width: 215px) { .notice-actions > :global(.ui-button.is-control > span:not(.ui-icon)) { display: none; } }
   .app-undo { position: fixed; z-index: 180; left: 50%; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--undo-bottom-offset) + 2px); transform: translateX(-50%); width: min(640px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr); gap: 6px; padding: 4px 6px; --recording-cover-width: 100%; }
   .undo-copy { display: grid; min-width: 0; gap: 3px; }
   .undo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }

@@ -214,17 +214,20 @@ test("old optional screen settings cannot disable the mandatory locked-screen ru
   expect(fixture.timer.snapshot().waitingFor).toBe("lock");
 });
 
-test("marker names persist and batch removal protects named markers and other recordings", () => {
+test("batch removal includes named bookmarks and protects named activity and other recordings", () => {
   const fixture = timerFixture();
   fixture.start();
   fixture.activity("pause");
   fixture.context.time = 200;
   fixture.activity("rewind", 250);
-  const [pause, rewind] = fixture.timer.snapshot().timeline;
+  fixture.context.time = 210;
+  fixture.activity("bookmark");
+  const [pause, rewind, bookmark] = fixture.timer.snapshot().timeline;
   fixture.timer.command({ type: "marker-name", mediaId: fixture.context.mediaId, id: pause.id, label: "  Important  " }, fixture.context, 0, new Date());
-  fixture.timer.command({ type: "markers-delete", mediaId: "other", ids: [rewind.id] }, fixture.context, 0, new Date());
-  expect(fixture.timer.snapshot().timeline).toHaveLength(2);
-  fixture.timer.command({ type: "markers-delete", mediaId: fixture.context.mediaId, ids: [pause.id, rewind.id] }, fixture.context, 0, new Date());
+  fixture.timer.command({ type: "marker-name", mediaId: fixture.context.mediaId, id: bookmark.id, label: "  Revisit  " }, fixture.context, 0, new Date());
+  fixture.timer.command({ type: "markers-delete", mediaId: "other", ids: [rewind.id, bookmark.id] }, fixture.context, 0, new Date());
+  expect(fixture.timer.snapshot().timeline).toHaveLength(3);
+  fixture.timer.command({ type: "markers-delete", mediaId: fixture.context.mediaId, ids: [pause.id, rewind.id, bookmark.id] }, fixture.context, 0, new Date());
   expect(savedTimelineMarkers(fixture.timer.timelineMarkers)[fixture.context.mediaId]).toMatchObject([{ id: pause.id, label: "Important" }]);
   expect(validSleepCommand({ type: "marker-name", mediaId: "book", id: pause.id, label: "a".repeat(161) })).toBe(false);
   expect(validSleepCommand({ type: "markers-delete", mediaId: "book", ids: [] })).toBe(false);

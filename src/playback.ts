@@ -41,6 +41,7 @@ export type PlaybackState = {
   loading: boolean;
   videoLoading?: boolean;
   videoError?: PlaybackError | null;
+  videoWindowOpen?: boolean;
   systemControls?: SystemControlsState;
   speed: number;
   effectiveSpeed?: number;

@@ -15,7 +15,7 @@ async function fixture(check) {
   let engine;
   const resolutions = [];
   class Player {
-    constructor() { engine = this; this.state = { time: 0, duration: 600, paused: true, speed: 1, loading: false, volume: 100 }; this.loaded = false; this.audioOnly = true; this.loads = []; this.videos = []; this.commands = []; }
+    constructor(profile, onChange) { engine = this; this.onChange = onChange; this.state = { time: 0, duration: 600, paused: true, speed: 1, loading: false, volume: 100 }; this.loaded = false; this.audioOnly = true; this.loads = []; this.videos = []; this.commands = []; }
     async load(path, speed, position, autoplay, stream, tapeRate = 100) { this.loads.push(path); this.loaded = true; Object.assign(this.state, { time: position, paused: !autoplay }); await this.setAudioRate(speed, tapeRate); }
     async setAudioRate(speed, tapeRate) { this.state.speed = speed * (tapeRate / 100); }
     async setAudioOnly(value) { this.audioOnly = value; }
@@ -88,6 +88,39 @@ test("Listen cancels pending video and a late resolver result cannot turn video 
   expect(context.media.snapshot().audioOnly).toBe(true);
   expect(context.media.snapshot().videoLoading).toBe(false);
   expect(context.engine.loads).toHaveLength(1);
+}));
+
+test("Watch reopens a normally closed video at the same position and leaves playback paused", () => fixture(async ({ profile, media, engine }) => {
+  const path = join(profile, "window.mp4");
+  await writeFile(path, "fixture");
+  await media.openPaths([path]);
+  await media.command({ type: "audio-only", value: false });
+  engine.state.time = 43.125;
+  engine.onChange();
+  engine.loaded = false;
+  engine.state.paused = true;
+  engine.onChange("player-stopped");
+  expect(media.snapshot()).toMatchObject({ error: null, paused: true, time: 43.125, videoWindowOpen: false });
+  const reopened = await media.command({ type: "audio-only", value: false });
+  expect(reopened).toMatchObject({ error: null, paused: true, time: 43.125, audioOnly: false });
+  expect(engine.loads).toHaveLength(2);
+}));
+
+test("pressing Watch again leaves pending or attached video in place", () => fixture(async context => {
+  const { media, engine, video } = context;
+  await media.command({ type: "open-youtube", url: "https://youtu.be/dQw4w9WgXcQ", audioOnly: false });
+  const firstSignal = context.signal;
+  const pending = await media.command({ type: "audio-only", value: false });
+  expect(pending.videoLoading).toBe(true);
+  expect(context.signal).toBe(firstSignal);
+  expect(firstSignal.aborted).toBe(false);
+  video.resolve({ url: "https://video.example.test/track", headers: [] });
+  await nextTurn();
+  engine.videoTrackId = 3;
+  await media.command({ type: "audio-only", value: false });
+  await nextTurn();
+  expect(engine.videos).toHaveLength(1);
+  expect(engine.loads).toHaveLength(1);
 }));
 
 test("a video failure leaves audio loaded and reports a separate video error", () => fixture(async ({ media, engine, video }) => {

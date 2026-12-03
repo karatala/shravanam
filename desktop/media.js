@@ -107,8 +107,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let sleepSample = null;
   const player = new (dependencies.Player ?? MpvPlayer)(profile, code => {
     rememberPosition();
-    if (code) state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
-    if (code === "player-closed") void queue(saveSettings);
+    if (code && code !== "player-stopped") state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
+    if (code === "player-closed" || code === "player-stopped") {
+      cancelVideo();
+      void queue(saveSettings);
+    }
   });
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
@@ -120,17 +123,19 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const tapeRate = () => effects().tapeRate;
   const snapshot = () => {
     const correction = tapeRate();
+    const purged = library.purgedBindingKeys();
     return {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
       audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
-      loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
+      loading: resolving || player.state.loading, videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
+      currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
-      recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
-      recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
+      recent: recent.filter(entry => !purged.has(entry.id)).map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
+      recentLinks: [...links.values()].reverse().filter(entry => !purged.has(entry.id)).map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
     };
   };
   function cancelVideo() {
@@ -320,8 +325,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   }
   async function bindLibrarySource(source, title) {
     const existing = library.binding(source.id);
+    const purged = library.purgedBindingKeys().has(source.id);
     const binding = await library.bindSource({ key: source.id, title, url: source.url, kind: "video" });
-    if (!existing && Number.isFinite(positions[source.id])) await library.saveProgress(binding, positions[source.id], 0, false);
+    if (!existing && !purged && Number.isFinite(positions[source.id])) await library.saveProgress(binding, positions[source.id], 0, false);
     return binding;
   }
   async function pauseForDataChange() {
@@ -529,6 +535,24 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
             else await sleepActivity("button");
           }
+          else if (command.type === "purge-recordings") {
+            const purgedKeys = new Set(await library.purgeRecordings(command.targets, library.binding(currentId)?.mediaId));
+            const ids = new Set(command.targets.map(target => target.mediaId));
+            if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
+            if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
+            if (purgedKeys.has(lastId)) lastId = null;
+            for (const key of purgedKeys) {
+              paths.delete(key); links.delete(key);
+              delete positions[key]; delete tapeRates[key]; delete sourceBindings[key];
+            }
+            recent = recent.filter(entry => !purgedKeys.has(entry.id));
+            state.items = state.items.filter(item => !purgedKeys.has(item.id));
+            if (activePlaylist) {
+              const { mediaIds, idx } = activePlaylist;
+              const nextIds = mediaIds.filter(id => !ids.has(id));
+              activePlaylist = nextIds.length ? { ...activePlaylist, mediaIds: nextIds, idx: mediaIds.slice(0, idx + 1).filter(id => !ids.has(id)).length - 1 } : null;
+            }
+          }
           else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
           else if (command.type === "queue") {
             const candidates = queueCandidates();
@@ -578,7 +602,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     },
     restoreLast() { return queue(async () => {
       if (openedExplicitly || currentId) return;
-      const id = lastId ?? recent[0]?.id ?? [...links.keys()].at(-1);
+      const purged = library.purgedBindingKeys();
+      const id = lastId && !purged.has(lastId) ? lastId : recent.find(entry => !purged.has(entry.id))?.id ?? [...links.keys()].filter(key => !purged.has(key)).at(-1);
       if (!id) return;
       const source = links.get(id), binding = library.binding(id);
       const progress = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value : null;
@@ -733,9 +758,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }
         if (command.type === "audio-only") {
-          cancelVideo();
-          await player.setAudioOnly(command.value);
-          if (!command.value && player.loaded && links.has(currentId) && player.audioMaster !== false) startVideo(links.get(currentId));
+          if (command.value) {
+            cancelVideo();
+            await player.setAudioOnly(true);
+          } else if (!videoLoading) {
+            await player.setAudioOnly(false);
+            if (!player.loaded && state.items.some(item => item.id === currentId && item.kind === "video")) await select(currentId, false, player.state.time);
+            else if (player.loaded && links.has(currentId) && player.audioMaster !== false && player.videoTrackId == null) startVideo(links.get(currentId));
+          }
           await saveSettings();
         }
         rememberSleepSample();
