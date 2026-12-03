@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {appendLog, boundedLog, createSessionLog, logLimits, redactLog} from "../src/local-log";
+import {appendLog, boundedLog, createSessionLog, groupLogEntries, logLimits, redactLog} from "../src/local-log";
 import {allowMaterialAttempt, materialRetryDelay, rememberMaterialAttempt} from "../src/material-attempts";
 import {validLibraryRequest} from "../src/library-client";
 test("local logs remove addresses paths and credentials before retention or display", () => {
@@ -29,4 +29,15 @@ test("automatic material attempts survive reload cooldown while explicit callers
   expect(allowMaterialAttempt("media", "ru", storage, 1000 + materialRetryDelay)).toBe(true);
   rememberMaterialAttempt("media", "ru", storage, 2000); expect(allowMaterialAttempt("media", "ru", storage, 3000)).toBe(false);
   expect(allowMaterialAttempt("media", "ru", {getItem:()=>{throw new Error("Unavailable");}}, 3000)).toBe(true);
+});
+test("the viewer groups separated repetitions and retains the latest and first occurrence", () => {
+  let entries = appendLog([], "error", "library.read", "Unavailable", "interface", 1000);
+  entries = appendLog(entries, "error", "library.read", "Unavailable", "interface", 2000);
+  entries = appendLog(entries, "error", "download", "Unavailable", "host", 80000);
+  entries = appendLog(entries, "error", "library.read", "Unavailable", "interface", 90000);
+  const groups = groupLogEntries(entries);
+  expect(groups).toHaveLength(2);
+  expect(groups[0]).toMatchObject({ event: "library.read", repeats: 3, at: 90000, firstAt: 1000 });
+  expect(groups[1]).toMatchObject({ event: "download", repeats: 1 });
+  expect(entries[0]).toMatchObject({ repeats: 2, at: 2000 });
 });

@@ -820,14 +820,17 @@
       </form>
     {/if}
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
-    <div class="control-field">{text("Return point after", "Точка возврата после")}<UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
-    <div class="activity-window control-field">{text("Combine activity within", "Объединять активность за")}<UiNumberStepper label={text("Activity grouping, seconds", "Группировка активности, секунды")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
-    <div class="intervals seek-settings">
+    <div class="seek-settings">
       <div class="control-field">{text("Back", "Назад")}<UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
       <div class="control-field">{text("Forward", "Вперёд")}<UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></div>
     </div>
+    <h3>{text("Listening history", "История прослушивания")}</h3>
+    <div class="history-settings">
+      <div class="history-setting"><span>{text("Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания")}</span><UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
+      <div class="history-setting"><span>{text("Group timeline activity within", "Группировать активность на шкале за")}</span><UiNumberStepper label={text("Activity grouping window", "Интервал группировки активности")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
+    </div>
     {#if playback.systemControls?.supported}
-      <SystemControlsSettings state={playback.systemControls} {russian} onsave={value => command({ type: "system-controls", value })} />
+      <SystemControlsSettings state={playback.systemControls} {russian} onsave={async value => { await command({ type: "system-controls", value }); return playback.systemControls?.settings; }} />
     {/if}
     {#if nativeDesktop || (android && playback.sourceScriptsSupported)}<FilenameIdsSettings active={panel === "settings" && settingsPage === "player"} />{/if}
     </div>
@@ -885,7 +888,7 @@
   .player.dragging { background: #322a18; }
   .source-row[hidden] { display: none; }
   .source-row { margin-bottom: 8px; }
-  .source-row, .link-form, .controls, .transport, .intervals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .source-row, .link-form, .controls, .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); min-height: 60px; padding: 4px 0; background: var(--ui-surface); }
   .opening-control { grid-column: 1; justify-self: start; }
   .mode { grid-column: 3; justify-self: end; }
@@ -931,8 +934,10 @@
   .mode { flex: 0 0 auto; }
   .scale-setting { margin-bottom: 8px; }
   .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .seek-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); max-width: 400px; }
+  .seek-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
   .seek-settings > .control-field { flex-direction: column; align-items: stretch; gap: 3px; }
+  .history-settings { display: grid; max-width: 400px; gap: 5px; }
+  .history-setting { display: grid; grid-template-columns: minmax(0, 1fr) min(112px, 48%); align-items: center; gap: 8px; color: var(--ui-text-muted); font-size: 12px; }
   .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .path-controls .path-field { min-width: 0; }
 
@@ -945,7 +950,6 @@
   .settings-nav.compact { flex-wrap: wrap; gap: 4px; }
   .settings-nav.compact .settings-caption { flex-basis: 100%; }
   .settings-nav.compact .settings-options { margin-left: 0; }
-  .activity-window { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
   .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .source-panel { margin-top: 6px; }

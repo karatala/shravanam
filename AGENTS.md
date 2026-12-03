@@ -177,7 +177,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 - Nearly complete left swipes move recordings to recoverable Trash, with a red reveal and delete icon. Use the prepared shared swipe control. Show Undo through the common bottom notice presenter. Keep all linked records, media files and playback positions; Trash has no automatic purge. Serialize trash/restore writes and keep Retry bound to the failed recording.
 - Ordinary recording Play buttons pause the same playing recording and resume the same paused recording without reopening. Exact logical/private bindings or canonical source aliases establish identity, never title text. Explicit timestamp actions still seek.
 - Within the current recording, update the displayed playback position immediately. Coalesce successive step, timeline and timestamp jumps after 160 ms of inactivity. Keep one command in flight and retain only the latest target. Buffering must not disable navigation. Discard delayed seeks when the recording changes.
-- A long press opens one shared seek popup with two marked rulers, one for the full recording and one for the fine window, with a value on each. Keep its placement stable while held. Allow explicit Apply and Cancel when the popup remains open. Cancel restores the prior display without sending a seek.
+- Pressing either timeline opens one shared seek popup with two marked rulers, one for the full recording and one for the fine window, with a value on each. Keep its placement stable through the gesture. A tap leaves it open for Apply or Cancel. A deliberate drag on the main slider continues to seek across the full recording. Cancel restores the prior display without sending a seek.
 
 ## Consistent interface layouts
 

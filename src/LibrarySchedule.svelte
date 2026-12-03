@@ -99,33 +99,39 @@
   }
 </script>
 
-  <div class="row">
-  {#if stored}
-  {#if view === "backup"}
-    <div class="setting"><span>{text("Local backups", "Локальные копии")}</span><SegmentedControl label={text("Local backups", "Локальные копии")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
-    <div class="setting"><span>{text("Max copies", "Число копий")}</span><SegmentedControl label={text("Max copies", "Число копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
-    <div class="setting"><span>{text("Retention period", "Срок хранения")}</span><SegmentedControl label={text("Retention period", "Срок хранения")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: `${days} ${text("days", "дн.")}` }))} onchange={value => configure("days", value)} /></div>
-    <UiButton label={(text("Back up now", "Создать копию"))} disabled={blocked || working} data-icon-action title={text("Back up now", "Создать копию")} onclick={() => run(() => update({ type: "create" }))} variant="icon" path={iconPaths["save"]} />
-    {#if stored.backups.length}
-      <UiSelect label={(text("Saved local versions", "Сохранённые версии"))} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
-      <UiButton label={(text("Review restore", "Проверить восстановление"))} disabled={blocked || working} data-icon-action title={text("Review restore", "Проверить восстановление")} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} variant="icon" path={iconPaths["history"]} />
-    {/if}
-  {:else}
-    <div class="setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
-  {/if}
-  {/if}
-  <div class="retry-slot" hidden={!failure || !!stored} aria-hidden={!failure || !!stored}><UiButton label={(text("Retry loading schedules", "Повторить загрузку расписания"))} data-icon-action disabled={blocked || working || !failure || !!stored} onclick={() => run(() => update({ type: "state" })).then(tick)} variant="icon" path={iconPaths.refresh} /></div>
-  </div>
 {#if stored}
+  {#if view === "backup"}
+    <section class="schedule" aria-label={text("Local backups", "Локальные копии")}>
+      <div class="heading">
+        <h3>{text("Local backups", "Локальные копии")}</h3>
+        <UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }))} path={iconPaths.save} />
+      </div>
+      <div class="settings">
+        <div class="setting"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
+        <div class="setting"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
+        <div class="setting"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
+      </div>
+    {#if stored.backups.length}
+      <div class="versions">
+        <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
+        <UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} path={iconPaths.history} />
+      </div>
+    {/if}
+    </section>
+  {:else}
+    <div class="schedule setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
+  {/if}
   <ErrorNotice message={view === "sync" && needsReview && webdav.preview?.autoConflicts ? text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».") : ""} />
 {/if}
-<ErrorNotice message={failure} />
+<ErrorNotice message={failure} action={!stored ? {label: text("Reload settings", "Повторить загрузку"), run: () => run(() => update({ type: "state" })).then(tick)} : undefined} />
 
 <style>
-  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 6px; }
-  .setting { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .schedule { min-width: 0; margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--ui-control-surface); }
+  .schedule > .heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 5px; }
+  h3 { margin: 0; font-size: 13px; font-weight: 500; }
+  .settings { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+  .setting { display: flex; flex-direction: column; align-items: start; gap: 3px; min-width: 0; }
   .setting > span { font-size: 11px; color: var(--ui-text, #bbb); }
-  .retry-slot { display: flex; width: 26px; height: 26px; }
-  .retry-slot[hidden] { display: none; }
+  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 6px; max-width: 500px; }
 
 </style>

@@ -170,28 +170,33 @@
 {#if active}
 <section class="folder-settings" aria-label={text("Library folder", "Папка библиотеки")}>
   <div class="folder-heading">
-    <div class="folder-name">
-      <strong>{text("Library folder", "Папка библиотеки")}</strong>
-      {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
-      {:else if folder && !folder.supported}<small>{text("Unavailable", "Недоступно")}</small>{/if}
-    </div>
+    <h3>{text("Library folder", "Папка библиотеки")}</h3>
     <UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[
       { title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder for library texts and positions. Google Drive, Syncthing or another sync app can transfer it between devices. The app merges only complete copies and keeps different edits for review. Playback caches and credentials stay on this device. Folder access requires a browser with folder selection or an updated APK.", "Выберите папку для текстов и позиций библиотеки. Google Drive, Syncthing или другой синхронизатор может переносить её между устройствами. Приложение объединяет целые копии и сохраняет разные правки для проверки. Кэш воспроизведения и пароли остаются на устройстве. Для доступа к папке нужен браузер с выбором папок или обновлённый APK.") },
+      { title: text("Backup with files", "Копия с файлами"), text: text("Back up the library and available audio or video files to this folder. To restore on another device, review the library changes first, then select audio and video copies in the media section.", "Сохраните библиотеку и доступные аудио- и видеофайлы в эту папку. Для восстановления на другом устройстве сначала проверьте изменения библиотеки, затем выберите копии в разделе медиафайлов.") },
       ...(connectionStatus ? [{title: text("Connection", "Подключение"), text: connectionStatus}] : []),
     ]} />
-    <UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change", "Изменить") : text("Choose folder", "Выбрать папку")} label={text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} />
+  </div>
+  <div class="folder-choice">
+    {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
+    {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
+    <UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} />
+    {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />{/if}
   </div>
   {#if folder?.configured}
+    <h4>{text("Library synchronization", "Синхронизация библиотеки")}</h4>
+    <div class="folder-actions">
+      <UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish)} />
+      <UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} />
+    </div>
+    <h4>{text("Folder copies", "Копии в папке")}</h4>
     <div class="folder-actions">
       <UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} />
-      <UiButton label={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} variant="icon" disabled={busy || !folder.available} onclick={() => action(publish)} />
-      <UiButton label={text("Review folder changes", "Изменения из папки")} path={iconPaths.refresh} variant="icon" disabled={busy || playing || !folder.available} onclick={() => action(inspect)} />
-      <UiButton label={text("Disconnect folder, keep files", "Отключить папку, сохранив файлы")} path={iconPaths.close} variant="icon" disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />
     </div>
     <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
+    <small class="folder-feedback" role="status" title={message}>{message}</small>
   {/if}
-  {#if message}<small class="folder-feedback" role="status" title={message}>{message}</small>{/if}
 </section>
 {/if}
 {#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
@@ -201,7 +206,7 @@
 <ModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
   <ErrorNotice message={failure} />
   <p>{text("Choose a library folder. Your Google Drive, Syncthing or another sync app can transfer it between devices. You can change it in Settings → Data.", "Выберите папку библиотеки. Google Drive, Syncthing или другой синхронизатор сможет переносить её между устройствами. Изменить выбор можно в Настройки → Данные.")}</p>
-  {#snippet actions()}<UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} onclick={choose} /><UiButton label={text("Keep on this device", "Пока на устройстве")} text={text("Later", "Позже")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} />{/snippet}
+  {#snippet actions()}<UiButton label={text("Keep on this device", "Оставить на устройстве")} text={text("Keep on device", "Оставить на устройстве")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} /><UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} tone="primary" onclick={choose} />{/snippet}
 </ModalDialog>
 {/if}
 {#if reviewOpen && preview}
@@ -216,11 +221,15 @@
 
 <style>
   .folder-settings { display: grid; gap: 4px; margin-bottom: 8px; min-width: 0; }
-  .folder-heading, .folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .folder-name { display: grid; flex: 1; min-width: 0; gap: 2px; }
+  .folder-heading, .folder-choice, .folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .folder-heading, .folder-choice { justify-content: space-between; }
+  .folder-choice > small { flex: 1 1 90px; min-width: 0; }
+  .folder-actions :global(.ui-button), .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   p { margin: 6px 0; font-size: 12px; line-height: 1.5; }
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  strong { font-size: 13px; font-weight: 500; }
+  h3, h4 { font-size: 13px; font-weight: 500; margin: 0; }
+  h4 { margin-top: 6px; }
   small { color: var(--ui-text-muted); }
+  .folder-choice > small { font-size: 11px; }
   .folder-feedback { display: block; min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

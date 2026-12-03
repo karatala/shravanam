@@ -28,6 +28,18 @@ export function diagnosticErrorLines(problem: unknown) {
   return lines;
 }
 export function formatLogReport(entries: LogEntry[]) { return boundedLog(entries).map(entry => `${new Date(entry.at).toISOString()} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"); }
+export function groupLogEntries(entries: readonly LogEntry[]): LogEntry[] {
+  const grouped = new Map<string, LogEntry>();
+  for (const entry of entries) {
+    const key = JSON.stringify([entry.source, entry.level, entry.event, entry.message]);
+    const previous = grouped.get(key);
+    if (!previous) { grouped.set(key, { ...entry }); continue; }
+    previous.firstAt = Math.min(previous.firstAt, entry.firstAt);
+    previous.at = Math.max(previous.at, entry.at);
+    previous.repeats += entry.repeats;
+  }
+  return [...grouped.values()].sort((first, second) => second.at - first.at);
+}
 export function boundedLog(input: unknown): LogEntry[] {
   if (!Array.isArray(input)) return [];
   const entries = input.slice(-logLimits.entries).flatMap(entry => {

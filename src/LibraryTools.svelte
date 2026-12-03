@@ -4,6 +4,7 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import { iconPaths } from "./icon-paths";
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter } from "./application-writes";
   import { browserLibrary } from "./data/browser-store";
@@ -24,6 +25,7 @@
   let preferIncoming = $state(false);
   let preview = $state.raw<{ archive?: Archive; recovery?: { createdAt: number; library: Library }; local: Library } | null>(null);
   const counts = $derived(preview?.archive ? mergeLibraries(preview.local, preview.archive.payload, preferIncoming) : null);
+  const confirmation = $derived(preview?.archive ? text("Import", "Импортировать") : text("Restore copy", "Восстановить копию"));
   const date = (value: number) => new Date(value).toLocaleString(russian ? "ru" : "en");
 
   function report(error: unknown) {
@@ -114,17 +116,24 @@
 
 <section class="library-tools" aria-label={text("Data and backups", "Данные и резервные копии")}>
   <div class="heading">
-    <h3>{text("Backups", "Резервные копии")}</h3>
-    <UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Backups", "Резервные копии"), text:text("Save browser library data as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}]} />
+    <h3>{text("Portable archive", "Переносимый архив")}</h3>
+    <UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Portable archive", "Переносимый архив"), text:text("Save browser library data and playback positions as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера и позиции в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}, {title: text("Recovery", "Восстановление"), text: text("The browser keeps a recovery copy before a library import or replacement.", "Перед импортом или заменой библиотеки браузер сохраняет копию для восстановления.")}]} />
   </div>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <div class="actions">
-    <UiButton label={String(text("Back up library", "Копия библиотеки"))} type="button" disabled={busy || !enabled} onclick={exportData} text={String(text("Back up library", "Копия библиотеки"))} />
-    <UiButton label={String(text("Import archive", "Импорт архива"))} type="button" disabled={busy || !enabled} onclick={() => input.click()} text={String(text("Import archive", "Импорт архива"))} />
-    {#if previousDate !== null}<UiButton label={String(text("Previous local copy", "Предыдущая локальная копия"))} type="button" disabled={busy || !enabled} onclick={inspectPrevious} text={String(text("Previous local copy", "Предыдущая локальная копия"))} />{/if}
+    <UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} />
+    <UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} />
   </div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
-  {#if previousDate !== null}<p>{text("Local copy", "Локальная копия")}: {date(previousDate)}</p>{/if}
+  {#if previousDate !== null}
+    <div class="recovery">
+      <h3>{text("Local recovery", "Локальное восстановление")}</h3>
+      <div class="actions">
+        <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} disabled={busy || !enabled} path={iconPaths.history} onclick={inspectPrevious} />
+        <small>{date(previousDate)}</small>
+      </div>
+    </div>
+  {/if}
   {#if message}<p class="feedback" role="status" title={message}>{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
@@ -140,17 +149,22 @@
     <p>{text("Playback will stop. Reopen the media file afterward. Media files are not part of this archive.", "Воспроизведение остановится. После операции откройте медиафайл снова. Медиафайлы в архив не входят.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}
-      <UiButton label={String(text("Apply", "Применить"))} type="button" disabled={busy} onclick={apply} text={String(text("Apply", "Применить"))} />
-      <UiButton label={String(text("Cancel", "Отмена"))} type="button" disabled={busy} onclick={() => clearPreview()} text={String(text("Cancel", "Отмена"))} />
+      <UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={clearPreview} text={text("Cancel", "Отмена")} />
+      <UiButton label={confirmation} disabled={busy} onclick={apply} text={confirmation} tone="primary" />
     {/snippet}
 </ModalDialog>
 {/if}
 
 <style>
+  .library-tools { min-width: 0; border-top: 1px solid var(--ui-control-surface); padding-top: 6px; }
   .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
   h3 { margin: 0; font-size: 13px; font-weight: 500; }
   p { font-size: 13px; line-height: 1.5; color: #bbb; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
+  .recovery { margin-top: 10px; }
+  .recovery h3 { margin-bottom: 4px; }
+  small { font-size: 11px; color: var(--ui-text-muted); }
   .feedback { min-height: 16px; margin: 4px 0; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 </style>

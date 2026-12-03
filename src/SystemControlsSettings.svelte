@@ -11,12 +11,14 @@
   import type { SystemControlsState } from "./playback";
   import { registerApplicationWriter } from "./application-writes";
 
-  let { state: controlState, russian = false, onsave }: { state: SystemControlsState; russian?: boolean; onsave: (settings: SystemControlSettings) => Promise<void> } = $props();
+  let { state: controlState, russian = false, onsave }: { state: SystemControlsState; russian?: boolean; onsave: (settings: SystemControlSettings) => Promise<SystemControlSettings | undefined> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const labels = $derived({ toggle: text("Play/Pause", "Пауза"), back: text("Back", "Назад"), forward: text("Forward", "Вперёд"), open: text("Open window", "Открыть окно") });
   let drafts = $state<Record<SystemShortcutAction, string>>({ toggle: "", back: "", forward: "", open: "" });
   let loaded = "", dirty = $state(false), saving = $state(false), failure = $state(""), listening = $state<SystemShortcutAction | null>(null);
   let host = $state<HTMLElement>();
+  let pending: Promise<void> | undefined;
+  let retry = $state<() => Promise<void>>();
   $effect(() => {
     const serialized = JSON.stringify(controlState.settings.shortcuts);
     if (!dirty && !saving && loaded !== serialized) {
@@ -24,23 +26,28 @@
       for (const action of systemShortcutActions) drafts[action] = controlState.settings.shortcuts.find(shortcut => shortcut.action === action)?.key ?? "";
     }
   });
-  onDestroy(registerApplicationWriter(async () => { if (dirty || saving) throw new Error(text("Apply or clear the system shortcut changes before updating.", "Сохраните или отмените правки системных сочетаний перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await pending; if (dirty) throw new Error(text("Resolve the system control settings error before updating.", "Исправьте ошибку в настройках системного управления перед обновлением.")); }));
   async function focusShortcut() { host?.dispatchEvent(new CustomEvent("notice-source", { bubbles: true })); await tick(); host?.querySelector<HTMLButtonElement>("[data-system-shortcut]")?.focus(); }
-  async function save(mediaEnabled = controlState.settings.mediaEnabled, includeDrafts = true) {
-    if (saving) return;
+  function save(mediaEnabled = controlState.settings.mediaEnabled, includeDrafts = true): Promise<void> {
+    if (pending) return pending;
     const shortcuts = includeDrafts ? systemShortcutActions.filter(action => drafts[action].trim()).map(action => ({ action, key: drafts[action].trim() })) : controlState.settings.shortcuts;
     const selected = { mediaEnabled, shortcuts };
+    retry = undefined;
     if (!validSystemControlSettings(selected)) {
       const invalid = shortcuts.find(shortcut => !systemShortcut(shortcut));
       failure = invalid ? text(`Cannot use “${invalid.key}”. Use Ctrl, Alt or Super with a letter, number, arrow or function key, for example Ctrl+Alt+P.`, `Не подходит «${invalid.key}». Добавьте Ctrl, Alt или Super к букве, цифре, стрелке или F-клавише, например Ctrl+Alt+P.`) : text("Each shortcut must be different. Clear or change the repeated combination.", "Сочетания должны различаться. Очистите или измените повторяющееся сочетание.");
-      return;
+      return Promise.resolve();
     }
     saving = true; listening = null; failure = "";
-    try {
-      await onsave(selected);
-      if (includeDrafts && JSON.stringify(normalizedSystemControlSettings(selected).shortcuts) === JSON.stringify(controlState.settings.shortcuts)) { dirty = false; loaded = ""; }
-    } catch { failure = text("Cannot save system controls. Check the connection and apply again.", "Не удалось сохранить системное управление. Проверьте соединение и повторите сохранение."); }
-    finally { saving = false; }
+    const expected = normalizedSystemControlSettings(selected);
+    pending = Promise.resolve().then(() => onsave(selected)).then(saved => {
+      if (!saved || JSON.stringify(normalizedSystemControlSettings(saved)) !== JSON.stringify(expected)) throw new Error();
+      if (includeDrafts) { dirty = false; loaded = ""; }
+    }).catch(() => {
+      failure = text("System control settings could not be saved.", "Не удалось сохранить системное управление.");
+      retry = () => save(mediaEnabled, includeDrafts);
+    }).finally(() => { pending = undefined; saving = false; });
+    return pending;
   }
   function capture(event: KeyboardEvent) {
     const action = listening;
@@ -51,7 +58,7 @@
     if (event.repeat || event.isComposing) return;
     if (["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"].includes(event.code)) return;
     const key = capturedSystemShortcut(event);
-    if (key) { drafts[action] = key; dirty = true; listening = null; failure = ""; }
+    if (key) { drafts[action] = key; dirty = true; listening = null; void save(); }
     else failure = text("Hold Ctrl, Alt or Super with the key. Press Escape to cancel.", "Удерживайте Ctrl, Alt или Super вместе с клавишей. Escape отменяет запись.");
   }
   function listen(action: SystemShortcutAction) { listening = listening === action ? null : action; }
@@ -62,21 +69,22 @@
   <div class="toolbar">
     <h3>{text("System controls", "Системное управление")}</h3><span class="spacer"></span>
     <UiHelp label={text("System controls help", "Справка о системном управлении")} sections={[
-      { title: text("Media keys", "Медиаклавиши"), text: text("Use the OS Play/Pause and headset buttons. Previous and Next use your seek intervals. Turning this off removes Shravanam from OS media control; screen and volume observation still work. Global shortcuts are empty until you choose them. Press a shortcut slot, hold the combination, then Apply. Use the clear button to remove a shortcut. On Wayland the desktop may ask for permission.", "Системные кнопки и гарнитура управляют воспроизведением. Предыдущий и следующий используют ваши интервалы перемотки. Выключение убирает Shravanam из системного управления; наблюдение экрана и громкости остаётся. Глобальных сочетаний нет, пока вы их не зададите. Нажмите на место сочетания, зажмите нужные клавиши и нажмите «Применить». Кнопка очистки убирает сочетание. В Wayland может появиться системный запрос разрешения.") },
+      { title: text("Media keys", "Медиаклавиши"), text: text("Control playback with system media keys or a headset. Previous and Next use your seek intervals. Screen and volume observation continues when media keys are turned off.", "Системные кнопки и гарнитура управляют воспроизведением. Предыдущий и следующий используют интервалы перемотки. Наблюдение экрана и громкости работает и при выключенных медиаклавишах.") },
+      { title: text("Global shortcuts", "Глобальные сочетания"), text: text("Press a shortcut slot and enter a combination to save it. Clear removes the binding immediately. On Wayland the desktop may ask for permission.", "Нажмите на поле и введите сочетание, чтобы сохранить его. Кнопка очистки сразу снимает назначение. В Wayland может появиться запрос разрешения.") },
       ...(controlState.capabilities && (!controlState.capabilities.screenLock || !controlState.capabilities.displayPower) ? [{ title: text("Sleep countdown", "Отсчёт сна"), text: text("This desktop session cannot confirm both screen lock and display power reliably. The sleep countdown waits for these states.", "Эта сессия не может надёжно подтвердить блокировку и выключение экрана. Отсчёт сна ждёт этих состояний.") }] : [])
     ]} />
   </div>
-  <div class="toolbar"><UiCheckboxButton checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /><span class="spacer"></span><UiButton label={text("Apply shortcuts", "Применить сочетания")} path={iconPaths.check} disabled={saving || !dirty} onclick={() => { void save(); }}>{text("Apply", "Применить")}</UiButton></div>
-  <form onsubmit={event => { event.preventDefault(); void save(); }}>
+  <div class="toolbar"><UiCheckboxButton checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
+  <div class="shortcuts" role="group" aria-label={text("Global shortcuts", "Глобальные сочетания")}>
     {#each systemShortcutActions as action}
       <div class="shortcut">
         <span class="shortcut-label">{labels[action]}</span>
         <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" filled={false} style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiShortcutHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
-        <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; failure = ""; }} />
+        <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; void save(); }} />
       </div>
     {/each}
-  </form>
-  <ErrorNotice message={failure || (controlState.error.split(" / ")[russian ? 1 : 0] ?? controlState.error)} action={{ label: text("Settings", "Настройки"), run: focusShortcut }} />
+  </div>
+  <ErrorNotice message={failure || (controlState.error.split(" / ")[russian ? 1 : 0] ?? controlState.error)} action={retry ? { label: text("Retry", "Повторить"), run: retry } : { label: text("Settings", "Настройки"), run: focusShortcut }} />
 </section>
 
 <style>
@@ -87,5 +95,5 @@
   .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) minmax(0, 1.4fr) 26px; align-items: center; gap: 6px; margin: 6px 0; }
   .shortcut-label { font-size: 12px; overflow-wrap: anywhere; }
   .shortcut-binding { display: flex; min-width: 0; }
-  form { max-width: 640px; }
+  .shortcuts { max-width: 640px; }
 </style>

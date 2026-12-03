@@ -33,6 +33,7 @@
   let view = $state("backup");
   let archiveInput: HTMLInputElement;
   const unavailable = $derived(busy || scheduleBusy || libraryState.webdav.busy);
+  const confirmation = $derived(preview?.type === "import" ? text("Import", "Импортировать") : preview?.type === "sync" ? text("Synchronize", "Синхронизировать") : text("Restore copy", "Восстановить копию"));
   onDestroy(registerApplicationWriter(async()=>{if(unavailable||dialogOpen)throw new Error(text("Finish the data operation before updating.","Завершите действие с данными перед обновлением."));}));
   $effect(() => { if (!settingsDirty) { webdavUrl = libraryState.webdav.url; username = libraryState.webdav.username; } });
 
@@ -114,33 +115,43 @@
   <div class="view-nav">
     <SegmentedControl label={text("Data tools", "Работа с данными")} value={view} options={[{value:"backup", label:text("Backups", "Резервные копии")}, {value:"sync", label:"WebDAV"}]} onchange={value => { view = value; }} />
     <UiHelp label={text("Data tools help", "Справка о работе с данными")} sections={[
-      {title:text("Backups", "Резервные копии"), text:text("Back up the library and playback positions. Media stays on this device. Automatic local backups run with the app open and use up to 48 MiB.", "Копия содержит библиотеку и позиции. Медиа остаются на устройстве. Автоматические локальные копии создаются при открытом приложении и занимают до 48 МиБ.")},
+      {title:text("Portable archive", "Переносимый архив"), text:text("The archive contains library data and playback positions. Audio and video files stay on this device.", "Архив содержит данные библиотеки и позиции. Аудио и видео остаются на этом устройстве.")},
+      {title:text("Local backups", "Локальные копии"), text:text("Schedule copies on this device or create one now. Automatic backups run with the app open and use up to 48 MiB. A separate recovery copy is saved before importing or replacing the library.", "Настройте создание копий на этом устройстве или создайте копию сейчас. Автокопии создаются при открытом приложении и занимают до 48 МиБ. Перед импортом или заменой библиотеки сохраняется отдельная копия для восстановления.")},
       {title:"WebDAV", text:text("Use a shared WebDAV folder for several devices. The password lasts for this session. Archives are not encrypted. Automatic synchronization runs with the app open, playback paused and WebDAV connected.", "Используйте общую папку WebDAV для нескольких устройств. Пароль действует до конца сеанса. Архивы хранятся без шифрования. Автоматическая синхронизация работает при открытом приложении, на паузе и при подключённом WebDAV.")},
     ]} />
   </div>
   <div hidden={view !== "backup"}>
-  <div class="actions">
-    <UiButton label={text("Back up library", "Копия библиотеки")} text={text("Back up library", "Копия библиотеки")} type="button" disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths["download"]} />
-    <UiButton label={(text("Import archive", "Импорт архива"))} data-icon-action title={text("Import archive", "Импорт архива")} type="button" disabled={unavailable} onclick={() => archiveInput.click()} variant="icon" path={iconPaths["upload"]} />
-    {#if libraryState.recovery}<UiButton label={(text("Previous local copy", "Предыдущая локальная копия"))} data-icon-action title={text("Previous local copy", "Предыдущая локальная копия") + " · " + date(libraryState.recovery.createdAt)} type="button" disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} variant="icon" path={iconPaths["history"]} />{/if}
-  </div>
-  <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]))} />
+    <h3>{text("Portable archive", "Переносимый архив")}</h3>
+    <div class="actions">
+      <UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} />
+      <UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} />
+    </div>
+    <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]))} />
   </div>
 
   <div hidden={view !== "sync"}>
+    <div class="heading">
+      <h3>{text("WebDAV connection", "Подключение WebDAV")}</h3>
+      <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
+    </div>
     <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync); }}>
       <label class="full">{text("WebDAV folder", "Папка WebDAV")}<UiTextInput type="url" required maxlength={8192} placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Username", "Имя пользователя")}<UiTextInput maxlength={1024} autocomplete="username" bind:value={username} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Session password", "Пароль на сеанс")}<UiTextInput type="password" maxlength={4096} autocomplete="off" bind:value={password} /></label>
       <div class="actions full"><UiButton label={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} disabled={unavailable} type="submit" text={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} />
-        <UiButton label={(text("Review synchronization", "Проверить синхронизацию"))} data-icon-action title={text("Review synchronization", "Проверить синхронизацию")} type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync)} variant="icon" path={iconPaths["refresh"]} />
-        <UiButton label={(text("Disconnect", "Отключить"))} data-icon-action title={text("Disconnect", "Отключить")} type="button" disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} variant="icon" path={iconPaths["disconnect"]} />
-        <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
+        <UiButton label={text("Review synchronization", "Проверить синхронизацию")} text={text("Review changes", "Проверить изменения")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync)} path={iconPaths.refresh} />
+        <UiButton label={text("Disconnect WebDAV", "Отключить WebDAV")} text={text("Disconnect", "Отключить")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} path={iconPaths.disconnect} />
       </div>
     </form>
   </div>
-  <ConflictReview library={libraryState.library} {russian} onresolve={async(id,index,expected)=>{await requestLibrary({type:"resolve-conflict",id,index,expected});await onrefresh();}} />
   <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
+  {#if view === "backup" && libraryState.recovery}
+    <div class="recovery">
+      <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} path={iconPaths.history} disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} />
+      <small>{date(libraryState.recovery.createdAt)}</small>
+    </div>
+  {/if}
+  <ConflictReview library={libraryState.library} {russian} onresolve={async(id,index,expected)=>{await requestLibrary({type:"resolve-conflict",id,index,expected});await onrefresh();}} />
   {#if message}<p class="feedback" role="status" title={message}>{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
 </section>
@@ -161,21 +172,25 @@
     {/if}
     <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
-  {#snippet actions()}<UiButton label={String(text("Apply", "Применить"))} type="button" disabled={unavailable} onclick={() => action(applyPreview)} text={String(text("Apply", "Применить"))} /><UiButton label={String(text("Cancel", "Отмена"))} type="button" disabled={unavailable} onclick={() => clearPreview()} text={String(text("Cancel", "Отмена"))} />{/snippet}
+  {#snippet actions()}<UiButton label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><UiButton label={confirmation} disabled={unavailable} onclick={() => action(applyPreview)} text={confirmation} tone="primary" />{/snippet}
 </ModalDialog>
 {/if}
 
 <style>
-  .library-tools { min-width: 0; }
-  .view-nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .library-tools { min-width: 0; border-top: 1px solid var(--ui-control-surface); padding-top: 10px; }
+  .view-nav, .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
+  h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; }
+  .heading h3 { margin: 0; }
 
   p, label { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 5px 0; }
-  .sync-status { margin-inline-start: auto; font-size: 11px; color: var(--ui-text-muted); }
+  .sync-status, .recovery small { font-size: 11px; color: var(--ui-text-muted); }
   label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .full { grid-column: 1 / -1; }
-  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .actions, .recovery { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .recovery { margin-top: 6px; }
+  .actions :global(.ui-button), .recovery :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .feedback { min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   @media (max-width: 540px) { .sync-form { grid-template-columns: minmax(0, 1fr); } }

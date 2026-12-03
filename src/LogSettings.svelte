@@ -9,11 +9,12 @@
   import TextEditor from "./TextEditor.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { appLog, clearAppLog, recordLog } from "./app-log";
-  import { boundedLog, type LogEntry } from "./local-log";
+  import { boundedLog, groupLogEntries, type LogEntry } from "./local-log";
   import { requestLibrary } from "./library-client";
   import { iconPaths } from "./icon-paths";
   let { active = true, bottomOffset = 0, nativeDiagnostics }: { active?: boolean; bottomOffset?: number; nativeDiagnostics?: () => unknown | Promise<unknown> } = $props();
   const russian = document.documentElement.lang === "ru", text = (english: string, translation: string) => russian ? translation : english;
+  const dates = new Intl.DateTimeFormat(russian ? "ru-RU" : navigator.language, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
   const android = Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamBackground");
   const host = desktop || android;
@@ -40,15 +41,20 @@
   });
   let hostEntries = $state<LogEntry[]>([]), level = $state("all"), query = $state(""), busy = $state(false), failure = $state("");
   let retry = $state<() => Promise<void>>(refresh);
-  const entries = $derived(boundedLog([...$appLog, ...hostEntries].sort((first, second) => first.at - second.at)).filter(entry => (level === "all" || entry.level === level) && `${entry.event} ${entry.message}`.toLowerCase().includes(query.toLowerCase())));
-  const report = $derived(entries.map(entry => `${new Date(entry.at).toISOString()} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"));
+  const entries = $derived(boundedLog([...$appLog, ...hostEntries].sort((first, second) => first.at - second.at)));
+  const groups = $derived(groupLogEntries(entries.filter(entry => (level === "all" || entry.level === level) && `${entry.event} ${entry.message}`.toLowerCase().includes(query.trim().toLowerCase()))));
+  const report = $derived(groups.map(entry => {
+    const repeat = entry.repeats > 1 ? ` ×${entry.repeats}` : "";
+    const first = entry.firstAt < entry.at ? `\n${text("First seen", "Первый раз")} · ${dates.format(entry.firstAt)}` : "";
+    return `${dates.format(entry.at)} · ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${repeat}\n${entry.message}${first}`;
+  }).join("\n\n"));
   async function refresh() { if (!host) return; busy = true; failure = ""; retry = refresh; try { const result = await hostLog("read"); hostEntries = boundedLog(result.entries); } catch (problem) { recordLog("warning", "log.read", problem); failure = text("Cannot read the local log.", "Не удалось прочитать локальный журнал."); } finally { busy = false; } }
   async function copy() { failure = ""; retry = copy; try { await navigator.clipboard.writeText(report); } catch { failure = text("Cannot copy the log.", "Не удалось скопировать журнал."); } }
   async function clear() { busy = true; failure = ""; retry = clear; try { if (host) await hostLog("clear"); hostEntries = []; clearAppLog(); } catch { failure = text("Cannot clear the log.", "Не удалось очистить журнал."); } finally { busy = false; } }
   $effect(() => { if (active) void refresh(); });
 </script>
 <section bind:this={section} style:--log-top={`${logTop}px`} style:--log-footer={`${bottomOffset > 0 ? bottomOffset + 18 : 12}px`} data-ui-owner="LogSettings" aria-label={text("Local log", "Локальный журнал")}>
-  <div class="toolbar"><UiButton variant="icon" label={text("Refresh log", "Обновить журнал")} path={iconPaths.refresh} disabled={busy || !host} onclick={refresh} /><UiButton variant="icon" label={text("Copy log", "Копировать журнал")} path={iconPaths.copy} disabled={!report} onclick={copy} /><UiButton variant="icon" label={text("Clear log", "Очистить журнал")} path={iconPaths.delete} disabled={busy || !entries.length} onclick={clear} />{#if nativeDiagnostics}<UiButton label={text("Android diagnostics", "Диагностика Android")} text="Android" path={iconPaths.code} onclick={nativeDiagnostics} />{/if}<small>{entries.length} / 200</small></div>
+  <div class="toolbar"><UiButton variant="icon" label={text("Refresh log", "Обновить журнал")} path={iconPaths.refresh} disabled={busy || !host} onclick={refresh} /><UiButton variant="icon" label={text("Copy log", "Копировать журнал")} path={iconPaths.copy} disabled={!report} onclick={copy} /><UiButton variant="icon" label={text("Clear log", "Очистить журнал")} path={iconPaths.delete} disabled={busy || !entries.length} onclick={clear} />{#if nativeDiagnostics}<UiButton label={text("Android diagnostics", "Диагностика Android")} text="Android" path={iconPaths.code} onclick={nativeDiagnostics} />{/if}<small>{text(`Groups ${groups.length} · entries ${entries.length}`, `Групп ${groups.length} · записей ${entries.length}`)}</small></div>
   <div class="filters"><UiSelect label={text("Log level", "Уровень журнала")} bind:value={level}><option value="all">{text("All", "Все")}</option><option value="error">{text("Errors", "Ошибки")}</option><option value="warning">{text("Warnings", "Предупреждения")}</option><option value="info">{text("Information", "Сведения")}</option></UiSelect><UiTextInput aria-label={text("Search log", "Поиск в журнале")} path={iconPaths.search} placeholder={text("Search", "Поиск")} bind:value={query} /></div>
   <TextEditor fill readOnly label={text("Local log", "Локальный журнал")} value={report} />
   <ErrorNotice message={failure} action={{label:text("Retry", "Повторить"),run:() => retry()}} />
