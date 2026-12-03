@@ -1,14 +1,15 @@
 <script lang="ts">
+  import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import { trashedRecordings } from "./recording-trash";
   import type { Library } from "./data/model";
-  let { library, query = "", russian, onrestore, cardView = "compact", onread, onedit, onshare }: { library: Library; query?: string; russian: boolean; onrestore: (mediaId: string) => void | Promise<void>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { sort = "default", library, query = "", russian, onrestore, cardView = "compact", onread, onedit, onshare }: { library: Library; sort?: LibrarySort; query?: string; russian: boolean; onrestore: (mediaId: string) => void | Promise<void>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   let busy = $state(""), failure = $state(""), failedId = $state("");
   const text = (english: string, translation: string) => russian ? translation : english;
-  const records = $derived(trashedRecordings(library).filter(record => query.trim().toLocaleLowerCase().split(/\s+/).every(word => record.value.title.toLocaleLowerCase().includes(word))));
+  const records = $derived(sortLibraryItems(trashedRecordings(library).filter(record => query.trim().toLocaleLowerCase().split(/\s+/).every(word => record.value.title.toLocaleLowerCase().includes(word))), sort, record => record.value.title, russian));
   const cards = $derived(recordingCards(library));
   const recovery = $derived.by(() => { const target = failedId; return target ? { label: text("Retry", "Повторить"), run: () => restore(target, true) } : undefined; });
   async function restore(mediaId: string, retry = false) {

@@ -30,11 +30,19 @@ final class SourceFeedBackend {
     SourceFeedBackend(Context context, BackgroundRuntime runtime) { this.context = context.getApplicationContext(); this.runtime = runtime; }
     static boolean scheduled(Context context) { try { return context.getSharedPreferences("source-feeds-background", 0).getBoolean("scheduled", false); } catch (ClassCastException failure) { PlaybackDiagnostics.record("feed.schedule.failed", "Malformed subscription wake flag; existing data is kept", failure); return false; } }
     private String deviceId() { byte[] bytes = new byte[16]; new SecureRandom().nextBytes(bytes); StringBuilder value = new StringBuilder("d"); for (byte part : bytes) value.append(Character.forDigit((part >>> 4) & 15, 16)).append(Character.forDigit(part & 15, 16)); return value.toString(); }
+    private org.json.JSONArray metadataLanguages() {
+        Object saved = this.context.getSharedPreferences("video-captions", 0).getAll().get("languages");
+        if (saved instanceof String) {
+            try { return new org.json.JSONArray((String) saved); }
+            catch (org.json.JSONException ignored) { /* Fall back to the device locale. */ }
+        }
+        return new org.json.JSONArray();
+    }
     synchronized JSONObject apply(JSONObject action) throws Exception {
         for (int attempt = 0; attempt < 3; attempt++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
             JSONObject document = LibraryPlugin.readDocument(this.context, "library"); String before = document.isNull("data") ? null : document.getString("data");
-            JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("now", System.currentTimeMillis()));
+            JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
             synchronized (LibraryPlugin.fileLock) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
                 if (LibraryPlugin.documentVersion(this.context, "library") != document.getLong("version")) continue;
@@ -66,7 +74,7 @@ final class SourceFeedBackend {
             JSONObject claimed = this.apply(new JSONObject().put("type", "claim").put("id", operationId)); this.check(deadline);
             ArrayList<String> arguments = new ArrayList<>(); org.json.JSONArray supplied = claimed.getJSONArray("arguments"); for (int index = 0; index < supplied.length(); index++) arguments.add(supplied.getString(index));
             if (arguments.isEmpty() || arguments.size() > 64) throw new IllegalArgumentException("Invalid feed extraction arguments");
-            YouTubeRuntime.initialize(this.context); this.check(deadline); YoutubeDLRequest request = new YoutubeDLRequest(arguments); YouTubeRuntime.configure(request, YouTubeRuntime.PRIMARY_CLIENT);
+            YouTubeRuntime.initialize(this.context); this.check(deadline); YoutubeDLRequest request = new YoutubeDLRequest(arguments);
             long[] observed = {0};
             YoutubeDLResponse response = YoutubeDL.INSTANCE.execute(request, process, true, (percent, eta, line) -> {
                 if (line != null) { observed[0] += line.getBytes(StandardCharsets.UTF_8).length + 1; progress.accept(observed[0]); if (observed[0] > 3 * 1024 * 1024) this.limited = true; if (this.limited || this.cancelled || SystemClock.elapsedRealtime() >= deadline) this.cancel(); }

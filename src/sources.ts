@@ -1,5 +1,5 @@
 import { validSourceIdRules, type SourceIdRule } from "./source-file-id";
-import { feedAddress } from "./source-feeds";
+import { feedAddress, feedTitleLanguage } from "./source-feeds";
 
 export type BrowserMediaVisit = { url: string; title: string; thumbnail?: string; playedAt: number; kind: "audio" | "video" };
 
@@ -11,7 +11,7 @@ export type SourceScript = { id: string; name: string; matches: string[]; enable
 export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "queued" | "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string } & import("./download-facts").DownloadFacts;
 export type DownloadPreview = { url: string; audioOnly: boolean; quality: number; bytes?: number; approximate?: boolean; format?: string; height?: number; audioBitrateKbps?: number };
 export type SourceState = { browser: { open: boolean; url: string; title: string }; scripts: SourceScript[]; downloads: DownloadItem[]; browserHistory?: BrowserMediaVisit[]; idRules?: SourceIdRule[]; script?: { id: string; name: string; source: string }; downloadPreview?: DownloadPreview };
-export type SourceCommand = { type: "import-playlist"; url: string } | { type: "queue-playlist"; id: string; audioOnly: boolean; quality: number } | { type: "source-id-rules"; rules: SourceIdRule[] } | { type: "open-files" | "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "toolbar-overlay"; value: boolean } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download" | "preview-download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean };
+export type SourceCommand = { type: "import-playlist"; url: string; titleLanguage?: string } | { type: "queue-playlist"; id: string; audioOnly: boolean; quality: number } | { type: "source-id-rules"; rules: SourceIdRule[] } | { type: "open-files" | "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "toolbar-overlay"; value: boolean } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download" | "preview-download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean };
 export type SourceBridge = { getState: () => Promise<SourceState>; command: (command: SourceCommand) => Promise<SourceState> };
 
 export function validSourceCommand(command: SourceCommand): boolean {
@@ -21,7 +21,7 @@ export function validSourceCommand(command: SourceCommand): boolean {
   if (["open-browser", "close-browser", "back", "forward", "reload"].includes(command.type)) return true;
   if (command.type === "navigate") return typeof command.address === "string" && command.address.length > 0 && command.address.length <= 2048;
   if (command.type === "source-id-rules") return validSourceIdRules(command.rules);
-  if (command.type === "import-playlist") return typeof command.url === "string" && !!playlistAddress(command.url);
+  if (command.type === "import-playlist") return typeof command.url === "string" && !!playlistAddress(command.url) && (command.titleLanguage === undefined || feedTitleLanguage(command.titleLanguage) === command.titleLanguage);
   if (command.type === "queue-playlist") return typeof command.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(command.id) && typeof command.audioOnly === "boolean" && [480, 720, 1080].includes(command.quality);
   if (command.type === "play") return typeof command.audioOnly === "boolean";
   if (command.type === "import-script") return typeof command.name === "string" && command.name.length <= 256 && command.name.endsWith(".js") && typeof command.source === "string" && command.source.length <= 128 * 1024 && (command.id === undefined || typeof command.id === "string" && /^[a-f0-9]{64}$/.test(command.id));

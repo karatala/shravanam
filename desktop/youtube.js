@@ -74,7 +74,7 @@ export function downloaderArguments() {
 }
 
 export async function extractFeed(url, offset, signal, dependencies = {}) {
-  const options = feedArguments(url, offset);
+  const options = feedArguments(url, offset, dependencies.titleLanguage);
   const executable = await (dependencies.findDownloader ?? findDownloader)();
   const args = [...(dependencies.runtimeArguments ?? installedRuntimeArguments)(), ...options];
   return new Promise((resolveFeed, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024, windowsHide: true, shell: false }, (error, output) => error ? reject(error) : resolveFeed(output)));

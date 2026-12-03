@@ -23,7 +23,8 @@ const importing = subscription => ({ type: "import", url, subscription: { ...def
 test("desktop extraction uses shared bounded flat-playlist flags and only installed runtimes", async () => {
   const signal = new AbortController().signal;
   let called = false;
-  const output = await extractFeed(url, 100, signal, { findDownloader: async () => "installed-yt-dlp", runtimeArguments: () => ["--js-runtimes", "bun:/installed/bun"], execFile(executable, args, options, done) {
+  const output = await extractFeed(url, 100, signal, { titleLanguage: "ru", findDownloader: async () => "installed-yt-dlp", runtimeArguments: () => ["--js-runtimes", "bun:/installed/bun"], execFile(executable, args, options, done) {
+    expect(args).toContain("youtube:lang=ru");
     called = true; expect(executable).toBe("installed-yt-dlp"); expect(args).toContain("--no-remote-components"); expect(args).toContain("--no-plugin-dirs"); expect(args).toContain("--flat-playlist"); expect(args).toContain("--skip-download"); expect(args).not.toContain("--no-playlist"); expect(args.slice(-5)).toEqual(["--playlist-start", "101", "--playlist-end", "200", url]);
     expect(options).toMatchObject({ signal, timeout: 60000, maxBuffer: 2097152, killSignal: "SIGKILL", windowsHide: true, shell: false }); done(null, "{}", "");
   } });
@@ -52,6 +53,8 @@ test("subscription metadata imports dedupe, auto downloads stay durable while th
     let state = await until(async () => { const state = await item.manager.snapshot(); return state.operation?.status === "complete" && state; });
     const sourceId = state.feeds[0].sourceId;
     expect(enqueued).toHaveLength(0); expect(item.library.generation()).toBe(0);
+    const binding = await item.library.bindSource({ key: "opened-video", url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", title: "Название от плеера", kind: "video" });
+    expect(item.library.snapshot().records.find(record => record.id === binding.mediaId).value.title).toBe("Recording jNQXAC9IVRw");
     ids = ["jNQXAC9IVRw", "dQw4w9WgXcQ"];
     await item.manager.command({ type: "refresh", sourceId }); await item.time.fire();
     await until(async () => (await item.manager.snapshot()).operation.status === "complete");

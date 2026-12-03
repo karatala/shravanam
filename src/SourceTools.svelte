@@ -8,6 +8,8 @@
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import { onMount, tick } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
+  import { subtitlePreferences } from "./subtitle-preferences";
+  import { feedTitleLanguage } from "./source-feeds";
   import { sourceToolbar, sourceControlSize } from "./source-toolbar";
   import { browserDownloadUrl, defaultDownloadChoice, matchingDownloadPreview, readDownloadChoice, saveDownloadChoice, type DownloadChoice } from "./download-choice";
   import { downloadFactsLabel } from "./download-facts";
@@ -162,7 +164,11 @@
     finally { busy = false; }
   }
   function download() { if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality }); }
-  function importPlaylist() { if (playlistUrl) return action({ type: "import-playlist", url: playlistUrl }); }
+  function importPlaylist() {
+    if (!playlistUrl) return;
+    const titleLanguage = $subtitlePreferences.preferred.map(feedTitleLanguage).find(Boolean);
+    return action({ type: "import-playlist", url: playlistUrl, ...(titleLanguage ? { titleLanguage } : {}) });
+  }
   onMount(() => {
     if (tabMode) {
       const requested = new URLSearchParams(location.search).get("address");

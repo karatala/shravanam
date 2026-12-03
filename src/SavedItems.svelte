@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import QueueItemMenu from "./QueueItemMenu.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import { iconPaths } from "./icon-paths";
@@ -14,7 +14,6 @@
   import { recordingShare } from "./recording-share";
   import { copySourceLink } from "./source-clipboard";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import Icon from "./Icon.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import type { Library } from "./data/model";
@@ -23,7 +22,7 @@
   import type { PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
 
-  let { library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; playback?: PlaybackState; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
+  let { sort = "default", library, currentMediaId, onopen, onread, onedit, ontrash, onqueue, playback, query = $bindable(""), view = $bindable("compact"), russian }: { library: Library; currentMediaId: string | null; onopen: (mediaId: string, time?: number) => void | Promise<void>; onread?: (mediaId: string, recordId?: string) => void | Promise<void>; onedit?: (mediaId: string) => void | Promise<void>; ontrash?: (mediaId: string) => void | Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; playback?: PlaybackState; sort?: LibrarySort; query?: string; view?: "compact" | "covers"; russian: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let shareDraft = $state.raw<ReturnType<typeof recordingShare> | null>(null);
   let shareFailure = $state("");
@@ -42,7 +41,7 @@
   const exportIds = $derived(selectedIds.filter(id => library.records.some(record => record.id === id)));
   const labels = $derived({ bookmark: text("Bookmarks", "Закладки"), note: text("Notes", "Заметки"), description: text("Descriptions", "Описания"), subtitle: text("Subtitles", "Субтитры"), comment: text("Comments", "Комментарии"), chapter: text("Chapters", "Главы") });
   const icons = { bookmark: "bookmark", note: "note", description: "description", subtitle: "subtitles", comment: "comment", chapter: "chapter" } as const;
-  const groups = $derived(savedItemGroups(library, selected, query));
+  const groups = $derived(sortLibraryItems(savedItemGroups(library, selected, query), sort, group => group.title, russian));
   const cards = $derived(recordingCards(library));
   const itemCount = $derived(groups.reduce((total, group) => total + Object.values(savedResourceCounts(group.items)).reduce((count, amount) => count + amount, 0), 0));
   const visibleItems = (mediaId: string) => itemLimits[mediaId] ?? (query.trim() || selecting ? 20 : 2);
@@ -138,13 +137,13 @@
       {#each groups.slice(0, groupLimit) as group (group.mediaId)}
         {@const matches = matchedItems(group)}
         {@const playing = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
-        <UiSwipeAction label={group.title || text("Recording", "Запись")} removeLabel={text("Move to Trash", "В корзину")} path={iconPaths.delete} disabled={!ontrash || !!busy} onremove={() => trash(group.mediaId)}>
         <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} {view} {russian} {query}
           primary={{ label: playing ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: playing ? iconPaths.pause : iconPaths.play, disabled: !!busy, run: () => action(group.mediaId, () => onopen(group.mediaId)) }}
           edit={{ label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => action(group.mediaId, () => onedit ? onedit(group.mediaId) : read(group.mediaId)) }}
           share={{ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => action(group.mediaId, () => share(group.mediaId)) }}
+          ontrash={ontrash ? () => trash(group.mediaId) : undefined} trashDisabled={!!busy}
+          onqueue={onqueue ? afterCurrent => onqueue!([group.mediaId], afterCurrent) : undefined} queueDisabled={!!busy}
           onread={(mediaId, recordId) => action(mediaId, () => read(mediaId, recordId))}>
-          {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={!!busy} {onqueue} />{/if}{/snippet}
           {#if matches.length}
           <div class="material-list" class:browsing={!selecting && !query.trim()}>
             {#each matches.slice(0, visibleItems(group.mediaId)) as item (item.id)}
@@ -161,7 +160,6 @@
           {#if matches.length > visibleItems(group.mediaId)}<UiButton label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
           {/if}
         </RecordingCard>
-        </UiSwipeAction>
       {/each}
     </div>
     {#if groups.length > groupLimit}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text(`More recordings · ${groups.length - groupLimit}`, `Ещё записи · ${groups.length - groupLimit}`)} onclick={() => { groupLimit += 40; }} />{/if}

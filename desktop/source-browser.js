@@ -194,7 +194,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
       if (command.type === "download") await downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
       if (command.type === "source-id-rules") await savePreferences(command.rules);
-      if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: feedImportCommand(playlistAddress(command.url)) });
+      if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: { ...feedImportCommand(playlistAddress(command.url)), ...(command.titleLanguage ? { titleLanguage: command.titleLanguage } : {}) } });
       if (command.type === "queue-playlist") {
         const { library } = await media.libraryRequest({ type: "state" });
         const records = new Map(primaryRecords(library).map(record => [record.id, record]));

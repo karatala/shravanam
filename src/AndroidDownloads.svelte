@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { downloadFactsLabel } from "./download-facts";
   import RecordingCard from "./RecordingCard.svelte";
-  import QueueItemMenu from "./QueueItemMenu.svelte";
-  import { recordingCards, recordingCardData } from "./recording-card";
+  import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
@@ -14,14 +14,14 @@
   import DownloadIntake from "./DownloadIntake.svelte";
   import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
-  import { androidPlayer, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
+  import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
 
-  let { link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { sort = "default", link, sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; link: string; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = document.documentElement.lang === "ru";
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -55,11 +55,38 @@
     return job.request.type === "download" && canonicalTransferUrl(item.url) === job.request.url && job.request.audioOnly === item.audioOnly && (item.audioOnly || job.request.quality === item.quality);
   }
   const visibleDownloads = $derived(background ? downloads.items.filter(item => item.status === "ready" || !background!.queue.jobs.some(job => job.status !== "ready" && matchingDownload(job, item))) : downloads.items);
-  const groups = $derived(groupDownloads(visibleDownloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.title }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))));
+  const groups = $derived(sortLibraryItems(groupDownloads(visibleDownloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.title }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))), sort, group => recordingCardData(cards, library, { url: group.items[0]?.url, title: group.title }).title, russian));
   const removable = $derived(removableDownloads(downloads.items, downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).slice(0, 100));
 
   const bytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : `${Math.round(value / 1024)} KiB`;
   const status = (value: string) => ({ queued: text("Queued", "В очереди"), waiting: text("Waiting", "Ожидание"), paused: text("Paused", "Пауза"), downloading: text("Downloading", "Загрузка"), finishing: text("Preparing file", "Подготовка файла"), cancelling: text("Cancelling", "Отмена"), cancelled: text("Cancelled", "Отменено"), interrupted: text("Interrupted", "Прервано"), ready: text("Available offline", "Доступно без сети"), failed: text("Failed", "Ошибка") })[value] ?? value;
+  function downloadActions(item: AndroidDownload): RecordingCardAction[] {
+    const actions: RecordingCardAction[] = [];
+    if (item.status !== "ready") {
+      const active = downloads.activeId === item.id;
+      actions.push({
+        label: active ? text("Cancel download", "Отменить загрузку") : text("Retry download", "Повторить загрузку"),
+        path: active ? iconPaths.close : iconPaths.refresh,
+        disabled: pending || (active ? item.status === "cancelling" : downloads.activeId !== null),
+        run: () => action({type: active ? "cancel" : "retry", id:item.id}),
+      });
+    }
+    if (downloads.managementSupported) {
+      actions.push({
+        label: item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"),
+        path: iconPaths.star, disabled: pending, run: () => action({type:"favorite", id:item.id, value:!item.favorite}),
+      });
+      const protectedFile = item.id === downloads.playingId || (!!downloads.playingSourceId && item.sourceId === downloads.playingSourceId);
+      actions.push({
+        label: item.favorite ? text("Remove from favorites to delete file", "Чтобы удалить файл, уберите из избранного") :
+          protectedFile ? text("Open file is protected", "Открытый файл защищён") : text("Delete offline file", "Удалить офлайн-файл"),
+        path: iconPaths.delete,
+        disabled: pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length,
+        run: () => remove([item.id]),
+      });
+    }
+    return actions;
+  }
   function failure(value: unknown): string {
     const code = value && typeof value === "object" && "code" in value ? value.code : "";
     if (code === "download-busy") return text("A download is running or stopping. Wait for it to finish or cancel it.", "Загрузка ещё идёт или останавливается. Дождитесь завершения или отмените её.");
@@ -175,15 +202,11 @@
   {#each groups as group (group.sourceId)}
   <ul class="download-cards">{#each group.items as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
     <li><RecordingCard data={{...data, video: !item.audioOnly}} view={cardView} {russian} {query} {onread}
+      onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={pending}
+      menuActions={downloadActions(item)}
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:pending || playback?.loading,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:pending,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:pending,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet secondary()}{#if onqueue && data.mediaId && item.status === "ready"}<QueueItemMenu {russian} {onqueue} mediaIds={[data.mediaId]} disabled={pending} />{/if}{/snippet}
-      {#snippet actions()}
-        {#if downloads.managementSupported}<UiButton label={(item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"))} type="button" class="favorite" data-icon-action active={(!!item.favorite)} title={item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное")} disabled={pending} onclick={() => action({ type: "favorite", id: item.id, value: !item.favorite })} variant="icon" path={iconPaths["star"]} />{/if}
-        {#if item.status !== "ready"}{#if downloads.activeId === item.id}<UiButton label={(text("Cancel", "Отмена"))} data-icon-action title={text("Cancel", "Отмена")} disabled={pending || item.status === "cancelling"} onclick={() => action({ type: "cancel", id: item.id })} variant="icon" path={iconPaths["close"]} />{:else}<UiButton label={(text("Retry", "Повторить"))} data-icon-action title={text("Retry", "Повторить")} disabled={pending || downloads.activeId !== null} onclick={() => action({ type: "retry", id: item.id })} variant="icon" path={iconPaths["refresh"]} />{/if}{/if}
-        {#if downloads.managementSupported}<UiButton label={(text("Delete offline file", "Удалить офлайн-файл"))} type="button" data-icon-action title={item.favorite ? text("Remove from favorites first", "Сначала уберите из избранного") : item.id === downloads.playingId || item.sourceId === downloads.playingSourceId ? text("The opened recording is protected", "Открытая запись защищена") : text("Delete offline file", "Удалить офлайн-файл")} disabled={pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length} onclick={() => remove([item.id])} variant="icon" path={iconPaths["delete"]} />{/if}
-      {/snippet}
       {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian)}</span>{:else}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if active && item.status === "failed" && item.error}<ErrorNotice message={issue(item.error).message} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>

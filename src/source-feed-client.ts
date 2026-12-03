@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { requestLibrary } from "./library-client";
-import { validFeedCommand, type FeedCommand } from "./source-feeds";
+import { get } from "svelte/store";
+import { subtitlePreferences } from "./subtitle-preferences";
+import { feedTitleLanguage, validFeedCommand, type FeedCommand } from "./source-feeds";
 import type { FeedState } from "./source-feed-engine";
 
 const nativeFeeds = registerPlugin<{ command(options: { command: FeedCommand }): Promise<{ state: FeedState }> }>("ShravanamFeeds");
@@ -11,6 +13,10 @@ export async function androidFeedCommand(command: FeedCommand): Promise<FeedStat
 }
 export async function requestFeeds(command: FeedCommand): Promise<FeedState> {
   if (!validFeedCommand(command)) throw new Error("format");
+  if (command.type === "import" || command.type === "refresh" || command.type === "more") {
+    const titleLanguage = get(subtitlePreferences).preferred.map(feedTitleLanguage).find(Boolean);
+    if (titleLanguage) command = { ...command, titleLanguage };
+  }
   return requestLibrary({ type: "feeds", command });
 }
 export function sourceFeedFailure(error: unknown, russian: boolean) {

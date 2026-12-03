@@ -1,4 +1,5 @@
 import { filenameSourceId, sourceFileId, type SourceIdRule } from "../source-file-id";
+import { feedRecordingIds } from "../source-feeds";
 import { validSyncState, type SyncState } from "./causal";
 import { ContentHash } from "./content-identity";
 import { utf8Bytes } from "./utf8";
@@ -37,19 +38,21 @@ export function putPrimary(library: Library, record: LibraryRecord) {
   library.records[idx] = record;
 }
 
-function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[]): Binding {
+function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[], inFeed: (mediaId: string) => boolean): Binding {
   if (!/^[a-f0-9]{64}$/.test(file.id)) throw new DataError("identity");
   let binding = store.bindings[file.id];
   let mediaId = binding?.mediaId;
   let sourceId: string | null = null;
   let previousSourceTitle: string | undefined;
+  let title = file.name;
   if (file.url) {
     if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(file.url)) throw new DataError("format");
     const source = store.library.records.find(record => record.kind === "source" && record.value.url === file.url);
     previousSourceTitle = source?.kind === "source" ? source.value.title : undefined;
     sourceId = source?.id ?? "s-" + hash(file.url);
-    putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title: file.name, url: file.url, sourceType: "video" } });
     mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + hash(file.url);
+    if (previousSourceTitle && previousSourceTitle !== file.name && inFeed(mediaId)) title = previousSourceTitle;
+    putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title, url: file.url, sourceType: "video" } });
   } else if (!mediaId && validFile(file.file)) {
     const identity = filenameSourceId(file.file.name);
     const sources = identity ? store.library.records.filter(record => record.kind === "source" && sourceFileId(record.value.url, rules) === identity) : [];
@@ -73,7 +76,7 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
   let identity = validFile(file.file) ? file.file : existing?.kind === "media" ? existing.value.file : null;
   if (identity && existing?.kind === "media" && existing.value.file?.sha256 && identity.name === existing.value.file.name && identity.size === existing.value.file.size && identity.lastModified === existing.value.file.lastModified) identity = {...identity,sha256:existing.value.file.sha256};
   if(existing?.kind === "media" && !file.url && existing.value.sourceId) sourceId = existing.value.sourceId;
-  const title = existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle) ? existing.value.title : file.name;
+  if (existing?.kind === "media" && existing.value.title && (!file.url || existing.value.title !== previousSourceTitle)) title = existing.value.title;
   putPrimary(store.library, { id: mediaId, kind: "media", updatedAt: now, value: { title, sourceId, file: identity, mediaType: sourceId && existing?.kind === "media" ? existing.value.mediaType : file.kind } });
   if (!binding || binding.mediaId !== mediaId) {
     binding = { mediaId, progressId: "p-" + hash(store.deviceId + ":" + mediaId) };
@@ -84,9 +87,11 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
 
 export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts, now: number, hash: (text: string) => string, rules: readonly SourceIdRule[] = []) {
   const ack: Record<string, number> = {};
+  let feedIds: Set<string> | undefined;
+  const inFeed = (id: string) => (feedIds ??= feedRecordingIds(store.library)).has(id);
   for (const { file, marker } of facts.bookmarks ?? []) {
     if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
-    const { mediaId } = bind(store, file, now, hash, rules);
+    const { mediaId } = bind(store, file, now, hash, rules, inFeed);
     const id = "b-" + hash(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
     if (!existing && !store.library.tombstones?.some(marker => marker.id === id)) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
@@ -94,7 +99,7 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");
-    const { mediaId } = bind(store, span.file, now, hash, rules);
+    const { mediaId } = bind(store, span.file, now, hash, rules, inFeed);
     delete store.omitted[span.file.id];
     const id = span.id.replace("h-android-", "h-" + store.deviceId + "-");
     putPrimary(store.library, { id, kind: "history", updatedAt: span.value.endedAt, value: { ...span.value, mediaId } });
@@ -103,7 +108,7 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   for (const file of [...facts.files.filter(file => file.id !== facts.currentId), ...facts.files.filter(file => file.id === facts.currentId)]) {
     if (store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
-    const binding = bind(store, file, now, hash, rules);
+    const binding = bind(store, file, now, hash, rules, inFeed);
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });
   }
   if (!validSettings(facts.settings)) throw new DataError("format");

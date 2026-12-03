@@ -19,7 +19,7 @@ export async function createSourceFeeds({ library, extract = extractFeed, enqueu
   }
   async function execute(current, operation) {
     try {
-      const raw = await extract(operation.url, operation.offset, current.abort.signal);
+      const raw = await extract(operation.url, operation.offset, current.abort.signal, { titleLanguage: operation.titleLanguage });
       if (closed || current.abort.signal.aborted || active !== current) return;
       await action({ type: "complete", id: current.id, raw });
     } catch (error) {

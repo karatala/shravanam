@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { onMount, onDestroy } from "svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -29,7 +30,7 @@
   import { sourceBridge } from "./source-client";
   import { trashedRecordingIds } from "./recording-trash";
 
-  let { library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, onqueue, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { ondownloadplaylist?: (playlistId: string) => Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
+  let { sort = "default", library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, onqueue, ontrash, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare }: { ontrash?: (mediaId: string) => Promise<void>; ondownloadplaylist?: (playlistId: string) => Promise<void>; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: "compact" | "covers"; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; sort?: LibrarySort; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
   let url = $state("");
@@ -78,7 +79,7 @@
   const trashed = $derived(trashedRecordingIds(library));
   const media = $derived(records.filter((record): record is Extract<LibraryRecord,{kind:"media"}> => record.kind === "media" && !trashed.has(record.id)));
   const itemTitles = $derived(new Map(media.map(record => [record.id,record.value.title])));
-  const playlists = $derived(records.filter((record): record is Extract<LibraryRecord,{kind:"playlist"}> => record.kind === "playlist" && (!query.trim() || `${record.value.title} ${record.value.mediaIds.map(itemTitle).join(" ")}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))));
+  const playlists = $derived(sortLibraryItems(records.filter((record): record is Extract<LibraryRecord,{kind:"playlist"}> => record.kind === "playlist" && (!query.trim() || `${record.value.title} ${record.value.mediaIds.map(itemTitle).join(" ")}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))), sort, record => record.value.title, russian));
   const matchingMedia = $derived(media.filter(record => record.value.title.toLocaleLowerCase().includes(mediaQuery.trim().toLocaleLowerCase())));
   const status = $derived(importing ? text("Importing…", "Импорт…") : "");
   const canDownload = $derived(Boolean(ondownloadplaylist || window.shravanamBunHost || window.shravanamDesktopHost));
@@ -175,16 +176,6 @@
     ];
   }
   function playlistActions(target: Element) {
-    const track = target.closest<HTMLElement>("[data-track-actions]");
-    const mediaId = track?.dataset.trackActions;
-    if (mediaId) {
-      const actions = queueActions([mediaId]);
-      if (track?.hasAttribute("data-compact-track")) {
-        if (onedit) actions.push({ label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => recordingAction(() => onedit!(mediaId)) });
-        if (onshare) actions.push({ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => recordingAction(() => onshare!(mediaId)) });
-      }
-      return actions;
-    }
     const id = target.closest<HTMLElement>("[data-playlist-actions]")?.dataset.playlistActions;
     const playlist = playlists.find(item => item.id === id);
     if (!playlist) return [];
@@ -225,10 +216,6 @@
   }
 </script>
 
-{#snippet trackMenu(mediaId: string, compact = false)}
-  {#if onqueue || compact && (onedit || onshare)}<UiButton label={compact ? text("Recording actions", "Действия с записью") : text("Queue actions", "Действия с очередью")} path={iconPaths.more} variant="icon" size={24} aria-haspopup="menu" data-track-actions={mediaId} data-compact-track={compact ? "" : undefined} onclick={event => playlistMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />{/if}
-{/snippet}
-
 <section class="feeds" bind:clientWidth={feedsWidth} aria-label={text("Playlists", "Плейлисты")}>
   {#if supported}<form class="import" onsubmit={importSource}>
     <UiButton label={text("Import link from clipboard", "Импортировать ссылку из буфера")} variant="icon" path={iconPaths.link} disabled={busy || importing} onclick={clipboardImport} />
@@ -240,7 +227,7 @@
     {#if supported}<UiCheckboxButton compact checked={subscribe} label={text("Subscribe", "Подписаться")} onchange={value => subscribe = value} />{/if}
     <span class="status" role="status">{status}</span>
     <span class="cancel-slot" class:inactive={!importing}><UiButton label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy || !importing} onclick={() => action({ type: "cancel" })} /></span>
-    <UiHelp label={text("Sources help", "Справка об источниках")} sections={[{ title: text("Import and subscriptions", "Импорт и подписки"), text: text("Use a public YouTube channel or playlist. Import proceeds in pages of 100, up to 5000 videos per source. Cancel keeps imported pages; Load more continues the list. The same video is stored once. Import does not start playback or download media. Subscriptions refresh the list in the background when the computer player is running, or when Android allows scheduled work. Enable audio or video downloads separately for future new videos. Removing a source keeps its recordings, playlists and notes.", "Вставьте ссылку на публичный канал или плейлист YouTube. Импорт идёт страницами по 100, до 5000 видео на источник. Отмена сохраняет полученные страницы; «Загрузить ещё» продолжает список. Одно видео хранится один раз. Импорт не запускает плеер и не скачивает медиа. Подписки обновляют список в фоне, пока плеер компьютера работает или Android разрешает отложенное задание. Аудио и видео новых записей можно включить отдельно. Удаление источника сохраняет записи, плейлисты и заметки.") }]} />
+    <UiHelp label={text("Sources help", "Справка об источниках")} sections={[{ title: text("Import and subscriptions", "Импорт и подписки"), text: text("Titles use the first supported language in Settings → Subtitles. Refresh a list to update its imported titles. Use a public YouTube channel or playlist. Import proceeds in pages of 100, up to 5000 videos per source. Cancel keeps imported pages; Load more continues the list. The same video is stored once. Import does not start playback or download media. Subscriptions refresh the list in the background when the computer player is running, or when Android allows scheduled work. Enable audio or video downloads separately for future new videos. Removing a source keeps its recordings, playlists and notes.", "Язык названий берётся из настроек субтитров. Для уже добавленного плейлиста нажмите «Обновить список». Вставьте ссылку на публичный канал или плейлист YouTube. Импорт идёт страницами по 100, до 5000 видео на источник. Отмена сохраняет полученные страницы; «Загрузить ещё» продолжает список. Одно видео хранится один раз. Импорт не запускает плеер и не скачивает медиа. Подписки обновляют список в фоне, пока плеер компьютера работает или Android разрешает отложенное задание. Аудио и видео новых записей можно включить отдельно. Удаление источника сохраняет записи, плейлисты и заметки.") }]} />
   </div>
   <UiContextMenu bind:this={playlistMenu} label={text("Playlist actions", "Действия с плейлистом")} actionsFor={playlistActions} holdOnControls={false}>
   <div class="feed-list">
@@ -252,15 +239,13 @@
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const compact = views[playlist.id]?.compact ?? narrow}
       {@const clean = views[playlist.id]?.clean ?? true}
+      {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => clean ? playlistTrackTitle(itemTitle(id), playlist.value.title) : itemTitle(id), russian)}
       <article class="playlist">
         <header class="playlist-header">
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
             <h3>{playlist.value.title}</h3>
-            {#if targetId}<div class="play-all">
-              <UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} />
-              <span aria-hidden="true">{text("All", "Всё")}</span>
-            </div>{/if}
+            {#if targetId}<UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} />{/if}
           </div>
           <div class="feed-meta">
             <UiButton label={text("Tracks", "Записи") + ": " + playlist.value.title} text={`${text("Tracks", "Записи")} ${visibleIds.length}${feed?.total == null ? "" : ` / ${feed.total}`}`} path={iconPaths.playlist} active={expanded === playlist.id} aria-expanded={expanded === playlist.id} onclick={() => expanded = expanded === playlist.id ? null : playlist.id} />
@@ -275,19 +260,21 @@
             <UiCheckboxButton compact label={text("Short titles", "Короткие названия")} checked={clean} onchange={clean => setView(playlist.id,{clean})} />
           </div>
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul class="playlist-entries" class:card-grid={!compact}>{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
+          <ul class="playlist-entries" class:card-grid={!compact}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
             {@const original = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const data = clean ? {...original, title: playlistTrackTitle(original.title, playlist.value.title)} : original}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
-              {#snippet playlistTools()}<UiButton label={text("Move up", "Выше")} variant="icon" path={iconPaths.arrowUp} disabled={busy || idx === 0} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), -1)} /><UiButton label={text("Move down", "Ниже")} variant="icon" path={iconPaths.arrowDown} disabled={busy || idx === visibleIds.length - 1} onclick={() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)} /><UiButton label={text("Remove from playlist", "Убрать из плейлиста")} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))} />{/snippet}
-              {#snippet entryQueue()}{@render trackMenu(mediaId)}{/snippet}
-            <li class="playlist-recording">{#if compact}
-              <div class="playlist-text"><UiButton label={(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} path={iconPaths[pausedAction ? "pause" : "play"]} variant="icon" disabled={busy || playback?.loading} onclick={() => play(mediaId, playlistPlayback ? playlist.id : undefined)} /><span>{data.title}</span>{@render trackMenu(mediaId, true)}</div>
-              {#if oncommand && editingPlaylist === playlist.id}<div class="playlist-row-tools">{@render playlistTools()}</div>{/if}
-            {:else}<RecordingCard actions={oncommand && editingPlaylist === playlist.id ? playlistTools : undefined} secondary={onqueue ? entryQueue : undefined} {data} view={cardView} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+            <li class="playlist-recording"><RecordingCard {data} view={compact ? "text" : cardView}
+              onqueue={onqueue ? afterCurrent => queueTracks([mediaId], afterCurrent) : undefined} queueDisabled={busy}
+              ontrash={ontrash ? () => recordingAction(() => ontrash!(mediaId)) : undefined} trashDisabled={busy}
+              menuActions={oncommand && editingPlaylist === playlist.id ? [
+                {label:text("Move up", "Выше"), path:iconPaths.arrowUp, disabled:busy || idx === 0, run:() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), -1)},
+                {label:text("Move down", "Ниже"), path:iconPaths.arrowDown, disabled:busy || idx === visibleIds.length - 1, run:() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)},
+                {label:text("Remove from playlist", "Убрать из плейлиста"), path:iconPaths.delete, disabled:busy, run:() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))}
+              ] : []} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
               primary={{label:(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + data.title,path:iconPaths[pausedAction ? "pause" : "play"],disabled:busy || playback?.loading,run:() => play(mediaId,playlistPlayback ? playlist.id : undefined)}}
               edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
-              share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} />{/if}</li>
+              share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} /></li>
           {/each}</ul>
           <div class="toolbar">{#if visibleIds.length > (limits[playlist.id] ?? 20)}<UiButton label={text("Show more recordings", "Показать ещё записи")} text={text("More", "Ещё")} onclick={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20} />{/if}<span class="spacer"></span>{#if feed && feed.nextOffset !== null}<UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} />{/if}</div>
         {/if}
@@ -306,7 +293,7 @@
     <UiTextInput type="search" aria-label={text("Find recordings", "Найти записи")} placeholder={text("Find recordings", "Найти записи")} bind:value={mediaQuery} maxlength={300} />
     <ul class="playlist-choices">{#each matchingMedia.slice(0, 100) as item (item.id)}
       <li class="playlist-choice"><RecordingCard data={recordingCardData(cards,library,{mediaId:item.id,title:item.value.title})} view={cardView} {russian} query={mediaQuery}>
-        {#snippet secondary()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
+        {#snippet selection()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
       </RecordingCard></li>
     {/each}</ul>
     {#if matchingMedia.length > 100}<small>{text("Use search to find other recordings.", "Используйте поиск для остальных записей.")}</small>{/if}
@@ -349,7 +336,7 @@
   .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 6px; }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
-  .play-all { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+  .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }
   h3 { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .empty { color: var(--ui-text-muted); font-size: 12px; }
   .import, .toolbar, .feed-meta { display: flex; align-items: center; gap: 4px; }
@@ -366,9 +353,6 @@
   .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
   .playlist-choices { gap: 4px; }
   li { min-width: 0; }
-  .playlist-text { display: flex; align-items: center; gap: 6px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 6px; }
-  .playlist-text span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .playlist-row-tools { display: flex; gap: 4px; justify-content: flex-end; }
   .settings, .download-setting { display: grid; gap: 8px; }
   .settings .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .subscription-source { margin: 0; overflow-wrap: anywhere; font-weight: 600; }

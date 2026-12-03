@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { applyFeedPage, feedAddress, feedArguments, feedDigest, feedImportCommand, isCollectionLink, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand } from "../src/source-feeds";
+import { applyFeedPage, feedAddress, feedArguments, feedDigest, feedImportCommand, feedTitleLanguage, isCollectionLink, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand } from "../src/source-feeds";
+import { androidSourceFeeds } from "../src/android-source-feeds-runtime";
+import { collectPlayback, newAndroidRecords } from "../src/data/android-records";
 import { defaultFeedSubscription, feedPageSize, maxFeedItems } from "../src/source-feed-types";
 import { feedDownloadKey, readFeedLocal, sourceFeedPolicy, type FeedAction } from "../src/source-feed-engine";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
@@ -71,6 +73,39 @@ test("refreshing deduplicates recordings, preserves manual titles/order and neve
   const device = "d" + "a".repeat(32), sourceId = "s-" + feedDigest(watch(4));
   session.library = validateLibrary({ ...session.library, tombstones: [{ id: sourceId, kind: "source", deletedAt: 2, revision: { changeId: device + "-1", clock: { [device]: 1 } } }] });
   session.refresh([1, 2, 3, 4]); expect(session.library.records.some(record => record.id === sourceId)).toBe(false); expect(session.library.records.some(record => record.kind === "media" && record.value.sourceId === sourceId)).toBe(false);
+});
+test("refresh updates imported titles in the requested language and preserves renamed recordings", () => {
+  const session = harness();
+  session.import([1, 2]);
+  const sourceId = sourceFeeds(session.library)[0].id;
+  const renamedId = "m-" + feedDigest(watch(1));
+  session.library = { ...session.library, records: session.library.records.map(record => record.kind === "media" && record.id === renamedId
+    ? { ...record, value: { ...record.value, title: "My title" } } : record) };
+  session.send({ type: "public", command: { type: "refresh", sourceId, titleLanguage: "ru" } });
+  const page = raw([1, 2]);
+  page.entries[0].title = "Предисловие"; page.entries[1].title = "Глава первая";
+  session.finish(page);
+  expect(session.library.records.filter(record => record.kind === "media").map(record => record.value.title)).toEqual(["My title", "Глава первая"]);
+  const later = sourceFeedPolicy(session.library, JSON.parse(JSON.stringify(session.local)), { type: "due" }, 48 * 3600000, "en-US");
+  expect(later.operation?.titleLanguage).toBe("ru");
+  expect(feedArguments(url, 0, later.operation?.titleLanguage)).toContain("youtube:lang=ru");
+  expect(feedTitleLanguage("zh-Hant")).toBe("zh-TW");
+  expect(feedTitleLanguage("sa")).toBeUndefined();
+  expect(validFeedCommand({ type: "refresh", sourceId, titleLanguage: "ru;skip=web" })).toBe(false);
+});
+test("Android native playlist imports use the same preferred metadata language as Library", () => {
+  const result = androidSourceFeeds({ store: null, deviceId: "d" + "0".repeat(32), locale: "en-US", languages: ["sa", "ru"], now: 1,
+    action: { type: "public", command: feedImportCommand(url) } });
+  expect(result.arguments).toContain("youtube:lang=ru");
+  expect(result.operation?.titleLanguage).toBe("ru");
+});
+test("Android playback keeps imported titles when a cached descriptor uses a different language", async () => {
+  const session = harness(); session.import();
+  const store = newAndroidRecords(); store.library = session.library;
+  const file = { id: "c".repeat(64), url: watch(1), name: "Другое название", kind: "video" as const, position: 0, duration: 22, completed: false };
+  await collectPlayback(store, { currentId: file.id, files: [file], history: [], settings: { speed: 1, backward: 15, forward: 30 } }, 5000);
+  expect(store.library.records.find(record => record.kind === "media")?.value).toMatchObject({ title: "Recording 1" });
+  expect(store.library.records.find(record => record.kind === "source" && record.value.url === file.url)?.value).toMatchObject({ title: "Recording 1" });
 });
 test("new automatic downloads survive reload, deduplicate and acknowledge only the accepted job", () => {
   const session = harness(); session.import([1], { ...defaultFeedSubscription, autoDownload: "audio" }); expect(session.local.pending).toHaveLength(0);

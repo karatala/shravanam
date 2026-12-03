@@ -136,6 +136,8 @@
   const media = $derived(records.filter(record => record.kind === "media"));
   const currentMedia = $derived(media.find(item => item.id === currentMediaId));
   const cover = $derived(records.find(record => record.kind === "image" && record.value.targetId === currentMediaId && record.value.role === "cover"));
+  let failedCover = $state("");
+  const coverImage = $derived(cover?.kind === "image" && cover.value.dataUrl !== failedCover ? cover.value.dataUrl : "");
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
@@ -522,7 +524,8 @@
     textTargetId = draft?.targetId ?? currentDescription?.value.targetId ?? mediaId;
     textDraft = draft?.text ?? currentDescription?.value.edited ?? currentDescription?.value.original ?? "";
   }
-  function setEditing(value: boolean) {
+  export function showsModeSwitch() { return editableView; }
+  export function setEditing(value: boolean) {
     mode = value ? "edit" : "read";
     if (!value) { void autosave.finish(); return; }
     if (view === "description" && currentMediaId) prepareDescription(currentMediaId);
@@ -601,7 +604,6 @@
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
     <div class="editor-actions" hidden={!editableView}>
-      <div class="mode-actions"><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton size={toolbarButtonSize} label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton size={toolbarButtonSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup></div>
       <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
       <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
       <div class="section-actions">
@@ -681,7 +683,10 @@
   </div>
   <div class="library-view" hidden={view !== "description"}>
     {#if currentMedia}<div class="metadata-layout" hidden={!editing} bind:clientHeight={metadataHeight}>
-      <div class="cover-editor"><UiButton label={text("Replace cover", "Заменить обложку")} variant="text" filled={false} style="width:100%;height:auto" disabled={busy} onclick={() => coverInput?.click()}>{#if cover?.kind === "image"}<img src={cover.value.dataUrl} alt="" />{:else}<Icon name="upload" />{/if}</UiButton>
+      <div class="cover-editor"><UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
+        {#if coverImage}<img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
+        {:else}<span class="cover-placeholder"><Icon name="imageAdd" size={20} /><span>{text("Add cover", "Обложка")}</span></span>{/if}
+      </UiButton>
         <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
       </div>
       <p class="source-url">{currentSourceUrl || currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>
@@ -778,7 +783,7 @@
 
 <style>
   section { min-width: 0; }
-  .draft-actions, .editor-actions, .mode-actions { display: flex; align-items: center; gap: 3px; }
+  .draft-actions, .editor-actions { display: flex; align-items: center; gap: 3px; }
   .editor-actions { width: 100%; min-height: 26px; gap: 4px; }
   .editor-actions[hidden] { display: none; }
   .section-actions { display: flex; align-items: center; justify-content: safe flex-end; gap: 2px; min-width: 0; margin-inline-start: auto; overflow-x: auto; scrollbar-width: none; }
@@ -815,8 +820,10 @@
   .editor .actions { margin: 0; }
   .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
   .metadata-layout { margin-bottom: 8px; display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 6px 8px; }
-  .cover-editor { display: grid; justify-items: start; gap: 6px; }
-  .cover-editor img { max-width: 100%; max-height: 72px; object-fit: contain; }
+  .cover-editor { min-width: 0; }
+  .cover-editor :global(.cover-button) { width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; }
+  .cover-editor img { width: 100%; height: 100%; object-fit: cover; }
+  .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: 10px; }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
   .title-editor { margin: 0; }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }

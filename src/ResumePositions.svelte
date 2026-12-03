@@ -1,8 +1,11 @@
 <script lang="ts">
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
+  import type { Snippet } from "svelte";
+  import SegmentedControl from "./SegmentedControl.svelte";
+  import { recentHistoryRows, type RecentFile, type HistoryFilter } from "./recent-history";
+  import type { LibrarySort } from "./library-sort";
+  import type { BrowserMediaVisit } from "./sources";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import QueueItemMenu from "./QueueItemMenu.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import { playbackCardAction } from "./playback-target";
@@ -12,8 +15,14 @@
   import { iconPaths } from "./icon-paths";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue }: {
+  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, files, fileCard, visits, onvisit, historyLoading }: {
     query?: string;
+    sort?: LibrarySort;
+    files: RecentFile[];
+    fileCard: Snippet<[RecentFile]>;
+    visits: BrowserMediaVisit[];
+    onvisit?: (url: string) => unknown;
+    historyLoading: boolean;
     library: Library;
     currentMediaId?: string | null;
     loading?: boolean;
@@ -25,6 +34,12 @@
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let historyLimit = $state(50);
+  let filter = $state<HistoryFilter>("all");
+  const filters = $derived([
+    { value: "all" as const, label: text("All", "Все") },
+    { value: "player" as const, label: text("Player", "Плеер") },
+    { value: "browser" as const, label: text("Browser", "Браузер") },
+  ]);
   let sessionLimits = $state<Record<string, number>>({});
   let busy = $state(false);
   let failure = $state("");
@@ -37,12 +52,13 @@
     ...records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId),
     ...matchingFilePositions(records, currentMediaId).filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress"),
   ].sort((first, second) => second.updatedAt - first.updatedAt));
-  const history = $derived(resumeHistory(library, query, currentMediaId));
+  const groups = $derived(resumeHistory(library, "", currentMediaId));
+  const history = $derived(recentHistoryRows(groups, files, visits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian));
   const recovery = $derived.by(() => {
     const target = failedTrashId, position = failedPosition, playId = failedPlayId;
     return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playId ? { label: text("Retry", "Повторить"), run: () => play(playId, true) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
   });
-  const positionLabel = (record: Extract<LibraryRecord, { kind: "progress" }>) => `${formatTime(record.value.position)} · ${new Date(record.updatedAt).toLocaleString(russian ? "ru" : "en")}${record.value.completed ? text(" · completed", " · завершено") : ""}`;
+  const date = $derived(new Intl.DateTimeFormat(russian ? "ru" : "en"));
   const seekDisabled = (id: string) => busy || (loading && !(id === currentMediaId && currentSeekEnabled));
   async function open(mediaId: string, time: number) {
     if (busy) return;
@@ -69,28 +85,83 @@
 </script>
 
 <section data-ui-owner="ResumePositions" aria-label={text("Listening history", "История прослушивания")}>
-    <div class="history-groups">{#each history.slice(0, historyLimit) as group (group.mediaId)}{@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}<UiSwipeAction label={group.title} removeLabel={text("Move to Trash", "В корзину")} path={iconPaths.delete} disabled={!ontrash || busy || loading} onremove={() => trash(group.mediaId)}>
+  {#if onvisit}
+    <div><SegmentedControl label={text("History source", "Источник истории")} value={filter} options={filters} onchange={value => { filter = value; historyLimit = 50; }} /></div>
+  {/if}
+  <div class="history-groups">
+    {#each history.slice(0, historyLimit) as row (row.key)}
+      {#if row.kind === "browser"}
+        <RecordingCard data={{ title: row.title, cover: row.visit.thumbnail, video: row.visit.kind === "video", listenedSeconds: 0, resources: [] }} view={cardView} {russian} {query}
+          primary={{ label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(row.visit.url) }} />
+      {:else if row.kind === "file"}
+        {@render fileCard(row.file)}
+      {:else}
+      {@const group = row.group}
+      {@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
+      {@const saved = group.mediaId === currentMediaId ? positions : []}
       <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={cardView} {russian} {query} {onread}
         primary={{ label: paused ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: paused ? iconPaths.pause : iconPaths.play, disabled: busy || loading, run: () => play(group.mediaId) }}
+        onqueue={onqueue ? (afterCurrent) => onqueue!([group.mediaId], afterCurrent) : undefined} queueDisabled={busy || loading}
+        ontrash={ontrash ? () => trash(group.mediaId) : undefined} trashDisabled={busy || loading}
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(group.mediaId) } : undefined}
         share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}>
-      {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={busy || loading} {onqueue} />{/if}{/snippet}
-      {#if group.mediaId === currentMediaId && positions.length}<details><summary>{text("Saved positions", "Сохранённые позиции")} · {positions.length}</summary><ul>{#each positions as position (position.id)}<li><UiButton label={positionLabel(position)} text={positionLabel(position)} path={iconPaths.clock} style="height:auto;white-space:normal" disabled={seekDisabled(group.mediaId)} onclick={() => open(group.mediaId, position.value.position)} /></li>{/each}</ul></details>{/if}
-      {#if group.sessions.length}<details><summary>{text("Listening history", "История прослушивания")} · {group.sessions.length}</summary>
-      <ul>{#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}<li><UiButton style="height:auto;white-space:normal" label={`${formatTime(item.from)} - ${formatTime(item.to)} · ${new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}`} disabled={seekDisabled(item.mediaId)} onclick={() => open(item.mediaId, item.from)}>{formatTime(item.from)} - {formatTime(item.to)}<small> · {new Date(item.startedAt).toLocaleDateString(russian ? "ru" : "en")}</small></UiButton></li>{/each}</ul>
-      {#if group.sessions.length > (sessionLimits[group.mediaId] ?? 20)}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} />{/if}
-    </details>{/if}</RecordingCard></UiSwipeAction>{/each}</div>
+        {#if saved.length || group.sessions.length}
+          <details>
+            <summary>{text("History", "История")} · {saved.length + group.sessions.length}</summary>
+            <div class="history-columns">
+              {#if saved.length}
+                <div>
+                  <h4>{text("Saved positions", "Сохранённые позиции")} · {saved.length}</h4>
+                  <ul>
+                    {#each saved as position (position.id)}
+                      {@const time = formatTime(position.value.position)}
+                      {@const stamp = date.format(position.updatedAt)}
+                      {@const completed = position.value.completed ? text(" · completed", " · завершено") : ""}
+                      <li><UiButton label={`${time} · ${stamp}${completed}`} disabled={seekDisabled(group.mediaId)} onclick={() => open(group.mediaId, position.value.position)}>
+                        <span>{time}{completed}</span><small>{stamp}</small>
+                      </UiButton></li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+              {#if group.sessions.length}
+                <div>
+                  <h4>{text("Listening sessions", "Прослушивания")} · {group.sessions.length}</h4>
+                  <ul>
+                    {#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}
+                      {@const range = `${formatTime(item.from)}–${formatTime(item.to)}`}
+                      {@const stamp = date.format(item.startedAt)}
+                      <li><UiButton label={`${range} · ${stamp}`} disabled={seekDisabled(item.mediaId)} onclick={() => open(item.mediaId, item.from)}>
+                        <span>{range}</span><small>{stamp}</small>
+                      </UiButton></li>
+                    {/each}
+                  </ul>
+                  {#if group.sessions.length > (sessionLimits[group.mediaId] ?? 20)}
+                    <UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} />
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          </details>
+        {/if}
+      </RecordingCard>
+      {/if}
+    {/each}
+  </div>
     {#if history.length > historyLimit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => { historyLimit += 50; }} />{/if}
-    {#if query.trim() && !history.length}<p>{text("No matching recordings.", "Записи не найдены.")}</p>{/if}
+    {#if !history.length && !historyLoading}<p>{query.trim() ? text("No matching recordings.", "Записи не найдены.") : text("No playback history yet.", "История воспроизведения пока пуста.")}</p>{/if}
   <ErrorNotice message={failure} action={recovery} />
 </section>
 
 <style>
   section { min-width: 0; display: grid; gap: 6px; }
-  details { min-width: 0; margin-top: 6px; }
+  details { min-width: 0; }
   summary { padding: 4px 0; cursor: pointer; font-size: 12px; overflow-wrap: anywhere; }
   .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   small, p { color: var(--ui-text-muted); font-size: 10px; }
-  ul { padding: 0; margin: 4px 0; list-style: none; display: grid; gap: 4px; }
-  li { min-width: 0; display: flex; }
+  .history-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px 8px; }
+  h4 { margin: 2px 0; font: inherit; color: var(--ui-text-muted); }
+  ul { padding: 0; margin: 2px 0; list-style: none; display: grid; gap: 2px; }
+  li { min-width: 0; }
+  li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 4px; white-space: normal; }
 </style>

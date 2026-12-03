@@ -2,6 +2,7 @@
   import FilenameIdsSettings from "./FilenameIdsSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
+  import CardSwipeSettings from "./CardSwipeSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
   import { createPlaybackReturn } from "./playback-return";
   import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
@@ -17,11 +18,12 @@
   import { recordingCards, recordingCardData } from "./recording-card";
   import RecordingStatus from "./RecordingStatus.svelte";
   import LogSettings from "./LogSettings.svelte";
+  import LibraryHeader from "./LibraryHeader.svelte";
+  import { readLibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
-  import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import { trashRecordingCommand, trashedRecordingIds } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
   import { androidMediaLibraryId } from "./android-library";
@@ -53,7 +55,8 @@
   import LibraryPanel from "./LibraryPanel.svelte";
   import NativeLibraryTools from "./NativeLibraryTools.svelte";
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
-  import { resumeHistory, type LibraryCommand } from "./library";
+  import type { LibraryCommand } from "./library";
+  import type { RecentFile } from "./recent-history";
   import SegmentedControl from "./SegmentedControl.svelte";
   import SleepPanel from "./SleepPanel.svelte";
   import PlaybackTimeline from "./PlaybackTimeline.svelte";
@@ -124,32 +127,55 @@
   let miniHeight = $state(0);
   let controlsWidth = $state(0);
   let navigationWidth = $state(0), navigationHeight = $state(0);
-  const navigationSize = $derived(navigationWidth > 0 ? Math.max(20, Math.min(26, Math.floor((navigationWidth - 60) / 5))) : 26);
+  const navigationSize = $derived(navigationWidth > 0 ? Math.max(20, Math.min(26, Math.floor((navigationWidth - 14) / 9))) : 26);
   let settingsWidth = $state(0);
   let readerHeadingHeight = $state(0);
   let markerEditor = $state<{ flushNames: () => Promise<void> }>();
   let panel = $state("player");
-  let browserHistoryOpen = $state(false), browserHistory = $state.raw<BrowserMediaVisit[]>([]);
-  async function openBrowserHistory() {
-    androidBrowserError = "";
+  let browserHistory = $state.raw<BrowserMediaVisit[]>([]);
+  let historyLoading = $state(false);
+  let browserHistoryError = $state("");
+  let retryVisitUrl = $state("");
+  let historyRequest = 0;
+  const historySupported = $derived(nativeDesktop || android && playback.playlistQueueSupported);
+
+  async function refreshBrowserHistory() {
+    const request = ++historyRequest;
+    historyLoading = true;
+    browserHistoryError = "";
+    retryVisitUrl = "";
     try {
-      browserHistory = android ? (await androidPlayer.sourcePlaybackHistory()).items : (await sourceBridge()?.getState())?.browserHistory ?? [];
-      browserHistoryOpen = true;
-    } catch (error) { androidBrowserError = sourceErrorText(error); }
+      const visits = android ? (await androidPlayer.sourcePlaybackHistory()).items : (await sourceBridge()?.getState())?.browserHistory ?? [];
+      if (request === historyRequest) browserHistory = visits;
+    } catch (error) {
+      if (request === historyRequest) browserHistoryError = sourceErrorText(error);
+    } finally { if (request === historyRequest) historyLoading = false; }
   }
+  $effect(() => {
+    if (panel !== "saved" || savedView !== "recent" || !historySupported) return;
+    const refresh = () => { if (!document.hidden) void refreshBrowserHistory(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      historyRequest++;
+      historyLoading = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  });
   function openSourceTab(address?: string) {
     const query = new URLSearchParams({ tool: "sources", tab: "1" });
     if (address) query.set("address", address);
     window.open(`/?${query}`, "_blank", "noopener");
   }
   async function revisitBrowserMedia(url: string) {
+    browserHistoryError = "";
     try {
       if (bunPlayer && !desktop) openSourceTab(url);
-      else if (android) await androidPlayer.openBrowser({url});
-      else await sourceBridge()?.command({type:"navigate",address:url});
-      browserHistoryOpen = false;
-    }
-    catch (error) { androidBrowserError = sourceErrorText(error); }
+      else if (android) await androidPlayer.openBrowser({ url });
+      else await sourceBridge()?.command({ type: "navigate", address: url });
+    } catch (error) { retryVisitUrl = url; browserHistoryError = sourceErrorText(error); }
   }
   let queueOpen = $state(false), queueLimit = $state(75), queueBusy = $state(false);
   let queueError = $state<{ message: string; action: LibraryCommand } | null>(null);
@@ -195,8 +221,8 @@
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   let savedView = $state("materials");
-  let libraryQuery = $state(""), libraryView = $state<"compact" | "covers">("compact"), libraryHeaderWidth = $state(0);
-  const libraryTabSize = $derived(libraryHeaderWidth > 0 && libraryHeaderWidth < 220 ? 20 : 26);
+  let libraryQuery = $state(""), libraryView = $state<"compact" | "covers">("compact");
+  let librarySort = $state(readLibrarySort());
   let lastTrashedId = $state<string | null>(null), trashBusy = $state(false);
   let trashWrites: Promise<void> = Promise.resolve(), libraryRead = 0;
   let downloadAvailability = $state<"unknown" | "none" | "ready" | "pending">("unknown"), currentDownloadUrl = $state("");
@@ -204,6 +230,7 @@
   let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void> }>();
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
+  let libraryPanel = $state<LibraryPanel>();
   let readerMode = $state<"read" | "edit">("edit");
   let browserOpening = $state(false);
   let readerRequest = $state(0);
@@ -218,18 +245,20 @@
   const playerPathFailure = $derived(["missing-player", "player-path", "player-settings"].includes((interfaceError ?? playback.error)?.code ?? ""));
   $effect(() => { mpvPath = savedMpvPath; });
   $effect(() => { if (playerPathFailure) untrack(openPlayerSettings); });
-  const recentRows = $derived.by(() => {
-    const represented = new Set(savedLibrary ? resumeHistory(savedLibrary, libraryQuery, currentLibraryId).map(group => `media:${group.mediaId}`) : []);
-    return [playback.items.length > 1 ? playback.items : [], playback.recent, playback.recentLinks ?? []].map(items => items.filter(item => {
-      if (!visibleLibraryItem(item)) return false;
-      const mediaId = logicalMediaId(item), identity = mediaId ? `media:${mediaId}` : `private:${item.id}`;
-      if (represented.has(identity)) return false;
-      represented.add(identity); return true;
-    }));
+  const emptyHistoryLibrary: Library = { schemaVersion: 1, records: [] };
+  const recentFiles = $derived.by(() => {
+    const files: RecentFile[] = [];
+    function add(items: import("./playback").MediaItem[], target: RecentFile["target"]) {
+      for (const item of items) {
+        const mediaId = logicalMediaId(item);
+        if (!mediaId || !trashedIds.has(mediaId)) files.push({ item, mediaId, title: libraryItemTitle(item), target });
+      }
+    }
+    if (playback.items.length > 1) add(playback.items, "select");
+    add(playback.recent, "recent");
+    if (nativeDesktop || android) add(playback.recentLinks ?? [], android ? "recent" : "select");
+    return files;
   });
-  const visibleCurrentFiles = $derived(recentRows[0]);
-  const recentFiles = $derived(recentRows[1]);
-  const recentLinks = $derived(recentRows[2]);
   const current = $derived(playback.items.find(item => item.id === playback.currentId));
   const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : nativeDesktop ? playback.libraryMediaId ?? null : playback.libraryMediaId ?? playback.items.find(item => item.id === playback.currentId)?.libraryMediaId ?? playback.currentId);
   const savedLibrary = $derived(nativeLibrary?.library ?? browserSaved);
@@ -470,7 +499,6 @@
   }
   function logicalMediaId(item: import("./playback").MediaItem) { return item.libraryMediaId ?? (android ? androidMediaLibraryId(item.id) : undefined) ?? (item.id === playback.currentId ? currentLibraryId ?? undefined : undefined); }
   function libraryItemTitle(item: import("./playback").MediaItem) { const record = savedLibrary?.records.find(record => record.kind === "media" && record.id === logicalMediaId(item)); return record?.kind === "media" ? record.value.title : item.name; }
-  function visibleLibraryItem(item: import("./playback").MediaItem) { const mediaId = logicalMediaId(item); return (!mediaId || !trashedIds.has(mediaId)) && libraryQuery.trim().toLocaleLowerCase().split(/\s+/).every(word => libraryItemTitle(item).toLocaleLowerCase().includes(word)); }
   function itemAction(item: import("./playback").MediaItem) { return playbackCardAction(cardPlayback, { currentId: item.id, mediaId: logicalMediaId(item) }, savedLibrary); }
   async function playItem(item: import("./playback").MediaItem, type: "select" | "recent") { const action = itemAction(item); await command(action === "open" ? { type, id: item.id } : { type: "pause", value: action === "pause" }); }
   function setTrashed(mediaId: string, value: boolean) {
@@ -483,6 +511,10 @@
     return write;
   }
   async function trashRecording(mediaId: string) { if (trashBusy || !mediaId) return; trashBusy = true; try { await setTrashed(mediaId, true); lastTrashedId = mediaId; } finally { trashBusy = false; } }
+  async function trashLibraryItem(mediaId: string) {
+    try { await trashRecording(mediaId); }
+    catch (problem) { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }
+  }
   async function restoreRecording(mediaId: string) { await setTrashed(mediaId, false); if (lastTrashedId === mediaId) lastTrashedId = null; }
   function editSaved(mediaId: string) { readSaved(mediaId); readerMode = "edit"; }
   function shareSaved(mediaId: string) { return savedItemsPanel?.shareRecording(mediaId); }
@@ -701,9 +733,17 @@
   });
 </script>
 
-{#snippet recordingRow(item: import("./playback").MediaItem, type: "select" | "recent")}
+{#snippet recordingRow(file: RecentFile)}
+  {@const item = file.item}
+  {@const type = file.target}
   {@const title = libraryItemTitle(item)}{@const mediaId = logicalMediaId(item)}{@const action = itemAction(item)}
-  <li><UiSwipeAction label={title} removeLabel={text("Move recording to Trash", "Убрать запись в корзину")} path={iconPaths.delete} disabled={!mediaId || trashBusy} onremove={async () => { if (!mediaId) return; try { await trashRecording(mediaId); } catch (problem) { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); } }}><RecordingCard data={recordingCardData(libraryCards, savedLibrary, {mediaId, title})} view={libraryView} {russian} query={libraryQuery} primary={{label:text(action === "pause" ? "Pause" : "Play", action === "pause" ? "Пауза" : "Воспроизвести") + ": " + title, path:iconPaths[action === "pause" ? "pause" : "play"],disabled:!ready || playback.loading,run:() => playItem(item, type)}} edit={mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,run:()=>editSaved(mediaId)} : undefined} share={mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,run:()=>shareSaved(mediaId)} : undefined} onread={readSaved}>{#snippet details()}{#if item.temporary}<small>{text("Select file to restore access", "Выберите файл для доступа")}</small>{/if}{/snippet}</RecordingCard></UiSwipeAction></li>
+  {#snippet accessHint()}<small>{text("Select file to restore access", "Выберите файл для доступа")}</small>{/snippet}
+  <RecordingCard data={recordingCardData(libraryCards, savedLibrary, {mediaId, title})} view={libraryView} {russian} query={libraryQuery}
+    primary={{label:text(action === "pause" ? "Pause" : "Play", action === "pause" ? "Пауза" : "Воспроизвести") + ": " + title, path:iconPaths[action === "pause" ? "pause" : "play"], disabled:!ready || playback.loading, run:() => playItem(item, type)}}
+    edit={mediaId ? {label:text("Edit recording", "Редактировать запись"), path:iconPaths.edit, run:() => editSaved(mediaId)} : undefined}
+    share={mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"), path:iconPaths.share, run:() => shareSaved(mediaId)} : undefined}
+    ontrash={mediaId ? () => trashLibraryItem(mediaId) : undefined} trashDisabled={trashBusy}
+    onqueue={mediaId && queueSupported ? afterCurrent => enqueue([mediaId], afterCurrent) : undefined} queueDisabled={queueBusy} onread={readSaved} details={item.temporary ? accessHint : undefined} />
 {/snippet}
 
 <nav data-ui-owner="Player" class="page-nav" bind:clientWidth={navigationWidth} bind:clientHeight={navigationHeight} aria-label={text("Pages", "Страницы")}><div class="nav-back"><UiButton label={text("Back in app", "Назад по приложению")} path={iconPaths.back} variant="icon" disabled={!navigationHistory.length} onclick={goBack} /></div>
@@ -715,7 +755,13 @@
     {#if nativeDesktop || (android && playback.sourceBrowserSupported)}<UiSegmentedButton label={text("Browser", "Браузер")} path={iconPaths.globe} labelMode="icons" size={navigationSize} disabled={!ready || browserOpening} onclick={openSourceBrowser} />{/if}
     <UiSegmentedButton label={text("Settings", "Настройки")} text={text("Settings", "Настройки")} path={iconPaths.settings} active={panel === "settings"} current="page" labelMode="icons" size={navigationSize} onclick={() => navigate("settings")} />
   </UiSegmentedGroup>
-  </div></div><span class="nav-end" aria-hidden="true"></span>
+  </div></div>
+  {#if panel === "editor" && readerTargetId && libraryPanel?.showsModeSwitch()}
+    <div class="nav-mode"><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact">
+      <UiSegmentedButton size={navigationSize} label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={readerMode === "read"} onclick={() => libraryPanel?.setEditing(false)} />
+      <UiSegmentedButton size={navigationSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={readerMode === "edit"} onclick={() => libraryPanel?.setEditing(true)} />
+    </UiSegmentedGroup></div>
+  {/if}
 </nav>
 
 <section data-ui-owner="Player" data-notice-page="player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
@@ -779,14 +825,15 @@
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
-      <LibraryPanel playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} focusRequest={readerRequest} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel bind:this={libraryPanel} playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={current ? miniHeight : 0} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} focusRequest={readerRequest} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
     {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onrefresh={refreshLibrary} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
   <div class="workspace-panel" data-notice-page="saved" hidden={panel !== "saved"}>
-    <div class="library-header" bind:clientWidth={libraryHeaderWidth}><div class="saved-nav"><SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} size={libraryTabSize} iconOnly options={[{ value: "materials", label: text("Materials", "Материалы"), icon: "library" }, { value: "recent", label: text("Recent", "Недавние"), icon: "history" }, ...((nativeDesktop || (android && playback.downloadsSupported)) ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []), ...((feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")) ? [{ value: "feeds", label: text("Playlists", "Плейлисты"), icon: "playlist" as const }] : []), { value: "trash", label: text("Trash", "Корзина"), icon: "delete" }]} onchange={value => navigate("saved", {savedView:value})} /></div><div class="library-search"><UiTextInput type="search" path={libraryHeaderWidth < 300 ? undefined : iconPaths.search} bind:value={libraryQuery} maxlength={300} aria-label={text("Search the library", "Поиск по библиотеке")} placeholder={text("Search", "Поиск")} /></div><UiButton variant="icon" size={libraryTabSize} label={libraryView === "compact" ? text("Large covers", "Крупные обложки") : text("Compact list", "Компактный список")} path={iconPaths[libraryView === "compact" ? "dashboard" : "list"]} onclick={() => libraryView = libraryView === "compact" ? "covers" : "compact"} /></div>
+    <LibraryHeader {russian} {savedView} downloads={!!(nativeDesktop || android && playback.downloadsSupported)} playlists={!!(feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist"))}
+      onnavigate={value => navigate("saved", {savedView:value})} bind:query={libraryQuery} bind:view={libraryView} bind:sort={librarySort} />
   <div class="source-row" hidden={savedView === "downloads" || savedView === "feeds" || savedView === "trash"}>
     <UiButton label={(text("Open files", "Открыть файлы"))} type="button" class="action" data-icon-action title={text("Open files", "Открыть файлы")} disabled={!ready} onclick={openFiles} variant="icon" path={iconPaths["folderOpen"]} />
     {#if nativeDesktop || android}
@@ -798,33 +845,18 @@
     {:else if !android}<span class="hint intake-hint">{text("or drop files here", "или перетащите файлы сюда")}</span>{/if}
   </div>
 
-    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView} playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} />{/if}</div>
-    <div class="record-groups" hidden={savedView !== "recent"}>
-      {#if nativeDesktop || android && playback.playlistQueueSupported}<UiButton label={text("Browser playback history", "История воспроизведения в браузере")} text={text("Browser history", "История браузера")} path={iconPaths.globe} onclick={openBrowserHistory} />{/if}
-      {#if savedLibrary}<ResumePositions onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId} currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />{/if}
-      {#if visibleCurrentFiles.length}
-        <section class="record-group" aria-label={text("Current files", "Открытые файлы")}>
-          <h3>{text("Current files", "Открытые файлы")} <span>{visibleCurrentFiles.length}</span></h3>
-          <ul>{#each visibleCurrentFiles as item (item.id)}{@render recordingRow(item, "select")}{/each}</ul>
-        </section>
-      {/if}
-      {#if recentFiles.length}
-        <section class="record-group" aria-label={text("Recent files", "Последние файлы")}>
-          <h3>{text("Recent files", "Последние файлы")} <span>{recentFiles.length}</span></h3>
-          <ul>{#each recentFiles as item (item.id)}{@render recordingRow(item, "recent")}{/each}</ul>
-        </section>
-      {/if}
-      {#if (nativeDesktop || android) && recentLinks.length}
-        <section class="record-group" aria-label={text("Saved links", "Сохранённые ссылки")}>
-          <h3>{text("Saved links", "Сохранённые ссылки")} <span>{recentLinks.length}</span></h3>
-          <ul>{#each recentLinks as item (item.id)}{@render recordingRow(item, android ? "recent" : "select")}{/each}</ul>
-        </section>
-      {/if}
+    <div hidden={savedView !== "materials"}>{#if savedLibrary}<SavedItems sort={librarySort} bind:this={savedItemsPanel} library={savedLibrary} currentMediaId={currentLibraryId} {russian} bind:query={libraryQuery} bind:view={libraryView} playback={cardPlayback} ontrash={trashRecording} onqueue={queueSupported ? enqueue : undefined} onopen={openSaved} onread={readSaved} onedit={editSaved} />{/if}</div>
+    <div hidden={savedView !== "recent"}>
+      <ResumePositions library={savedLibrary ?? emptyHistoryLibrary} files={recentFiles} fileCard={recordingRow}
+        visits={browserHistory} onvisit={historySupported ? revisitBrowserMedia : undefined} {historyLoading} sort={librarySort}
+        onqueue={queueSupported ? enqueue : undefined} cardView={libraryView} playback={cardPlayback} onplay={mediaId => openSaved(mediaId)}
+        onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} ontrash={trashRecording} currentMediaId={currentLibraryId}
+        currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />
     </div>
   </div>
-  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
-  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? libraryCommand : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
-  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} onrestore={restoreRecording} />{/if}</div>
+  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} {link} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
+  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? libraryCommand : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
+  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} onrestore={restoreRecording} />{/if}</div>
   <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"}>
     <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
 
@@ -842,6 +874,7 @@
         <UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" />
       </form>
     {/if}
+    <CardSwipeSettings {russian} />
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
     <div class="seek-settings">
       <div class="control-field">{text("Back", "Назад")}<UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
@@ -865,18 +898,13 @@
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
   </div>
-  {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
+  {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel source-panel" hidden={!sourcesVisible}><SourcesPanel sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
   {#if libraryError}<ErrorNotice message={libraryError} action={{label: text("Retry", "Повторить"), run: refreshLibrary}} />{/if}
   {#if androidBrowserError}<ErrorNotice message={androidBrowserError} action={{label: text("Retry", "Повторить"), run: openSourceBrowser}} />{/if}
 </section>
 
-{#if browserHistoryOpen}
-  <ModalDialog title={text("Browser playback history", "История воспроизведения в браузере")} layoutKey="browser-playback-history" onclose={() => browserHistoryOpen = false}>
-    <div class="queue-items">{#each browserHistory as item (item.kind + item.url)}
-      <RecordingCard data={{title:item.title, cover:item.thumbnail, video:item.kind === "video", listenedSeconds:0, resources:[]}} view="compact" {russian} primary={{label:text("Open in browser", "Открыть в браузере") + " · " + item.title, path:iconPaths.globe, run:() => revisitBrowserMedia(item.url)}} />
-    {:else}<p>{text("No recordings played yet", "Просмотренных записей пока нет")}</p>{/each}</div>
-    <ErrorNotice message={androidBrowserError} />
-  </ModalDialog>
+{#if browserHistoryError}
+  <ErrorNotice message={browserHistoryError} action={{ label: text("Retry", "Повторить"), run: () => retryVisitUrl ? revisitBrowserMedia(retryVisitUrl) : refreshBrowserHistory() }} />
 {/if}
 {#if !queueOpen && queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: () => queueError && queueAction(queueError.action) }} />{/if}
 {#if queueOpen}
@@ -960,7 +988,7 @@
   .speed-control { justify-self: start; }
   @container (max-width: 210px) { .player-header, .playback-group, .transport { gap: 2px; } }
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
-  .nav-end { display: none; }
+  .nav-mode { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
   .scale-setting { margin-bottom: 8px; }
   .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .seek-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
@@ -982,9 +1010,6 @@
   .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .source-panel { margin-top: 6px; }
-  .library-header { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 6px; }
-  .saved-nav { flex: 0 0 auto; max-width: 100%; }
-  .library-search { flex: 1; min-width: 0; max-width: 360px; }
   .source-row { margin-bottom: 6px; min-height: 28px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
@@ -1006,13 +1031,8 @@
   .workspace-panel { min-width: 0; }
   .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
-  .record-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
-  .record-groups[hidden] { display: none; }
-  .record-group { min-width: 0; }
   h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
-  h3 span { color: #6f6f6f; margin-left: 4px; font-size: 11px; }
   .path-field { flex: 1; min-width: 180px; }
-  ul { padding: 0; list-style: none; margin: 0; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   .intake-hint { margin: 0; }
   @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }

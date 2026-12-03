@@ -57,14 +57,24 @@
     if (!canMove(job, direction)) return;
     void action({ type: "move", id: job.id, beforeId: beforeId ?? null });
   }
+  function transferActions(job: TransferJob): RecordingCardAction[] {
+    const cancellable = ["queued", "running", "waiting"].includes(job.status);
+    const actions: RecordingCardAction[] = [{
+      label: cancellable ? text("Cancel transfer", "Отменить передачу") : text("Remove from queue", "Убрать из очереди"),
+      path: iconPaths.close, disabled: disabled || busy,
+      run: () => action({ type: cancellable ? "cancel" : "remove", id: job.id }),
+    }];
+    if (["queued", "waiting", "paused"].includes(job.status)) {
+      actions.push(
+        { label: text("Move earlier", "Раньше"), path: iconPaths.arrowUp, disabled: disabled || busy || !canMove(job, -1), run: () => move(job, -1) },
+        { label: text("Move later", "Позже"), path: iconPaths.arrowDown, disabled: disabled || busy || !canMove(job, 1), run: () => move(job, 1) },
+      );
+    }
+    return actions;
+  }
 </script>
 
 {#snippet transferProgress(job: TransferJob)}<span class="progress-label" role="status">{status(job)}{job.total ? ` · ${Math.floor(job.bytes / job.total * 100)}%` : ""}{job.bytes ? ` · ${(job.bytes / 1e6).toFixed(1)} MB` : ""}</span>{/snippet}
-{#snippet transferActions(job: TransferJob)}
-  {#if ["queued", "running", "waiting"].includes(job.status)}<UiButton variant="icon" path={iconPaths.close} label={text("Cancel transfer", "Отменить передачу")} disabled={disabled || busy} onclick={() => action({type:"cancel",id:job.id})} />
-  {:else}<UiButton variant="icon" path={iconPaths.close} label={text("Remove from queue", "Убрать из очереди")} disabled={disabled || busy} onclick={() => action({type:"remove",id:job.id})} />{/if}
-  {#if ["queued", "waiting", "paused"].includes(job.status)}<UiButton variant="icon" path={iconPaths.arrowUp} label={text("Move earlier", "Раньше")} disabled={disabled || busy || !canMove(job,-1)} onclick={() => move(job,-1)} /><UiButton variant="icon" path={iconPaths.arrowDown} label={text("Move later", "Позже")} disabled={disabled || busy || !canMove(job,1)} onclick={() => move(job,1)} />{/if}
-{/snippet}
 
 <section class="queue" aria-label={text("Transfer queue", "Очередь передач")}>
   <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {pendingJobs.length}</strong><span class="spacer"></span><UiButton variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
@@ -72,13 +82,12 @@
     {@const data = jobCard(job)}
     {@const primary = transferPrimary(job)}
     <div class="job-card">{#if job.request.type === "download" || job.request.type === "media"}
-      <RecordingCard {data} view={cardView} {russian} {query} {primary} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+      <RecordingCard {data} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
         edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:disabled || busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
         share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:disabled || busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
         {#snippet footer()}<span>{job.request.type === "download" ? job.request.audioOnly ? text("Audio", "Аудио") : `≤${job.request.quality}p` : job.request.type === "media" ? job.request.direction === "copy" ? text("To folder", "В папку") : text("From folder", "Из папки") : ""}{job.origin === "auto" ? ` · ${text("Auto", "Авто")}` : ""}</span> · {@render transferProgress(job)}{/snippet}
-        {#snippet actions()}{@render transferActions(job)}{/snippet}
       </RecordingCard>
-    {:else}<article class="maintenance-job"><div class="toolbar"><strong>{title(job)}</strong><span class="spacer"></span><UiButton variant="icon" path={primary.path} label={primary.label} disabled={primary.disabled} onclick={() => primary.run()} /></div>{@render transferProgress(job)}<div class="job-actions">{@render transferActions(job)}</div></article>{/if}</div>
+    {:else}<article class="maintenance-job"><div class="toolbar"><strong>{title(job)}</strong><span class="spacer"></span><UiButton variant="icon" path={primary.path} label={primary.label} disabled={primary.disabled} onclick={() => primary.run()} /></div>{@render transferProgress(job)}<div class="job-actions">{#each transferActions(job) as item}<UiButton variant="icon" path={item.path} label={item.label} disabled={item.disabled} onclick={() => item.run()} />{/each}</div></article>{/if}</div>
   {/each}
   {#if pendingJobs.length > shown}<UiButton text={text("More", "Ещё")} label={text("More transfers", "Ещё передачи")} onclick={() => { shown += 20; }} />{/if}
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />

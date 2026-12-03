@@ -1,22 +1,27 @@
 import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription } from "./source-feed-types";
-import { applyFeedPage, feedAddress, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand, type FeedCommand, type FeedDownload, type FeedLocalState, type FeedOperation } from "./source-feeds";
+import { applyFeedPage, feedAddress, feedTitleLanguage, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand, type FeedCommand, type FeedDownload, type FeedLocalState, type FeedOperation } from "./source-feeds";
 
 export type FeedState = { supported: boolean; operation: FeedOperation | null; feeds: { sourceId: string; title: string; url: string; imported: number; subscription: import("./source-feed-types").FeedSubscription; nextOffset: number | null; total: number | null; checkedAt: number | null; error: string }[] };
 export type FeedAction = { type: "public"; command: FeedCommand } | { type: "claim" | "retry"; id: number } | { type: "complete"; id: number; raw: unknown } | { type: "fail"; id: number; code: string; interrupted?: boolean } | { type: "recover" | "due" | "state" } | { type: "ack-download"; download: FeedDownload };
 const errors = ["", "network", "format", "changed", "storage", "interrupted"];
 const integer = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 const exact = (value: unknown, names: string) => !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join(" ") === names.split(" ").sort().join(" ");
+function languageField(value: { titleLanguage?: string }) {
+  if (!value || typeof value !== "object" || !("titleLanguage" in value)) return "";
+  if (typeof value.titleLanguage !== "string" || feedTitleLanguage(value.titleLanguage) !== value.titleLanguage) throw new DataError("format");
+  return " titleLanguage";
+}
 export function readFeedLocal(input: unknown): FeedLocalState {
   if (input === undefined || input === null) return newFeedLocalState();
   const state = input as FeedLocalState;
   if (!state || state.version !== 1 || !integer(state.sequence) || Object.keys(state).sort().join(" ") !== "checks operation pending sequence version" || !state.checks || typeof state.checks !== "object" || Array.isArray(state.checks) || Object.keys(state.checks).length > maxSourceFeeds || !Array.isArray(state.pending) || state.pending.length > maxFeedItems) throw new DataError("format");
   if (state.operation !== null) {
     const operation = state.operation;
-    if (!exact(operation, "id sourceId url offset subscription expected status automatic attempts retryAt error") || !integer(operation.id) || operation.id < 1 || operation.id > state.sequence || operation.sourceId !== null && !feedRecordId(operation.sourceId) || typeof operation.automatic !== "boolean" || !integer(operation.attempts, 3) || !integer(operation.retryAt) || !errors.includes(operation.error) || !["queued", "running", "failed", "cancelled", "complete"].includes(operation.status) || !integer(operation.offset, maxFeedItems - 1) || operation.subscription !== null && !validFeedSubscription(operation.subscription) || operation.expected !== null && (typeof operation.expected !== "string" || operation.expected.length > 1024 * 1024)) throw new DataError("format");
+    if (!exact(operation, "id sourceId url offset subscription expected status automatic attempts retryAt error" + languageField(operation)) || !integer(operation.id) || operation.id < 1 || operation.id > state.sequence || operation.sourceId !== null && !feedRecordId(operation.sourceId) || typeof operation.automatic !== "boolean" || !integer(operation.attempts, 3) || !integer(operation.retryAt) || !errors.includes(operation.error) || !["queued", "running", "failed", "cancelled", "complete"].includes(operation.status) || !integer(operation.offset, maxFeedItems - 1) || operation.subscription !== null && !validFeedSubscription(operation.subscription) || operation.expected !== null && (typeof operation.expected !== "string" || operation.expected.length > 1024 * 1024)) throw new DataError("format");
     feedAddress(operation.url);
   }
-  for (const [id, check] of Object.entries(state.checks)) if (!feedRecordId(id) || !exact(check, "attemptedAt checkedAt nextOffset total error") || !integer(check.attemptedAt) || check.checkedAt !== null && !integer(check.checkedAt) || check.nextOffset !== null && !integer(check.nextOffset, maxFeedItems - 1) || check.total !== null && !integer(check.total, maxFeedItems) || !errors.includes(check.error)) throw new DataError("format");
+  for (const [id, check] of Object.entries(state.checks)) if (!feedRecordId(id) || !exact(check, "attemptedAt checkedAt nextOffset total error" + languageField(check)) || !integer(check.attemptedAt) || check.checkedAt !== null && !integer(check.checkedAt) || check.nextOffset !== null && !integer(check.nextOffset, maxFeedItems - 1) || check.total !== null && !integer(check.total, maxFeedItems) || !errors.includes(check.error)) throw new DataError("format");
   for (const download of state.pending) if (!exact(download, "sourceId url audioOnly quality") || !feedRecordId(download.sourceId) || !/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(download.url) || typeof download.audioOnly !== "boolean" || ![480, 720, 1080].includes(download.quality)) throw new DataError("format");
   if (new Set(state.pending.map(feedDownloadKey)).size !== state.pending.length) throw new DataError("format");
   return JSON.parse(JSON.stringify(state));
@@ -25,7 +30,7 @@ export const feedDownloadKey = (item: FeedDownload) => `${item.sourceId}:${item.
 export function feedState(library: Library, local: FeedLocalState): FeedState {
   return { supported: true, operation: local.operation ? { ...local.operation, expected: null, subscription: null } : null, feeds: sourceFeeds(library).map(source => ({ sourceId: source.id, title: source.value.title, url: source.value.url, imported: source.value.feed!.items.length, subscription: source.value.feed!.subscription, nextOffset: local.checks[source.id]?.nextOffset ?? null, total: local.checks[source.id]?.total ?? null, checkedAt: local.checks[source.id]?.checkedAt ?? null, error: local.checks[source.id]?.error ?? "" })) };
 }
-export function sourceFeedPolicy(library: Library, rawLocal: unknown, action: FeedAction, now: number) {
+export function sourceFeedPolicy(library: Library, rawLocal: unknown, action: FeedAction, now: number, locale?: string) {
   if (!integer(now)) throw new DataError("format");
   let current = library;
   const local = readFeedLocal(rawLocal);
@@ -38,8 +43,10 @@ export function sourceFeedPolicy(library: Library, rawLocal: unknown, action: Fe
     const url = command.type === "import" ? feedAddress(command.url).url : source!.value.url;
     const offset = command.type === "more" ? local.checks[source!.id]?.nextOffset : 0;
     if (offset === null || offset === undefined || !integer(offset, maxFeedItems - 1) || local.sequence >= Number.MAX_SAFE_INTEGER) throw new DataError("format");
-    local.operation = { id: ++local.sequence, sourceId: source?.id ?? null, url, offset, subscription: command.type === "import" ? { ...command.subscription } : command.type === "more" ? { ...source!.value.feed!.subscription } : null, expected: source ? canonical(source.value.feed) : null, status: "queued", automatic, attempts: 0, retryAt: 0, error: "" };
-    if (source) local.checks[source.id] = { attemptedAt: now, checkedAt: local.checks[source.id]?.checkedAt ?? null, nextOffset: local.checks[source.id]?.nextOffset ?? null, total: local.checks[source.id]?.total ?? null, error: "" };
+    const titleLanguage = command.titleLanguage ?? (source && local.checks[source.id]?.titleLanguage) ?? feedTitleLanguage(locale);
+    const language = titleLanguage ? { titleLanguage } : {};
+    local.operation = { ...language, id: ++local.sequence, sourceId: source?.id ?? null, url, offset, subscription: command.type === "import" ? { ...command.subscription } : command.type === "more" ? { ...source!.value.feed!.subscription } : null, expected: source ? canonical(source.value.feed) : null, status: "queued", automatic, attempts: 0, retryAt: 0, error: "" };
+    if (source) local.checks[source.id] = { ...language, attemptedAt: now, checkedAt: local.checks[source.id]?.checkedAt ?? null, nextOffset: local.checks[source.id]?.nextOffset ?? null, total: local.checks[source.id]?.total ?? null, error: "" };
   }
   if (action.type === "public") {
     const command = action.command;
@@ -85,7 +92,7 @@ export function sourceFeedPolicy(library: Library, rawLocal: unknown, action: Fe
     const result = applyFeedPage(current, page, previous && !operation.sourceId ? null : operation.subscription, operation.sourceId ? operation.expected : null, now);
     current = result.library;
     local.operation = { ...operation, sourceId: result.sourceId, status: "complete", error: "" };
-    local.checks[result.sourceId] = { attemptedAt: now, checkedAt: now, nextOffset: page.nextOffset, total: page.total, error: "" };
+    local.checks[result.sourceId] = { ...(operation.titleLanguage ? { titleLanguage: operation.titleLanguage } : {}), attemptedAt: now, checkedAt: now, nextOffset: page.nextOffset, total: page.total, error: "" };
     const keys = new Set(local.pending.map(feedDownloadKey));
     if (operation.subscription === null) for (const item of result.downloads) if (!keys.has(feedDownloadKey(item))) { local.pending.push(item); keys.add(feedDownloadKey(item)); }
     if (local.pending.length > maxFeedItems) throw new DataError("size");

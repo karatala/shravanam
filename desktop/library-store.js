@@ -7,6 +7,7 @@ import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archiv
 import { importYouTubeRecords } from "../src/youtube-library.ts";
 import { removeUnnamedBookmarks } from "../src/library.ts";
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
+import { feedRecordingIds } from "../src/source-feeds.ts";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -89,11 +90,12 @@ function bindSource(store, entry) {
   if (!keyValid(entry.key)) throw new DataError("format");
   const matching = primary(store.library).find(record => record.kind === "source" && record.value.url === entry.url);
   const sourceId = matching?.id ?? `s-${hash(entry.url)}`;
-  putRecord(store, "source", { title: entry.title, url: entry.url, sourceType: "video" }, sourceId);
   const matchingMedia = primary(store.library).find(record => record.kind === "media" && record.value.sourceId === sourceId);
   const mediaId = matchingMedia?.id ?? `m-${hash(entry.url)}`;
+  const sourceTitle = matching && matching.value.title !== entry.title && matchingMedia && feedRecordingIds(store.library).has(mediaId) ? matching.value.title : entry.title;
+  putRecord(store, "source", { title: sourceTitle, url: entry.url, sourceType: "video" }, sourceId);
   const previous = matchingMedia?.value;
-  const title = previous?.title && previous.title !== matching?.value.title ? previous.title : entry.title;
+  const title = previous?.title && previous.title !== matching?.value.title ? previous.title : sourceTitle;
   putRecord(store, "media", { title, mediaType: entry.kind ?? "video", file: previous?.file ?? null, sourceId }, mediaId);
   const existing = Object.hasOwn(store.bindings, entry.key) ? store.bindings[entry.key] : {};
   return bindMedia(store, entry.key, mediaId, { ...(existing.path ? { path: existing.path } : {}), source: entry.url });
@@ -154,7 +156,7 @@ export async function createLibraryStore(profile) {
   }
   const api = {
     feedAction(action, now = Date.now()) {
-      return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
+      return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now, Intl.DateTimeFormat().resolvedOptions().locale); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
     },
     snapshot: () => clone(store.library),
     pendingChanges: () => store.sync.pending.length,
