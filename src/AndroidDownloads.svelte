@@ -16,7 +16,7 @@
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackCommand, PlaybackState } from "./playback";
-  import { groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
+  import { downloadFailureText, downloadIssue, groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
@@ -87,14 +87,7 @@
     }
     return actions;
   }
-  function failure(value: unknown): string {
-    const code = value && typeof value === "object" && "code" in value ? value.code : "";
-    if (code === "download-busy") return text("A download is running or stopping. Wait for it to finish or cancel it.", "Загрузка ещё идёт или останавливается. Дождитесь завершения или отмените её.");
-    if (code === "download-missing") return text("The offline file is missing. Download it again.", "Офлайн-файл недоступен. Скачайте его снова.");
-    if (code === "download-storage") return text("Cannot read or save downloads. Check free storage and reopen the app. Existing files are kept.", "Не удалось прочитать или сохранить загрузки. Проверьте свободное место и откройте приложение снова. Существующие файлы сохранены.");
-    if (code === "download-background") return text("Android could not start the transfer. Keep the app open and press Retry.", "Android не разрешил запустить загрузку. Оставьте приложение открытым и нажмите «Повторить».");
-    return text("Cannot complete the request. Use a link to one recorded YouTube video, for example https://youtu.be/dQw4w9WgXcQ, and try again.", "Не удалось выполнить запрос. Укажите ссылку на один записанный ролик YouTube, например https://youtu.be/dQw4w9WgXcQ, и повторите попытку.");
-  }
+  const failure = (problem: unknown) => downloadFailureText(problem, russian);
   async function refresh(initial = false) {
     if (disposed || refreshing || pending || (!initial && (!active || document.visibilityState === "hidden"))) return;
     refreshing = true;
@@ -115,20 +108,7 @@
     finally { pending = false; }
   }
   function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
-  function issue(code: string) {
-    switch (code) {
-      case "missing": return { label: text("File missing", "Файл недоступен"), message: text("The offline file is missing or changed. Download it again.", "Офлайн-файл недоступен или изменился. Скачайте его снова.") };
-      case "storage": return { label: text("Storage error", "Ошибка сохранения"), message: text("Cannot save the download. Check free space and retry.", "Не удалось сохранить загрузку. Проверьте свободное место и повторите.") };
-      case "permission": return { label: text("Storage access denied", "Нет доступа к хранилищу"), message: text("Android denied access to the download storage.", "Android запретил доступ к хранилищу загрузок.") };
-      case "background": return { label: text("Android blocked the start", "Android не разрешил запуск"), message: text("Android did not start the download. Keep the app open and retry.", "Android не запустил загрузку. Оставьте приложение открытым и повторите.") };
-      case "extractor": return { label: text("Download engine unavailable", "Модуль загрузки недоступен"), message: text("Cannot start the download engine. Reopen Shravanam and retry.", "Не удалось запустить модуль загрузки. Откройте Shravanam снова и повторите.") };
-      case "network": return { label: text("Connection interrupted", "Соединение прервано"), message: text("The connection to YouTube was interrupted. Check the connection and retry.", "Соединение с YouTube прервалось. Проверьте сеть и повторите.") };
-      case "source": return { label: text("Source unavailable", "Источник недоступен"), message: text("YouTube did not provide the video for download. Check that the link opens a public video.", "YouTube не предоставил ролик для скачивания. Проверьте, что ссылка ведёт на публичный ролик.") };
-      case "file": return { label: text("File check failed", "Файл не прошёл проверку"), message: text("The downloaded file did not pass the offline check. Retry the download.", "Скачанный файл не прошёл проверку. Повторите загрузку.") };
-      case "format": return { label: text("Format unavailable", "Формат недоступен"), message: text("YouTube did not provide a playable file in this format. Try another format.", "YouTube не предоставил воспроизводимый файл в этом формате. Попробуйте другой формат.") };
-      default: return { label: text("Download failed", "Ошибка загрузки"), message: text("Cannot finish the download. The local log shows the failed step.", "Не удалось завершить загрузку. Шаг сбоя указан в локальном журнале.") };
-    }
-  }
+  const issue = (code: string) => downloadIssue(code, russian);
   function queueIssue(job: TransferJob) {
     if (job.request.type !== "download") return undefined;
     return issue(downloads.items.find(item => matchingDownload(job, item))?.error ?? "");

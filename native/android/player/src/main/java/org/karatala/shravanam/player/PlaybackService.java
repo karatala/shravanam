@@ -1240,7 +1240,7 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
         MediaFile shown = this.shownMedia();
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
-        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
+        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
             .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", shown != null && shown.youtube() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
@@ -1333,6 +1333,7 @@ public final class PlaybackService extends MediaSessionService {
 
     boolean updatePlaylistQueue(JSObject values) throws org.json.JSONException {
         if (!this.playlistRevision().equals(values.optString("revision"))) return false;
+        if (values.has("edit")) return this.editPlaylistQueue(values.optJSONObject("edit"));
         int idx = values.optInt("index", -1);
         JSONArray previous = this.hasPlaylist() ? this.playlistItems : new JSONArray();
         if (values.has("mediaId")) {
@@ -1352,6 +1353,32 @@ public final class PlaybackService extends MediaSessionService {
             this.setPlaylist(id, next, currentIndex);
         }
         return true;
+    }
+
+    private boolean editPlaylistQueue(JSONObject edit) throws org.json.JSONException {
+        if (edit == null || !this.hasPlaylist() || !this.playlistId.equals(edit.optString("queueId"))) return false;
+        int index = this.queuedPosition(edit);
+        if (index < 0) return false;
+        JSONArray next = new JSONArray();
+        for (int position = 0; position < this.playlistItems.length(); position++) {
+            if (position != index) next.put(this.playlistItems.getJSONObject(position));
+        }
+        if (edit.has("destination")) {
+            int destination = this.queuedPosition(edit.optJSONObject("destination"));
+            if (destination < 0) return false;
+            JSONObject item = this.playlistItems.getJSONObject(index);
+            for (int position = next.length(); position > destination; position--) next.put(position, next.getJSONObject(position - 1));
+            next.put(destination, item);
+        }
+        this.setPlaylist(this.playlistId, next.length() == 0 ? null : next, this.playlistIndex);
+        return true;
+    }
+
+    private int queuedPosition(JSONObject position) {
+        if (position == null) return -1;
+        int index = position.optInt("index", -1);
+        JSONObject item = this.playlistItems.optJSONObject(index);
+        return index > this.playlistIndex && item != null && item.optString("mediaId").equals(position.optString("mediaId")) ? index : -1;
     }
 
     private void validatePlaylistTargets(JSONArray items) {

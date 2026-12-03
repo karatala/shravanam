@@ -95,6 +95,6 @@
 
 <style>
   :global(body) { font-size: 13px; }
-  main { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: max(6px, env(safe-area-inset-top)) max(var(--app-page-inset), env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 12px) max(var(--app-page-inset), env(safe-area-inset-left)); }
+  main { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: max(6px, var(--app-safe-top)) max(var(--app-page-inset), var(--app-safe-right)) calc(var(--app-safe-bottom) + 12px) max(var(--app-page-inset), var(--app-safe-left)); }
   .window-drag-space { flex: 1; }
 </style>

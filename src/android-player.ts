@@ -1,6 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PlaybackCommand, PlaybackState } from "./playback";
 import type { YouTubeLibraryMetadata } from "./youtube-library";
+import type { PlaybackQueueEdit } from "./playback-queue";
 
 export type AndroidDownload = {
   id: string; sourceId: string; url: string; title: string; audioOnly: boolean; quality: number;
@@ -11,7 +12,7 @@ export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string
 export type AndroidDownloadCommand = import("./offline-downloads").DownloadCommand;
 
 type PlaylistTarget = { mediaId: string; key?: string; url?: string };
-type PlaylistQueueUpdate = { revision: string; index: number } & ({ id: string; items: PlaylistTarget[] } | { mediaId: string });
+type PlaylistQueueUpdate = { revision: string } & ({ index: number; id: string; items: PlaylistTarget[] } | { index: number; mediaId: string } | { edit: PlaybackQueueEdit });
 
 interface AndroidPlayerPlugin {
   libraryFacts(): Promise<import("./android-data").PlaybackFacts>;

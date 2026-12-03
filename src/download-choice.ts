@@ -1,6 +1,7 @@
 import { sourceToolbar } from "./source-toolbar";
 import { canonicalTransferUrl } from "./transfer-queue";
 import type { DownloadPreview } from "./sources";
+import type { DownloadStatus } from "./offline-downloads";
 
 export type DownloadChoice = { audioOnly: boolean; quality: number };
 export const downloadChoiceKey = "shravanam-download-choice";
@@ -17,6 +18,9 @@ export function saveDownloadChoice(value: DownloadChoice, storage: Pick<Storage,
   try { storage?.setItem(downloadChoiceKey, JSON.stringify(value)); } catch { /* The current session keeps the selected format. */ }
 }
 export function browserDownloadUrl(value: string): string | null { try { return canonicalTransferUrl(value); } catch { return null; } }
-export function matchingDownloadPreview(value: DownloadPreview | undefined, url: string | null, choice: DownloadChoice): value is DownloadPreview {
+export function matchingDownload<Value extends Pick<DownloadStatus, "url" | "audioOnly" | "quality">>(value: Value | undefined, url: string | null, choice: DownloadChoice): value is Value {
   return !!value && !!url && browserDownloadUrl(value.url) === url && value.audioOnly === choice.audioOnly && (choice.audioOnly || value.quality === choice.quality);
+}
+export function matchingDownloadPreview(value: DownloadPreview | undefined, url: string | null, choice: DownloadChoice): value is DownloadPreview {
+  return matchingDownload(value, url, choice);
 }

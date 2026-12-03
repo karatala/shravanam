@@ -60,7 +60,7 @@
   <ErrorNotice message={failure} action={{label:text("Retry", "Повторить"),run:() => retry()}} />
 </section>
 <style>
-  section { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; height: max(160px, calc(var(--app-viewport-height, 100dvh) - var(--log-top) - var(--log-footer) - env(safe-area-inset-bottom))); }
+  section { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; height: max(160px, calc(var(--app-viewport-height, 100dvh) - var(--log-top) - var(--log-footer) - var(--app-safe-bottom))); }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
   .toolbar small { margin-left: auto; font-size: 10px; color: var(--ui-text-muted); }
   .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-bottom: 6px; }

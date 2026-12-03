@@ -31,6 +31,7 @@ export type PlaybackState = {
   playlistQueue?: import("./playback-queue").PlaybackQueue | null;
   playlistQueueRevision?: string;
   manualQueueSupported?: boolean;
+  playlistQueueEditingSupported?: boolean;
   playlistQueueSupported?: boolean;
   currentId: string | null;
   libraryMediaId?: string | null;

@@ -33,7 +33,12 @@ public final class BackgroundTransferService extends Service {
         super.onCreate(); if (Build.VERSION.SDK_INT >= 26) { NotificationChannel channel = new NotificationChannel(CHANNEL, this.getString(R.string.shravanam_transfers_channel), NotificationManager.IMPORTANCE_LOW); channel.setSound(null, null); this.getSystemService(NotificationManager.class).createNotificationChannel(channel); }
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        ServiceCompat.startForeground(this, NOTIFICATION, this.notification(null), Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC : 0);
+        try { ServiceCompat.startForeground(this, NOTIFICATION, this.notification(null), Build.VERSION.SDK_INT >= 29 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC : 0); }
+        catch (RuntimeException failure) {
+            TransferLog.failure("background.foreground.notification", "Android refused the foreground transfer notification", failure);
+            this.finish();
+            return START_NOT_STICKY;
+        }
         String action = intent == null ? null : intent.getAction();
         if (this.starting && action == null || this.owner != 0 && action == null) return START_NOT_STICKY;
         boolean begin = !this.starting && this.owner == 0; if (begin) this.starting = true;
@@ -43,8 +48,8 @@ public final class BackgroundTransferService extends Service {
                 if ("pause".equals(action)) transfers.command(new JSONObject().put("type", "queue").put("command", new JSONObject().put("type", "pause-all")), false);
                 if ("resume".equals(action)) transfers.command(new JSONObject().put("type", "queue").put("command", new JSONObject().put("type", "resume-all")), false);
                 if ("cancel".equals(action)) { JSONObject state = transfers.snapshot(); JSONArray jobs = state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) if ("running".equals(jobs.getJSONObject(idx).optString("status"))) transfers.command(new JSONObject().put("type", "queue").put("command", new JSONObject().put("type", "cancel").put("id", jobs.getJSONObject(idx).getString("id"))), false); }
-                if (begin) { long owner = transfers.run(true, false, () -> this.handler.post(this::finish)); this.handler.post(() -> { this.starting = false; if (this.finishing) { if (owner != 0) transfers.stop(owner); return; } this.owner = owner; if (this.wake != null && this.wake.isHeld()) this.wake.release(); this.wake = ((PowerManager) this.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Shravanam:transfers"); this.wake.acquire(355 * 60000L); this.handler.removeCallbacks(this.refresh); this.handler.post(this.refresh); }); }
-            } catch (Exception failure) { PlaybackDiagnostics.record("background.foreground.failed", "Android could not start the transfer", failure); this.handler.post(this::finish); }
+                if (begin) { long owner = transfers.run(true, false, () -> this.handler.post(this::finish)); this.handler.post(() -> { this.starting = false; if (this.finishing) { if (owner != 0) transfers.stop(owner, "Foreground transfer service finished before startup"); return; } this.owner = owner; if (this.wake != null && this.wake.isHeld()) this.wake.release(); this.wake = ((PowerManager) this.getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Shravanam:transfers"); this.wake.acquire(355 * 60000L); this.handler.removeCallbacks(this.refresh); this.handler.post(this.refresh); }); }
+            } catch (Exception failure) { TransferLog.failure("background.foreground.start", "Android could not start the transfer", failure); this.handler.post(this::finish); }
         }, "shravanam-transfer-start").start();
         return START_NOT_STICKY;
     }
@@ -60,6 +65,6 @@ public final class BackgroundTransferService extends Service {
         return new NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(this.getString(R.string.shravanam_transfers_channel)).setContentText(detail).setContentIntent(open).setOnlyAlertOnce(true).setSilent(true).setOngoing(true).setCategory(NotificationCompat.CATEGORY_PROGRESS).setProgress(100, active == null || active.optLong("total") <= 0 ? 0 : (int) Math.min(100, active.optLong("bytes") * 100 / active.optLong("total")), active == null || active.optLong("total") <= 0).addAction(paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause, this.getString(paused ? R.string.shravanam_resume_play : R.string.shravanam_resume_pause), toggle).addAction(android.R.drawable.ic_menu_close_clear_cancel, this.getString(android.R.string.cancel), cancel).build();
     }
     private void finish() { if (this.finishing) return; this.finishing = true; this.handler.removeCallbacksAndMessages(null); if (this.wake != null && this.wake.isHeld()) this.wake.release(); this.owner = 0; this.stopForeground(STOP_FOREGROUND_REMOVE); this.stopSelf(); }
-    @Override public void onTimeout(int startId, int type) { if (this.transfers != null) this.transfers.stop(this.owner); this.finish(); }
-    @Override public void onDestroy() { if (this.transfers != null) this.transfers.stop(this.owner); this.finish(); super.onDestroy(); }
+    @Override public void onTimeout(int startId, int type) { if (this.transfers != null) this.transfers.stop(this.owner, "Android foreground transfer time limit reached"); this.finish(); }
+    @Override public void onDestroy() { if (this.transfers != null) this.transfers.stop(this.owner, "Android closed the foreground transfer service"); this.finish(); super.onDestroy(); }
 }

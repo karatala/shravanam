@@ -15,7 +15,7 @@ import { bindRestoredMedia } from "./media-folder.js";
 import { createWebDav } from "./webdav.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
-import { enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, queuedRecording } from "../src/playback-queue.ts";
+import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, queuedRecording } from "../src/playback-queue.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -128,7 +128,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       loading: resolving || player.state.loading, videoLoading, videoError, currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
-      volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true,
+      volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
       recent: recent.map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
     };
@@ -536,6 +536,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             if (!mediaIds.length) throw new Error(noPlayableQueueEntries);
             if (!activePlaylist && player.ended) endedHandled = true;
             activePlaylist = enqueuePlayback(activePlaylist, mediaIds, command.afterCurrent).queue;
+          } else if (command.type === "queue-edit") {
+            activePlaylist = editPlaybackQueue(activePlaylist, command);
           } else if (command.type === "queue-play") {
             const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
             if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);

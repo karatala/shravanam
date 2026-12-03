@@ -11,16 +11,18 @@ import org.junit.Test;
 
 public final class BackgroundTransferStartTest {
     @Test public void foregroundStartsEvenWhenTheFallbackSchedulerRefuses() throws Exception {
-        ArrayList<String> calls = new ArrayList<>(); int[] reports = {0};
-        BackgroundTransfers.startTransferWork(() -> calls.add("foreground"), () -> { calls.add("scheduled"); throw new IllegalStateException("Android job quota"); }, failure -> reports[0]++);
-        assertEquals(Arrays.asList("foreground", "scheduled"), calls); assertEquals(1, reports[0]);
+        ArrayList<String> calls = new ArrayList<>(), reports = new ArrayList<>();
+        BackgroundTransfers.startTransferWork(() -> calls.add("foreground"), () -> { calls.add("scheduled"); throw new IllegalStateException("Android job quota"); }, (route, failure) -> reports.add(route));
+        assertEquals(Arrays.asList("foreground", "scheduled"), calls); assertEquals(Arrays.asList("scheduled"), reports);
     }
     @Test public void scheduledWorkRetainsAnAcceptedJobWhenForegroundStartIsBlocked() throws Exception {
-        ArrayList<String> calls = new ArrayList<>(); int[] reports = {0};
-        BackgroundTransfers.startTransferWork(() -> { calls.add("foreground"); throw new IllegalStateException("Foreground restricted"); }, () -> calls.add("scheduled"), failure -> reports[0]++);
-        assertEquals(Arrays.asList("foreground", "scheduled"), calls); assertEquals(1, reports[0]);
-        try { BackgroundTransfers.startTransferWork(() -> { throw new IllegalStateException("Foreground restricted"); }, () -> { throw new IllegalStateException("Android job quota"); }, failure -> {}); fail("Both refused start routes must report failure"); }
+        ArrayList<String> calls = new ArrayList<>(), reports = new ArrayList<>();
+        BackgroundTransfers.startTransferWork(() -> { calls.add("foreground"); throw new IllegalStateException("Foreground restricted"); }, () -> calls.add("scheduled"), (route, failure) -> reports.add(route));
+        assertEquals(Arrays.asList("foreground", "scheduled"), calls); assertEquals(Arrays.asList("foreground"), reports);
+        reports.clear();
+        try { BackgroundTransfers.startTransferWork(() -> { throw new IllegalStateException("Foreground restricted"); }, () -> { throw new IllegalStateException("Android job quota"); }, (route, failure) -> reports.add(route)); fail("Both refused start routes must report failure"); }
         catch (IllegalStateException expected) { assertEquals("Android job quota", expected.getMessage()); assertEquals(1, expected.getSuppressed().length); }
+        assertEquals(Arrays.asList("foreground", "scheduled"), reports);
     }
     @Test public void privateRootAliasesAreNormalizedButChildSymlinksAreRejected() throws Exception {
         Path temporary = Files.createDirectories(Paths.get("tmp")), directory = Files.createTempDirectory(temporary, "transfer-storage-"), root = Files.createDirectory(directory.resolve("actual")); Files.write(root.resolve("media.m4a"), new byte[] {1, 2, 3});
@@ -32,6 +34,6 @@ public final class BackgroundTransferStartTest {
     }
     @Test public void cancelledStartDoesNotScheduleAnotherRoute() throws Exception {
         int[] calls = {0};
-        try { BackgroundTransfers.startTransferWork(() -> { throw new InterruptedException("Stopped"); }, () -> calls[0]++, failure -> calls[0]++); fail("Cancellation must remain authoritative"); } catch (InterruptedException expected) { assertEquals(0, calls[0]); }
+        try { BackgroundTransfers.startTransferWork(() -> { throw new InterruptedException("Stopped"); }, () -> calls[0]++, (route, failure) -> calls[0]++); fail("Cancellation must remain authoritative"); } catch (InterruptedException expected) { assertEquals(0, calls[0]); }
     }
 }

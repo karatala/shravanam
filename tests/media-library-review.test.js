@@ -94,6 +94,28 @@ test("queued recordings can be inserted or appended without starting playback, a
   expect(media.snapshot()).toMatchObject({ libraryMediaId: current, paused: false, time: 0, playlistQueue: { idx: 2 } });
 }));
 
+test("queue edits reorder and remove upcoming tracks without changing playback or the saved playlist", () => fixture(async ({ media, paths, engine }) => {
+  await media.openPaths(paths);
+  const action = command => media.libraryRequest({ type: "command", command });
+  const mediaIds = (await media.libraryRequest({ type: "state" })).library.records.filter(record => record.kind === "media").map(record => record.id);
+  const [current, first, last] = mediaIds;
+  const state = await action({ type: "save", kind: "playlist", value: { title: "Test", mediaIds } });
+  const queueId = state.library.records.find(record => record.kind === "playlist").id;
+  await action({ type: "play", mediaId: current, playlistId: queueId });
+  await media.command({ type: "pause", value: true });
+  await media.command({ type: "seek", time: 37 });
+  const loads = engine.loads.length;
+  const edit = { type: "queue-edit", queueId, index: 1, mediaId: first, destination: { index: 2, mediaId: last } };
+  await action(edit);
+  await expect(action(edit)).rejects.toThrow("queue changed");
+  await expect(action({ type: "queue-edit", queueId, index: 0, mediaId: current })).rejects.toThrow("queue changed");
+  await action({ type: "queue-edit", queueId, index: 1, mediaId: last });
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: current, paused: true, time: 37, playlistQueue: { idx: 0, mediaIds: [current, first] } });
+  expect(engine.loads).toHaveLength(loads);
+  const playlist = (await media.libraryRequest({ type: "state" })).library.records.find(record => record.id === queueId);
+  expect(playlist.value.mediaIds).toEqual(mediaIds);
+}));
+
 test("adding after EOF stays stopped until explicit playback, then advances on the next EOF", () => fixture(async ({ media, paths, engine }) => {
   await media.openPaths(paths.slice(0, 2));
   const current = media.snapshot().libraryMediaId, next = (await media.libraryRequest({ type: "state" })).library.records.find(record => record.kind === "media" && record.id !== current).id;

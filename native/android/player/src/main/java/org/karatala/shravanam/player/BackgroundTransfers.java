@@ -27,18 +27,28 @@ final class BackgroundTransfers {
         catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped"); report.accept(failure); }
     }
     @FunctionalInterface interface TransferStart { void run() throws Exception; }
-    static void startTransferWork(TransferStart foreground, TransferStart scheduled, java.util.function.Consumer<Exception> report) throws Exception {
+    static void startTransferWork(TransferStart foreground, TransferStart scheduled, java.util.function.BiConsumer<String, Exception> report) throws Exception {
         Exception foregroundFailure = null;
-        try { foreground.run(); } catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer start cancelled"); foregroundFailure = failure; report.accept(failure); }
-        try { scheduled.run(); } catch (Exception failure) { if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer scheduling cancelled"); if (foregroundFailure != null) { failure.addSuppressed(foregroundFailure); throw failure; } report.accept(failure); }
+        try { foreground.run(); }
+        catch (Exception failure) {
+            if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer start cancelled");
+            foregroundFailure = failure;
+            report.accept("foreground", failure);
+        }
+        try { scheduled.run(); }
+        catch (Exception failure) {
+            if (failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) throw new InterruptedException("Transfer scheduling cancelled");
+            report.accept("scheduled", failure);
+            if (foregroundFailure != null) { failure.addSuppressed(foregroundFailure); throw failure; }
+        }
     }
     static final int PERIODIC = 3004, ONCE = 3005;
     private static BackgroundTransfers instance;
     static boolean currentBusy() { return instance != null && instance.busy(); }
     private static volatile boolean visible;
     static boolean interfaceVisible() { return visible; }
-    static void interfaceVisible(Context context, boolean value) { visible = value; if (!value) getAsync(context); }
-    private static void getAsync(Context context) { new Thread(() -> { try { get(context).schedule(); } catch (Exception failure) { PlaybackDiagnostics.record("background.schedule.failed", "Cannot schedule background work", failure); } }, "shravanam-background-schedule").start(); }
+    static void interfaceVisible(Context context, boolean value) { visible = value; if (!value) scheduleAsync(context); }
+    static void scheduleAsync(Context context) { new Thread(() -> { try { get(context).schedule(); } catch (Exception failure) { TransferLog.failure("background.schedule", "Cannot schedule background work", failure); } }, "shravanam-background-schedule").start(); }
     static synchronized BackgroundTransfers get(Context context) throws Exception { if (instance == null) instance = new BackgroundTransfers(context.getApplicationContext()); return instance; }
     private final Context context;
     private final BackgroundRuntime runtime;
@@ -46,6 +56,7 @@ final class BackgroundTransfers {
     private final AtomicFile file;
     private final SourceFeedBackend feeds;
     private final Object lock = new Object();
+    private final Object workerLifecycle = new Object();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private JSONObject state;
     private String persisted;
@@ -144,17 +155,27 @@ final class BackgroundTransfers {
         else { this.schedule(); if (userAction && (!"configure".equals(type) || command.optBoolean("autoMedia", false))) BackgroundTransferService.start(this.context); }
     }
     void enqueueDownload(String url, boolean audioOnly, int quality, String retryId, boolean automatic) throws Exception {
-        OfflineDownloads store = OfflineDownloads.get(this.context); OfflineDownloads.Job previous = retryId == null ? null : store.job(retryId);
+        OfflineDownloads store = OfflineDownloads.get(this.context);
+        if (retryId != null && this.retryDownload(retryId)) { this.startQueuedWork(); return; }
+        OfflineDownloads.Job previous = retryId == null ? null : store.job(retryId);
         if (retryId != null && previous == null) throw new IllegalArgumentException("Add this YouTube link again");
         if (previous != null) { url = previous.source.url; audioOnly = previous.audioOnly; quality = previous.quality; }
         YouTubeSource source = YouTubeSource.parse(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.videoId + "-video-" + DownloadProtocol.quality(quality)) != null) return;
         JSONObject request = new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audioOnly).put("quality", audioOnly ? 0 : quality);
-        if (retryId != null) { String queueId = this.downloadQueueId(retryId); if (queueId != null) { this.dispatch(new JSONObject().put("type", "retry").put("id", queueId)); this.startQueuedWork(); return; } }
-        this.enqueue(request, automatic ? "auto" : "manual"); this.startQueuedWork();
+        this.enqueue(request, automatic ? "auto" : "manual");
+        if (!automatic) this.retryDownload(downloadId(source, audioOnly, quality));
+        this.startQueuedWork();
     }
-    private void startQueuedWork() throws Exception { startTransferWork(() -> BackgroundTransferService.start(this.context), this::schedule, failure -> TransferLog.failure("transfer.start.deferred", "The saved transfer retains its other start route", failure)); }
+    private boolean retryDownload(String id) throws Exception {
+        String queueId = this.downloadQueueId(id);
+        if (queueId == null) return false;
+        this.dispatch(new JSONObject().put("type", "retry").put("id", queueId));
+        return true;
+    }
+    private static String downloadId(YouTubeSource source, boolean audioOnly, int quality) { return source.videoId + (audioOnly ? "-audio" : "-video-" + quality); }
+    private void startQueuedWork() throws Exception { startTransferWork(() -> BackgroundTransferService.start(this.context), this::schedule, (route, failure) -> TransferLog.failure("transfer.start." + route, "Android could not start work through the " + route + " route", failure)); }
     String downloadQueueId(String id) throws Exception {
-        synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { YouTubeSource source = YouTubeSource.parse(request.getString("url")); String key = source.videoId + (request.getBoolean("audioOnly") ? "-audio" : "-video-" + request.getInt("quality")); if (key.equals(id)) return job.getString("id"); } } } return null;
+        synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { YouTubeSource source = YouTubeSource.parse(request.getString("url")); if (downloadId(source, request.getBoolean("audioOnly"), request.getInt("quality")).equals(id)) return job.getString("id"); } } } return null;
     }
     void downloadCommand(String id, String type) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) this.dispatch(new JSONObject().put("type", type).put("id", queueId)); this.schedule(); }
     void forgetDownload(String id) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) { this.dispatch(new JSONObject().put("type", "cancel").put("id", queueId)); this.dispatch(new JSONObject().put("type", "remove").put("id", queueId)); } }
@@ -178,19 +199,33 @@ final class BackgroundTransfers {
     void schedule() throws Exception {
         JobScheduler scheduler = this.context.getSystemService(JobScheduler.class); if (scheduler == null) throw new IllegalStateException("Android background scheduling is unavailable"); JSONObject snapshot; synchronized (this.lock) { snapshot = new JSONObject(this.state.toString()); }
         ComponentName service = new ComponentName(this.context, BackgroundJobService.class);
-        if (snapshot.getBoolean("enabled") || snapshot.getBoolean("autoMedia") || SourceFeedBackend.scheduled(this.context)) { JobInfo periodic = new JobInfo.Builder(PERIODIC, service).setPersisted(true).setRequiresStorageNotLow(true).setPeriodic(snapshot.getLong("intervalMinutes") * 60000).build(); if (scheduler.schedule(periodic) != JobScheduler.RESULT_SUCCESS) throw new IllegalStateException("Android did not accept background scheduling"); } else scheduler.cancel(PERIODIC);
+        if (!BackgroundJobService.running(PERIODIC)) {
+            if (snapshot.getBoolean("enabled") || snapshot.getBoolean("autoMedia") || SourceFeedBackend.scheduled(this.context)) {
+                long interval = snapshot.getLong("intervalMinutes") * 60000;
+                JobInfo current = scheduler.getPendingJob(PERIODIC);
+                if (current == null || current.getIntervalMillis() != interval) {
+                    JobInfo periodic = new JobInfo.Builder(PERIODIC, service).setPersisted(true).setRequiresStorageNotLow(true).setPeriodic(interval).build();
+                    if (scheduler.schedule(periodic) != JobScheduler.RESULT_SUCCESS) throw new IllegalStateException("Android did not accept periodic work");
+                }
+            } else scheduler.cancel(PERIODIC);
+        }
+        if (BackgroundJobService.running(ONCE)) return;
         JSONArray jobs = snapshot.getJSONObject("queue").getJSONArray("jobs"); boolean pending = false, onlyNetwork = true; long delay = 30000;
         for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx); if (!"queued".equals(job.optString("status")) && !"waiting".equals(job.optString("status"))) continue; pending = true; onlyNetwork &= job.getBoolean("requiresNetwork"); if (job.optLong("retryAt", 0) > System.currentTimeMillis()) delay = Math.min(delay, Math.max(1000, job.getLong("retryAt") - System.currentTimeMillis())); }
         if (!pending || snapshot.getJSONObject("queue").getBoolean("paused")) { scheduler.cancel(ONCE); return; }
         JobInfo.Builder once = new JobInfo.Builder(ONCE, service).setPersisted(true).setRequiresStorageNotLow(true).setMinimumLatency(delay).setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL);
         if (onlyNetwork) once.setRequiredNetworkType(snapshot.getJSONObject("queue").getJSONObject("limits").getBoolean("wifiOnly") ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY);
-        if (scheduler.schedule(once.build()) != JobScheduler.RESULT_SUCCESS) throw new IllegalStateException("Android did not accept the transfer job");
+        JobInfo job = once.build(), current = scheduler.getPendingJob(ONCE);
+        if (current != null && current.getNetworkType() == job.getNetworkType() && current.getMinLatencyMillis() <= delay) return;
+        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) throw new IllegalStateException("Android did not accept the transfer job");
     }
     long run(boolean foreground, boolean periodic, Runnable complete) throws Exception {
         final long run;
-        synchronized (this.lock) { if (this.worker != null) return 0; this.stopping = false; this.worker = new Thread(); run = ++this.runId; }
+        synchronized (this.workerLifecycle) { if (this.worker != null) return 0; this.stopping = false; this.worker = new Thread(); run = ++this.runId; }
         this.executor.execute(() -> {
-            this.worker = Thread.currentThread(); Thread owner = this.worker; long duration = foreground ? 355 * 60000L : 8 * 60000L; long deadline = SystemClock.elapsedRealtime() + duration; java.util.Timer timeout = new java.util.Timer(true); timeout.schedule(new java.util.TimerTask() { @Override public void run() { if (BackgroundTransfers.this.worker == owner) BackgroundTransfers.this.stop(); } }, duration);
+            synchronized (this.workerLifecycle) { this.worker = Thread.currentThread(); }
+            long duration = foreground ? 355 * 60000L : 8 * 60000L; long deadline = SystemClock.elapsedRealtime() + duration; java.util.Timer timeout = new java.util.Timer(true);
+            timeout.schedule(new java.util.TimerTask() { @Override public void run() { BackgroundTransfers.this.stop(run, "Transfer reached its execution time limit"); } }, duration);
             try {
                 synchronized (this.lock) { this.state.put("lastRun", System.currentTimeMillis()).put("lastError", JSONObject.NULL); this.persist(); }
                 if (periodic && (this.state.optBoolean("enabled") || this.state.optBoolean("autoMedia")) && this.folder.tree() != null) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
@@ -204,7 +239,15 @@ final class BackgroundTransfers {
                     this.feedMaintenance(false);
                 }
             } catch (Exception failure) { if (!this.stopping && !(failure instanceof InterruptedException)) this.failure("queue", failure); }
-            finally { timeout.cancel(); this.download = null; if (this.media != null) { this.media.progress(null); this.media.publicationGuard(null); } this.media = null; this.active = null; this.worker = null; Thread.interrupted(); try { this.schedule(); } catch (Exception failure) { this.failure("schedule", failure); } complete.run(); }
+            finally {
+                timeout.cancel(); this.download = null;
+                if (this.media != null) { this.media.progress(null); this.media.publicationGuard(null); }
+                this.media = null; this.active = null;
+                synchronized (this.workerLifecycle) { this.worker = null; }
+                Thread.interrupted();
+                if (foreground) try { this.schedule(); } catch (Exception failure) { this.failure("schedule", failure); }
+                complete.run();
+            }
         }); return run;
     }
     private JSONObject job(String id) throws Exception { synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) if (id.equals(jobs.getJSONObject(idx).optString("id"))) return new JSONObject(jobs.getJSONObject(idx).toString()); return null; } }
@@ -292,8 +335,15 @@ final class BackgroundTransfers {
     }
     private TransferBytes partBytes(File directory) throws Exception { HashMap<String, Long> saved = new HashMap<>(); long unassigned = 0; File[] files = directory.listFiles(); if (files == null || files.length > 1000) throw new IllegalStateException("Cannot inspect partial downloads"); for (File file : files) { if (!file.getName().endsWith(".part")) continue; if (!directory.getCanonicalFile().equals(file.getCanonicalFile().getParentFile()) || !file.isFile()) throw new SecurityException("Invalid partial download"); java.util.regex.Matcher format = java.util.regex.Pattern.compile("\\.f([A-Za-z0-9_+-]{1,100})\\.").matcher(file.getName()); if (format.find()) saved.put(format.group(1), file.length()); else unassigned += file.length(); } return new TransferBytes(saved, unassigned); }
     private void cancelWorker() { DownloadTransfer download = this.download; if (download != null) download.cancel(true); FolderMediaTransfer media = this.media; if (media != null) try { media.cancel(); } catch (Exception ignored) { } JSONObject active = this.active; Thread worker = this.worker; if (active != null && "feed".equals(active.optJSONObject("request").optString("type")) && this.feeds != null) this.feeds.cancel(); if (active != null && "folder-sync".equals(active.optJSONObject("request").optString("type")) && worker != null) { worker.interrupt(); this.folder.cancel(); } }
-    static void stopCurrent() { BackgroundTransfers current = instance; if (current != null) current.stop(); }
-    void stop() { this.stopping = true; this.cancelWorker(); Thread worker = this.worker; if (worker != null) worker.interrupt(); }
-    void stop(long owner) { if (owner == 0 || owner != this.runId || this.worker == null) return; this.stop(); }
+    void stop(long owner, String reason) {
+        synchronized (this.workerLifecycle) {
+            if (owner == 0 || owner != this.runId || this.worker == null || this.stopping) return;
+            this.stopping = true;
+            final JSONObject job = this.active;
+            TransferLog.warning("transfer.stop", job == null ? reason : reason + " (" + job.optString("id") + ", " + job.optString("status") + ")");
+            this.worker.interrupt();
+            this.cancelWorker();
+        }
+    }
     boolean busy() { return this.worker != null; }
 }

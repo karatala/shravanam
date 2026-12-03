@@ -7,40 +7,58 @@
   import { androidPlayer } from "./android-player";
   import { sourceBridge } from "./source-client";
   import { canonicalTransferUrl } from "./transfer-queue";
+  import { downloadAvailabilityFor, type DownloadAvailability, type DownloadStatus } from "./offline-downloads";
   import { untrack } from "svelte";
 
   let { library, mediaId, resources, playback, active, platform, russian, onread, onavailability }: {
     library: Library | null; mediaId: string | null; resources: RecordingCardData["resources"]; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean;
-    onread: (mediaId: string, recordId: string) => void; onavailability?: (state: "unknown" | "none" | "ready" | "pending", url: string) => void;
+    onread: (mediaId: string, recordId: string) => void; onavailability?: (state: DownloadAvailability, url: string, matches: readonly DownloadStatus[]) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const media = $derived(library?.records.find(record => record.kind === "media" && record.id === mediaId));
   const source = $derived(media?.kind === "media" ? library?.records.find(record => record.kind === "source" && record.id === media.value.sourceId) : undefined);
   const url = $derived(source?.kind === "source" ? source.value.url : playback.sourceUrl ?? "");
-  let download = $state<"unknown" | "none" | "ready" | "pending">("unknown");
+  let download = $state<DownloadAvailability>("unknown");
+  let matches = $state.raw<readonly DownloadStatus[]>([]);
+  let refreshCurrent: (() => void) | undefined;
   const local = $derived(!url && !!playback.currentId);
-  $effect(() => { const state = local || playback.offline ? "ready" : download, address = url; untrack(() => onavailability?.(state, address)); });
+  $effect(() => { const state = local || playback.offline ? "ready" : download, address = url, items = matches; untrack(() => onavailability?.(state, address, items)); });
   const storage = $derived(local || playback.offline || download === "ready" ? { icon: "download" as const, label: local ? text("Local file", "Локальный файл") : text("Available offline", "Скачано для прослушивания без сети") } : download === "pending" ? { icon: "download" as const, label: text("Download in progress", "Загрузка файла") } : { icon: "globe" as const, label: download === "unknown" ? text("Online source · offline copy not checked", "Онлайн-источник · офлайн-копия не проверена") : text("Online source · not downloaded", "Онлайн-источник · файл не скачан") });
   function canonical(value: string) { try { return canonicalTransferUrl(value); } catch { return ""; } }
+  export function refreshDownload() { refreshCurrent?.(); }
   $effect(() => {
     const target = canonical(url);
     const enabled = active && !!target && platform !== "browser";
     download = "unknown";
+    matches = [];
     if (!enabled) return;
-    let disposed = false, reading = false;
+    let disposed = false, reading = false, refreshRequested = false;
+    let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
-      if (disposed || reading || document.hidden) return;
+      if (disposed) return;
+      if (reading) { refreshRequested = true; return; }
+      clearTimeout(timer);
+      if (document.hidden) return;
       reading = true;
       try {
         const items = platform === "android" ? (await androidPlayer.getDownloads()).items : (await sourceBridge()?.getState())?.downloads ?? [];
-        const matches = items.filter(item => canonical(item.url) === target);
-        if (!disposed) download = matches.some(item => item.status === "ready") ? "ready" : matches.some(item => ["queued", "waiting", "downloading", "finishing"].includes(item.status)) ? "pending" : "none";
+        if (!disposed) {
+          matches = items.filter(item => canonical(item.url) === target);
+          download = downloadAvailabilityFor(matches);
+        }
       } catch { if (!disposed) download = "unknown"; }
-      finally { reading = false; }
+      finally {
+        reading = false;
+        if (!disposed) {
+          if (refreshRequested) { refreshRequested = false; void refresh(); }
+          else timer = setTimeout(refresh, download === "pending" ? 1000 : 5000);
+        }
+      }
     }
+    refreshCurrent = refresh;
+    document.addEventListener("visibilitychange", refresh);
     void refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => { disposed = true; clearInterval(timer); };
+    return () => { disposed = true; refreshCurrent = undefined; clearTimeout(timer); document.removeEventListener("visibilitychange", refresh); };
   });
 </script>
 

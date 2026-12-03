@@ -223,8 +223,9 @@ public final class ShravanamPlayerPlugin extends Plugin {
                 } else throw new IllegalArgumentException("Unknown download command");
                 call.resolve(this.downloadsSnapshot(store));
             } catch (Exception failure) {
-                PlaybackDiagnostics.record("download.command.failed", "Native download request failed", failure);
-                call.reject("Cannot complete the download request.", failure instanceof DownloadService.StartFailure ? "download-background" : failure instanceof java.io.IOException ? "download-storage" : failure instanceof IllegalStateException ? "download-busy" : "download-request");
+                String code = failure instanceof DownloadService.StartFailure ? "download-background" : failure instanceof java.io.IOException ? "download-storage" : failure instanceof IllegalStateException ? "download-busy" : "download-request";
+                TransferLog.failure("download.command", "Native download request failed (" + code + ")", failure);
+                call.reject("Cannot complete the download request.", code);
             }
         });
     }

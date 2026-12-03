@@ -36,7 +36,7 @@
 {#if reportDraft !== null}<ModalDialog title={russian ? "Диагностический отчёт" : "Diagnostic report"} layoutKey="notice-report" onclose={() => reportDraft = null}><TextEditor readOnly value={reportDraft} label={russian ? "Выделите и скопируйте отчёт" : "Select and copy the report"} rows={16} />{#snippet actions()}<UiButton label={russian ? "Копировать отчёт" : "Copy report"} text={russian ? "Копировать" : "Copy"} path={iconPaths.copy} onclick={() => { void navigator.clipboard.writeText(reportDraft!).then(() => reportDraft = null).catch(() => {}); }} />{/snippet}</ModalDialog>{/if}
 
 <style>
-  .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px)); }
+  .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px)); }
   .app-undo { position: fixed; z-index: 180; left: 50%; transform: translateX(-50%); width: min(500px, calc(100% - 16px)); }
   :global(body:has([role="dialog"][aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has([role="dialog"][aria-modal="true"])) .app-undo { display: none; }

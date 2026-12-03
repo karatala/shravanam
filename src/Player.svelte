@@ -22,6 +22,7 @@
   import { readLibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
+  import type { DownloadAvailability, DownloadStatus } from "./offline-downloads";
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
   import { trashRecordingCommand, trashedRecordingIds } from "./recording-trash";
@@ -30,7 +31,7 @@
 
   import { iconPaths } from "./icon-paths";
   import { readSourceClipboard } from "./source-clipboard";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import PlaybackQueueSheet from "./PlaybackQueueSheet.svelte";
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
   import type { BrowserMediaVisit } from "./sources";
   import { readDownloadChoice, browserDownloadUrl } from "./download-choice";
@@ -177,21 +178,35 @@
       else await sourceBridge()?.command({ type: "navigate", address: url });
     } catch (error) { retryVisitUrl = url; browserHistoryError = sourceErrorText(error); }
   }
-  let queueOpen = $state(false), queueLimit = $state(75), queueBusy = $state(false);
+  let queueOpen = $state(false), queueBusy = $state(false);
+  let queueTrigger: HTMLElement | null = null;
   let queueError = $state<{ message: string; action: LibraryCommand } | null>(null);
   const playlistQueue = $derived(playback.playlistQueue);
   const queueSupported = $derived(!!playback.manualQueueSupported);
   const queuedCount = $derived(playlistQueue ? playlistQueue.mediaIds.length - playlistQueue.idx - 1 : 0);
-  function openQueue() { queueLimit = 75; queueOpen = true; }
+  function openQueue(event: MouseEvent) {
+    if (queueOpen) { closeQueue(); return; }
+    queueTrigger = event.currentTarget as HTMLElement;
+    queueOpen = true;
+  }
+  function closeQueue() {
+    queueOpen = false;
+    queueTrigger?.focus({ preventScroll: true });
+    queueTrigger = null;
+  }
   async function queueAction(action: LibraryCommand) {
-    if (queueBusy) return;
+    if (queueBusy) return false;
     queueBusy = true; queueError = null;
-    try { await libraryCommand(action, false); }
-    catch (error) { queueError = { message: libraryFailure(error).split(" / ")[russian ? 1 : 0], action }; }
+    try { await libraryCommand(action, false); return true; }
+    catch (error) { queueError = { message: libraryFailure(error).split(" / ")[russian ? 1 : 0], action }; return false; }
     finally { queueBusy = false; }
   }
   function enqueue(mediaIds: string[], afterCurrent: boolean) { return queueAction({ type: "queue", mediaIds, afterCurrent }); }
-  const queueOffset = $derived(Math.max(0, (playlistQueue?.idx ?? 0) - 1));
+  function playFromQueue(mediaId?: string, index?: number) {
+    if (mediaId === undefined || index === undefined || index === playlistQueue?.idx) return command({ type: "toggle" });
+    if (queueSupported) return queueAction({ type: "queue-play", mediaId, index });
+    return queueAction({ type: "play", mediaId, playlistId: playlistQueue?.id, time: 0 });
+  }
   async function queueAndroidPlaylist(id: string) {
     if (!await backgroundWorkAvailable()) throw new Error("Update Shravanam to queue a playlist. / Обновите Shravanam, чтобы скачать плейлист.");
     const library = savedLibrary;
@@ -225,7 +240,9 @@
   let librarySort = $state(readLibrarySort());
   let lastTrashedId = $state<string | null>(null), trashBusy = $state(false);
   let trashWrites: Promise<void> = Promise.resolve(), libraryRead = 0;
-  let downloadAvailability = $state<"unknown" | "none" | "ready" | "pending">("unknown"), currentDownloadUrl = $state("");
+  let downloadAvailability = $state<DownloadAvailability>("unknown"), currentDownloadUrl = $state("");
+  let currentDownloads = $state.raw<readonly DownloadStatus[]>([]);
+  let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
   let playlistsPanel = $state<{ importLink: (url: string, subscribed?: boolean) => Promise<void> }>();
   let browserSaved = $state.raw<Library | null>(null);
@@ -777,7 +794,7 @@
     <div class="player-intake">
       <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
       <UiButton label={text("Choose from library", "Выбрать из библиотеки")} text={text("From library", "Из библиотеки")} path={iconPaths.library} onclick={() => navigate("saved")} />
-      {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" onclick={openQueue} />{/if}
+      {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
   {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={displayedTime} previewing={seekPending} duration={playback.duration} navigationDisabled={!canSeek} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
@@ -786,13 +803,13 @@
         <h2 class:empty={!current} title={currentTitle}>{currentTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}</h2>
         <div class="source-actions">
           <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
-          {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} onclick={openQueue} />{/if}
+          {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}
         </div>
         <div class="resources">
-          {#if current}<RecordingStatus library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url) => { downloadAvailability = state; currentDownloadUrl = url; }} />{/if}
+          {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
         </div>
         <div class="mode">
-          {#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} {russian} onqueued={() => downloadAvailability = "pending"} />{/if}
+          {#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); }} />{/if}
           {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
         </div>
         <div class="playback-group">
@@ -906,24 +923,12 @@
 {#if browserHistoryError}
   <ErrorNotice message={browserHistoryError} action={{ label: text("Retry", "Повторить"), run: () => retryVisitUrl ? revisitBrowserMedia(retryVisitUrl) : refreshBrowserHistory() }} />
 {/if}
-{#if !queueOpen && queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: () => queueError && queueAction(queueError.action) }} />{/if}
+{#if queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: async () => { if (queueError) await queueAction(queueError.action); } }} />{/if}
 {#if queueOpen}
-  <ModalDialog title={text("Playback queue", "Очередь воспроизведения")} layoutKey="playback-queue" onclose={() => queueOpen = false}>
-    <div class="queue-items">
-      {#if current && (!playlistQueue || playlistQueue.idx < 0)}<p class="queue-current">{text("Now", "Сейчас")} · {currentTitle ?? current.name}</p>{/if}
-      {#if playlistQueue}{#each playlistQueue.mediaIds.slice(queueOffset, queueOffset + queueLimit) as mediaId, idx}
-      {@const title = recordingCardData(libraryCards, savedLibrary, {mediaId}).title}
-      <UiButton label={title} variant="text" active={idx + queueOffset === playlistQueue.idx} disabled={playback.loading || libraryLoading} path={iconPaths[idx + queueOffset === playlistQueue.idx && !playback.paused ? "pause" : "play"]} onclick={async () => {
-        if (idx + queueOffset === playlistQueue!.idx) await command({type:"toggle"});
-        else if (queueSupported) await queueAction({type:"queue-play", mediaId, index:idx + queueOffset});
-        else await queueAction({type:"play", mediaId, playlistId:playlistQueue!.id, time:0});
-      }}><span>{idx + queueOffset + 1}. {title}</span></UiButton>
-    {/each}
-      {#if playlistQueue.mediaIds.length > queueOffset + queueLimit}<UiButton label={text("More", "Ещё")} text={text("More", "Ещё")} onclick={() => queueLimit += 75} />{/if}
-      {:else}<p class="queue-current">{text("No recordings queued. Add one from a recording or playlist menu.", "Очередь пуста. Добавьте запись из меню записи или плейлиста.")}</p>{/if}
-    </div>
-    <ErrorNotice message={queueError?.message} action={{ label: text("Retry", "Повторить"), run: () => queueError && queueAction(queueError.action) }} />
-  </ModalDialog>
+  <PlaybackQueueSheet queue={playlistQueue} current={current ? { title: currentTitle ?? current.name, cover: playerCover, video: current.kind === "video" } : undefined}
+    paused={playback.paused} {russian} editing={!!playback.playlistQueueEditingSupported} disabled={queueBusy || libraryLoading || playback.loading}
+    describe={mediaId => recordingCardData(libraryCards, savedLibrary, {mediaId})} onplay={playFromQueue}
+    onedit={change => queueAction({ type: "queue-edit", ...change })} onclose={closeQueue} />
 {/if}
 <TrashUndo mediaId={lastTrashedId} bottomOffset={panel === "player" ? 0 : miniHeight + 6} {russian} onundo={restoreRecording} onclose={() => lastTrashedId = null} />
 
@@ -942,7 +947,7 @@
         <span class="mini-title">{currentTitle ?? current.name}</span>
         <small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}</small>
       </UiButton>
-      {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} onclick={openQueue} /></div>{/if}
+      {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} /></div>{/if}
     </div>
   </div>
 {/if}
@@ -950,9 +955,6 @@
   .player, .workspace { padding: 0; }
   .player-status { height: 20px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-muted); font-size: 11px; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
-  .queue-current { margin: 4px 0; color: var(--ui-text-muted); }
-  .queue-items { display: grid; gap: 4px; max-height: 55vh; overflow-y: auto; }
-  .queue-items :global(.ui-button) { justify-content: start; white-space: normal; height: auto; min-height: 32px; text-align: start; overflow-wrap: anywhere; }
   .player.dragging { background: #322a18; }
   .source-row[hidden] { display: none; }
   .source-row { margin-bottom: 8px; }
@@ -1013,12 +1015,13 @@
   .source-row { margin-bottom: 6px; min-height: 28px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
-  .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: env(safe-area-inset-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; background: var(--ui-surface); }
+  .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: var(--app-safe-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; }
+  .page-nav::before { content: ""; position: absolute; inset-block: 0; left: calc(-1 * max(var(--app-page-inset), var(--app-safe-left))); right: calc(-1 * max(var(--app-page-inset), var(--app-safe-right))); z-index: -1; background: var(--ui-surface); pointer-events: none; }
   .nav-tabs { width: auto; }
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
 
   .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
-  .mini-player { position: fixed; z-index: 24; bottom: max(6px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
+  .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
   .mini-artwork { position: relative; width: clamp(52px, 20%, 72px); flex: 0 0 auto; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
   .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }

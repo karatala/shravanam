@@ -4,7 +4,9 @@
   import AudioEffects from "./AudioEffects.svelte";
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
   import RelinkFile from "./RelinkFile.svelte";
-  import { notifyError } from "./notices";
+  import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
+  import { recordException } from "./app-log";
+  import { copySourceLink } from "./source-clipboard";
   import { Capacitor } from "@capacitor/core";
   import type { PlaybackState, PlaybackCommand } from "./playback";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -80,6 +82,15 @@
   let timelineHeight = $state(0);
   let toolbarHeight = $state(0);
   let metadataHeight = $state(0);
+  const addressNotice = noticeOwner();
+  let copiedAddress = $state("");
+  let copyingAddress = $state(false);
+  onDestroy(() => dismissNoticeOwner(addressNotice));
+  $effect(() => {
+    if (!copiedAddress) return;
+    const timer = setTimeout(() => { copiedAddress = ""; }, 1600);
+    return () => clearTimeout(timer);
+  });
   let panelWidth = $state(0);
   const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? 22 : undefined);
   let panelElement: HTMLElement;
@@ -585,6 +596,25 @@
     try { await navigator.clipboard.writeText(value); }
     catch { throw new Error(text("Select the text and use Copy.", "Выделите текст и используйте «Копировать».")); }
   }
+  async function copyAddress(url: string) {
+    if (copyingAddress) return;
+    copyingAddress = true;
+    copiedAddress = "";
+    try {
+      await copySourceLink(url);
+      copiedAddress = url;
+      dismissNoticeOwner(addressNotice);
+    }
+    finally { copyingAddress = false; }
+  }
+  async function requestAddressCopy(url: string) {
+    try { await copyAddress(url); }
+    catch (problem) {
+      recordException("editor.copy-source-address", problem);
+      notifyError(text("Cannot copy the source address.", "Не удалось скопировать адрес источника."), addressNotice,
+        { label: text("Retry", "Повторить"), run: () => copyAddress(url) });
+    }
+  }
   function commentOnCues() {
     if (!subtitle || !selectedCues.length) return;
     const cues = [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]).filter(Boolean);
@@ -598,7 +628,7 @@
 
 <svelte:document onvisibilitychange={flushHidden} />
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && editing ? metadataHeight + 8 : 0}px`}>
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && (editing || currentSourceUrl) ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
@@ -682,18 +712,25 @@
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if currentMedia}<div class="metadata-layout" hidden={!editing} bind:clientHeight={metadataHeight}>
-      <div class="cover-editor"><UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
+    {#if currentMedia && (editing || currentSourceUrl)}<div class="metadata-layout" class:read-metadata={!editing} bind:clientHeight={metadataHeight}>
+      {#if editing}<div class="cover-editor"><UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
         {#if coverImage}<img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
         {:else}<span class="cover-placeholder"><Icon name="imageAdd" size={20} /><span>{text("Add cover", "Обложка")}</span></span>{/if}
       </UiButton>
         <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
-      </div>
-      <p class="source-url">{currentSourceUrl || currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>
-      <form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+      </div>{/if}
+      {#if currentSourceUrl}
+        {@const addressCopied = copiedAddress === currentSourceUrl}
+        <div class="source-address">
+          <p class="source-url" title={currentSourceUrl}>{currentSourceUrl}</p>
+          <UiButton label={text("Copy source address", "Копировать адрес источника")} variant="icon" path={addressCopied ? iconPaths.check : iconPaths.copy} aria-busy={copyingAddress || undefined} onclick={() => requestAddressCopy(currentSourceUrl)} />
+          <span class="copy-announcement" role="status">{addressCopied ? text("Address copied", "Адрес скопирован") : ""}</span>
+        </div>
+      {:else}<p class="source-url">{currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>{/if}
+      {#if editing}<form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
         <UiTextArea aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required rows={2} enterkeyhint="done" maxlength={4096} value={singleLineTitle(titleDrafts[currentMedia.id] ?? currentMedia.value.title)} onfocus={() => focusHistory(currentMedia!.id + ":title")} oninput={event => updateTitle(event.currentTarget)} onkeydown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void autosave.finish(); } }} />
       </form>
-      {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}
+      {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}{/if}
     </div>{/if}
     {#if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
@@ -776,7 +813,7 @@
   </div>
   {#if currentMediaId}
     <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
-    <div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
+    <div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, var(--app-safe-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
@@ -798,7 +835,7 @@
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
   .view-tools > form { width: 100%; margin-top: 0; }
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
-  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + env(safe-area-inset-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; margin-bottom: 4px; }
+  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + var(--app-safe-top)); z-index: 5; background: var(--ui-surface); padding: 3px 0; margin-bottom: 4px; }
   .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .section-tabs { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
   .compact .section-tabs { flex-direction: column; align-items: stretch; gap: 3px; }
@@ -820,6 +857,7 @@
   .editor .actions { margin: 0; }
   .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
   .metadata-layout { margin-bottom: 8px; display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 6px 8px; }
+  .metadata-layout.read-metadata { grid-template-columns: minmax(0, 1fr); }
   .cover-editor { min-width: 0; }
   .cover-editor :global(.cover-button) { width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; }
   .cover-editor img { width: 100%; height: 100%; object-fit: cover; }
@@ -828,6 +866,9 @@
   .title-editor { margin: 0; }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }
   .source-url { min-width: 0; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }
+  .source-address .source-url { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .copy-announcement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .recording-text { font-size: 13px; line-height: 1.55; }

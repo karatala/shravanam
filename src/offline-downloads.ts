@@ -1,4 +1,22 @@
 export const defaultDownloadPreferences = { autoAudio: true };
+export type DownloadStatus = { url: string; audioOnly: boolean; quality: number; status: string; error?: string };
+export type DownloadAvailability = "unknown" | "none" | "ready" | "pending";
+export function downloadAvailabilityFor(items: readonly DownloadStatus[]): DownloadAvailability {
+  if (items.some(item => item.status === "ready")) return "ready";
+  return items.some(item => ["queued", "waiting", "downloading", "finishing"].includes(item.status)) ? "pending" : "none";
+}
+export function downloadFailureText(problem: unknown, russian: boolean): string {
+  const code = problem && typeof problem === "object" && "code" in problem ? problem.code : "";
+  const text = (english: string, translation: string) => russian ? translation : english;
+  switch (code) {
+    case "download-background": return text("Android could not start the download. Keep Shravanam open and retry.", "Android не смог запустить загрузку. Оставьте Shravanam открытым и повторите.");
+    case "download-storage": return text("Cannot read or save downloads. Check free space and retry.", "Не удалось прочитать или сохранить загрузки. Проверьте свободное место и повторите.");
+    case "download-busy": return text("A download is running or stopping. Wait or cancel it.", "Загрузка ещё идёт или останавливается. Дождитесь завершения или отмените её.");
+    case "download-missing": return text("The offline file is missing. Download it again.", "Офлайн-файл недоступен. Скачайте его снова.");
+    case "download-request": return text("Check the link and selected download format.", "Проверьте ссылку и выбранный формат загрузки.");
+    default: return text("Cannot complete the download request. See Settings → Log.", "Не удалось обработать загрузку. Подробности в разделе «Настройки → Журнал».");
+  }
+}
 export type DownloadCommand = { type: "start"; url: string; audioOnly: boolean; quality: number } | { type: "cancel" | "retry"; id: string } | { type: "favorite"; id: string; value: boolean } | { type: "remove"; ids: string[] } | { type: "auto-audio"; value: boolean };
 export const validDownloadId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{11}-(?:audio|video-(?:480|720|1080))$/.test(value);
 export function validDownloadCommand(value: unknown): value is DownloadCommand {
@@ -22,4 +40,21 @@ export function groupDownloads<Item extends { sourceId: string; title: string }>
     else groups.set(item.sourceId, { sourceId: item.sourceId, title: item.title, items: [item] });
   }
   return [...groups.values()];
+}
+
+export function downloadIssue(code: string, russian: boolean) {
+  const text = (english: string, translation: string) => russian ? translation : english;
+  switch (code) {
+    case "missing": return { label: text("File missing", "Файл недоступен"), message: text("The offline file is missing or changed. Download it again.", "Офлайн-файл недоступен или изменился. Скачайте его снова.") };
+    case "storage": return { label: text("Storage error", "Ошибка сохранения"), message: text("Cannot save the download. Check free space and retry.", "Не удалось сохранить загрузку. Проверьте свободное место и повторите.") };
+    case "permission": return { label: text("Storage access denied", "Нет доступа к хранилищу"), message: text("Android denied access to the download storage.", "Android запретил доступ к хранилищу загрузок.") };
+    case "background": return { label: text("Android blocked the start", "Android не разрешил запуск"), message: text("Android did not start the download. Keep the app open and retry.", "Android не запустил загрузку. Оставьте приложение открытым и повторите.") };
+    case "extractor": return { label: text("Download engine unavailable", "Модуль загрузки недоступен"), message: text("Cannot start the download engine. Reopen Shravanam and retry.", "Не удалось запустить модуль загрузки. Откройте Shravanam снова и повторите.") };
+    case "network": return { label: text("Connection interrupted", "Соединение прервано"), message: text("The connection to YouTube was interrupted. Check the connection and retry.", "Соединение с YouTube прервалось. Проверьте сеть и повторите.") };
+    case "source": return { label: text("Source unavailable", "Источник недоступен"), message: text("YouTube did not provide the video for download. Check that the link opens a public video.", "YouTube не предоставил ролик для скачивания. Проверьте, что ссылка ведёт на публичный ролик.") };
+    case "file": return { label: text("File check failed", "Файл не прошёл проверку"), message: text("The downloaded file did not pass the offline check. Retry the download.", "Скачанный файл не прошёл проверку. Повторите загрузку.") };
+    case "format": return { label: text("Format unavailable", "Формат недоступен"), message: text("YouTube did not provide a playable file in this format. Try another format.", "YouTube не предоставил воспроизводимый файл в этом формате. Попробуйте другой формат.") };
+    case "interrupted": return { label: text("Download interrupted", "Загрузка прервана"), message: text("Android interrupted the download. See Settings → Log, then retry.", "Android прервал загрузку. Подробности в разделе «Настройки → Журнал».") };
+    default: return { label: text("Download failed", "Ошибка загрузки"), message: text("Cannot finish the download. The local log shows the failed step.", "Не удалось завершить загрузку. Шаг сбоя указан в локальном журнале.") };
+  }
 }
