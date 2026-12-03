@@ -85,6 +85,7 @@ Default section order:
 
 - Do not send screenshots unless the user requests them. Keep sound diagnostics plain; do not add decorative animation or unrelated graphics. Generate diagnostic UI load without visible effects.
 - Keep project diagnostic scripts under the repository `./tmp` directory. Do not put them in system temporary directories.
+- Bound diagnostic child-process lifetimes and wait for exit. On timeout, failure or cancellation, terminate only the processes owned by that diagnostic run and wait for cleanup. For standalone Java probes, copy project build JARs into the run's private tmp folder before loading them; do not hold live Gradle outputs on the classpath. Before handoff, verify that no diagnostic child still holds build artifacts.
 - Do not use `crypto.randomUUID()` in this project. Use stable model IDs or deterministic local sequences owned by the relevant subsystem.
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
