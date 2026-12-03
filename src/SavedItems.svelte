@@ -46,7 +46,11 @@
   const cards = $derived(recordingCards(library));
   const itemCount = $derived(groups.reduce((total, group) => total + Object.values(savedResourceCounts(group.items)).reduce((count, amount) => count + amount, 0), 0));
   const visibleItems = (mediaId: string) => itemLimits[mediaId] ?? (query.trim() || selecting ? 20 : 2);
-  const matchedItems = (group: SavedGroup) => selecting ? group.items : group.items.filter(item => item.matches?.length);
+  const matchedItems = (group: SavedGroup) => {
+    if (selecting) return group.items;
+    if (query.trim()) return group.items.filter(item => item.matches?.length);
+    return selected.length < savedKinds.length ? group.items : [];
+  };
   const trashRetry = $derived.by(() => { const target = failedTrashId; return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : undefined; });
   let previousQuery = "";
   $effect(() => { if (query !== previousQuery) { previousQuery = query; itemLimits = {}; groupLimit = 40; } });
@@ -122,7 +126,7 @@
 <section data-ui-owner="SavedItems" class="saved-items" aria-label={text("Saved materials", "Сохранённые материалы")}>
   <div class="saved-toolbar" bind:clientWidth={toolbarWidth}>
     <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
-    <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; }} />
+    <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; itemLimits = {}; groupLimit = 40; }} />
     <span class="count">{groups.length} {text("recordings", "записей")} · {itemCount}</span>
     {#if selecting}<UiButton label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} text={String(exportIds.length)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
   </div>
@@ -141,8 +145,8 @@
           share={{ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => action(group.mediaId, () => share(group.mediaId)) }}
           onread={(mediaId, recordId) => action(mediaId, () => read(mediaId, recordId))}>
           {#snippet secondary()}{#if onqueue}<QueueItemMenu mediaIds={[group.mediaId]} {russian} disabled={!!busy} {onqueue} />{/if}{/snippet}
-          {#if matches.length && (query.trim() || selecting)}
-          <div class="material-list">
+          {#if matches.length}
+          <div class="material-list" class:browsing={!selecting && !query.trim()}>
             {#each matches.slice(0, visibleItems(group.mediaId)) as item (item.id)}
               <div class="material-row">
                 {#if selecting}<UiCheckboxButton compact label={text(`Select ${item.preview || labels[item.kind]}`, `Выбрать ${item.preview || labels[item.kind]}`)} text="" checked={selectedIds.includes(item.id)} onchange={checked => { selectedIds = checked ? [...selectedIds, item.id] : selectedIds.filter(id => id !== item.id); }} />{/if}
@@ -182,19 +186,20 @@
   .count { font-size: 10px; color: var(--ui-text-muted); }
   .count { margin-inline-start: auto; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  .material-list { display: grid; gap: 6px; margin-top: 8px; }
+  .material-list { display: grid; gap: 6px; }
   .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
   .material-copy { flex: 1; min-width: 0; text-align: left; }
   .match { display: flex; align-items: start; gap: 5px; min-width: 0; }
   .match + .match { margin-top: 4px; }
   .kind { color: var(--ui-text-muted); font-size: 10px; }
   .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; }
+  .browsing .preview { display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
   .empty { padding: 16px 4px; color: var(--ui-text-muted); }
   @media (max-width: 540px) {
     .saved-items { gap: 5px; }
     .saved-toolbar { gap: 4px; }
-    .material-list { gap: 4px; margin-top: 5px; }
+    .material-list { gap: 4px; }
   }
 </style>

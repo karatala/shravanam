@@ -32,9 +32,12 @@
     variant = "edited"; cueLimit = 100; failure = "";
   });
   function title(record: LibraryRecord) {
-    if (record.kind === "bookmark") return record.value.label || text("Bookmark", "Закладка");
-    if (record.kind === "chapter") return record.value.title || text("Chapter", "Глава");
-    if (record.kind === "note") return text("Note", "Заметка");
+    if (record.kind === "bookmark") return formatTime(record.value.time) + " · " + (record.value.label || text("Bookmark", "Закладка"));
+    if (record.kind === "chapter") return formatTime(record.value.start) + " · " + (record.value.title || text("Chapter", "Глава"));
+    if (record.kind === "note") {
+      const preview = record.value.text.trim().split(/\r?\n/, 1)[0].slice(0, 64);
+      return [text("Note", "Заметка"), record.value.time === null ? "" : formatTime(record.value.time), preview].filter(Boolean).join(" · ");
+    }
     if (record.kind === "text") return ({ description: text("Description", "Описание"), comment: text("Comment", "Комментарий"), subtitle: text("Subtitles", "Субтитры"), transcript: text("Transcript", "Расшифровка") })[record.value.role] + (record.value.language ? ` · ${record.value.language}` : "");
     return "";
   }
@@ -49,7 +52,7 @@
 <section data-ui-owner="SavedReader" class="saved-reader" aria-label={text("Recording materials", "Материалы записи")}>
   {#if media?.kind === "media"}<RelinkFile {media} {russian} {onrefresh} />{/if}
   {#if selected}
-    <div class="reader-toolbar"><div class="material-choice"><UiSelect label={text("Recording material", "Материал записи")} value={selected.id} onchange={event => select(event.currentTarget.value)}>{#each materials as record (record.id)}<option value={record.id}>{title(record)}{record.kind === "bookmark" ? ` · ${formatTime(record.value.time)}` : ""}</option>{/each}</UiSelect></div></div>
+    <div class="reader-toolbar"><div class="material-choice"><UiSelect label={text("Recording material", "Материал записи")} value={selected.id} onchange={event => select(event.currentTarget.value)}>{#each materials as record (record.id)}<option value={record.id}>{title(record)}</option>{/each}</UiSelect></div></div>
     {#if selected.kind === "text"}
       {#if selected.value.edited !== null}<SegmentedControl label={text("Text version", "Версия текста")} value={variant} options={[{ value: "edited", label: text("Edited", "Изменённое") }, { value: "original", label: text("Original", "Исходное") }]} onchange={value => { variant = value; cueLimit = 100; }} />{/if}
       {#if selected.value.cues.length && (selected.value.edited === null || variant === "edited")}

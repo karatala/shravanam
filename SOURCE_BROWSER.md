@@ -6,6 +6,8 @@ Desktop and Android provide an audible website browser, manual offline audio/vid
 
 Use **Browser** to open the website. Its toolbar has Back, Forward, Reload and Search, one primary Download split button, and Close. Wide windows show the address field. On a phone, Search replaces the toolbar with address/Search/Close; closing it keeps the draft. Local files open from **Library**, not from this toolbar.
 
+In the localhost tab, choose **Enter video or playlist link** to select the address field. The embedded YouTube player fills the space below the toolbar. Open the full website with the external-link icon beside the address field. Other pages show a link to the full website in the preview area.
+
 Play the website with its own controls and normal sound. The toolbar no longer has a second Listen/Watch row. Opening Browser alone does not pause the application. The website has no application file, playback or window bridge. It permits HTTPS only and blocks new windows, file/content access and mixed content. Android uses a separate website profile when supported and destroys the page on backgrounding; returning reloads the last address. Website sessions stay outside library archives.
 
 The main Download action queues the last selected audio/video format. Its chevron opens compact settings: Audio/Video, maximum video quality, optional format and estimated size, Retry size, and Download. Choices persist on this device. Size estimates use bounded metadata-only extraction, do not download media, and can be unknown. An unavailable estimate does not block downloading. Estimates are marked approximately because the finished file can differ after merging or metadata changes. Video quality is a maximum; actual quality can be lower.

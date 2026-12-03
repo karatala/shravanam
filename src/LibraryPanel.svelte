@@ -33,7 +33,7 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
+  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
     active?: boolean;
     bottomOffset?: number;
     headingHeight?: number;
@@ -52,6 +52,7 @@
     onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown> | void;
     onrefresh?: () => Promise<unknown> | void;
     focusedRecordId?: string | null;
+    focusRequest?: number;
     mode?: "read" | "edit";
   } = $props();
   const russian = document.documentElement.lang === "ru";
@@ -82,6 +83,8 @@
   let panelWidth = $state(0);
   const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? 22 : undefined);
   let panelElement: HTMLElement;
+  let readerToolbar: HTMLDivElement;
+  let timelineDock = $state<HTMLDivElement>();
   let subtitleEditor: ReturnType<typeof TextEditor> | undefined = $state();
   let textDraft = $state("");
   let textEditId = $state<string | undefined>();
@@ -101,6 +104,8 @@
   let showNoteVersions = $state(false);
   let chapterEditorOpen = $state(false);
   let noteEditorOpen = $state(false);
+  let noteForm = $state<HTMLFormElement>();
+  let chapterForm = $state<HTMLFormElement>();
   let noteId = $state<string | undefined>();
   let noteTargetId = $state<string | null>(null);
   let noteText = $state("");
@@ -141,7 +146,22 @@
   const navigationDisabled = $derived(busy || (seekDisabled ?? loading));
   const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < displayTime - 0.5).at(-1));
   const nextChapter = $derived(chapters.find(chapter => chapter.value.start > displayTime + 0.5));
-  const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (search ? record.value.text.toLocaleLowerCase().includes(search.toLocaleLowerCase()) : record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
+  const noteQuery = $derived(search.trim().toLocaleLowerCase());
+  const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (noteQuery ? record.value.text.toLocaleLowerCase().includes(noteQuery) : record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).sort((first, second) => (first.value.time ?? Infinity) - (second.value.time ?? Infinity) || second.updatedAt - first.updatedAt));
+  const noteGroups = $derived.by(() => {
+    const groups = new Map<string, typeof notes>();
+    const sourceOwners = new Map<string, string>();
+    if (noteQuery) for (const item of media) {
+      if (item.value.sourceId && !sourceOwners.has(item.value.sourceId)) sourceOwners.set(item.value.sourceId, item.id);
+    }
+    for (const note of notes) {
+      const target = noteQuery ? sourceOwners.get(note.value.targetId) ?? note.value.targetId : currentMediaId ?? "";
+      const group = groups.get(target);
+      if (group) group.push(note);
+      else groups.set(target, [note]);
+    }
+    return groups;
+  });
   const alternativeNotes = $derived(library.records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && !records.includes(record) && notes.some(note => note.id === record.id)));
   const positions = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId).sort((first, second) => second.updatedAt - first.updatedAt));
   const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && ["subtitle", "transcript"].includes(record.value.role)));
@@ -176,20 +196,55 @@
     });
   });
   let previousFocus = "";
+  let linkedRow = $state<{ element: HTMLElement; until: number } | null>(null);
   $effect(() => {
-    const key = `${currentMediaId ?? ""}:${focusedRecordId ?? ""}`;
+    const key = `${currentMediaId ?? ""}:${focusedRecordId ?? ""}:${focusRequest}`;
+    if (!active || !focusedRecordId) linkedRow = null;
     if (!focusedRecordId) { previousFocus = ""; return; }
-    if (key === previousFocus) return;
+    if (!active || key === previousFocus) return;
     const record = records.find(item => item.id === focusedRecordId);
     if (!record) return;
     previousFocus = key;
     if (record.kind === "text") {
       view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
       if (record.value.role === "subtitle" || record.value.role === "transcript") subtitleId = record.id;
-    } else if (record.kind === "note") view = "notes";
+    } else if (record.kind === "note") { search = ""; view = "notes"; }
     else if (record.kind === "bookmark") view = "bookmarks";
     else if (record.kind === "chapter") view = "chapters";
+    requestAnimationFrame(() => {
+      if (!active || key !== previousFocus) return;
+      const row = panelElement?.querySelector<HTMLElement>(`[data-record-id="${CSS.escape(record.id)}"]`);
+      if (!row?.getClientRects().length) return;
+      row.focus({ preventScroll: true });
+      linkedRow = { element: row, until: performance.now() + 600 };
+    });
   });
+  $effect(() => {
+    // Both footer measurements can arrive after focus and extend the document's scroll range.
+    bottomOffset; timelineHeight; toolbarHeight;
+    const target = linkedRow;
+    if (!active || !target || performance.now() >= target.until) return;
+    let remaining = 6;
+    let frame = requestAnimationFrame(adjust);
+    function adjust() {
+      if (!target || document.activeElement !== target.element || performance.now() >= target.until) return;
+      if (revealEditorRow(target.element) && --remaining) frame = requestAnimationFrame(adjust);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
+  function revealEditorRow(row?: HTMLElement) {
+    if (!row?.getClientRects().length) return false;
+    const bounds = row.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = readerToolbar.getBoundingClientRect().bottom + 4;
+    const viewportBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const bottom = Math.min(timelineDock?.getBoundingClientRect().top ?? viewportBottom, viewportBottom) - 4;
+    if (bounds.top >= top - 1 && bounds.bottom <= bottom + 1) return false;
+    const delta = bounds.top - top - Math.max(0, (bottom - top - bounds.height) / 2);
+    if (Math.abs(delta) < 1) return false;
+    window.scrollBy(0, delta);
+    return true;
+  }
   const mediaName = (mediaId: string) => {
     const record = records.find(item => item.id === mediaId);
     return record?.kind === "media" || record?.kind === "source" ? record.value.title : mediaId;
@@ -258,6 +313,7 @@
     noteTimed = record.value.time !== null; noteTime = clockValue(record.value.time ?? time);
     noteFragment = record.value.fragment;
     focusHistory(currentMediaId + ":note:" + record.id);
+    void tick().then(() => revealEditorRow(noteForm));
   }
   async function saveNote() {
     const targetId = noteTargetId ?? currentMediaId;
@@ -278,14 +334,17 @@
   }
   function newChapter() {
     historyFocus = null;
+    mode = "edit";
     chapterEditorOpen = true;
     chapterId = undefined; chapterTargetId = currentMediaId; chapterTitle = ""; chapterStart = formatTime(time); chapterEnd = formatTime(Math.max(duration, time));
   }
   function editChapter(record: Extract<LibraryRecord, { kind: "chapter" }>) {
+    mode = "edit";
     chapterEditorOpen = true;
     chapterId = record.id; chapterTargetId = record.value.mediaId; chapterTitle = record.value.title;
     chapterStart = clockValue(record.value.start); chapterEnd = clockValue(record.value.end);
     focusHistory(record.value.mediaId + ":chapter:" + record.id);
+    void tick().then(() => revealEditorRow(chapterForm));
   }
   async function saveChapter() {
     const mediaId = chapterTargetId ?? currentMediaId;
@@ -537,9 +596,9 @@
 <svelte:document onvisibilitychange={flushHidden} />
 
 <section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && editing ? metadataHeight + 8 : 0}px`}>
-  <div class="reader-toolbar" bind:clientHeight={toolbarHeight}>
+  <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
-      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode="icons" active={view === option.value} onclick={() => selectView(option.value)} />{/each}
+      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
     <div class="editor-actions" hidden={!editableView}>
       <div class="mode-actions"><UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact"><UiSegmentedButton size={toolbarButtonSize} label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={!editing} onclick={() => setEditing(false)} /><UiSegmentedButton size={toolbarButtonSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={editing} onclick={() => setEditing(true)} /></UiSegmentedGroup></div>
@@ -589,8 +648,8 @@
     {/if}
   </div>
   <div class="view-tools" hidden={view !== "notes"}>
-    <UiTextInput aria-label={text("Search all notes", "Поиск по всем заметкам")} placeholder={text("Search notes", "Поиск заметок")} type="search" bind:value={search} />
-    {#if noteEditorOpen && (currentMediaId || noteTargetId)}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
+    <UiTextInput aria-label={text("Search all notes", "Поиск по всем заметкам")} placeholder={text("Search all notes", "Поиск по всем заметкам")} type="search" bind:value={search} />
+    {#if editing && noteEditorOpen && (currentMediaId || noteTargetId)}<form bind:this={noteForm} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
       {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
       <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} onformat={breakEditGroup} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
       <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => updateNote("timed", checked)} />
@@ -601,9 +660,9 @@
       {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
     </form>{/if}
   </div>
-  <div class="view-tools" hidden={view !== "chapters" || !chapterEditorOpen}>
-    {#if currentMediaId && chapterEditorOpen}
-      <form data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
+  <div class="view-tools" hidden={view !== "chapters" || !editing || !chapterEditorOpen}>
+    {#if currentMediaId && editing && chapterEditorOpen}
+      <form bind:this={chapterForm} data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
         <div class="wide"><UiTextInput aria-label={text("Chapter title", "Название главы")} placeholder={text("Title", "Название")} required maxlength={4096} value={chapterTitle} oninput={event => { chapterTargetId ??= currentMediaId; updateChapter("title", event.currentTarget.value); }} /></div>
         <UiTextInput aria-label={text("Chapter start", "Начало главы")} class="clock" required placeholder={text("Start", "Начало")} value={chapterStart} oninput={event => updateChapter("start", event.currentTarget.value)} />
         <UiTextInput aria-label={text("Chapter end", "Конец главы")} class="clock" required placeholder={text("End", "Конец")} value={chapterEnd} oninput={event => updateChapter("end", event.currentTarget.value)} />
@@ -637,23 +696,33 @@
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks"}>
-    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row"><UiButton label={formatTime(mark.value.time)} disabled={navigationDisabled} onclick={() => navigateTo(mark.value.time)} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
+    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row" data-record-id={mark.id} tabindex="-1"><UiButton label={formatTime(mark.value.time)} disabled={navigationDisabled} onclick={() => navigateTo(mark.value.time)} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
       <form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><TextEditor readOnly={!editing} label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxLength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={value => updateBookmark(mark, value)} /></form>
     </li>{/each}</ul>
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
-    <ol>{#each chapters as chapter (chapter.id)}<li class:current={displayTime >= chapter.value.start && displayTime < chapter.value.end}>
+    <ol>{#each chapters as chapter (chapter.id)}<li data-record-id={chapter.id} tabindex="-1" class:current={displayTime >= chapter.value.start && displayTime < chapter.value.end}>
       <UiButton active={displayTime >= chapter.value.start && displayTime < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={navigationDisabled} onclick={() => navigateTo(chapter.value.start)} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} variant="icon" path={iconPaths["edit"]} />
     </li>{/each}</ol>
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
-    <ul>{#each notes as note (note.id)}<li>
-      <UiButton style="height:auto;white-space:normal" label={(search ? String(mediaName(note.value.targetId)) + " · " : "") + String(note.value.time !== null ? `${formatTime(note.value.time)} · ` : "") + String(note.value.text) + (note.value.fragment ? String(note.value.fragment.quote) : "")} class="entry note" disabled={navigationDisabled} onclick={() => openNote(note)}>{#if search}{mediaName(note.value.targetId)} · {/if}{note.value.time !== null ? `${formatTime(note.value.time)} · ` : ""}{note.value.text}{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</UiButton>
-      <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths["edit"]} />
-    </li>{/each}</ul>
+    {#if active && view === "notes"}{#each noteGroups as [target, group] (target)}
+      {#if noteQuery}<h3 class="note-group-title">{mediaName(target)}</h3>{/if}
+      <ul class="note-list">{#each group as note (note.id)}<li class="note-row" data-record-id={note.id} tabindex="-1">
+        {#if note.value.time !== null}
+          <UiButton label={text("Go to", "Перейти к") + " " + formatTime(note.value.time)} class="note-position" text={formatTime(note.value.time)} disabled={navigationDisabled} onclick={() => openNote(note)} />
+        {:else if noteQuery && target !== currentMediaId}
+          <UiButton label={text("Open recording", "Открыть запись")} class="note-position" variant="icon" path={iconPaths.play} disabled={navigationDisabled} onclick={() => openNote(note)} />
+        {/if}
+        <div class="note-copy"><TextEditor language="markdown" readOnly label={text("Note", "Заметка")} value={note.value.text} />{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</div>
+        <UiButton label={text("Edit note", "Изменить заметку")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths.edit} />
+      </li>{/each}</ul>
+    {:else}
+      {#if !editing || !noteEditorOpen}<p class="empty">{noteQuery ? text("No matching notes", "Заметок по запросу нет") : text("No notes for this recording", "У этой записи пока нет заметок")}</p>{/if}
+    {/each}{/if}
     {#if alternativeNotes.length}<UiButton label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
       <p>{text("All versions stay in the data archive. Edit and save a version to make it current.", "Все версии сохраняются в архиве данных. Измените и сохраните нужную версию, чтобы сделать её текущей.")}</p>
       <ul>{#each alternativeNotes as note}<li><span class="note">{new Date(note.updatedAt).toLocaleString(russian ? "ru" : "en")} · {note.value.text}</span><UiButton label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
@@ -687,7 +756,7 @@
     {#each savedComments as comment (comment.id)}
       {@const commentText = commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original}
       {@const commentEditor = savedCommentEditorText(comment.value.original, commentText)}
-      <article>
+      <article data-record-id={comment.id} tabindex="-1">
         <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
           <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
             {#snippet actions()}
@@ -702,7 +771,7 @@
   </div>
   {#if currentMediaId}
     <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
-    <div class="timeline-dock" bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
+    <div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, env(safe-area-inset-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
@@ -759,6 +828,13 @@
   .cards li, .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--ui-subtle-surface); }
   .bookmark-cards > li.bookmark-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 4px; }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
+  [data-record-id]:focus { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+  .note-group-title { margin: 8px 0 2px; font-size: inherit; overflow-wrap: anywhere; }
+  .note-list { display: grid; gap: 4px; margin: 4px 0 0; }
+  .note-list .note-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px; margin: 0; padding: 4px; border-radius: 4px; background: var(--ui-subtle-surface); }
+  .note-row :global(.note-position) { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .note-copy { flex: 1; min-width: 0; padding-inline: 4px; --reader-max-height: none; }
+  .note-copy blockquote { margin-bottom: 0; }
   small { color: var(--ui-text-muted); font-size: 10px; font-weight: normal; }
   .comment-cards { display: grid; gap: 6px; margin-top: 6px; }
   .comment-cards article { min-width: 0; padding: 4px; }

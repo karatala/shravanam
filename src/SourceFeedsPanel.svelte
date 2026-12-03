@@ -275,7 +275,7 @@
             <UiCheckboxButton compact label={text("Short titles", "Короткие названия")} checked={clean} onchange={clean => setView(playlist.id,{clean})} />
           </div>
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul class="playlist-entries">{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
+          <ul class="playlist-entries" class:card-grid={!compact}>{#each visibleIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx}
             {@const original = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const data = clean ? {...original, title: playlistTrackTitle(original.title, playlist.value.title)} : original}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
@@ -306,7 +306,7 @@
     <UiTextInput type="search" aria-label={text("Find recordings", "Найти записи")} placeholder={text("Find recordings", "Найти записи")} bind:value={mediaQuery} maxlength={300} />
     <ul class="playlist-choices">{#each matchingMedia.slice(0, 100) as item (item.id)}
       <li class="playlist-choice"><RecordingCard data={recordingCardData(cards,library,{mediaId:item.id,title:item.value.title})} view={cardView} {russian} query={mediaQuery}>
-        {#snippet actions()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
+        {#snippet secondary()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
       </RecordingCard></li>
     {/each}</ul>
     {#if matchingMedia.length > 100}<small>{text("Use search to find other recordings.", "Используйте поиск для остальных записей.")}</small>{/if}
@@ -362,7 +362,8 @@
   .inactive { visibility: hidden; }
   .spacer { flex: 1; }
   ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }
-  .playlist-entries { gap: 8px; }
+  .playlist-entries { gap: 4px; }
+  .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
   .playlist-choices { gap: 4px; }
   li { min-width: 0; }
   .playlist-text { display: flex; align-items: center; gap: 6px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 6px; }

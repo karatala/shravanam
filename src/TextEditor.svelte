@@ -81,7 +81,7 @@
   <div class="editor-surface">
     {#if readOnly}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll this read-only region.) -->
-      <div bind:this={reader} class="reader" class:markdown-reader={rendered !== undefined} class:placeholder={!value} role="region" aria-label={label} tabindex={disabled ? -1 : 0} style:max-height={fill ? undefined : `calc(${rows * 1.5}em + 8px)`}>{#if rendered !== undefined}{@html rendered}{:else}{value || placeholder}{/if}</div>
+      <div bind:this={reader} class="reader" class:markdown-reader={rendered !== undefined} class:placeholder={!value} role="region" aria-label={label} tabindex={disabled ? -1 : 0} style:max-height={fill ? undefined : `var(--reader-max-height, calc(${rows * 1.5}em + 8px))`}>{#if rendered !== undefined}{@html rendered}{:else}{value || placeholder}{/if}</div>
     {:else if nativeSelection}
       <UiTextArea bind:input bind:value {rows} {placeholder} {disabled} maxlength={maxLength} aria-label={label} {onfocus} oninput={event => oninput?.(event.currentTarget.value)} />
     {:else}

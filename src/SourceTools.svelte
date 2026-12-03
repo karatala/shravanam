@@ -193,11 +193,19 @@
   <UiTextInput bind:input={addressInput} aria-label={text("HTTPS address or YouTube search", "HTTPS-адрес или поиск YouTube")} value={address} oninput={event => { address = event.currentTarget.value; addressDirty = true; }} required maxlength={2048} placeholder={text("Search YouTube or HTTPS address", "Поиск YouTube или HTTPS-адрес")} />
 {/snippet}
 
+{#snippet openWebsite(compact: boolean)}
+  <a class="source-tab-link" class:compact href={pageUrl} target="_blank" rel="noopener noreferrer" aria-label={text("Open website in a new tab", "Открыть сайт в новой вкладке")} title={text("Open website in a new tab", "Открыть сайт в новой вкладке")}>
+    <UiIcon path={iconPaths.external} size={compact ? actionIcon : 16} />
+    {#if !compact}{text("Open website in a new tab", "Открыть сайт в новой вкладке")}{/if}
+  </a>
+{/snippet}
+
 <div class="source-toolbar" bind:clientWidth={width} style:--source-spacer={`${iconSize}px`} data-webview-drag-region="deep">
   {#if !inlineAddress && addressExpanded}
   <form class="address-row" data-webview-drag-region="false" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>
     {@render addressField()}
     <UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={busy || !address.trim()} type="submit" />
+    {#if tabEmbedUrl}{@render openWebsite(true)}{/if}
     <UiButton label={text("Close address", "Закрыть адрес")} variant="icon" path={iconPaths.close} {size} {iconSize} onclick={closeAddress} />
   </form>
   {:else}
@@ -206,7 +214,7 @@
       <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex === 0} onclick={() => action({ type: "back" })} />
       <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex + 1 >= tabAddresses.length} onclick={() => action({ type: "forward" })} />
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
-      {#if inlineAddress}<form class="inline-address" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>{@render addressField()}<UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={!ready || busy || !address.trim()} type="submit" /></form>
+      {#if inlineAddress}<form class="inline-address" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>{@render addressField()}<UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={!ready || busy || !address.trim()} type="submit" />{#if tabEmbedUrl}{@render openWebsite(true)}{/if}</form>
       {:else}<UiSegmentedButton label={text("Address or search", "Адрес или поиск")} path={iconPaths.search} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={openAddress} />{/if}
     </UiSegmentedGroup>
   </div>
@@ -225,17 +233,15 @@
 </div>
 {#if tabMode && pageUrl}
   <main class="source-tab">
-    <div class="source-tab-actions">
-      {#if pageUrl === "https://www.youtube.com/"}<span>{text("Enter a YouTube video or playlist link.", "Введите ссылку на ролик или плейлист YouTube.")}</span>{/if}
-      <a class="source-tab-link" href={pageUrl} target="_blank" rel="noopener noreferrer">
-        <UiIcon path={iconPaths.external} size={16} />
-        {text("Open website in a new tab", "Открыть сайт в новой вкладке")}
-      </a>
-    </div>
     {#if tabEmbedUrl}
       {#key tabFrameRevision}
         <iframe class="source-tab-preview" title={text("YouTube player", "Плеер YouTube")} src={tabEmbedUrl} referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="encrypted-media; fullscreen; picture-in-picture"></iframe>
       {/key}
+    {:else}
+      <div class="source-tab-actions">
+        <UiButton label={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} text={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} path={iconPaths.link} onclick={openAddress} />
+        {@render openWebsite(false)}
+      </div>
     {/if}
   </main>
 {/if}
@@ -276,10 +282,13 @@
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
   :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--ui-surface); }
-  .source-tab-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-height: 36px; padding: 4px 12px; color: var(--ui-text-muted); font-size: 13px; }
-  .source-tab-actions span { margin-inline-end: auto; }
-  .source-tab-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-text); }
-  .source-tab-preview { display: block; width: 100%; height: calc(100dvh - 92px); min-height: 200px; border: 0; }
+  :global(#app:has(.source-tab)) { display: grid; grid-template-rows: auto minmax(0, 1fr); height: var(--app-viewport-height, 100dvh); }
+  .source-tab { display: grid; min-width: 0; min-height: 0; overflow: auto; }
+  .source-tab-actions { margin: auto; display: grid; justify-items: center; gap: 12px; padding: 12px; }
+  .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: var(--ui-text-muted); }
+  .source-tab-link.compact { width: 36px; height: 36px; flex: none; }
+  .source-tab-link:hover, .source-tab-link:focus-visible { color: var(--ui-text-bright); }
+  .source-tab-preview { display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
   .download-options { min-width: 0; gap: 6px; }
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }

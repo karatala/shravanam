@@ -23,7 +23,7 @@
 
   let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], header, stickyTop, compact = false, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
-    chapters?: {id: string; time: number; title: string}[]; returnPoints?: readonly number[];
+    chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[];
     header: Snippet; stickyTop: number; compact?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
@@ -154,8 +154,9 @@
   {/if}
   {#if visibleChapters.length}
     <div class="chapter-list" role="group" aria-label={text("Chapters", "Главы")}>
-      {#each visibleChapters as chapter (chapter.id)}
-        <UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
+      {#each visibleChapters as chapter, idx (chapter.id)}
+        {@const currentChapter = time >= chapter.time && time < Math.min(chapter.end, visibleChapters[idx + 1]?.time ?? Infinity)}
+        <UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
           <span class="chapter-time" style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
         </UiButton>
       {/each}
