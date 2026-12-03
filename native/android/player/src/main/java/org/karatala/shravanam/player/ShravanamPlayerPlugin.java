@@ -84,6 +84,20 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void languagePreferences(PluginCall call) {
+        call.resolve(LanguagePreferences.read(this.getContext()));
+    }
+
+    @PluginMethod
+    public void setInterfaceLanguage(PluginCall call) {
+        if (!LanguagePreferences.save(this.getContext(), call.getString("preference"))) {
+            call.reject("Choose an app language: Automatic, English or Russian.");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void sleepCommand(PluginCall call) {
         this.run(call, service -> {
             try {

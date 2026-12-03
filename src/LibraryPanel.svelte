@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import { registerApplicationWriter } from "./application-writes";
   import { timestampChapters } from "./timestamp-import";
   import AudioEffects from "./AudioEffects.svelte";
@@ -58,7 +59,7 @@
     focusRequest?: number;
     mode?: "read" | "edit";
   } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const transcriptionSupported = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
   const text = (english: string, translation: string) => russian ? translation : english;
   const histories = new Map<string, DraftHistory>();
@@ -151,7 +152,7 @@
   const currentMedia = $derived(media.find(item => item.id === currentMediaId));
   const playlistTitles = $derived(playlistTitlesByMedia(records));
   const automaticAlbum = $derived(currentMedia ? inferRecordingAlbum(currentMedia.value.title, playlistTitles.get(currentMedia.id)) : "");
-  const albumLabel = text("Album (playlist)", "Альбом (плейлист)");
+  const albumLabel = $derived(text("Album (playlist)", "Альбом (плейлист)"));
   const cover = $derived(records.find(record => record.kind === "image" && record.value.targetId === currentMediaId && record.value.role === "cover"));
   let failedCover = $state("");
   const coverImage = $derived(cover?.kind === "image" && cover.value.dataUrl !== failedCover ? cover.value.dataUrl : "");

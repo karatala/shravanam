@@ -1,28 +1,57 @@
 import { writable } from "svelte/store";
 import { validSubtitleLanguage } from "./youtube-library";
+import { browserLanguages } from "./app-language";
 
 export type SubtitlePreferences = { preferred: string[] };
 export const subtitleLanguageCodes = ["en", "ru", "uk", "be", "de", "fr", "es", "it", "pt", "pl", "cs", "sk", "nl", "sv", "fi", "no", "da", "el", "ro", "hu", "tr", "ar", "he", "fa", "hi", "sa", "bn", "ta", "te", "mr", "gu", "kn", "ml", "ne", "si", "zh", "ja", "ko", "vi", "th", "id"];
 const storageKey = "shravanam-subtitle-preferences";
-const deviceLanguage = () => typeof document !== "undefined" ? document.documentElement.lang || "en" : "en";
+let detectedLanguages: readonly string[] = browserLanguages();
 
-export function normalizeSubtitlePreferences(value: unknown, locale = deviceLanguage()): SubtitlePreferences {
+export function automaticSubtitleLanguages(languages: readonly string[]) {
+  const bases = languages.filter(validSubtitleLanguage).map(language => language.toLowerCase().split("-")[0]).filter(base => !["und", "zxx", "mul"].includes(base));
+  return [...new Set([...bases, "en"])].slice(0, 6);
+}
+
+export function normalizeSubtitlePreferences(value: unknown, locale?: string): SubtitlePreferences {
   const supplied = value && typeof value === "object" && "preferred" in value && Array.isArray(value.preferred) ? value.preferred : [];
   const languages = [...new Set(supplied.filter(validSubtitleLanguage).map(language => language.toLowerCase()))].slice(0, 6);
-  return { preferred: languages.length ? languages : [...new Set([locale.split("-")[0], "en"].filter(validSubtitleLanguage))] };
+  return { preferred: languages.length ? languages : automaticSubtitleLanguages(locale ? [locale] : detectedLanguages) };
 }
-function loadPreferences() {
-  try { return normalizeSubtitlePreferences(JSON.parse(localStorage.getItem(storageKey) ?? "null")); }
-  catch { return normalizeSubtitlePreferences(null); }
-}
-export const subtitlePreferences = writable<SubtitlePreferences>(loadPreferences());
 
-export function saveSubtitlePreferences(value: SubtitlePreferences) {
-  const checked = normalizeSubtitlePreferences(value);
-  localStorage.setItem(storageKey, JSON.stringify(checked));
-  subtitlePreferences.set(checked);
+function loadManualPreferences(): SubtitlePreferences | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    return Array.isArray(saved?.preferred) && saved.preferred.some(validSubtitleLanguage) ? normalizeSubtitlePreferences(saved) : null;
+  } catch { return null; }
 }
-export function primarySubtitleLanguage(preferences: SubtitlePreferences, locale = deviceLanguage()) { return normalizeSubtitlePreferences(preferences, locale).preferred[0]; }
+
+let manual = loadManualPreferences();
+let automatic = normalizeSubtitlePreferences(null);
+export const subtitlePreferences = writable<SubtitlePreferences>(manual ?? automatic);
+export const automaticSubtitlePreferences = writable(!manual);
+
+export function setSubtitleLanguageHints(keyboard: readonly string[], device: readonly string[]) {
+  detectedLanguages = [...keyboard, ...device];
+  const next = normalizeSubtitlePreferences(null);
+  if (next.preferred.join() === automatic.preferred.join()) return;
+  automatic = next;
+  if (!manual) subtitlePreferences.set(next);
+}
+
+export function saveSubtitlePreferences(value: SubtitlePreferences | null) {
+  if (value) {
+    const next = normalizeSubtitlePreferences(value);
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    manual = next;
+  } else {
+    localStorage.removeItem(storageKey);
+    manual = null;
+  }
+  automaticSubtitlePreferences.set(!manual);
+  subtitlePreferences.set(manual ?? automatic);
+}
+
+export function primarySubtitleLanguage(preferences: SubtitlePreferences, locale?: string) { return normalizeSubtitlePreferences(preferences, locale).preferred[0]; }
 export function subtitleLanguageLabel(language: string, russian = false) {
   try { return new Intl.DisplayNames(russian ? "ru" : "en", { type: "language" }).of(language) ?? language; }
   catch { return language; }

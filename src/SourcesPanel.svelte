@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import type { LibraryView } from "./recording-card";
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { registerApplicationWriter } from "./application-writes";
@@ -20,7 +21,7 @@
   import type { DownloadChoice } from "./download-choice";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const downloadRows = $derived.by(() => {
     const title = (item: SourceState["downloads"][number]) => recordingCardData(cards, library, { url:item.url, title:item.name }).title;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import { Capacitor } from "@capacitor/core";
@@ -22,7 +23,7 @@
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
 
   let { active = false, playing = false, connectionStatus = "", beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; connectionStatus?: string; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const native = Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.isNativePlatform());
   let folder = $state<DataFolderState | null>(null);

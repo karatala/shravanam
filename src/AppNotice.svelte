@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
   import { noticeQueue, dismissNotice, runNoticeAction, notifyError, undoNotice, runUndoAction, dismissUndo } from "./notices";
@@ -10,7 +11,7 @@
   import { onDestroy } from "svelte";
   let { ownerId }: { ownerId?: number } = $props();
   const notice = $derived(ownerId ? $noticeQueue.find(item => item.ownerId === ownerId) : $noticeQueue[0]);
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   let copying = $state(false), copiedId = $state<number | null>(null), reportDraft = $state<string | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout>;
   onDestroy(() => clearTimeout(copiedTimer));

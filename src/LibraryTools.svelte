@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -12,7 +13,7 @@
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
 
   let { enabled, beforeExport, beforeChange, afterChange }: { enabled: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void> } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let input: HTMLInputElement;
   let busy = $state(false);

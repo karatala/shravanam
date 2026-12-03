@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
   import { Capacitor } from "@capacitor/core";
   import Editor from "@karatala/ui-komandir/TextEditor.svelte";
@@ -11,7 +12,7 @@
   import type { Snippet } from "svelte";
   import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
   let { value = $bindable(""), label, language = "plaintext", readOnly = false, disabled = false, rows = 4, fill = false, maxLength, placeholder = "", class: className = "", caption, actions, oninput, onfocus, onformat }: { value?: string; label: string; language?: string; readOnly?: boolean; disabled?: boolean; rows?: number; fill?: boolean; maxLength?: number; placeholder?: string; class?: string; caption?: string; actions?: Snippet; oninput?: (value: string) => void; onfocus?: () => void; onformat?: () => void } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const loadEngine = () => import("./text-editor-runtime").then(module => module.engine);
   let editor: ReturnType<typeof Editor> | undefined = $state();
   let retrySequence = $state(0);

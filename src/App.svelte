@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization, refreshDeviceLanguages, syncStoredLanguage } from "./localization";
   import AppNotice from "./AppNotice.svelte";
   import { uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
@@ -11,8 +12,8 @@
   import SourceTools from "./SourceTools.svelte";
   import { androidPlayer } from "./android-player";
 
-  provideSharedUiHost();
-  const russian = document.documentElement.lang === "ru";
+  provideSharedUiHost(() => $localization.language === "ru");
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
   const bunHost = Boolean(window.shravanamBunHost);
@@ -26,7 +27,16 @@
   }
   $effect(() => applyScale($uiScale));
   const native = desktop || bunHost || Capacitor.isNativePlatform();
-  let offlineStatus = $state(bunHost ? text("Local player controls. Keep the application terminal running.", "Управление локальным плеером. Оставьте терминал приложения запущенным.") : native ? text("Application is stored on this device", "Приложение хранится на этом устройстве") : text("Preparing application for offline use…", "Подготовка приложения к работе без сети…"));
+  let cacheStatus = $state<"native" | "preparing" | "development" | "insecure" | "ready" | "update" | "failed">(native ? "native" : "preparing");
+  const offlineStatus = $derived({
+    native: text("Application is stored on this device", "Приложение хранится на этом устройстве"),
+    preparing: text("Preparing application for offline use…", "Подготовка приложения к работе без сети…"),
+    development: text("Development mode", "Режим разработки"),
+    insecure: text("Offline setup needs HTTPS or localhost. Open the app at a secure address.", "Для офлайн-режима нужен HTTPS или localhost. Откройте приложение по защищённому адресу."),
+    ready: text("Application is ready for offline use", "Приложение готово к работе без сети"),
+    update: text("Update ready. Close all app windows and reopen.", "Обновление готово. Закройте все окна приложения и откройте его снова."),
+    failed: text("Cannot prepare offline mode. Check your connection and free storage, then reload.", "Не удалось подготовить офлайн-режим. Проверьте подключение и свободное место, затем загрузите приложение снова."),
+  }[cacheStatus]);
   let online = $state(navigator.onLine);
   let sourceTouchHintActive = $state(false);
   onMount(() => {
@@ -34,13 +44,18 @@
     let active = true;
     const updateConnection = () => { online = navigator.onLine; };
     const updateViewport = () => applyScale($uiScale);
+    const refreshLanguages = () => { if (!document.hidden) void refreshDeviceLanguages(); };
+    void refreshDeviceLanguages();
+    window.addEventListener("languagechange", refreshLanguages);
+    window.addEventListener("storage", syncStoredLanguage);
+    document.addEventListener("visibilitychange", refreshLanguages);
     window.addEventListener("online", updateConnection);
     window.addEventListener("offline", updateConnection);
     window.addEventListener("resize", updateViewport);
     window.visualViewport?.addEventListener("resize", updateViewport);
     if (!native) {
-      if (!window.shravanamOfflineEnabled) offlineStatus = text("Development mode", "Режим разработки");
-      else if (!("serviceWorker" in navigator) || !window.isSecureContext) offlineStatus = text("Offline setup needs HTTPS or localhost. Open the app at a secure address.", "Для офлайн-режима нужен HTTPS или localhost. Откройте приложение по защищённому адресу.");
+      if (!window.shravanamOfflineEnabled) cacheStatus = "development";
+      else if (!("serviceWorker" in navigator) || !window.isSecureContext) cacheStatus = "insecure";
       else void (async () => {
         try {
           const registration = await navigator.serviceWorker.register(new URL("./service-worker.js", document.baseURI), { scope: "./" });
@@ -56,15 +71,15 @@
             stateChanged();
           });
           if (!registration.active) throw new Error("Application cache is not active");
-          if (active) offlineStatus = text("Application is ready for offline use", "Приложение готово к работе без сети");
-          if (registration.waiting && active) offlineStatus = text("Update ready. Close all app windows and reopen.", "Обновление готово. Закройте все окна приложения и откройте его снова.");
+          if (active) cacheStatus = "ready";
+          if (registration.waiting && active) cacheStatus = "update";
         } catch (error) {
           console.error("Offline setup failed", error);
-          if (active) offlineStatus = text("Cannot prepare offline mode. Check your connection and free storage, then reload.", "Не удалось подготовить офлайн-режим. Проверьте подключение и свободное место, затем загрузите приложение снова.");
+          if (active) cacheStatus = "failed";
         }
       })();
     }
-    return () => { active = false; window.removeEventListener("online", updateConnection); window.removeEventListener("offline", updateConnection); window.removeEventListener("resize", updateViewport); window.visualViewport?.removeEventListener("resize", updateViewport); };
+    return () => { active = false; window.removeEventListener("languagechange", refreshLanguages); window.removeEventListener("storage", syncStoredLanguage); document.removeEventListener("visibilitychange", refreshLanguages); window.removeEventListener("online", updateConnection); window.removeEventListener("offline", updateConnection); window.removeEventListener("resize", updateViewport); window.visualViewport?.removeEventListener("resize", updateViewport); };
   });
 </script>
 

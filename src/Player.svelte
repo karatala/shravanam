@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { localization, setAppLanguage } from "./localization";
+  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import FilenameIdsSettings from "./FilenameIdsSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
@@ -70,6 +72,7 @@
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
   import SourcesPanel from "./SourcesPanel.svelte";
   import AndroidDownloads from "./AndroidDownloads.svelte";
+  import { previewDownloadUrl } from "./downloads-preview";
   import SourceFeedsPanel from "./SourceFeedsPanel.svelte";
   import { sourceFeedsAvailable } from "./source-feed-client";
   import { isCollectionLink } from "./source-feeds";
@@ -86,17 +89,19 @@
 
   let { connectionStatus = "", online = true }: { connectionStatus?: string; online?: boolean } = $props();
 
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
+  let languageSaveFailed = $state(false);
   const text = (english: string, translation: string) => russian ? translation : english;
   const speedOptions = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(speed => ({ value: String(speed), label: `${speed}×` }));
   const desktop = Boolean(window.shravanamDesktopHost);
   const bunPlayer = window.shravanamBunHost ? createBunPlayer(window.shravanamBunHost.token) : null;
   const nativeDesktop = desktop || Boolean(bunPlayer);
+  const androidDownloadsPreview = !!bunPlayer && location.hostname === "127.0.0.1" && new URLSearchParams(location.search).get("downloads") === "android";
   const desktopPlayer = () => bunPlayer ?? window.shravanamDesktop;
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
   const feedsSupported = sourceFeedsAvailable();
-  $effect(() => { const languages = $subtitlePreferences.preferred; if (android && Capacitor.isPluginAvailable("ShravanamMediaTools")) void androidMediaTools.captionPreferences({ languages }).catch(() => { libraryError = text("Cannot set video subtitle languages. Open Settings Subtitles and select the languages again.", "Не удалось задать языки субтитров видео. Повторно выберите языки в настройках субтитров."); }); });
+  $effect(() => { const languages = $subtitlePreferences.preferred; if (android && $localization.ready && Capacitor.isPluginAvailable("ShravanamMediaTools")) void androidMediaTools.captionPreferences({ languages }).catch(() => { libraryError = text("Cannot set video subtitle languages. Open Settings Subtitles and select the languages again.", "Не удалось задать языки субтитров видео. Повторно выберите языки в настройках субтитров."); }); });
   let playback: PlaybackState = $state(initialPlaybackState());
   let playbackRevision = 0;
   let playbackPending = 0;
@@ -139,7 +144,7 @@
   let settingsWidth = $state(0);
   let readerHeadingHeight = $state(0);
   let markerEditor = $state<{ flushNames: () => Promise<void> }>();
-  let panel = $state("player");
+  let panel = $state(androidDownloadsPreview ? "saved" : "player");
   let browserHistory = $state.raw<BrowserMediaVisit[]>([]);
   let historyLoading = $state(false);
   let browserHistoryError = $state("");
@@ -242,13 +247,13 @@
   let addingBookmark = $state(false);
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
-  let savedView = $state("materials");
+  let savedView = $state(androidDownloadsPreview ? "downloads" : "materials");
   let libraryQuery = $state(""), librarySearching = $state(false), libraryAdding = $state(false);
   let separateLibraryViews = $state(readSeparateLibraryViews());
   let commonLibraryView = $state(readLibraryView()), tabLibraryViews = $state<Record<string, LibraryView>>({});
   const libraryView = $derived(separateLibraryViews ? tabLibraryViews[savedView] ?? readLibraryView(savedView) : commonLibraryView);
   let androidDownloadsPanel = $state<AndroidDownloads>(), desktopDownloadsPanel = $state<SourcesPanel>();
-  const downloadPanel = $derived(android ? androidDownloadsPanel : desktopDownloadsPanel);
+  const downloadPanel = $derived(android || androidDownloadsPreview ? androidDownloadsPanel : desktopDownloadsPanel);
   function chooseLibraryView(view: LibraryView) {
     if (separateLibraryViews) tabLibraryViews[savedView] = view;
     else commonLibraryView = view;
@@ -319,7 +324,7 @@
   const currentTitle = $derived(currentRecord?.kind === "media" ? currentRecord.value.title : current?.name);
   const readerTargetId = $derived(readerMediaId ?? currentLibraryId);
   const readerTitle = $derived(savedLibrary?.records.find(record => record.kind === "media" && record.id === readerTargetId));
-  const sourcesVisible = $derived((nativeDesktop && panel === "saved" && savedView === "downloads") || ((nativeDesktop || android && playback.sourceScriptsSupported) && panel === "settings" && settingsPage === "scripts"));
+  const sourcesVisible = $derived((nativeDesktop && !androidDownloadsPreview && panel === "saved" && savedView === "downloads") || ((nativeDesktop || android && playback.sourceScriptsSupported) && panel === "settings" && settingsPage === "scripts"));
   const playerCard = $derived(currentLibraryId ? libraryCards.get(currentLibraryId) : undefined);
   const queuePlaylist = $derived(playlistQueue ? savedLibrary?.records.find(record => record.kind === "playlist" && record.id === playlistQueue.id) : undefined);
   const queueMembership = $derived(queuePlaylist?.kind === "playlist" ? new Set(queuePlaylist.value.mediaIds) : undefined);
@@ -360,7 +365,7 @@
     const mediaId = currentLibraryId;
     const library = nativeLibrary?.library;
     const language = primarySubtitleLanguage($subtitlePreferences);
-    if (!nativePlayer || !library || !mediaId || playback.loading || !shouldAutoLoadYouTubeMaterials(library, mediaId, language)) return;
+    if (!nativePlayer || !$localization.ready || !library || !mediaId || playback.loading || !shouldAutoLoadYouTubeMaterials(library, mediaId, language)) return;
     const key = `${mediaId}:${language}`;
     if (materialAttempts.has(key) || !allowMaterialAttempt(mediaId, language, materialStorage())) return;
     materialAttempts.add(key);
@@ -960,7 +965,11 @@
         currentSeekEnabled={canSeek} loading={!ready || playback.loading} {russian} onopen={(mediaId, time) => openSaved(mediaId, time)} />
     </div>
   </div>
-  {#if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
+    {#if androidDownloadsPreview}
+    <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}>
+      <AndroidDownloads preview bind:this={androidDownloadsPanel} sort={librarySort} cardView={libraryView} query={libraryQuery} sourceUrl={previewDownloadUrl} active={panel === "saved" && savedView === "downloads"} onplay={() => {}} />
+    </div>
+  {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved"}
@@ -995,6 +1004,8 @@
     <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
       <UpdateSettings playing={!playback.paused || playback.loading} {russian} beforeActivate={async () => { await playbackCommands; if (!playback.paused || playback.loading) throw new Error("Pause playback before applying an update. / Поставьте воспроизведение на паузу перед обновлением."); await browserPlayer?.flush(); if (nativePlayer) await requestLibrary({ type: "export" }); }} />
+    <div class="setting-row language-setting"><span>{text("App language", "Язык приложения")}</span><UiSelect label={text("App language", "Язык приложения")} value={$localization.preference} onchange={event => { languageSaveFailed = !setAppLanguage(event.currentTarget.value); if (languageSaveFailed) event.currentTarget.value = $localization.preference; }}><option value="auto">{text("Automatic", "Автоматически")}</option><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></UiSelect></div>
+    {#if languageSaveFailed}<ErrorNotice message={text("Cannot save the app language. Allow local storage and try again.", "Не удалось сохранить язык приложения. Разрешите локальное хранилище и повторите попытку.")} />{/if}
     <div class="scale-setting"><div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div></div>
     <UiCheckboxButton compact label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} />
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} /><UiButton label={text("Server", "Сервер")} variant="icon" onclick={() => androidPlayer.showDevelopmentServer().catch(error => console.error(error))} path={iconPaths.settings} />{/if}</div>{/if}
@@ -1113,6 +1124,7 @@
   .nav-mode { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
   .scale-setting { margin-bottom: 8px; }
   .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .language-setting :global(.ui-select) { width: min(52%, 180px); }
   .seek-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
   .seek-settings > .control-field { flex-direction: column; align-items: stretch; gap: 3px; }
   .history-settings { display: grid; max-width: 400px; gap: 5px; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import {onDestroy} from "svelte";
   import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import ConflictReview from "./ConflictReview.svelte";
@@ -16,7 +17,7 @@
   import LibrarySchedule from "./LibrarySchedule.svelte";
 
   let { state: libraryState, playing, onrefresh }: { state: NativeLibraryState; playing: boolean; onrefresh: () => Promise<void> } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => new Date(value).toLocaleString(russian ? "ru" : "en");
   let busy = $state(false);

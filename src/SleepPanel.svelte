@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -15,7 +16,7 @@
   import { defaultSleepSettings, defaultSpeechSettings, normalizedSpeechSettings, validSleepSettings, validSpeechSettings, type SleepCommand, type SleepSettings, type SleepState, type SpeechSettings, type TimeWindow } from "./sleep";
   import { formatTime } from "./playback";
   let { state: sleepState, oncommand, onseek, view = "timer" }: { view?: "timer" | "speech"; state: SleepState; oncommand: (command: SleepCommand) => Promise<unknown>; onseek?: (time: number) => void } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let settings: SleepSettings = $state(structuredClone(defaultSleepSettings));
   let speech: SpeechSettings = $state(structuredClone(defaultSpeechSettings));
@@ -33,8 +34,8 @@
   const languages = $derived([...new Set(sleepState.voices.map(voice => voice.language.split("-")[0]))].sort());
   const voices = $derived(sleepState.voices.filter(voice => !language || voice.language.split("-")[0] === language));
   const weekdays = [1, 2, 3, 4, 5, 6, 0];
-  const dayNames = russian ? ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const dayCaptions = russian ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const dayNames = $derived(russian ? ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]);
+  const dayCaptions = $derived(russian ? ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
   const dayOptions = weekdays.map(day => ({ value: day, label: dayNames[day], caption: dayCaptions[day] }));
   const phase = $derived(sleepState.waitingFor ? ({ lock: text("Waiting for screen off", "Ждёт выключения экрана"), playback: text("Waiting for playback", "Ждёт воспроизведения"), "screen-state": text("Lock state unavailable", "Блокировка не определена") })[sleepState.waitingFor] : ({ idle: text("Off", "Выключен"), countdown: text("First delay", "До первого сигнала"), signal: text("Signal", "Сигнал"), repeat: text("Next signal", "До следующего сигнала"), paused: text("Waiting", "Ожидание"), expired: text("Paused", "Пауза") })[sleepState.phase]);
   $effect(() => {

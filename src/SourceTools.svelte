@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import DownloadFormatOptions from "./DownloadFormatOptions.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -20,7 +21,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
   let { touchHintActive = false, tabMode = false }: { touchHintActive?: boolean; tabMode?: boolean } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   function initialChoice() { try { return readDownloadChoice(localStorage); } catch { return { ...defaultDownloadChoice }; } }
   let choice = $state<DownloadChoice>(initialChoice());
@@ -63,7 +64,7 @@
   const size = $derived(control.button);
   const iconSize = $derived(control.icon);
   const actionIcon = $derived(Math.min(iconSize, sourceToolbar.actionIcon));
-  const historyLabel = text("Browser playback history", "История воспроизведения в браузере");
+  const historyLabel = $derived(text("Browser playback history", "История воспроизведения в браузере"));
   const inlineAddress = $derived(width >= sourceToolbar.addressInlineAt);
   const previewSummary = $derived.by(() => {
     if (previewBusy) return text("Checking size…", "Проверяем размер…");

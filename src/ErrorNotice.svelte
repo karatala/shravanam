@@ -1,5 +1,6 @@
 <script lang="ts">
   import AppNotice from "./AppNotice.svelte";
+  import { localization } from "./localization";
   import { onDestroy, tick, untrack } from "svelte";
   import { notifyError, noticeOwner, dismissNoticeOwner, updateNoticeAction, noticeSummary, type NoticeAction } from "./notices";
   let { message, action }: { message?: string | null; action?: NoticeAction } = $props();
@@ -7,15 +8,17 @@
   let anchor = $state<HTMLElement>();
   let insideDialog = $state(false);
   let reportedMessage = "";
-  const openSource: NoticeAction = { label: document.documentElement.lang === "ru" ? "Открыть" : "Open", dismissOnSuccess: true, run: async () => {
+  async function openSource() {
     if (!anchor) return;
     anchor.dispatchEvent(new CustomEvent("notice-source", { bubbles: true }));
     await tick();
     const scope = anchor.closest("form, section, dialog, [role=dialog]") ?? anchor.parentElement;
     scope?.scrollIntoView({ block: "nearest", inline: "nearest" });
     Array.from(scope?.querySelectorAll<HTMLElement>('input:invalid, textarea:invalid, input:not(:disabled):not([type=hidden]), button:not(:disabled)') ?? []).find(element => element.getClientRects().length && getComputedStyle(element).visibility !== "hidden")?.focus({ preventScroll: true });
-  } };
-  function recoveryAction(): NoticeAction { return action ? { ...action, dismissOnSuccess: action.dismissOnSuccess ?? false } : openSource; }
+  }
+  function recoveryAction(): NoticeAction {
+    return action ? { ...action, dismissOnSuccess: action.dismissOnSuccess ?? false } : { label: $localization.language === "ru" ? "Открыть" : "Open", dismissOnSuccess: true, run: openSource };
+  }
   $effect(() => {
     if (!anchor) return;
     insideDialog = !!anchor.closest('dialog, [role="dialog"]');

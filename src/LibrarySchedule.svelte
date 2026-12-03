@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
@@ -13,7 +14,7 @@
     view: string; blocked: boolean; playing: boolean; webdav: NativeLibraryState["webdav"];
     onbusy: (value: boolean) => void; onrefresh: () => Promise<void>; onrestore: (archive: string) => Promise<void>;
   } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let stored = $state.raw<MaintenanceState | null>(null);
   let working = $state(false);

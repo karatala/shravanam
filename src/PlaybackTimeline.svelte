@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
@@ -31,7 +32,7 @@
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
     onname?: (markers: SleepTimelineMarker[], label: string) => Promise<void>; ondelete?: (markers: SleepTimelineMarker[]) => Promise<void>;
   } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
   let filters = $state<MarkerFilter[]>([...markerKinds, "chapter"]);

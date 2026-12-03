@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { localization } from "./localization";
   import { onDestroy, untrack } from "svelte";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -10,7 +11,7 @@
   import { validSourceIdRules } from "./source-file-id";
 
   let { active }: { active: boolean } = $props();
-  const russian = document.documentElement.lang === "ru";
+  const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let loaded = $state(false), busy = $state(false);
   let draft = $state("[]"), baseline = $state("[]"), failure = $state("");

@@ -22,7 +22,7 @@ final class NativeControls {
     private static final java.util.WeakHashMap<Activity, Notice> notices = new java.util.WeakHashMap<>();
     private static final class Notice { String message = ""; long at; Toast toast; }
     static int pixels(Context context, int value) { return Math.round(value * context.getResources().getDisplayMetrics().density); }
-    static String text(Context context, String english, String russian) { return context.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("ru") ? russian : english; }
+    static String text(Context context, String english, String russian) { return LanguagePreferences.russian(context) ? russian : english; }
 
     static Button button(Context context, String label, View.OnClickListener action) {
         Button button = new Button(context);

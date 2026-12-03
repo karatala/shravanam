@@ -1,11 +1,26 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { languageOptions, normalizeSubtitlePreferences, preferredSubtitleTracks, primarySubtitleLanguage } from "../src/subtitle-preferences";
+import { automaticSubtitleLanguages, languageOptions, normalizeSubtitlePreferences, preferredSubtitleTracks, primarySubtitleLanguage } from "../src/subtitle-preferences";
 import { validLibraryCommand, validLibrarySave } from "../src/library";
+import { languagePreference, resolveAppLanguage } from "../src/app-language";
 import { defaultSettings, type Library } from "../src/data/model";
 import { collectPlayback, newAndroidRecords, putPrimary } from "../src/data/android-records";
 import { createLibraryStore } from "../desktop/library-store.js";
+
+test("app language follows the first supported device locale until explicitly changed", () => {
+  expect(resolveAppLanguage("auto", ["fi-FI", "ru-RU", "en-US"])).toBe("ru");
+  expect(resolveAppLanguage("auto", ["en-GB", "ru-RU"])).toBe("en");
+  expect(resolveAppLanguage("auto", ["fi-FI"])).toBe("en");
+  expect(resolveAppLanguage("en", ["ru-RU"])).toBe("en");
+  expect(languagePreference("es")).toBe("auto");
+});
+
+test("automatic subtitle hints keep device order, merge repeated regions and fall back to English", () => {
+  expect(automaticSubtitleLanguages(["uk-UA", "ru-RU", "uk", "fi-FI", "und", "all"])).toEqual(["uk", "ru", "fi", "en"]);
+  expect(automaticSubtitleLanguages(["", "und"])).toEqual(["en"]);
+  expect(automaticSubtitleLanguages(["fi", "uk", "ru", "sv", "ja", "pt", "de"])).toEqual(["fi", "uk", "ru", "sv", "ja", "pt"]);
+});
 
 test("subtitle preferences keep a bounded ordered list and put preferred tracks first", () => {
   expect(normalizeSubtitlePreferences({ preferred: ["RU", "en", "ru", "all", "bad code"] })).toEqual({ preferred: ["ru", "en"] });

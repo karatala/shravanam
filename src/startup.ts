@@ -1,8 +1,9 @@
 import { connectStartup } from "@karatala/ui-bootstrap";
 import { startupMessages } from "./startup-config";
+import { browserLanguages, readAppLanguagePreference, resolveAppLanguage } from "./app-language";
 
 // This connection is inlined before the application module. Keep its graph independent of Svelte.
-const language = navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
+const language = resolveAppLanguage(readAppLanguagePreference(), browserLanguages());
 document.documentElement.lang = language;
 const messages = startupMessages[language];
 const startup = connectStartup(document.getElementById("startup")!, { labels: messages.labels, actions: {
@@ -17,7 +18,7 @@ const startup = connectStartup(document.getElementById("startup")!, { labels: me
 window.completeStartup = () => startup.complete();
 window.showStartupError = error => {
   if (error !== undefined) console.error("Shravanam application failure", error);
-  startup.showError(messages.failure);
+  startup.showError(startupMessages[document.documentElement.lang === "ru" ? "ru" : "en"].failure);
 };
 // Uncaught application failures use the same recovery UI before and after mount.
 window.addEventListener("error", event => {
