@@ -473,6 +473,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.resumed = false;
         this.dismissPopups();
         this.destroyPage();
+        // Save the site sign-in now so background subscriptions of site-session hosts can use it.
+        try { SiteCookies.manager().flush(); } catch (RuntimeException failure) { PlaybackDiagnostics.record("browser.cookies.failed", "Cannot save site sign-in; sign in again if site pages need it", failure); }
         super.onPause();
     }
 
@@ -490,7 +492,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         // This is a website view, never a Capacitor view. Do not attach any native JS bridge.
         this.page = new WebView(this);
         this.page.post(this.samplePlayback);
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this.page, "ShravanamSources");
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this.page, SiteCookies.PROFILE);
         WebSettings settings = this.page.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

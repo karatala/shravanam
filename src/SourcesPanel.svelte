@@ -14,7 +14,8 @@
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import { onMount, onDestroy } from "svelte";
-  import { sourceBridge, sourceErrorText } from "./source-client";
+  import { sourceBridge, sourceErrorText, checkedSiteConfigSource } from "./source-client";
+  import { builtinSiteConfigs } from "./sites/builtin";
   import type { SourceCommand, SourceState } from "./sources";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
@@ -45,7 +46,27 @@
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
   let scriptBaseline = $state(template), scriptFilenameBaseline = $state("cleanup.user.js");
-  onDestroy(registerApplicationWriter(async () => { if (busy || scriptSource !== scriptBaseline || scriptName !== scriptFilenameBaseline) throw new Error(text("Save the site script before updating.", "Сохраните скрипт сайта перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { if (busy || scriptSource !== scriptBaseline || scriptName !== scriptFilenameBaseline || configSource !== configBaseline) throw new Error(text("Save the site script or site parser before updating.", "Сохраните скрипт или парсер сайта перед обновлением.")); }));
+  const configTemplate = JSON.stringify({ format: 1, id: "example", name: "Example site", hosts: ["example.org"], auth: "none", item: { path: "^/audio/(\\d+)$", title: "jsonld:name", media: "jsonld:contentUrl" } }, null, 2);
+  let configSource = $state(configTemplate), configBaseline = $state(configTemplate);
+  let configInput: HTMLInputElement;
+  const builtinConfigs = builtinSiteConfigs();
+  function editConfig(source: string) { configSource = source; configBaseline = source; }
+  async function saveConfig() {
+    try { checkedSiteConfigSource(configSource); }
+    catch (error) { failure = sourceErrorText(error); failureRetry = undefined; return; }
+    const saved = configSource;
+    await action({ type: "import-site-config", source: saved });
+    if (!failure) configBaseline = saved;
+  }
+  async function loadConfig(file?: File) {
+    if (!file) return;
+    try {
+      if (!file.name.endsWith(".json") || file.size > 64 * 1024) throw new Error("Choose a .json file under 64 KiB, for example audioveda.json. / Выберите файл .json размером до 64 КиБ, например audioveda.json.");
+      configSource = await file.text(); failure = "";
+    } catch (error) { failure = sourceErrorText(error); failureRetry = () => loadConfig(file); }
+    finally { configInput.value = ""; }
+  }
   let scriptId = $state<string | undefined>();
   let scriptInput: HTMLInputElement;
   let mounted = false;
@@ -126,6 +147,18 @@
       <UiButton label={(text("Save and enable", "Сохранить и включить"))} data-icon-action title={text("Save and enable", "Сохранить и включить")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
     </form>
     <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>
+    <h3>{text("Site parsers", "Парсеры сайтов")}</h3>
+    <p class="capabilities">{text("JSON rules that read titles, media and transcripts from site pages. A config with a built-in id replaces the built-in one.", "Правила JSON, которые читают названия, медиа и расшифровки со страниц сайтов. Конфиг с id встроенного заменяет встроенный.")}</p>
+    <div class="actions"><UiButton label={text("Import .json", "Импорт .json")} data-icon-action title={text("Import .json", "Импорт .json")} type="button" disabled={busy} onclick={() => configInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton label={text("New site parser", "Новый парсер сайта")} data-icon-action title={text("New site parser", "Новый парсер сайта")} type="button" disabled={busy} onclick={() => editConfig(configTemplate)} variant="icon" path={iconPaths["plus"]} /></div>
+    <input type="file" hidden accept=".json,application/json" bind:this={configInput} onchange={() => void loadConfig(configInput.files?.[0])} />
+    <form class="editor" onsubmit={event => { event.preventDefault(); void saveConfig(); }}>
+      <TextEditor language="json" label={text("Site parser JSON", "JSON парсера сайта")} rows={12} maxLength={64 * 1024} bind:value={configSource} disabled={busy} />
+      <UiButton label={text("Save site parser", "Сохранить парсер сайта")} data-icon-action title={text("Save site parser", "Сохранить парсер сайта")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
+    </form>
+    <ul>
+      {#each sources.siteConfigs ?? [] as config (config.id)}<li><span>{config.name}</span><span class="matches">{config.hosts.join(", ")}</span><UiButton label={text("Edit", "Изменить")} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editConfig(config.source)} variant="icon" path={iconPaths["edit"]} /><UiButton label={text("Remove", "Удалить")} data-icon-action title={text("Remove", "Удалить")} disabled={busy} onclick={() => action({ type: "remove-site-config", id: config.id })} variant="icon" path={iconPaths["delete"]} /></li>{/each}
+      {#each builtinConfigs.filter(config => !(sources.siteConfigs ?? []).some(user => user.id === config.id)) as config (config.id)}<li><span>{config.name}</span><span class="matches">{text("Built-in", "Встроенный")} · {config.hosts.join(", ")}</span><UiButton label={text("Copy to editor", "Скопировать в редактор")} data-icon-action title={text("Copy to editor", "Скопировать в редактор")} disabled={busy} onclick={() => { configSource = JSON.stringify(config, null, 2); }} variant="icon" path={iconPaths["copy"]} /></li>{/each}
+    </ul>
   </div>
 </section>
 <style>
@@ -140,6 +173,7 @@
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
   .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; margin: 0; }
   .download-cards > li { display: block; padding: 0; margin: 0; background: transparent; }
+  h3 { margin: 16px 0 0; font-size: 12px; text-transform: uppercase; color: var(--ui-text-muted, #aaa); }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .empty, .capabilities { color: var(--ui-text-muted); }

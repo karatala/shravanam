@@ -19,6 +19,11 @@ final class SiteConfigs {
             return new JSONArray();
         }
     }
+    /** The id of one saved config text, or an empty string for damaged text. */
+    static String id(String source) {
+        try { return new org.json.JSONObject(source).optString("id"); }
+        catch (JSONException failure) { return ""; }
+    }
     static void save(Context context, JSONArray configs) {
         String text = configs.toString();
         if (text.length() > MAX_BYTES) throw new IllegalArgumentException("Site configs exceed their size limit");

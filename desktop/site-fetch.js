@@ -1,11 +1,12 @@
 import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
+import { siteSessionHeader } from "./site-sessions.js";
 
 /**
  * Reads one site page for the shared parsers. Shared TypeScript owns limits, redirects and cookie eligibility.
  * cookieHeader(url) supplies the built-in browser cookies; it is called only for site-session hosts.
  */
 export async function fetchSitePage(url, auth, signal, dependencies = {}) {
-  const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async () => null);
+  const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
   let current = url;
   for (let redirects = 0; ; redirects++) {

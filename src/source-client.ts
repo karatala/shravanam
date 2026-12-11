@@ -3,13 +3,46 @@ import { sourceFailure, type SourceBridge, type SourceCommand, type SourceState 
 import { Capacitor } from "@capacitor/core";
 import { androidPlayer } from "./android-player";
 import { parseSourceScriptMetadata } from "./source-script-policy";
+import { checkSiteConfig, siteConfigErrorText, SiteConfigError, type SiteConfig } from "./sites/config";
+import { useSiteConfigs } from "./sites";
 
 export function sourceErrorText(error: unknown): string {
   const messages = sourceFailure(error).split(" / ");
   return document.documentElement.lang === "ru" ? messages[1] ?? messages[0] : messages[0];
 }
 
+/** Checks a site config before import and returns the bilingual message the host would show. */
+export function checkedSiteConfigSource(source: string): string {
+  try { checkSiteConfig(source); return source; }
+  catch (error) {
+    if (error instanceof SiteConfigError) throw new Error(`${siteConfigErrorText(error, false)} / ${siteConfigErrorText(error, true)}`);
+    throw error;
+  }
+}
+
+let installedConfigs = "";
+/** The interface uses the same user site configs as the host to recognize collection and item links. */
+function withSiteConfigs(state: SourceState): SourceState {
+  const sources = (state.siteConfigs ?? []).map(config => config.source);
+  const key = JSON.stringify(sources);
+  if (key !== installedConfigs) {
+    installedConfigs = key;
+    const configs: SiteConfig[] = [];
+    for (const source of sources) { try { configs.push(checkSiteConfig(source)); } catch { /* The host shows invalid entries; they are not used. */ } }
+    useSiteConfigs(configs);
+  }
+  return state;
+}
+
 export function sourceBridge(): SourceBridge | undefined {
+  const bridge = selectedBridge();
+  return bridge && { getState: async () => withSiteConfigs(await bridge.getState()), command: async command => {
+    if (command.type === "import-site-config") checkedSiteConfigSource(command.source);
+    return withSiteConfigs(await bridge.command(command));
+  } };
+}
+
+function selectedBridge(): SourceBridge | undefined {
   if (window.shravanamSources) return window.shravanamSources;
   if (Capacitor.getPlatform() === "android") return {
     getState: async () => ({ ...await androidPlayer.sourceScripts({}), idRules: readSourceIdRules(localStorage) }),

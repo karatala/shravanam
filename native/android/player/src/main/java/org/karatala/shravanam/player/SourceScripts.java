@@ -23,6 +23,7 @@ final class SourceScripts {
     private final ScriptableObject scope;
     private final Function policy;
     private JSONArray scripts = new JSONArray();
+    private final android.content.Context context;
 
     static synchronized SourceScripts get(android.content.Context context) throws Exception {
         if (instance == null) instance = new SourceScripts(context.getApplicationContext());
@@ -30,6 +31,7 @@ final class SourceScripts {
     }
 
     SourceScripts(android.content.Context context) throws Exception {
+        this.context = context;
         this.file = new AtomicFile(new File(context.getNoBackupFilesDir(), "source-scripts.json"));
         this.previous = new AtomicFile(new File(context.getNoBackupFilesDir(), "source-scripts.json.previous"));
         try (Context runtime = Context.enter(); InputStreamReader reader = new InputStreamReader(context.getResources().openRawResource(R.raw.shravanam_sleep), StandardCharsets.UTF_8)) {
@@ -86,6 +88,7 @@ final class SourceScripts {
         if (command != null) {
             String type = command.optString("type");
             String id = command.optString("id");
+            if ("import-site-config".equals(type) || "remove-site-config".equals(type)) return this.siteConfigCommand(type, command);
             if (!id.isEmpty() && !id.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid script selection");
             JSONArray next = new JSONArray(this.scripts.toString());
             if ("read-script".equals(type)) {
@@ -116,9 +119,46 @@ final class SourceScripts {
             JSONObject entry = this.scripts.getJSONObject(idx);
             summaries.put(new JSONObject().put("id", entry.getString("id")).put("name", entry.getString("name")).put("matches", entry.getJSONArray("matches")).put("enabled", entry.getBoolean("enabled")));
         }
-        JSObject result = new JSObject().put("browser", new JSONObject().put("open", false).put("url", "").put("title", "")).put("scripts", summaries).put("downloads", new JSONArray());
+        JSObject result = new JSObject().put("browser", new JSONObject().put("open", false).put("url", "").put("title", "")).put("scripts", summaries).put("siteConfigs", this.siteConfigSummaries()).put("downloads", new JSONArray());
         if (selected != null) result.put("script", new JSONObject().put("id", selected.getString("id")).put("name", selected.getString("name")).put("source", selected.getString("source")));
         return result;
+    }
+
+    /**
+     * User site configs. The trusted interface validates them with shared TypeScript before import, and the packaged
+     * runtime validates them again before every use. Native code only keeps the text and replaces entries by id.
+     */
+    private JSObject siteConfigCommand(String type, JSObject command) throws Exception {
+        JSONArray saved = SiteConfigs.load(this.context), merged = new JSONArray();
+        String id;
+        String source = null;
+        if ("import-site-config".equals(type)) {
+            source = command.getString("source");
+            if (source.length() > 64 * 1024) throw new IllegalArgumentException("Site config is larger than 64 KiB");
+            id = new JSONObject(source).getString("id");
+        } else id = command.getString("id");
+        if (!id.matches("[a-z][a-z0-9-]{1,39}")) throw new IllegalArgumentException("Invalid site config id");
+        boolean found = false;
+        for (int idx = 0; idx < saved.length(); idx++) {
+            String entry = saved.getString(idx);
+            if (id.equals(SiteConfigs.id(entry))) { found = true; continue; }
+            merged.put(entry);
+        }
+        if (source != null) merged.put(source);
+        else if (!found) throw new IllegalArgumentException("Site config is no longer available");
+        if (merged.length() > 32) throw new IllegalArgumentException("Keep up to 32 site configs");
+        SiteConfigs.save(this.context, merged);
+        return this.command(null);
+    }
+    private JSONArray siteConfigSummaries() throws Exception {
+        JSONArray saved = SiteConfigs.load(this.context), summaries = new JSONArray();
+        for (int idx = 0; idx < saved.length(); idx++) {
+            try {
+                JSONObject config = new JSONObject(saved.getString(idx));
+                summaries.put(new JSONObject().put("id", config.getString("id")).put("name", config.optString("name", config.getString("id"))).put("hosts", config.optJSONArray("hosts") == null ? new JSONArray() : config.getJSONArray("hosts")).put("source", saved.getString(idx)));
+            } catch (Exception failure) { /* Damaged entries are skipped; the packaged runtime ignores them as well. */ }
+        }
+        return summaries;
     }
 
     synchronized String preload() throws Exception { return new JSONObject(this.call(new JSONObject().put("type", "preload").put("scripts", this.scripts))).getString("source"); }

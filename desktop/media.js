@@ -27,6 +27,8 @@ import { maintenanceStorage } from "./maintenance-storage.js";
 import { createTranscription } from "./transcription.js";
 import { createRelinker } from "./relink.js";
 import { createSourceFeeds } from "./source-feeds.js";
+import { siteConfigStore } from "./site-configs.js";
+import { siteSessionStore } from "./site-sessions.js";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
   const diagnostics = createSessionLog("host");
@@ -86,6 +88,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
   const library = await createLibraryStore(profile);
+  // User site configs and saved site sign-in must be in place before subscription checks read pages.
+  await siteConfigStore(profile); await siteSessionStore(profile);
   const feeds = await createSourceFeeds({ library, ...dependencies.sourceFeeds }).catch(error => {
     console.warn("Cannot start subscription tasks", error);
     return {

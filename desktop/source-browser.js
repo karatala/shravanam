@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { playlistAddress, sourceAddress, sourceFailure, validSourceCommand } from "../src/sources.ts";
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
+import { siteConfigStore } from "./site-configs.js";
+import { siteSessionStore } from "./site-sessions.js";
 import { createDownloads, previewDownload } from "./downloads.js";
 import { chooseSystemMedia } from "./system-file-picker.js";
 import { primaryRecords } from "../src/library.ts";
@@ -14,6 +16,7 @@ import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
 
 export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded }) {
   const scripts = await createSourceScripts(profile);
+  const siteConfigs = await siteConfigStore(profile), sessions = await siteSessionStore(profile);
   const downloads = await createDownloads(profile, media);
   media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
   let browser = null;
@@ -44,6 +47,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   }
   function observePlayback() {
     const selected = browser, page = selected?.page;
+    // Keep site-session sign-in for configured sites current while the browser is open.
+    try { sessions.capture(page); } catch { /* The page is closing; the previous sign-in stays saved. */ }
     if (!page?.evaluateScriptWithCallback) return;
     const address = currentUrl();
     if (selected.sampledUrl === address && Date.now() - selected.sampledAt < 2000) return;
@@ -99,6 +104,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     if (!browser) return;
     picker?.abort();
     const previous = browser;
+    try { sessions.capture(previous.page, true); } catch { /* Keep the previous saved sign-in. */ }
     try { currentUrl(); }
     finally {
       browser = null;
@@ -168,7 +174,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
-    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
+    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
     async command(command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
@@ -225,6 +231,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         scriptQueue = next.catch(() => {});
         await next;
       }
+      if (command.type === "import-site-config") await siteConfigs.import(command.source);
+      if (command.type === "remove-site-config") await siteConfigs.remove(command.id);
       const state = await bridge.getState();
       if (command.type === "read-script") state.script = scripts.read(command.id);
       return state;

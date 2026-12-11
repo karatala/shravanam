@@ -84,8 +84,9 @@ type MediaRef = { url: string; mime?: string; auth: "none" | "site-session" };
   - [ ] Правило `media` для audioveda проверить на странице после входа (сейчас принимаются только `<audio>` и ссылка `#download_link`, которая заканчивается на `.mp3`). Пользовательский конфиг с тем же `id` заменяет встроенный без нового APK.
 - ✅ 4. Generic-провайдер: RSS/podcast, JSON-LD, audio-теги, yt-dlp generic. (`src/sites/generic.ts`: ленты RSS/Atom с enclosure/media:content, `discoverFeed`, `genericPageMedia` для JSON-LD/og:audio/тегов/ссылок. Шаг yt-dlp generic выполняется при открытии ссылки, этап 5.)
 - [ ] 5. Воспроизведение и загрузка не-YouTube медиа: desktop (mpv / прямой HTTP), Android (Media3 + transfer queue). Сейчас обе стороны принимают только YouTube.
-- [ ] 6. Вход на сайтах (по выбранному варианту из вопроса 1).
-- [ ] 7. Settings → Site parsers: импорт/редактирование пользовательских конфигов.
+- ✅ 6. Вход на сайтах (по выбранному варианту из вопроса 1). Desktop копирует cookies встроенного браузера только для хостов с `auth: "site-session"` в приватный `site-sessions.json` (каждые 10 секунд и при закрытии Browser); Android читает cookies отдельного профиля сайта и сохраняет их при паузе Browser. Чтение страниц подписок уже использует эти cookies.
+  - [ ] Проверить на устройстве и на desktop: вход на audioveda.ru в Browser, затем подписка и чтение страницы без открытого Browser (нужен новый APK).
+- ✅ 7. Settings → Site parsers: импорт/редактирование пользовательских конфигов. Раздел в Settings → Site scripts: импорт `.json`, редактор JSON, проверка перед сохранением, список своих и встроенных парсеров, копирование встроенного в редактор, удаление своего.
 - [ ] 8. Документация в `SOURCE_BROWSER.md`, проверки на устройстве (Android - новый APK).
 
 ## Вопросы к вам
