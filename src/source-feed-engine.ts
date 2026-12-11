@@ -1,6 +1,6 @@
 import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription } from "./source-feed-types";
-import { applyFeedPage, feedAddress, feedTitleLanguage, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand, type FeedCommand, type FeedDownload, type FeedLocalState, type FeedOperation } from "./source-feeds";
+import { applyFeedPage, feedAddress, feedItemUrl, feedTitleLanguage, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand, type FeedCommand, type FeedDownload, type FeedLocalState, type FeedOperation } from "./source-feeds";
 
 export type FeedState = { supported: boolean; operation: FeedOperation | null; feeds: { sourceId: string; title: string; url: string; imported: number; subscription: import("./source-feed-types").FeedSubscription; nextOffset: number | null; total: number | null; checkedAt: number | null; error: string }[] };
 export type FeedAction = { type: "public"; command: FeedCommand } | { type: "claim" | "retry"; id: number } | { type: "complete"; id: number; raw: unknown } | { type: "fail"; id: number; code: string; interrupted?: boolean } | { type: "recover" | "due" | "state" } | { type: "ack-download"; download: FeedDownload };
@@ -22,7 +22,7 @@ export function readFeedLocal(input: unknown): FeedLocalState {
     feedAddress(operation.url);
   }
   for (const [id, check] of Object.entries(state.checks)) if (!feedRecordId(id) || !exact(check, "attemptedAt checkedAt nextOffset total error" + languageField(check)) || !integer(check.attemptedAt) || check.checkedAt !== null && !integer(check.checkedAt) || check.nextOffset !== null && !integer(check.nextOffset, maxFeedItems - 1) || check.total !== null && !integer(check.total, maxFeedItems) || !errors.includes(check.error)) throw new DataError("format");
-  for (const download of state.pending) if (!exact(download, "sourceId url audioOnly quality") || !feedRecordId(download.sourceId) || !/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(download.url) || typeof download.audioOnly !== "boolean" || ![480, 720, 1080].includes(download.quality)) throw new DataError("format");
+  for (const download of state.pending) if (!exact(download, "sourceId url audioOnly quality") || !feedRecordId(download.sourceId) || feedItemUrl(download.url) !== download.url || typeof download.audioOnly !== "boolean" || ![480, 720, 1080].includes(download.quality)) throw new DataError("format");
   if (new Set(state.pending.map(feedDownloadKey)).size !== state.pending.length) throw new DataError("format");
   return JSON.parse(JSON.stringify(state));
 }

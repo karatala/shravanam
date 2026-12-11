@@ -1,7 +1,7 @@
 import { readAndroidRecords, newAndroidRecords } from "./data/android-records";
 import { newSyncState, stampLocalChanges } from "./data/causal";
 import { sourceFeedPolicy, type FeedAction } from "./source-feed-engine";
-import { feedArguments, feedTitleLanguage, type FeedLocalState } from "./source-feeds";
+import { feedRequest, feedTitleLanguage, type FeedLocalState } from "./source-feeds";
 
 export function androidSourceFeeds(input: { store: string | null; deviceId?: string; locale?: string; languages?: string[]; action: FeedAction; now: number }) {
   const store = (input.store === null ? newAndroidRecords(input.deviceId) : readAndroidRecords(input.store)) as ReturnType<typeof readAndroidRecords> & { sourceFeeds?: FeedLocalState };
@@ -10,6 +10,7 @@ export function androidSourceFeeds(input: { store: string | null; deviceId?: str
   const result = sourceFeedPolicy(store.library, store.sourceFeeds, input.action, input.now, locale);
   store.library = stampLocalChanges(store.library, result.library, store.deviceId, store.sync);
   store.sourceFeeds = result.local;
-  return { store: JSON.stringify(store), state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled, arguments: result.operation && ["queued", "running"].includes(result.operation.status) ? feedArguments(result.operation.url, result.operation.offset, result.operation.titleLanguage) : [] };
+  const request = result.operation && ["queued", "running"].includes(result.operation.status) ? feedRequest(result.operation.url, result.operation.offset, result.operation.titleLanguage) : null;
+  return { store: JSON.stringify(store), state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled, request, arguments: request?.type === "yt-dlp" ? request.arguments : [] };
 }
 Object.assign(globalThis, { shravanamSourceFeeds: (text: string) => JSON.stringify(androidSourceFeeds(JSON.parse(text))) });
