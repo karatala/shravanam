@@ -72,11 +72,11 @@ final class SourceFeedBackend {
         timeout.schedule(new TimerTask() { @Override public void run() { if (process.equals(SourceFeedBackend.this.process)) { SourceFeedBackend.this.timedOut = true; SourceFeedBackend.this.cancel(); } } }, 60000);
         try {
             JSONObject claimed = this.apply(new JSONObject().put("type", "claim").put("id", operationId)); this.check(deadline);
-            JSONObject request = claimed.optJSONObject("request");
-            if (request != null && "http".equals(request.optString("type"))) {
+            JSONObject siteRequest = claimed.optJSONObject("request");
+            if (siteRequest != null && "http".equals(siteRequest.optString("type"))) {
                 // Configured sites: one bounded page read. Packaged TS owns redirects, cookie eligibility and parsing.
                 org.json.JSONArray configs = SiteConfigs.load(this.context);
-                String text = SiteHttp.read(request.getString("url"), request.getString("auth"), input -> this.runtime.sitePolicy(input.put("siteConfigs", configs)), address -> SiteCookies.header(address), () -> this.cancelled || Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline);
+                String text = SiteHttp.read(siteRequest.getString("url"), siteRequest.getString("auth"), input -> this.runtime.sitePolicy(input.put("siteConfigs", configs)), address -> SiteCookies.header(address), () -> this.cancelled || Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline);
                 this.check(deadline); long bytes = text.getBytes(StandardCharsets.UTF_8).length; progress.accept(bytes);
                 this.apply(new JSONObject().put("type", "complete").put("id", operationId).put("raw", text)); return bytes;
             }
