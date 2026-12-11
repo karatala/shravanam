@@ -94,6 +94,8 @@ type MediaRef = { url: string; mime?: string; auth: "none" | "site-session" };
   - [ ] Проверить на устройстве и на desktop: вход на audioveda.ru в Browser, затем подписка и чтение страницы без открытого Browser (нужен новый APK).
 - ✅ 7. Settings → Site parsers: импорт/редактирование пользовательских конфигов. Раздел в Settings → Site scripts: импорт `.json`, редактор JSON, проверка перед сохранением, список своих и встроенных парсеров, копирование встроенного в редактор, удаление своего.
 - [ ] 8. Документация в `SOURCE_BROWSER.md`, проверки на устройстве (Android - новый APK).
+  - ✅ Документация: `SOURCE_BROWSER.md` (парсеры, вход, desktop и Android, запасной путь yt-dlp), правила в `AGENTS.md`, `desktop/AGENTS.md`, `native/android/AGENTS.md`.
+  - [ ] Проверки на устройстве: см. открытые пункты этапов 5 и 6 выше.
 
 ## Вопросы к вам
 

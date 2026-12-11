@@ -36,6 +36,8 @@ Some sites play or download media only for signed-in users. For such a site the 
 
 On desktop, paste the link of one recording page (for example `https://audioveda.ru/audios/1762`) or a direct `.mp3` link into the Library link field to play it, or use Download in Browser on that page. Description and timed transcript of the page are saved as materials of the recording. On Android (new APK), paste the same link into the Library link field to play it, or paste it into Library → Downloads to keep an audio copy. Android site recordings play as audio only, and Android does not yet save their page materials.
 
+If no parser matches a site and the page has no feed, JSON-LD or audio tag with media, Shravanam asks yt-dlp once to find the media on that page. This happens only when you open, play or download the link yourself. yt-dlp gets no cookies. Subscriptions and other automatic work never use yt-dlp for other sites.
+
 ## Import or edit a userscript
 
 Open **Settings → Site scripts** in the main window. Import a UTF-8 `.js` or `.user.js` file, or write code in the editor. Review it and use **Save and enable**. Existing scripts can be edited or switched off. On desktop, saving or switching reloads the source page and applies the current preload to its next document. On Android, return to Browser to create a new website view with the current scripts.
