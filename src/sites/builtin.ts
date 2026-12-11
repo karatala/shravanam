@@ -3,7 +3,7 @@ import { checkSiteConfig, type SiteConfig } from "./config";
 /**
  * audioveda.ru: lists and metadata are public. Playback and download need a signed-in site session.
  * The media rules accept only an audio element or a download link that ends in .mp3, so the guest link /audios/auth is never used.
- * They still need a check on a signed-in page; see SITE_PARSERS_PLAN.md.
+ * Checked on a signed-in page: a#download_link points to /uploads/store/<hash>.mp3 on the same host and answers ranges with audio/mpeg.
  */
 export const audiovedaConfig: SiteConfig = checkSiteConfig({
   format: 1,

@@ -1,4 +1,4 @@
-﻿import { expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { audiovedaConfig } from "../src/sites/builtin";
@@ -20,8 +20,8 @@ test("audioveda guest pages give metadata, a timed transcript and no media", () 
   expect(item).toMatchObject({ provider: "audioveda", url: "https://audioveda.ru/audios/1762", externalId: "1762", title: "Жажда души", author: "Бхакти Судхир Госвами", duration: 4109, published: "2010-08-31", album: "Планета любви", description: "Короткое описание записи.", cover: "https://audioveda.ru/assets/default_cover.png", media: null, loginRequired: true, mediaType: "audio" });
   expect(item.transcript!.language).toBe("ru");
   expect(item.transcript!.cues).toEqual([{ start: 17, end: 79, text: "Первый абзац с выделением." }, { start: 79, end: 201, text: "Второй абзац." }, { start: 201, end: 4109, text: "Третий абзац." }]);
-  const signedIn = fixture("audioveda-item-guest.html").replace("href=\"/audios/auth\"", "href=\"/files/talk.mp3\"").replace(/<div class="coolalert">[\s\S]*?<\/div>/, "");
-  expect(parseSiteItem(audiovedaConfig, signedIn, "https://audioveda.ru/audios/1762")).toMatchObject({ media: { url: "https://audioveda.ru/files/talk.mp3", auth: "site-session" }, loginRequired: false });
+  const signedIn = fixture("audioveda-item-guest.html").replace("href=\"/audios/auth\"", "href=\"/uploads/store/67e883cb63d44114048a29c7a73f974a.mp3\"").replace(/<div class="coolalert">[\s\S]*?<\/div>/, "");
+  expect(parseSiteItem(audiovedaConfig, signedIn, "https://audioveda.ru/audios/1762")).toMatchObject({ media: { url: "https://audioveda.ru/uploads/store/67e883cb63d44114048a29c7a73f974a.mp3", auth: "site-session" }, loginRequired: false });
 });
 
 test("audioveda collections and authors are feeds; recordings are items", () => {
