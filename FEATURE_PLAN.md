@@ -257,6 +257,19 @@ Stage verification: compare playback with the interface open and disposed; confi
 
 Stage verification: share a supported link, choose an available format, download it, disconnect, and resume at the saved position. Confirm that duplicate imports keep notes attached to the intended item.
 
+### [ ] Unified streaming, cache and downloads
+
+Goal: start playback fast, never transfer the same bytes twice, keep disk use bounded. One byte store per source and format serves playback and downloads.
+
+- ✅ Stage 0: streaming and audio downloads select the same audio format (`mediaCachePolicy.audioFormat` in `src/offline-downloads.ts`) on desktop and Android.
+- ✅ Stage 1 (Android source): private Media3 `SimpleCache` with a 4 GiB LRU limit and keys from video ID, format and length. Playback writes what it streams. Audio downloads fill the same key in 10 MiB ranges, reuse played bytes, export the complete file and release the cache entry. Playback reopens as a cache reader while a download fills its key. Save Audio starts after 30 seconds of listening instead of at open. Cached bytes are not metered again.
+- [ ] Stage 1 device checks: open a link, listen 30 s, confirm one download starts and the Downloads progress starts from the played bytes; seek while the download runs; cancel/retry; expired address during a long download; replay a cached part without network; cache limit eviction; metered traffic counts only new bytes.
+- [ ] Stage 1 open item: play a partly cached stream offline. This needs saved stream metadata without a network resolve.
+- [ ] Stage 2: desktop local range proxy in the Bun host with the same key rules; mpv reads from it, downloads fill the same file.
+- [ ] Stage 3: Browser split action Listen / Download; Play in Downloads while a download runs; downloaded range on the timeline.
+- [ ] Stage 4: cache limit setting, background fill only on Wi-Fi, metered networks fill only what plays.
+- [ ] Stage 5: direct media files and site parser sources use the same store.
+
 ### [ ] Embedded browser and offline workflow
 
 - ✅ Record the requested workflow: find a YouTube video inside Shravanam, play it through native extraction, or save audio/video for offline playback. Built-in video-ad blocking is not required. The user wants script import and an editor for page cleanup, with userscript-style metadata where supported.

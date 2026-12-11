@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
 import { metadataOptions } from "../src/youtube-library.ts";
-import { defaultDownloadPreferences } from "../src/offline-downloads.ts";
+import { defaultDownloadPreferences, mediaCachePolicy } from "../src/offline-downloads.ts";
 import { sourceToolbar } from "../src/source-toolbar.ts";
 import { iconPaths } from "../src/icon-paths.ts";
 
@@ -20,7 +20,7 @@ export async function applyAndroidPlayer() {
   for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", playlist: "playlist", history: "history", close: "close" })) {
     await writeFile(`${drawables}/shravanam_browser_${name}.xml`, `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="${iconPaths[icon]}" /></vector>\n`);
   }
-  await writeFile(`${modulePath}/src/main/res/raw/shravanam_download_policy.json`, JSON.stringify(defaultDownloadPreferences));
+  await writeFile(`${modulePath}/src/main/res/raw/shravanam_download_policy.json`, JSON.stringify({ ...defaultDownloadPreferences, ...mediaCachePolicy }));
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_youtube_metadata.json`, JSON.stringify(metadataOptions));
   await prepareSleepAssets(dirname(mediaTypes));
   await prepareBackgroundAssets(dirname(mediaTypes));

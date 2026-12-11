@@ -8,6 +8,7 @@ import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } fro
 import { validImageDataUrl } from "../src/data/model.ts";
 import { feedArguments } from "../src/source-feeds.ts";
 import { redactLog } from "../src/local-log.ts";
+import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
 export function youtubeSource(input) {
   try {
@@ -147,7 +148,7 @@ async function resolveStreams(source, mode, signal) {
   const videoOnly = mode === "video";
   const executable = await findDownloader();
   // Metadata can contain streams that already return 403. Check selected formats before handing them to mpv.
-  const format = audioOnly ? "bestaudio[protocol=https]/best[protocol=https]" : videoOnly ? "bestvideo[protocol=https]/best[protocol=https]" : "bestvideo[protocol=https]+bestaudio[protocol=https]/best[protocol=https]";
+  const format = audioOnly ? mediaCachePolicy.audioFormat : videoOnly ? "bestvideo[protocol=https]/best[protocol=https]" : "bestvideo[protocol=https]+bestaudio[protocol=https]/best[protocol=https]";
   const args = [...downloaderArguments(), "--check-formats", "--skip-download", "--dump-single-json", "-f", format, "-S", "res:1080,vcodec:h264", "--", source.url];
   try {
     const stdout = await new Promise((resolve, reject) => {

@@ -115,7 +115,7 @@ test("standard Android preparation includes runtime server settings and the debu
   expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_media.js"), "utf8")).toContain("shravanamMedia");
   expect(await readFile(join(modulePath, "src/main/res/raw/shravanam_feeds.js"), "utf8")).toContain("shravanamSourceFeeds");
   expect(await readFile(join(directory, "android/app/src/main/java/org/karatala/shravanam/MainActivity.java"), "utf8")).toContain("SourceFeedsPlugin.class");
-  expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8")).autoAudio).toBe(true);
+  expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_download_policy.json"), "utf8"))).toMatchObject({ autoAudio: true, cacheBytes: 4294967296, saveAfterSeconds: 30 });
   const runtime = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_sleep.js"), "utf8"), runtime);
   const siteMetadata = JSON.parse(runtime.shravanamSourceScriptPolicy(JSON.stringify({type:"parse",name:"cleanup.js",source:"// ==UserScript==\n// @name Cleanup\n// @match https://example.com/*\n// @grant none\n// ==/UserScript==\nwindow.cleaned=true;"})));

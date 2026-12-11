@@ -331,7 +331,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
             if (url.isEmpty()) return;
             YouTubeSource source = YouTubeSource.parse(url);
             if (store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
-            DownloadService.enqueue(this.getContext(), source.url, true, 720, null, true);
+            service.armAudioSave(source.url);
         } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Audio cache was not started; playback stays available", failure); }
     }
 

@@ -44,8 +44,8 @@ import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.session.CommandButton;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
@@ -146,6 +146,13 @@ public final class PlaybackService extends MediaSessionService {
     private JSONObject types;
     private MediaFile current;
     private String offlineDownload = "";
+    // Shared cache state of the opened YouTube audio stream. Playback writes to the cache until a download fills the same key.
+    private YouTubeResolver.Stream cacheStream;
+    private volatile String cacheKey;
+    private boolean cacheWriting;
+    private String audioSaveVideoId = "";
+    private long audioSaveListenedMs;
+    private long audioSaveCheckedAt;
     private JSObject error;
     private int backward;
     private int forward;
@@ -213,6 +220,7 @@ public final class PlaybackService extends MediaSessionService {
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             PlaybackService.this.saveProgress();
+            PlaybackService.this.checkAudioSave();
             PlaybackService.this.handler.postDelayed(this, 5000);
         }
     };
@@ -950,6 +958,66 @@ public final class PlaybackService extends MediaSessionService {
         this.openYouTube(copy.url, true, null, copy.id);
     }
 
+    private androidx.media3.exoplayer.source.MediaSource youtubeAudioSource(MediaItem item, YouTubeResolver.Stream stream, String key, String videoId) {
+        DataSource.Factory upstream = new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "youtube.audio"));
+        this.cacheStream = stream;
+        this.cacheKey = key;
+        this.cacheWriting = false;
+        if (key != null) {
+            try { this.cacheWriting = !MediaCache.filling(videoId); upstream = MediaCache.factory(this, upstream, this.cacheWriting); }
+            catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.open.failed", "Streaming without the shared cache", failure); this.cacheKey = null; this.cacheWriting = false; }
+        }
+        return new DefaultMediaSourceFactory(this).setDataSourceFactory(upstream).createMediaSource(item);
+    }
+
+    boolean readingCache(String key) { return key.equals(this.cacheKey); }
+
+    // A download fills the key of the opened stream. Reopen playback as a reader at the same position, so only the download writes these bytes.
+    void cacheFillStarted(String videoId) {
+        this.handler.post(() -> {
+            if (this.destroyed || !this.cacheWriting || this.cacheStream == null || this.cacheKey == null || this.resolvingYouTube || this.current == null || !this.current.youtube() || !this.offlineDownload.isEmpty()) return;
+            MediaItem item = this.player.getCurrentMediaItem();
+            if (item == null || !videoId.equals(YouTubeSource.parse(this.current.uri.toString()).videoId)) return;
+            long position = Math.max(0, this.player.getCurrentPosition());
+            boolean play = this.player.getPlayWhenReady();
+            this.changingMedia = true;
+            try {
+                ((ExoPlayer) this.player).setMediaSource(this.youtubeAudioSource(item, this.cacheStream, this.cacheKey, videoId), position);
+                this.applyAudioRate();
+                this.player.prepare();
+                this.player.setPlayWhenReady(play);
+                PlaybackDiagnostics.record("cache.playback.reader", "Playback reads the shared cache while the download fills it");
+            } catch (RuntimeException failure) { PlaybackDiagnostics.record("cache.playback.reader.failed", "Playback keeps its current source", failure); }
+            finally { this.changingMedia = false; }
+        });
+    }
+
+    // Save Audio starts after real listening, so a link that was only opened does not start a full download.
+    void armAudioSave(String url) {
+        this.audioSaveVideoId = YouTubeSource.parse(url).videoId;
+        this.audioSaveListenedMs = 0;
+        this.audioSaveCheckedAt = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private void checkAudioSave() {
+        long now = android.os.SystemClock.elapsedRealtime(), elapsed = now - this.audioSaveCheckedAt;
+        this.audioSaveCheckedAt = now;
+        if (this.audioSaveVideoId.isEmpty() || this.resolvingYouTube) return;
+        try {
+            YouTubeSource source = this.current == null || !this.current.youtube() ? null : YouTubeSource.parse(this.current.uri.toString());
+            if (source == null || this.videoRequested || !this.audioSaveVideoId.equals(source.videoId)) { this.audioSaveVideoId = ""; return; }
+            if (!this.player.isPlaying()) return;
+            this.audioSaveListenedMs += Math.max(0, Math.min(elapsed, 10000));
+            if (this.audioSaveListenedMs < MediaCache.saveAfterMs(this)) return;
+            String url = source.url;
+            this.audioSaveVideoId = "";
+            OfflineDownloads store = OfflineDownloads.get(this);
+            if (!store.autoAudio() || store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
+            DownloadService.enqueue(this, url, true, 720, null, true);
+            PlaybackDiagnostics.record("download.auto.start", "Audio save started after listening");
+        } catch (Exception | LinkageError failure) { this.audioSaveVideoId = ""; PlaybackDiagnostics.record("download.auto.failed", "Audio save was not started; playback stays available", failure); }
+    }
+
     private void openYouTube(String input, boolean autoplay, Long resume, String preferredDownload) {
         YouTubeSource source;
         try { source = YouTubeSource.parse(input); }
@@ -990,14 +1058,14 @@ public final class PlaybackService extends MediaSessionService {
                         this.current = file;
                         this.offlineDownload = local == null ? "" : local.id;
                         this.files.put(file.id, file);
-                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setMediaMetadata(this.metadata(file)).build();
+                        String key = local == null ? MediaCache.key(source.videoId, stream) : null;
+                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = followCurrentClock ? Math.max(0, this.player.getCurrentPosition()) : position;
                         if (requestedSeek != null) start = requestedSeek;
-                        if (local != null) this.player.setMediaItem(item, start);
+                        if (local != null) { this.cacheStream = null; this.cacheKey = null; this.player.setMediaItem(item, start); }
                         else {
-                            DefaultHttpDataSource.Factory http = YouTubeHttp.factory(stream.headers, "youtube.audio");
-                            DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, http));
-                            ((ExoPlayer) this.player).setMediaSource(factory.createMediaSource(item), start);
+                            MediaCache.remember(source.videoId, stream);
+                            ((ExoPlayer) this.player).setMediaSource(this.youtubeAudioSource(item, stream, key, source.videoId), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record(local == null ? "youtube.audio.prepare" : "offline.audio.prepare", processId + " native source accepted at " + start + "ms");

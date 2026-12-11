@@ -9,6 +9,7 @@ import { mediaKind } from "../src/playback.ts";
 import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
+import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
 export async function previewDownload(url, audioOnly, quality, signal, dependencies = {}) {
   const source = youtubeSource(url), format = downloadFormat(audioOnly, quality);
@@ -20,7 +21,7 @@ export async function previewDownload(url, audioOnly, quality, signal, dependenc
 
 export function downloadFormat(audioOnly, quality) {
   if (typeof audioOnly !== "boolean" || ![480, 720, 1080].includes(quality)) throw new Error("Choose audio or video up to 480p, 720p or 1080p. / Выберите аудио или видео до 480p, 720p или 1080p.");
-  return audioOnly ? "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]" : `bestvideo[height<=${quality}][protocol=https]+bestaudio[protocol=https]/best[height<=${quality}][protocol=https]`;
+  return audioOnly ? mediaCachePolicy.audioFormat : `bestvideo[height<=${quality}][protocol=https]+bestaudio[protocol=https]/best[height<=${quality}][protocol=https]`;
 }
 
 export async function checkedDownloadPath(root, filename) {

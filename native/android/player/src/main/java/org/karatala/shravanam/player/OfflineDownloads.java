@@ -53,6 +53,7 @@ final class OfflineDownloads {
         int percent;
         int part;
         String format = "";
+        long reused;
         boolean favorite;
         Job(YouTubeSource source, boolean audioOnly, int quality) {
             this.source = source;
@@ -144,6 +145,7 @@ final class OfflineDownloads {
         job.height = 0;
         job.audioBitrateKbps = 0;
         job.format = "";
+        job.reused = 0;
         this.jobs.put(job.id, job);
         try { this.save(); }
         catch (IOException failure) { job.status = "failed"; job.error = "storage"; throw failure; }
@@ -233,7 +235,7 @@ final class OfflineDownloads {
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
         copy.title = saved.title; copy.status = saved.status; copy.error = saved.error; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
-        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.format = saved.format;
+        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.format = saved.format; copy.reused = saved.reused;
         return copy;
     }
     synchronized List<Copy> readyCopies() throws IOException { List<Copy> copies = new ArrayList<>(); for (Job job : this.jobs.values()) { if (!"ready".equals(job.status)) continue; Copy copy = this.copy(job); if (copy != null) copies.add(copy); if (copies.size() > 1000) throw new IOException("Too many offline copies for one background pass"); } return copies; }
@@ -256,6 +258,9 @@ final class OfflineDownloads {
         job.eta = progress.eta;
         job.percent = progress.percent;
     }
+
+    // Bytes already in the shared playback cache when an audio transfer starts. They do not count as new traffic.
+    synchronized void reused(String id, long bytes) { Job job = this.jobs.get(id); if (job != null && this.running(id)) job.reused = Math.max(0, bytes); }
 
     synchronized void finishing(String id) { Job job = this.jobs.get(id); if (job != null && this.running(id) && !job.status.equals("cancelling")) job.status = "finishing"; }
 

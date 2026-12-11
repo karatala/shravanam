@@ -26,7 +26,11 @@ final class YouTubeResolver {
         final String url;
         final String title;
         final Map<String, String> headers;
-        Stream(String url, String title, Map<String, String> headers) { this.url = url; this.title = title; this.headers = Collections.unmodifiableMap(headers); }
+        final String formatId;
+        final String extension;
+        final long length;
+        Stream(String url, String title, Map<String, String> headers) { this(url, title, headers, "", "", 0); }
+        Stream(String url, String title, Map<String, String> headers, String formatId, String extension, long length) { this.url = url; this.title = title; this.headers = Collections.unmodifiableMap(headers); this.formatId = formatId; this.extension = extension; this.length = length; }
     }
 
     static Stream resolve(Context context, YouTubeSource source, String processId) throws Exception {
@@ -57,7 +61,7 @@ final class YouTubeResolver {
         YoutubeDLRequest request = new YoutubeDLRequest(source.url);
         YouTubeRuntime.configure(request, client);
         for (String option : new String[] { "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--dump-single-json" }) request.addOption(option);
-        request.addOption("--socket-timeout", "15").addOption("--retries", "1").addOption("--extractor-retries", "1").addOption("-f", video ? "bestvideo[protocol=https][height<=1080]/best[protocol=https][height<=1080]" : "bestaudio[protocol=https]/best[protocol=https]");
+        request.addOption("--socket-timeout", "15").addOption("--retries", "1").addOption("--extractor-retries", "1").addOption("-f", video ? "bestvideo[protocol=https][height<=1080]/best[protocol=https][height<=1080]" : MediaCache.audioFormat(context));
         if (video) request.addOption("-S", "res:1080,vcodec:h264");
         if (PlaybackDiagnostics.enabled(context)) request.addOption("--verbose");
         PlaybackDiagnostics.record(stage + ".extract", processId + " client=" + client + "; network timeout 15s");
@@ -133,6 +137,13 @@ final class YouTubeResolver {
         String title = info.optString("title", info.getString("id"));
         if (title.trim().isEmpty()) title = info.getString("id");
         PlaybackDiagnostics.record(video ? "youtube.video.format" : "youtube.audio.format", "format=" + format.optString("format_id") + " acodec=" + format.optString("acodec") + " vcodec=" + format.optString("vcodec") + " protocol=https height=" + format.optInt("height"));
-        return new Stream(uri.toString(), title.substring(0, Math.min(300, title.length())), headers);
+        long length = format.optLong("filesize", 0);
+        if (length <= 0) {
+            String query = uri.getRawQuery() == null ? "" : uri.getRawQuery();
+            java.util.regex.Matcher clen = java.util.regex.Pattern.compile("(?:^|&)clen=(\\d{1,15})(?:&|$)").matcher(query);
+            if (clen.find()) length = Long.parseLong(clen.group(1));
+        }
+        String extension = format.optString("ext");
+        return new Stream(uri.toString(), title.substring(0, Math.min(300, title.length())), headers, format.optString("format_id"), extension.matches("m4a|mp4|webm|opus|ogg|mp3|aac") ? extension : "", length);
     }
 }

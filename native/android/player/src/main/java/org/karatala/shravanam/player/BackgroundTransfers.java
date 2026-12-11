@@ -300,7 +300,7 @@ final class BackgroundTransfers {
             DownloadTransfer transfer = new DownloadTransfer(this.context, copy.id, update -> {
                 if (update.format.isEmpty()) return;
                 bytes.update(update.format, update.bytes, update.total);
-                this.progress(job, bytes.bytes(), bytes.total(), bytes.transferred());
+                this.progress(job, bytes.bytes(), bytes.total(), Math.max(0, bytes.transferred() - update.reused));
             });
             synchronized (this.lock) {
                 JSONObject current = this.job(job.getString("id"));

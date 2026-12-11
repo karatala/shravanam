@@ -4,9 +4,10 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { checkedDownloadPath, createDownloads, downloadFormat } from "../desktop/downloads.js";
 import { youtubeSource } from "../desktop/youtube.js";
+import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
 test("download formats are bounded and do not accept page-supplied selectors", () => {
-  expect(downloadFormat(true, 720)).toContain("bestaudio");
+  expect(downloadFormat(true, 720)).toBe(mediaCachePolicy.audioFormat);
   expect(downloadFormat(false, 480)).toContain("height<=480");
   expect(() => downloadFormat(false, "bestvideo")).toThrow();
   expect(() => downloadFormat("false", 1080)).toThrow();

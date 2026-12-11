@@ -1,4 +1,6 @@
 export const defaultDownloadPreferences = { autoAudio: true };
+// Streaming and audio downloads select the same format, so cached stream bytes are reused by the download.
+export const mediaCachePolicy = { audioFormat: "bestaudio[protocol=https]/best[protocol=https]", cacheBytes: 4 * 1024 ** 3, saveAfterSeconds: 30 } as const;
 export type DownloadStatus = { url: string; audioOnly: boolean; quality: number; status: string; error?: string };
 export type DownloadAvailability = "unknown" | "none" | "ready" | "pending";
 export function downloadAvailabilityFor(items: readonly DownloadStatus[]): DownloadAvailability {

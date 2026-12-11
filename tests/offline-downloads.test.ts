@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { defaultDownloadPreferences, groupDownloads, removableDownloads, validDownloadCommand } from "../src/offline-downloads";
+import { defaultDownloadPreferences, mediaCachePolicy, groupDownloads, removableDownloads, validDownloadCommand } from "../src/offline-downloads";
 
 test("offline removal excludes favorites, opened media and unfinished jobs", () => {
   const items = [
@@ -9,6 +9,7 @@ test("offline removal excludes favorites, opened media and unfinished jobs", () 
     { id: "dQw4w9WgXcQ-video-1080", status: "downloading" },
   ];
   expect(defaultDownloadPreferences.autoAudio).toBe(true);
+  expect(mediaCachePolicy).toEqual({ audioFormat: "bestaudio[protocol=https]/best[protocol=https]", cacheBytes: 4294967296, saveAfterSeconds: 30 });
   expect(removableDownloads(items, items[3].id, items[0].id).map(item => item.id)).toEqual([items[2].id]);
   expect(removableDownloads(items, null, null, [items[0].id, items[1].id]).map(item => item.id)).toEqual([items[0].id]);
   expect(removableDownloads(items.map(item => ({ ...item, sourceId: "opened" })), null, null, undefined, "opened")).toEqual([]);

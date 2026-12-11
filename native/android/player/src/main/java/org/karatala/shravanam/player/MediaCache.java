@@ -1,0 +1,114 @@
+package org.karatala.shravanam.player;
+
+import android.content.Context;
+import android.net.Uri;
+import androidx.annotation.OptIn;
+import androidx.media3.common.C;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import org.json.JSONObject;
+
+// One private byte cache for streamed YouTube audio. Playback and audio downloads share it, so the same bytes are not transferred twice.
+// Keys contain the video ID, selected format and length, never signed stream addresses.
+@OptIn(markerClass = UnstableApi.class)
+final class MediaCache {
+    private static SimpleCache cache;
+    private static JSONObject policy;
+    private static final Set<String> filling = new HashSet<>();
+    private static final Map<String, YouTubeResolver.Stream> streams = new LinkedHashMap<>();
+
+    private MediaCache() {}
+
+    static synchronized JSONObject policy(Context context) throws IOException {
+        if (policy == null) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(context.getResources().openRawResource(R.raw.shravanam_download_policy), StandardCharsets.UTF_8))) { policy = new JSONObject(reader.readLine()); }
+            catch (org.json.JSONException failure) { throw new IOException("Cannot read download defaults", failure); }
+        }
+        return policy;
+    }
+
+    static String audioFormat(Context context) throws IOException { return policy(context).optString("audioFormat", "bestaudio[protocol=https]/best[protocol=https]"); }
+
+    static long saveAfterMs(Context context) throws IOException { return Math.max(0, policy(context).optLong("saveAfterSeconds", 30)) * 1000; }
+
+    static synchronized SimpleCache get(Context context) throws IOException {
+        if (cache == null) {
+            long limit = policy(context).optLong("cacheBytes", 0);
+            if (limit <= 0) throw new IOException("Invalid media cache limit");
+            cache = new SimpleCache(new File(context.getApplicationContext().getNoBackupFilesDir(), "media-cache"), new LeastRecentlyUsedCacheEvictor(limit), new StandaloneDatabaseProvider(context.getApplicationContext()));
+        }
+        return cache;
+    }
+
+    static String key(String videoId, YouTubeResolver.Stream stream) {
+        if (!videoId.matches("[A-Za-z0-9_-]{11}") || !stream.formatId.matches("[A-Za-z0-9_-]{1,40}") || stream.length <= 0) return null;
+        return "yt:" + videoId + ":" + stream.formatId + ":" + stream.length;
+    }
+
+    // A reading source does not write. It reads cached ranges and switches to the cache when a download fills the range it streams.
+    static DataSource.Factory factory(Context context, DataSource.Factory upstream, boolean writing) throws IOException {
+        CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(get(context)).setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+        if (!writing) factory.setCacheWriteDataSinkFactory(null);
+        return factory;
+    }
+
+    static CacheDataSource writer(Context context, DataSource.Factory upstream) throws IOException {
+        return new CacheDataSource.Factory().setCache(get(context)).setUpstreamDataSourceFactory(upstream).createDataSource();
+    }
+
+    static synchronized boolean filling(String videoId) { return filling.contains(videoId); }
+
+    static synchronized void filling(String videoId, boolean active) { if (active) filling.add(videoId); else filling.remove(videoId); }
+
+    static synchronized void remember(String videoId, YouTubeResolver.Stream stream) {
+        streams.remove(videoId);
+        streams.put(videoId, stream);
+        while (streams.size() > 20) streams.remove(streams.keySet().iterator().next());
+    }
+
+    static synchronized YouTubeResolver.Stream remembered(String videoId) { return streams.get(videoId); }
+
+    static synchronized void forget(String videoId) { streams.remove(videoId); }
+
+    static long cached(Context context, String key, long length) throws IOException { return get(context).getCachedBytes(key, 0, length); }
+
+    static void export(Context context, String key, long length, File target) throws IOException {
+        SimpleCache store = get(context);
+        if (!store.isCached(key, 0, length)) throw new IOException("The cached audio is incomplete");
+        File part = new File(target.getPath() + ".part");
+        DataSource source = new CacheDataSource.Factory().setCache(store).setUpstreamDataSourceFactory(null).setCacheWriteDataSinkFactory(null).createDataSource();
+        long copied = 0;
+        try (FileOutputStream output = new FileOutputStream(part)) {
+            source.open(new DataSpec.Builder().setUri(Uri.parse("shravanam-cache://" + key)).setKey(key).setLength(length).build());
+            byte[] buffer = new byte[64 * 1024];
+            for (int read; (read = source.read(buffer, 0, buffer.length)) != C.RESULT_END_OF_INPUT;) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("Export cancelled");
+                output.write(buffer, 0, read);
+                copied += read;
+            }
+            output.getFD().sync();
+        } finally { source.close(); }
+        if (copied != length) { if (!part.delete()) PlaybackDiagnostics.record("cache.export.cleanup.failed", "Cannot remove an incomplete export"); throw new IOException("The cached audio length changed"); }
+        if (!part.renameTo(target)) throw new IOException("Cannot save the offline audio file");
+    }
+
+    static void remove(Context context, String key) {
+        try { get(context).removeResource(key); }
+        catch (IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.remove.failed", "The cache will release the bytes later", failure); }
+    }
+}
