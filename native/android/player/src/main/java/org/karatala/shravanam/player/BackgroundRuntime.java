@@ -46,6 +46,7 @@ final class BackgroundRuntime {
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
     synchronized JSONObject downloadPreview(JSONObject input) throws Exception { return this.call("shravanamDownloadPreview", input, false); }
     synchronized JSONObject feeds(JSONObject input) throws Exception { return this.call("shravanamSourceFeeds", input, false); }
+    synchronized JSONObject sitePolicy(JSONObject input) throws Exception { return this.call("shravanamSitePolicy", input, false); }
     synchronized boolean userCommand(JSONObject input) throws Exception { return this.call("shravanamTransferUserCommand", input, false).getBoolean("valid"); }
     private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception {
         this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;

@@ -2,8 +2,19 @@ import { readAndroidRecords, newAndroidRecords } from "./data/android-records";
 import { newSyncState, stampLocalChanges } from "./data/causal";
 import { sourceFeedPolicy, type FeedAction } from "./source-feed-engine";
 import { feedRequest, feedTitleLanguage, type FeedLocalState } from "./source-feeds";
+import { useSiteConfigs } from "./sites/index";
+import { checkSiteConfig } from "./sites/config";
+import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "./sites/fetch-policy";
 
-export function androidSourceFeeds(input: { store: string | null; deviceId?: string; locale?: string; languages?: string[]; action: FeedAction; now: number }) {
+/** Private user site configs travel with each call because Rhino keeps no state between owners. Invalid entries are skipped. */
+function installConfigs(configs: unknown) {
+  if (!Array.isArray(configs)) { useSiteConfigs([]); return; }
+  const checked = [];
+  for (const config of configs.slice(0, 64)) { try { checked.push(checkSiteConfig(config)); } catch { /* A damaged private config must not stop other sites. */ } }
+  useSiteConfigs(checked);
+}
+export function androidSourceFeeds(input: { store: string | null; deviceId?: string; locale?: string; languages?: string[]; siteConfigs?: unknown[]; action: FeedAction; now: number }) {
+  installConfigs(input.siteConfigs);
   const store = (input.store === null ? newAndroidRecords(input.deviceId) : readAndroidRecords(input.store)) as ReturnType<typeof readAndroidRecords> & { sourceFeeds?: FeedLocalState };
   if (!store.sync) { store.sync = newSyncState(); store.library = stampLocalChanges({ schemaVersion: 1, records: [] }, store.library, store.deviceId, store.sync); }
   const locale = input.languages?.map(feedTitleLanguage).find(Boolean) ?? input.locale;
@@ -13,4 +24,15 @@ export function androidSourceFeeds(input: { store: string | null; deviceId?: str
   const request = result.operation && ["queued", "running"].includes(result.operation.status) ? feedRequest(result.operation.url, result.operation.offset, result.operation.titleLanguage) : null;
   return { store: JSON.stringify(store), state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled, request, arguments: request?.type === "yt-dlp" ? request.arguments : [] };
 }
-Object.assign(globalThis, { shravanamSourceFeeds: (text: string) => JSON.stringify(androidSourceFeeds(JSON.parse(text))) });
+/** Decisions for the native page reader: redirect target, cookie eligibility, character set and limits. */
+export function androidSitePolicy(input: { siteConfigs?: unknown[]; type: "redirect"; from: string; location: string | null } | { siteConfigs?: unknown[]; type: "session"; url: string; auth: "none" | "site-session" } | { siteConfigs?: unknown[]; type: "charset"; contentType: string | null; head: string } | { siteConfigs?: unknown[]; type: "limits" }) {
+  installConfigs(input.siteConfigs);
+  if (input.type === "redirect") return { url: siteRedirect(input.from, input.location) };
+  if (input.type === "session") return { allowed: siteSessionAllowed(input.url, input.auth) };
+  if (input.type === "charset") return { charset: siteCharset(input.contentType, input.head) };
+  return siteFetchPolicy;
+}
+Object.assign(globalThis, {
+  shravanamSourceFeeds: (text: string) => JSON.stringify(androidSourceFeeds(JSON.parse(text))),
+  shravanamSitePolicy: (text: string) => JSON.stringify(androidSitePolicy(JSON.parse(text))),
+});

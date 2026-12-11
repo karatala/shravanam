@@ -14,6 +14,10 @@ export type SiteProvider = {
   hosts: string[];
   itemSourceType: "video" | "site";
   itemMediaType: "audio" | "video";
+  /** "site-session" only for configs that explicitly ask for the built-in browser session. */
+  auth: SiteAuth;
+  /** True when a channel lists the newest entries first, so a refresh can stop at known entries. */
+  newestFirst: boolean;
   /** Returns null when the address does not belong to this provider. Throws DataError when it belongs here but is not valid. */
   feedAddress(input: string): FeedAddress | null;
   isCollectionLink(input: string): boolean;

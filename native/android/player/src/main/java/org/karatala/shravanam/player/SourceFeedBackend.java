@@ -42,7 +42,7 @@ final class SourceFeedBackend {
         for (int attempt = 0; attempt < 3; attempt++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
             JSONObject document = LibraryPlugin.readDocument(this.context, "library"); String before = document.isNull("data") ? null : document.getString("data");
-            JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
+            JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("siteConfigs", SiteConfigs.load(this.context)).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
             synchronized (LibraryPlugin.fileLock) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
                 if (LibraryPlugin.documentVersion(this.context, "library") != document.getLong("version")) continue;
@@ -72,6 +72,14 @@ final class SourceFeedBackend {
         timeout.schedule(new TimerTask() { @Override public void run() { if (process.equals(SourceFeedBackend.this.process)) { SourceFeedBackend.this.timedOut = true; SourceFeedBackend.this.cancel(); } } }, 60000);
         try {
             JSONObject claimed = this.apply(new JSONObject().put("type", "claim").put("id", operationId)); this.check(deadline);
+            JSONObject request = claimed.optJSONObject("request");
+            if (request != null && "http".equals(request.optString("type"))) {
+                // Configured sites: one bounded page read. Packaged TS owns redirects, cookie eligibility and parsing.
+                org.json.JSONArray configs = SiteConfigs.load(this.context);
+                String text = SiteHttp.read(request.getString("url"), request.getString("auth"), input -> this.runtime.sitePolicy(input.put("siteConfigs", configs)), address -> SiteCookies.header(address), () -> this.cancelled || Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline);
+                this.check(deadline); long bytes = text.getBytes(StandardCharsets.UTF_8).length; progress.accept(bytes);
+                this.apply(new JSONObject().put("type", "complete").put("id", operationId).put("raw", text)); return bytes;
+            }
             ArrayList<String> arguments = new ArrayList<>(); org.json.JSONArray supplied = claimed.getJSONArray("arguments"); for (int index = 0; index < supplied.length(); index++) arguments.add(supplied.getString(index));
             if (arguments.isEmpty() || arguments.size() > 64) throw new IllegalArgumentException("Invalid feed extraction arguments");
             YouTubeRuntime.initialize(this.context); this.check(deadline); YoutubeDLRequest request = new YoutubeDLRequest(arguments);

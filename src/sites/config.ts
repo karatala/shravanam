@@ -193,6 +193,8 @@ export function configProvider(config: SiteConfig): SiteProvider {
     hosts: config.hosts.slice(),
     itemSourceType: "site",
     itemMediaType: config.item.mediaType ?? "audio",
+    auth: config.auth,
+    newestFirst: false,
     feedAddress,
     isCollectionLink: input => !!feedAddress(input),
     itemUrl: input => matchPath(config, input, config.item.path)?.url ?? null,

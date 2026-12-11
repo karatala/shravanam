@@ -78,6 +78,8 @@ export const youtubeProvider: SiteProvider = {
   hosts: ["youtube.com", "youtu.be"],
   itemSourceType: "video",
   itemMediaType: "video",
+  auth: "none",
+  newestFirst: true,
   feedAddress,
   isCollectionLink,
   itemUrl: input => /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(input) ? input : null,

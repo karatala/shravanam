@@ -1,5 +1,6 @@
 import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription } from "./source-feed-types";
+import { providerForFeed } from "./sites/index";
 import { applyFeedPage, feedAddress, feedItemUrl, feedTitleLanguage, newFeedLocalState, parseFeedPage, sourceFeeds, validFeedCommand, type FeedCommand, type FeedDownload, type FeedLocalState, type FeedOperation } from "./source-feeds";
 
 export type FeedState = { supported: boolean; operation: FeedOperation | null; feeds: { sourceId: string; title: string; url: string; imported: number; subscription: import("./source-feed-types").FeedSubscription; nextOffset: number | null; total: number | null; checkedAt: number | null; error: string }[] };
@@ -96,7 +97,7 @@ export function sourceFeedPolicy(library: Library, rawLocal: unknown, action: Fe
     const keys = new Set(local.pending.map(feedDownloadKey));
     if (operation.subscription === null) for (const item of result.downloads) if (!keys.has(feedDownloadKey(item))) { local.pending.push(item); keys.add(feedDownloadKey(item)); }
     if (local.pending.length > maxFeedItems) throw new DataError("size");
-    if (page.nextOffset !== null && (operation.subscription !== null || page.kind === "playlist" || !reachedKnown)) {
+    if (page.nextOffset !== null && (operation.subscription !== null || page.kind === "playlist" || !providerForFeed(page.url).provider.newestFirst || !reachedKnown)) {
       if (local.sequence >= Number.MAX_SAFE_INTEGER) throw new DataError("size");
       local.operation = { ...operation, id: ++local.sequence, sourceId: result.sourceId, url: page.url, offset: page.nextOffset, expected: canonical(selected(result.sourceId).value.feed), status: "queued", attempts: 0, retryAt: 0, error: "" };
     }

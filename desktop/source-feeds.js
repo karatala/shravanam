@@ -1,9 +1,16 @@
 import { extractFeed } from "./youtube.js";
-import { validFeedCommand } from "../src/source-feeds.ts";
+import { fetchSitePage } from "./site-fetch.js";
+import { feedRequest, validFeedCommand } from "../src/source-feeds.ts";
 
+/** Runs the shared provider request: yt-dlp for YouTube, a bounded page read for configured sites. */
+export function extractSourceFeed(url, offset, signal, options = {}, dependencies = {}) {
+  const request = feedRequest(url, offset, options.titleLanguage);
+  if (request.type === "http") return (dependencies.fetchPage ?? fetchSitePage)(request.url, request.auth, signal, { cookieHeader: dependencies.cookieHeader });
+  return (dependencies.extractFeed ?? extractFeed)(url, offset, signal, options);
+}
 const failureCode = error => ["storage", "changed"].includes(error?.code) ? error.code : ["format", "identity", "size", "missing-downloader"].includes(error?.code) ? "format" : "network";
 
-export async function createSourceFeeds({ library, extract = extractFeed, enqueueDownload = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export async function createSourceFeeds({ library, extract = extractSourceFeed, enqueueDownload = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let closed = false, active = null, timer = null, pumping = null, rerun = false, nextDue = 0, latest = null;
   let serial = Promise.resolve();
   function action(command) {
@@ -66,7 +73,7 @@ export async function createSourceFeeds({ library, extract = extractFeed, enqueu
   await pump();
   return {
     async command(command) {
-      if (closed || !validFeedCommand(command)) throw new Error("Cannot use this subscription action. Reopen Shravanam and use a YouTube channel or playlist link. / Не удалось изменить подписку. Откройте Shravanam заново и укажите ссылку на канал или плейлист YouTube.");
+      if (closed || !validFeedCommand(command)) throw new Error("Cannot use this subscription action. Reopen Shravanam and use a supported collection link, for example a YouTube playlist or https://audioveda.ru/unions/123. / Не удалось изменить подписку. Откройте Shravanam заново и укажите ссылку на поддерживаемый список, например плейлист YouTube или https://audioveda.ru/unions/123.");
       const result = await action({ type: "public", command });
       if (active && (result.operation?.id !== active.id || result.operation.status !== "running")) active.abort.abort();
       schedule();
