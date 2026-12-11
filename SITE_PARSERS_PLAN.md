@@ -79,7 +79,7 @@ type MediaRef = { url: string; mime?: string; auth: "none" | "site-session" };
 ## Этапы
 
 - ✅ 1. Вынести YouTube за интерфейс провайдера, без изменения поведения. Тесты на текущий разбор остаются зелёными. (`src/sites/provider.ts`, `src/sites/youtube.ts`; адаптер получает `FeedRequest`: `yt-dlp` или `http`.)
-- [ ] 2. Формат конфига, валидатор, движок извлечения (jsonld/og/meta/css/regex), тесты на сохранённых HTML-фикстурах.
+- ✅ 2. Формат конфига, валидатор, движок извлечения (jsonld/og/meta/css/regex), тесты на сохранённых HTML-фикстурах. (`src/sites/html.ts`, `extract.ts`, `config.ts`, `tests/site-parsers.test.ts`. Альтернативы задаются списком, а не через `|`.)
 - [ ] 3. Конфиг audioveda: запись, сборник, автор, транскрипт. Импорт сборника как плейлиста и подписка.
 - [ ] 4. Generic-провайдер: RSS/podcast, JSON-LD, audio-теги, yt-dlp generic.
 - [ ] 5. Воспроизведение и загрузка не-YouTube медиа: desktop (mpv / прямой HTTP), Android (Media3 + transfer queue). Сейчас обе стороны принимают только YouTube.
