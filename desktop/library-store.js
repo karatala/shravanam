@@ -94,7 +94,7 @@ function bindSource(store, entry) {
   const matchingMedia = primary(store.library).find(record => record.kind === "media" && record.value.sourceId === sourceId);
   const mediaId = matchingMedia?.id ?? `m-${hash(entry.url)}`;
   const sourceTitle = matching && matching.value.title !== entry.title && matchingMedia && feedRecordingIds(store.library).has(mediaId) ? matching.value.title : entry.title;
-  putRecord(store, "source", { title: sourceTitle, url: entry.url, sourceType: "video" }, sourceId);
+  putRecord(store, "source", { title: sourceTitle, url: entry.url, sourceType: entry.sourceType ?? matching?.value.sourceType ?? "video" }, sourceId);
   const previous = matchingMedia?.value;
   const title = previous?.title && previous.title !== matching?.value.title ? previous.title : sourceTitle;
   putRecord(store, "media", { ...previous, title, mediaType: entry.kind ?? "video", file: previous?.file ?? null, sourceId }, mediaId);

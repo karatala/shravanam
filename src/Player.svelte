@@ -7,6 +7,7 @@
   import CardSwipeSettings from "./CardSwipeSettings.svelte";
   import UpdateSettings from "./UpdateSettings.svelte";
   import { createPlaybackReturn } from "./playback-return";
+  import { siteMediaErrorText } from "./sites/resolve";
   import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
   import { activityMergeSeconds, setActivityMergeSeconds, returnPointMinutes, setReturnPointMinutes } from "./timeline-preferences";
   import type { ClipboardMarker } from "./marker-clipboard";
@@ -383,7 +384,8 @@
     const name = failure.name ? ` «${failure.name}»` : "";
     if (failure.code === "video" && android) return text("Cannot open video. Choose a video file or a recorded YouTube video, check the connection, and select Watch again. Audio playback continues.", "Не удалось открыть видео. Выберите видеофайл или записанный ролик YouTube, проверьте соединение и снова выберите «Смотреть». Звук продолжает идти.");
     if (failure.code === "video") return text("Cannot open video.", "Не удалось открыть видео.");
-    if (failure.code === "youtube-link") return text(`Cannot open link${name}. Paste an HTTPS link to one YouTube video, for example https://www.youtube.com/watch?v=dQw4w9WgXcQ. Playlist-only links and other sites are not supported yet.`, `Не удалось открыть ссылку${name}. Вставьте HTTPS-ссылку на один ролик YouTube, например https://www.youtube.com/watch?v=dQw4w9WgXcQ. Ссылки только на плейлист и другие сайты пока не поддерживаются.`);
+    if (failure.code === "youtube-link") return text(`Cannot open link${name}. Paste an HTTPS link to one YouTube video or one recording page, for example https://www.youtube.com/watch?v=dQw4w9WgXcQ or https://audioveda.ru/audios/1762.`, `Не удалось открыть ссылку${name}. Вставьте HTTPS-ссылку на один ролик YouTube или на страницу одной записи, например https://www.youtube.com/watch?v=dQw4w9WgXcQ или https://audioveda.ru/audios/1762.`);
+    if (failure.code.startsWith("site-")) { const [english, russian] = siteMediaErrorText(failure.code.slice(5), `https://${failure.name ?? ""}/`).split(" / "); return text(english, russian ?? english); }
     if (failure.code === "missing-downloader") return text("Cannot open YouTube: yt-dlp was not found. Add a current yt-dlp executable to PATH, or update IINA in Applications, then open the link again.", "Не удалось открыть YouTube: yt-dlp не найден. Добавьте актуальный исполняемый файл yt-dlp в PATH или обновите IINA в папке «Программы», затем откройте ссылку снова.");
     if (failure.code === "youtube" && android) return text(`Cannot open YouTube${name}. Check the connection and that the video plays without signing in, then open the link again. If it still fails, update the Android app.`, `Не удалось открыть YouTube${name}. Проверьте соединение и доступность ролика без входа в аккаунт, затем откройте ссылку снова. Если ошибка остаётся, обновите Android-приложение.`);
     if (failure.code === "youtube") return text(`Cannot open YouTube${name}. Check the connection and that the video plays without signing in. Update yt-dlp (or IINA if using its copy) and ensure a supported JavaScript runtime, for example Deno, is installed, then open the link again.`, `Не удалось открыть YouTube${name}. Проверьте соединение и доступность ролика без входа в аккаунт. Обновите yt-dlp (или IINA, если используется его копия) и проверьте наличие поддерживаемой среды JavaScript, например Deno, затем откройте ссылку снова.`);

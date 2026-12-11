@@ -1,0 +1,63 @@
+import { createHash } from "node:crypto";
+import { siteSource as sharedSiteSource, siteMediaFromPage, SiteMediaError } from "../src/sites/resolve.ts";
+import { mediaRedirect, siteFetchPolicy, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
+import { fetchSitePage } from "./site-fetch.js";
+import { siteSessionHeader } from "./site-sessions.js";
+
+/**
+ * Recordings on sites other than YouTube. Shared TypeScript owns link matching, page parsing and cookie rules;
+ * this adapter only reads pages and finds the final media address. Media addresses and cookies stay in memory.
+ */
+const hostName = url => (/^https:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").replace(/^www\./, "");
+const failure = (code, url) => Object.assign(new Error(`Site recording failed: ${code}`), { code: `site-${code}`, mediaName: hostName(url) });
+
+/** A site recording link with a stable private key, or an error with code "youtube-link" for an unsupported address. */
+export function siteSource(input) {
+  const source = typeof input === "string" ? sharedSiteSource(input.trim()) : null;
+  if (!source) throw Object.assign(new Error("Invalid link"), { code: "youtube-link", mediaName: String(input).slice(0, 200) });
+  return { ...source, id: createHash("sha256").update(`site\0${source.url}`).digest("hex"), site: true };
+}
+export function isSiteSource(input) { try { siteSource(input); return true; } catch { return false; } }
+
+/** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
+async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader) {
+  let current = url;
+  for (let redirects = 0; ; redirects++) {
+    const headers = { range: "bytes=0-0", "user-agent": "Mozilla/5.0 Shravanam" };
+    const cookie = siteSessionAllowed(current, auth) ? await cookieHeader(current) : null;
+    if (cookie) headers.cookie = cookie;
+    const response = await fetchPage(current, { signal, redirect: "manual", headers });
+    await response.body?.cancel().catch(() => {});
+    if (response.status >= 300 && response.status < 400) {
+      const next = mediaRedirect(current, response.headers.get("location"));
+      if (!next || redirects >= siteFetchPolicy.maxRedirects) throw failure("network", url);
+      current = next; continue;
+    }
+    if (response.status === 401 || response.status === 403) throw failure(auth === "site-session" ? "auth" : "network", url);
+    if (!response.ok) throw failure("network", url);
+    return current;
+  }
+}
+
+/** Reads the recording page and returns a stream for mpv, with the parsed page facts for library materials. */
+export async function resolveSite(source, signal, dependencies = {}) {
+  const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
+  const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
+  let media = { url: source.url, auth: source.auth }, found = null;
+  try {
+    if (!source.direct) {
+      const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true });
+      if (typeof page === "string") { found = siteMediaFromPage(source, page); media = found.media; }
+      else media = { url: page.media, auth: source.auth };
+    }
+    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader);
+    const cookie = siteSessionAllowed(url, media.auth) ? await cookieHeader(url) : null;
+    const title = found?.title ?? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || hostName(url)).slice(0, 4096);
+    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error instanceof SiteMediaError) throw failure(error.code, source.url);
+    if (typeof error?.code === "string" && error.code.startsWith("site-")) throw error;
+    throw failure(error?.code === "network" || error?.name === "TimeoutError" || error instanceof TypeError ? "network" : "format", source.url);
+  }
+}

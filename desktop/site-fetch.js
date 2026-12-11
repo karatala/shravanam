@@ -1,5 +1,6 @@
 import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
 import { siteSessionHeader } from "./site-sessions.js";
+import { mediaContentType } from "../src/sites/resolve.ts";
 
 /**
  * Reads one site page for the shared parsers. Shared TypeScript owns limits, redirects and cookie eligibility.
@@ -21,6 +22,8 @@ export async function fetchSitePage(url, auth, signal, dependencies = {}) {
       current = next; continue;
     }
     if (!response.ok) { await response.body?.cancel().catch(() => {}); throw Object.assign(new Error(`The site answered ${response.status}`), { code: response.status === 404 ? "format" : "network" }); }
+    // A recording link can answer with the media itself, for example a feed enclosure behind a tracking address.
+    if (dependencies.allowMedia && mediaContentType(response.headers.get("content-type"))) { await response.body?.cancel().catch(() => {}); return { media: current }; }
     if (Number(response.headers.get("content-length")) > siteFetchPolicy.maxBytes) { await response.body?.cancel().catch(() => {}); throw Object.assign(new Error("The page is too large"), { code: "format" }); }
     const reader = response.body.getReader(), chunks = [];
     let size = 0;

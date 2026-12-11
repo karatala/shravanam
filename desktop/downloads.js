@@ -1,7 +1,7 @@
 import { sourceFileId } from "../src/source-file-id.ts";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { downloaderArguments, findDownloader, youtubeSource } from "./youtube.js";
@@ -10,8 +10,16 @@ import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
+import { isSiteSource, resolveSite, siteSource } from "./site-media.js";
+import { siteMediaExtension } from "../src/sites/resolve.ts";
+
+/** A download link is a YouTube video or a recording of another site. */
+const downloadSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
+const maxSiteDownloadBytes = 20 * 1024 ** 3;
 
 export async function previewDownload(url, audioOnly, quality, signal, dependencies = {}) {
+  // Site recordings have one original file and no format list, so their size stays unknown until download.
+  if (isSiteSource(url)) { downloadFormat(audioOnly, quality); return { url: siteSource(url).url, audioOnly, quality }; }
   const source = youtubeSource(url), format = downloadFormat(audioOnly, quality);
   const executable = await (dependencies.findDownloader ?? findDownloader)();
   const args = [...downloaderArguments(), "--simulate", "--skip-download", "--no-color", "--no-check-formats", "-f", format, ...downloadPreviewPrints.flatMap(template => ["--print", template]), "--", source.url];
@@ -70,7 +78,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
     const saved = JSON.parse(await readFile(indexPath, "utf8"));
     if (!Array.isArray(saved)) throw new Error("Invalid download index");
     records = saved.map(entry => {
-      const source = youtubeSource(entry.url);
+      const source = downloadSource(entry.url);
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
@@ -109,15 +117,21 @@ export async function createDownloads(profile, media, idRules = () => []) {
   async function run(record, job) {
     try {
       await persist();
+      const directory = join(root, record.id);
+      const source = downloadSource(record.url);
+      let finalPath;
+      if (source.site) {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        finalPath = await downloadSiteFile(record, job, source, directory);
+        if (job.cancelled) return;
+      } else {
       const executable = await findDownloader();
       const ffmpeg = record.audioOnly ? null : await findFfmpeg();
-      const directory = join(root, record.id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (job.cancelled) return;
       const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s", "--output", join(directory, (sourceFileId(record.url, idRules()) ?? "media") + ".%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
       if (ffmpeg) args.push("--ffmpeg-location", ffmpeg, "--merge-output-format", "mkv");
       args.push("--", record.url);
-      let finalPath;
       const child = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
       job.child = child;
       const readLines = stream => {
@@ -145,6 +159,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
       const code = await new Promise((resolveExit, reject) => { child.once("error", reject); child.once("close", resolveExit); });
       if (job.cancelled) return;
       if (code !== 0 || typeof finalPath !== "string") throw new Error("Download failed. Check the connection and free space, update yt-dlp, then retry. / Загрузка не завершена. Проверьте подключение и свободное место, обновите yt-dlp и повторите попытку.");
+      }
       const filename = relative(root, finalPath).split(sep).join("/");
       const checked = await checkedDownloadPath(root, filename);
       if (!checked.startsWith(await realpath(directory) + sep)) throw new Error("Download returned an invalid file");
@@ -177,7 +192,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
     record.percent = 0;
     delete record.height; delete record.audioBitrateKbps; delete record.bytes;
     delete record.error;
-    const job = { cancelled: false, child: null, done: null, killTimer: null };
+    const job = { cancelled: false, child: null, done: null, killTimer: null, abort: new AbortController() };
     active = job;
     job.done = run(record, job);
   }
@@ -190,6 +205,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
     job.killTimer.unref();
   }
   function stop(job, force = false) {
+    job?.abort?.abort();
     const child = job?.child;
     if (!child?.pid) return;
     if (process.platform === "win32") { execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {}); return; }
@@ -201,7 +217,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
   function queueDownloads(urls, audioOnly, quality, restart) {
     if (closing) return Promise.reject(new Error("Download queue is closing"));
     downloadFormat(audioOnly, quality);
-    const sources = [...new Set(urls)].map(youtubeSource);
+    const sources = [...new Set(urls)].map(downloadSource);
     queueWrites++;
     const next = enqueueWrites.then(async () => {
       const added = [];
@@ -213,7 +229,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
           continue;
         }
         const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
-        const record = { id, url: source.url, name: source.videoId, audioOnly, quality, percent: 0, status: "queued" };
+        const record = { id, url: source.url, name: source.videoId ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued" };
         added.push(record);
         records.push(record);
       }
@@ -226,6 +242,43 @@ export async function createDownloads(profile, media, idRules = () => []) {
     });
     enqueueWrites = next.catch(() => {});
     return next.finally(() => { queueWrites--; pump(); });
+  }
+  /**
+   * Downloads one site recording over HTTPS into its private folder. A .part file keeps finished bytes for Retry; the
+   * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
+   */
+  async function downloadSiteFile(record, job, source, directory) {
+    const stream = await resolveSite(source, job.abort.signal);
+    if (stream.title) record.name = stream.title.slice(0, 300);
+    const partPath = join(directory, "media.part");
+    let offset = 0;
+    try { offset = (await stat(partPath)).size; } catch { /* A new download starts at zero. */ }
+    const headers = { "user-agent": "Mozilla/5.0 Shravanam" };
+    for (const line of stream.headers) { const split = line.indexOf(":"); headers[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim(); }
+    if (offset > 0) headers.range = `bytes=${offset}-`;
+    // The resolver already followed redirects; a new one could carry the cookie to another host, so it fails here.
+    const response = await fetch(stream.url, { signal: job.abort.signal, headers, redirect: "manual" });
+    if (response.status === 200) offset = 0;
+    else if (response.status !== 206) { await response.body?.cancel().catch(() => {}); throw new Error(`Download failed: the site answered ${response.status}. Open the page in Browser, sign in if needed, then retry. / Загрузка не удалась: сайт ответил ${response.status}. Откройте страницу в Browser, при необходимости войдите и повторите.`); }
+    const extension = siteMediaExtension(stream.url, response.headers.get("content-type")) ?? (stream.mediaType === "video" ? "mp4" : "mp3");
+    const total = offset + Number(response.headers.get("content-length") || 0);
+    if (total > maxSiteDownloadBytes) { await response.body?.cancel().catch(() => {}); throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ."); }
+    const output = await open(partPath, offset > 0 ? "a" : "w", 0o600);
+    let written = offset;
+    try {
+      for await (const chunk of response.body) {
+        if (job.cancelled) break;
+        written += chunk.byteLength;
+        if (written > maxSiteDownloadBytes) throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ.");
+        await output.write(chunk);
+        if (total > offset) record.percent = Math.min(99, written / total * 100);
+      }
+    } finally { await output.close(); }
+    if (job.cancelled) return null;
+    if (total > offset && written !== total) throw new Error("Download stopped before the end. Check the connection, then retry; finished bytes are kept. / Загрузка прервалась. Проверьте подключение и повторите; скачанная часть сохранена.");
+    const finalPath = join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${extension}`);
+    await rename(partPath, finalPath);
+    return finalPath;
   }
   pump();
   return {

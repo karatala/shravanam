@@ -40,6 +40,24 @@ test("ready copies retain actual format facts and refresh size from the checked 
   } finally { await downloads.close(); }
 });
 
+test("site recordings download over HTTPS into their private folder", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "download-site-"));
+  const original = globalThis.fetch, registered = [];
+  globalThis.fetch = async (url, options) => {
+    if (url !== "https://example.org/show/episode-1.mp3") return new Response("missing", { status: 404 });
+    if (options.headers.range === "bytes=0-0") return new Response("I", { status: 206, headers: { "content-type": "audio/mpeg" } });
+    return new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
+  };
+  const downloads = await createDownloads(profile, { registerDownloaded: async (path, url) => registered.push(url) });
+  try {
+    await downloads.download("https://example.org/show/episode-1.mp3", true, 720);
+    for (let attempt = 0; attempt < 100 && downloads.snapshot()[0]?.status !== "ready"; attempt++) await Bun.sleep(20);
+    expect(downloads.snapshot()[0]).toMatchObject({ status: "ready", bytes: 11, url: "https://example.org/show/episode-1.mp3" });
+    expect(registered).toEqual(["https://example.org/show/episode-1.mp3"]);
+  } finally { globalThis.fetch = original; await downloads.close(); }
+});
+
 test("download paths must resolve to a media file inside the owned directory", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const fixture = await mkdtemp(join(resolve("tmp"), "download-paths-"));

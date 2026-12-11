@@ -1,12 +1,13 @@
 import { absoluteUrl } from "./extract";
-import { providerForFeed, providerForItem, siteProviders, type SiteAuth, type SiteProvider } from "./provider";
+import { ownsHost, providerForFeed, providerForItem, siteProviders, type SiteAuth, type SiteProvider } from "./provider";
 
 /** Limits that every platform adapter applies to one site page read. */
 export const siteFetchPolicy = { maxBytes: 4 * 1024 * 1024, timeoutMs: 30000, maxRedirects: 5, accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.5" };
 
 function ownerOf(url: string): SiteProvider | null {
   try { return providerForFeed(url).provider; } catch { /* Not a collection. */ }
-  return providerForItem(url)?.provider ?? siteProviders().find(provider => provider.hosts.length && provider.itemUrl(url) !== null) ?? null;
+  // Media files of a configured site can use any path on its hosts, so a host match is enough there.
+  return siteProviders().find(provider => provider.hosts.length && ownsHost(provider, url)) ?? providerForItem(url)?.provider ?? null;
 }
 function sameSite(provider: SiteProvider, url: string) {
   const host = /^https:\/\/([^/?#]+)/i.exec(url)?.[1].toLowerCase().replace(/^www\./, "");
@@ -19,6 +20,14 @@ export function siteRedirect(from: string, location: string | null): string | nu
   const next = absoluteUrl(location, from, provider.hosts);
   // The generic fallback sends no session, so podcast hosts may redirect to any HTTPS address.
   return next && (!provider.hosts.length || sameSite(provider, next)) ? next : null;
+}
+/**
+ * The next address of a media redirect. Sites often move media to a file host with another name, so any HTTPS address is
+ * accepted; the adapter checks siteSessionAllowed again for every address and never sends cookies to another site.
+ */
+export function mediaRedirect(from: string, location: string | null): string | null {
+  const next = location ? absoluteUrl(location, from, []) : null;
+  return next && next.startsWith("https://") ? next : null;
 }
 /** True when the adapter may attach the built-in browser cookies of this host to the request. */
 export function siteSessionAllowed(url: string, auth: SiteAuth): boolean {

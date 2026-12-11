@@ -1,0 +1,67 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveSite, siteSource } from "../desktop/site-media.js";
+
+const fixture = name => readFileSync(join(import.meta.dir, "fixtures", "sites", name), "utf8").replace(/\r\n/g, "\n");
+const guest = fixture("audioveda-item-guest.html");
+const signedIn = guest.replace("href=\"/audios/auth\"", "href=\"/files/talk.mp3\"").replace(/<div class="coolalert">[\s\S]*?<\/div>/, "");
+
+/** Fake network: answers by address and records which addresses received a cookie. */
+function network(routes) {
+  const cookies = [];
+  const fetch = async (url, options) => {
+    if (options.headers.cookie) cookies.push(url);
+    const route = routes[url];
+    if (!route) return new Response("missing", { status: 404 });
+    return new Response(route.body ?? "", { status: route.status ?? 200, headers: route.headers ?? { "content-type": "text/html; charset=utf-8" } });
+  };
+  return { fetch, cookies, cookieHeader: async () => "_session=abc" };
+}
+
+test("site links get stable private keys and YouTube stays separate", () => {
+  const source = siteSource("https://www.audioveda.ru/audios/1762/");
+  expect(source).toMatchObject({ provider: "audioveda", url: "https://audioveda.ru/audios/1762", auth: "site-session", site: true });
+  expect(source.id).toMatch(/^[a-f0-9]{64}$/);
+  expect(siteSource("https://audioveda.ru/audios/1762").id).toBe(source.id);
+  expect(siteSource("https://example.org/show/episode-1.mp3")).toMatchObject({ provider: "generic", direct: true, mediaType: "audio" });
+  expect(() => siteSource("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toThrow();
+  expect(() => siteSource("http://example.org/a.mp3")).toThrow();
+});
+
+test("a signed-in audioveda page plays with cookies on its own host only", async () => {
+  const fake = network({
+    "https://audioveda.ru/audios/1762": { body: signedIn },
+    "https://audioveda.ru/files/talk.mp3": { status: 302, headers: { location: "https://cdn.example.net/talk.mp3?token=1" } },
+    "https://cdn.example.net/talk.mp3?token=1": { status: 206, headers: { "content-type": "audio/mpeg" } },
+  });
+  const stream = await resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, fake);
+  expect(stream.url).toBe("https://cdn.example.net/talk.mp3?token=1");
+  expect(stream.headers).toEqual([]);
+  expect(stream.site.item.transcript.cues.length).toBeGreaterThan(0);
+  expect(fake.cookies.every(url => url.startsWith("https://audioveda.ru/"))).toBe(true);
+  expect(fake.cookies.length).toBe(2);
+});
+
+test("media on the site host keeps the cookie for the player", async () => {
+  const fake = network({ "https://audioveda.ru/audios/1762": { body: signedIn }, "https://audioveda.ru/files/talk.mp3": { status: 206, headers: { "content-type": "audio/mpeg" } } });
+  const stream = await resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, fake);
+  expect(stream.headers).toEqual(["Cookie: _session=abc"]);
+});
+
+test("a guest page asks to sign in in Browser", async () => {
+  const fake = network({ "https://audioveda.ru/audios/1762": { body: guest } });
+  await expect(resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, fake)).rejects.toMatchObject({ code: "site-auth", mediaName: "audioveda.ru" });
+});
+
+test("generic links: direct files, tracking addresses and pages without media", async () => {
+  const fake = network({
+    "https://example.org/show/episode-1.mp3": { status: 206, headers: { "content-type": "audio/mpeg" } },
+    "https://tracker.example.org/e/42": { status: 200, headers: { "content-type": "audio/mpeg" } },
+    "https://example.org/empty": { body: "<html><title>Nothing</title></html>" },
+  });
+  expect((await resolveSite(siteSource("https://example.org/show/episode-1.mp3"), undefined, fake)).url).toBe("https://example.org/show/episode-1.mp3");
+  expect((await resolveSite(siteSource("https://tracker.example.org/e/42"), undefined, fake)).url).toBe("https://tracker.example.org/e/42");
+  await expect(resolveSite(siteSource("https://example.org/empty"), undefined, fake)).rejects.toMatchObject({ code: "site-missing" });
+  expect(fake.cookies).toEqual([]);
+});
