@@ -39,7 +39,11 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader) {
   }
 }
 
-/** Reads the recording page and returns a stream for mpv, with the parsed page facts for library materials. */
+/**
+ * Reads the recording page and returns a stream for mpv, with the parsed page facts for library materials.
+ * dependencies.fallback is given only for a link that the person pasted or chose to download: when the generic
+ * provider finds no media on an unknown site, it asks installed yt-dlp once. Subscriptions never pass it.
+ */
 export async function resolveSite(source, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
@@ -47,7 +51,16 @@ export async function resolveSite(source, signal, dependencies = {}) {
   try {
     if (!source.direct) {
       const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true });
-      if (typeof page === "string") { found = siteMediaFromPage(source, page); media = found.media; }
+      if (typeof page === "string") {
+        try { found = siteMediaFromPage(source, page); media = found.media; }
+        catch (error) {
+          if (!(error instanceof SiteMediaError) || error.code !== "missing" || source.provider !== "generic" || !dependencies.fallback) throw error;
+          let stream;
+          try { stream = await dependencies.fallback(source.url, signal); }
+          catch (problem) { if (signal?.aborted) throw problem; throw failure("missing", source.url); }
+          return { url: stream.url, title: stream.title || hostName(source.url), headers: stream.headers, duration: stream.duration, mediaType: stream.mediaType ?? "audio", extension: stream.extension, site: null };
+        }
+      }
       else media = { url: page.media, auth: source.auth };
     }
     const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader);

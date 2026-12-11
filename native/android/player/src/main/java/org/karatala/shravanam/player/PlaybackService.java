@@ -1020,6 +1020,9 @@ public final class PlaybackService extends MediaSessionService {
 
     // Site recordings play as audio: a checked downloaded copy first, otherwise the media found on their page.
     private void openSite(String input, boolean autoplay, Long resume, String preferredDownload) {
+        // Only an interface command that starts playback opens a link that the person chose; then an unknown site may ask
+        // yt-dlp once. Paused restoration, queue advance and headset resumption never do.
+        boolean fallback = this.interfaceCommand && autoplay && preferredDownload == null;
         String shownInput = input == null ? "" : input.substring(0, Math.min(200, input.length()));
         this.cancelYouTube();
         this.cancelFileRead();
@@ -1048,7 +1051,7 @@ public final class PlaybackService extends MediaSessionService {
                 catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
                 if (preferredDownload != null && foundCopy == null) throw new SiteMedia.Failure("missing");
                 final OfflineDownloads.Copy local = foundCopy;
-                SiteMedia.Stream stream = local == null ? SiteMedia.resolve(this, found, () -> Thread.currentThread().isInterrupted()) : null;
+                SiteMedia.Stream stream = local == null ? SiteMedia.resolve(this, found, () -> Thread.currentThread().isInterrupted(), fallback) : null;
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
@@ -1068,8 +1071,7 @@ public final class PlaybackService extends MediaSessionService {
                         long start = requestedSeek != null ? requestedSeek : resume != null ? resume : Math.max(0, this.settings.getLong("position." + file.id, 0));
                         if (local != null) this.player.setMediaItem(item, start);
                         else {
-                            java.util.Map<String, String> headers = stream.cookie == null ? java.util.Collections.emptyMap() : java.util.Collections.singletonMap("Cookie", stream.cookie);
-                            ((ExoPlayer) this.player).setMediaSource(new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, YouTubeHttp.factory(headers, "site.audio"))).createMediaSource(item), start);
+                            ((ExoPlayer) this.player).setMediaSource(new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "site.audio"))).createMediaSource(item), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record("site.audio.prepare", processId + " native source accepted at " + start + "ms");
@@ -1191,7 +1193,15 @@ public final class PlaybackService extends MediaSessionService {
         this.handler.postDelayed(this.youtubeTimeout, 60000);
     }
 
+    private boolean interfaceCommand;
+
     void command(JSObject command) {
+        this.interfaceCommand = true;
+        try { this.handleInterfaceCommand(command); }
+        finally { this.interfaceCommand = false; }
+    }
+
+    private void handleInterfaceCommand(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
         if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveSite, siteSource } from "../desktop/site-media.js";
+import { resolveSiteFallback } from "../desktop/youtube.js";
 
 const fixture = name => readFileSync(join(import.meta.dir, "fixtures", "sites", name), "utf8").replace(/\r\n/g, "\n");
 const guest = fixture("audioveda-item-guest.html");
@@ -64,4 +65,25 @@ test("generic links: direct files, tracking addresses and pages without media", 
   expect((await resolveSite(siteSource("https://tracker.example.org/e/42"), undefined, fake)).url).toBe("https://tracker.example.org/e/42");
   await expect(resolveSite(siteSource("https://example.org/empty"), undefined, fake)).rejects.toMatchObject({ code: "site-missing" });
   expect(fake.cookies).toEqual([]);
+});
+
+test("yt-dlp is the last attempt only when the caller allows it, never for a configured site", async () => {
+  const fake = network({ "https://example.org/empty": { body: "<html><title>Nothing</title></html>" }, "https://audioveda.ru/audios/1762": { body: signedIn.replace(/<a[^>]*id="download_link"[^>]*>[\s\S]*?<\/a>/, "") } });
+  const asked = [];
+  const fallback = async url => { asked.push(url); return { url: "https://media.example.org/a.m4a", headers: ["User-Agent: test"], title: "Episode", mediaType: "audio", extension: "m4a" }; };
+  const stream = await resolveSite(siteSource("https://example.org/empty"), undefined, { ...fake, fallback });
+  expect(stream).toMatchObject({ url: "https://media.example.org/a.m4a", headers: ["User-Agent: test"], title: "Episode", extension: "m4a", site: null });
+  await expect(resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, { ...fake, fallback })).rejects.toMatchObject({ code: "site-missing" });
+  expect(asked).toEqual(["https://example.org/empty"]);
+  await expect(resolveSite(siteSource("https://example.org/empty"), undefined, { ...fake, fallback: async () => { throw new Error("no media"); } })).rejects.toMatchObject({ code: "site-missing" });
+});
+
+test("the yt-dlp site fallback sends no cookies and keeps only safe stream facts", async () => {
+  let args;
+  const output = JSON.stringify({ title: "Talk", duration: 61, url: "https://media.example.org/a.mp3", ext: "mp3", acodec: "mp3", vcodec: "none", http_headers: { "User-Agent": "UA", Cookie: "secret=1" } });
+  const stream = await resolveSiteFallback("https://example.org/talk", undefined, { findDownloader: async () => "yt-dlp", arguments: () => ["--ignore-config"], execFile: (file, values, options, done) => { args = values; done(null, output); } });
+  expect(args.slice(-2)).toEqual(["--", "https://example.org/talk"]);
+  expect(args.some(value => /cookie/i.test(value))).toBe(false);
+  expect(stream).toEqual({ url: "https://media.example.org/a.mp3", headers: ["User-Agent: UA"], title: "Talk", duration: 61, mediaType: "audio", extension: "mp3" });
+  await expect(resolveSiteFallback("https://example.org/list", undefined, { findDownloader: async () => "yt-dlp", arguments: () => [], execFile: (file, values, options, done) => done(null, JSON.stringify({ _type: "playlist" })) })).rejects.toThrow();
 });

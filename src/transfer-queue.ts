@@ -1,6 +1,6 @@
 export type TransferStatus = "queued" | "running" | "waiting" | "paused" | "ready" | "cancelled" | "failed" | "interrupted";
 export type TransferReason = "network" | "wifi" | "storage" | "job-limit" | "metered-budget" | "retry" | "permission" | "validation" | "permanent" | "transient" | "interrupted";
-export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
+export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number; explicit?: true } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
 export type TransferLimits = { storageBytes: number; maxJobBytes: number; reserveBytes: number; wifiOnly: boolean; meteredBudgetBytes: number; maxRetries: number };
 export type TransferJob = { id: string; request: TransferRequest; origin: "manual" | "auto"; resumePolicy: "automatic" | "explicit"; requiresNetwork: boolean; status: TransferStatus; reason: TransferReason | null; bytes: number; total: number; transferred: number; generation: number; attempts: number; retries: number; retryAt: number; createdAt: number; updatedAt: number };
 export type TransferQueue = { format: "shravanam-transfers"; version: 1; paused: boolean; nextId: number; limits: TransferLimits; budget: { day: number; bytes: number }; jobs: TransferJob[] };
@@ -54,9 +54,10 @@ function normalizeRequest(value: unknown): TransferRequest {
   if (!object(value)) throw fail();
   if (value.type === "feed" && exact(value, ["type", "operationId", "title"]) && integer(value.operationId) && Number(value.operationId) > 0 && typeof value.title === "string" && value.title.length <= 4096) return { type: "feed", operationId: value.operationId as number, title: value.title };
   if (value.type === "folder-sync" && exact(value, ["type"])) return { type: "folder-sync" };
-  if (value.type === "download" && exact(value, ["type", "url", "audioOnly", "quality"]) && typeof value.url === "string" && typeof value.audioOnly === "boolean" && (value.audioOnly ? [0, 480, 720, 1080] : [480, 720, 1080]).includes(value.quality as number)) {
+  if (value.type === "download" && exact(value, ["type", "url", "audioOnly", "quality"], ["explicit"]) && typeof value.url === "string" && typeof value.audioOnly === "boolean" && (value.audioOnly ? [0, 480, 720, 1080] : [480, 720, 1080]).includes(value.quality as number) && (value.explicit === undefined || value.explicit === true)) {
     // A site recording page that the native site parser already accepted downloads as one audio file.
-    if (value.audioOnly && value.url.length <= 2048 && /^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(value.url) && !/^https:\/\/(?:youtu\.be|(?:[a-z0-9-]+\.)?youtube\.com)\//i.test(value.url)) return { type: "download", url: value.url, audioOnly: true, quality: 0 };
+    // explicit marks a link that the person chose; only then may the native side ask yt-dlp when the page has no media.
+    if (value.audioOnly && value.url.length <= 2048 && /^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(value.url) && !/^https:\/\/(?:youtu\.be|(?:[a-z0-9-]+\.)?youtube\.com)\//i.test(value.url)) return { type: "download", url: value.url, audioOnly: true, quality: 0, ...(value.explicit ? { explicit: true } : {}) };
     return { type: "download", url: canonicalTransferUrl(value.url), audioOnly: value.audioOnly, quality: value.audioOnly ? 0 : value.quality as number };
   }
   if (value.type === "media" && exact(value, ["type", "mediaId", "direction"], ["manifest", "expected", "sourceRevision"]) && typeof value.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value.mediaId) && ["copy", "restore"].includes(value.direction as string)) {

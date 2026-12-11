@@ -36,12 +36,15 @@ final class DownloadTransfer {
     private volatile Thread task;
     private volatile CacheWriter writer;
     private volatile java.net.HttpURLConnection connection;
+    private boolean siteFallback;
     private static final long MAX_SITE_BYTES = 20L * 1024 * 1024 * 1024;
     private static final long CACHE_CHUNK_BYTES = 10L * 1024 * 1024;
     DownloadTransfer(Context context, String jobId, java.util.function.Consumer<OfflineDownloads.Job> progress) throws IOException {
         this.context = context.getApplicationContext(); this.store = OfflineDownloads.get(context); this.jobId = jobId; this.processId = "shravanam-download-" + processes.incrementAndGet(); this.progress = progress;
     }
     void cancel(boolean interrupted) { this.cancelTransfer(interrupted); }
+    /** Only a site link that the person chose to download may ask yt-dlp when its page shows no media. */
+    void siteFallback(boolean allowed) { this.siteFallback = allowed; }
     void run() throws DownloadFailure, InterruptedException {
         this.task = Thread.currentThread();
         File completed = null;
@@ -175,7 +178,7 @@ final class DownloadTransfer {
     private File siteFile(OfflineDownloads.Job job, File directory) throws Exception {
         SiteMedia.Source source = SiteMedia.parse(this.context, job.source.url);
         if (source == null || !source.id.equals(job.source.id)) throw new IOException("The site parsers no longer accept this recording");
-        SiteMedia.Stream stream = SiteMedia.resolve(this.context, source, () -> this.cancelled || this.stopping || Thread.currentThread().isInterrupted());
+        SiteMedia.Stream stream = SiteMedia.resolve(this.context, source, () -> this.cancelled || this.stopping || Thread.currentThread().isInterrupted(), this.siteFallback);
         if (stream.title != null && !stream.title.isEmpty()) this.store.title(this.jobId, stream.title);
         File part = new File(directory, "media.part");
         long offset = part.isFile() ? part.length() : 0;
@@ -185,7 +188,7 @@ final class DownloadTransfer {
         try {
             request.setInstanceFollowRedirects(false); request.setUseCaches(false); request.setConnectTimeout(30000); request.setReadTimeout(30000);
             request.setRequestProperty("User-Agent", "Mozilla/5.0 Shravanam");
-            if (stream.cookie != null) request.setRequestProperty("Cookie", stream.cookie);
+            for (java.util.Map.Entry<String, String> header : stream.headers.entrySet()) request.setRequestProperty(header.getKey(), header.getValue());
             if (offset > 0) request.setRequestProperty("Range", "bytes=" + offset + "-");
             int status = request.getResponseCode();
             contentType = request.getContentType();
@@ -213,7 +216,7 @@ final class DownloadTransfer {
             }
         } finally { this.connection = null; request.disconnect(); }
         this.checkCancelled();
-        String extension = SiteMedia.extension(this.context, stream.url, contentType);
+        String extension = stream.extension != null ? stream.extension : SiteMedia.extension(this.context, stream.url, contentType);
         if (extension == null) throw new IOException("The site file has no known audio or video type");
         this.store.finishing(this.jobId);
         File target = new File(directory, "media." + extension);

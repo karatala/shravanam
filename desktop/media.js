@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
-import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata } from "./youtube.js";
+import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
 import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "../src/youtube-library.ts";
 import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
@@ -250,9 +250,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }
     recent = ordered;
   }
-  async function select(id, autoplay = true, position) {
+  async function select(id, autoplay = true, position, explicit = false) {
     speech.stop();
-    if (links.has(id)) return selectLink(links.get(id), autoplay, position);
+    if (links.has(id)) return selectLink(links.get(id), autoplay, position, undefined, explicit);
     const path = paths.get(id);
     if (!path) return;
     let entry;
@@ -275,13 +275,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     await saveSettings();
     rememberSleepSample();
   }
-  async function selectLink(source, autoplay = true, position, audioOnly = player.audioOnly) {
+  async function selectLink(source, autoplay = true, position, audioOnly = player.audioOnly, explicit = false) {
     speech.stop();
     cancelVideo();
     resolving = true;
     state.error = null;
     try {
-      const stream = source.site ? await resolveSiteStream(source, resolverAbort.signal) : await resolveSource(source, true, resolverAbort.signal);
+      // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
+      const stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
       if (closing) return;
       await saveSettings();
       const binding = await bindLibrarySource(source, stream.title, source.site ? stream.mediaType : "video");
@@ -373,7 +374,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }).map(record => record.id));
     return new Set(records.filter(record => record.kind === "media" && !trashed.has(record.id) && (local.has(record.id) || sources.has(record.value.sourceId))).map(record => record.id));
   }
-  async function playLibraryMedia(mediaId, position) {
+  async function playLibraryMedia(mediaId, position, explicit = false) {
     const record = primaryRecords(library.snapshot()).find(record => record.id === mediaId && record.kind === "media");
     if (!record) throw new Error("Cannot find this library item. Refresh the library. / Элемент библиотеки не найден. Обновите библиотеку.");
     const access = library.resolve(mediaId);
@@ -386,7 +387,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         return select(entry.id, true, position);
       } catch (error) { if (!source) throw error; }
     }
-    if (source) return selectLink(linkSource(source.value.url), true, position);
+    if (source) return selectLink(linkSource(source.value.url), true, position, undefined, explicit);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
   const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
@@ -586,7 +587,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           } else if (command.type === "queue-play") {
             const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
             if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);
-            await playLibraryMedia(mediaId, 0);
+            await playLibraryMedia(mediaId, 0, true);
             activePlaylist = { ...activePlaylist, idx: command.index };
           } else {
             const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
@@ -595,7 +596,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             const mediaIds = playlist?.value.mediaIds.filter(id => !trashed.has(id)) ?? [];
             if (playlist && !mediaIds.includes(command.mediaId)) throw new Error("Restore this recording to play it. / Восстановите запись, чтобы воспроизвести её.");
             activePlaylist = playlist ? { id: playlist.id, mediaIds, idx: mediaIds.indexOf(command.mediaId) } : null;
-            await playLibraryMedia(command.mediaId, command.time);
+            await playLibraryMedia(command.mediaId, command.time, true);
           }
         } else throw new Error("Cannot use this library action. Reload and retry. / Не удалось выполнить действие с библиотекой. Обновите страницу и повторите попытку.");
         return libraryState();
@@ -713,14 +714,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "open-youtube") {
           const source = linkSource(command.url);
-          await selectLink(source, true, source.start, command.audioOnly ?? player.audioOnly);
+          await selectLink(source, true, source.start, command.audioOnly ?? player.audioOnly, true);
         }
         if (command.type === "recent") await openRecent(command.id, true);
-        if (command.type === "select") await select(command.id);
+        if (command.type === "select") await select(command.id, true, undefined, true);
         if ((command.type === "toggle" || command.type === "pause") && currentId) {
           const paused = command.type === "pause" ? command.value : !player.state.paused;
           const resumePosition = !paused && player.state.paused ? await sleep.resumePosition(sleepContext()) : null;
-          if (!player.loaded && !paused) await select(currentId, true, resumePosition ?? undefined);
+          if (!player.loaded && !paused) await select(currentId, true, resumePosition ?? undefined, true);
           else if (player.loaded) {
             state.error = null;
             if (resumePosition !== null) { history.reset(); await player.request(["seek", resumePosition, "absolute+exact"]); player.state.time = resumePosition; }

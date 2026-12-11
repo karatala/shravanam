@@ -28,8 +28,10 @@ final class SiteMedia {
         JSONObject json() throws Exception { return new JSONObject().put("url", this.url).put("provider", this.provider).put("auth", this.auth).put("direct", this.direct).put("mediaType", "audio"); }
     }
     static final class Stream {
-        final String url, cookie, title;
-        Stream(String url, String cookie, String title) { this.url = url; this.cookie = cookie; this.title = title; }
+        final String url, title, extension;
+        /** Request headers for the media address: the site cookie, or the headers that yt-dlp chose. */
+        final java.util.Map<String, String> headers;
+        Stream(String url, java.util.Map<String, String> headers, String title, String extension) { this.url = url; this.headers = headers; this.title = title; this.extension = extension; }
     }
     /** A failure with a code that the interface explains: auth, missing, network or format. */
     static final class Failure extends Exception {
@@ -70,8 +72,14 @@ final class SiteMedia {
         return value instanceof String && ((String) value).matches("[a-z0-9]{2,5}") ? (String) value : null;
     }
 
-    /** Reads the recording page and follows media redirects without downloading the media. */
-    static Stream resolve(Context context, Source source, BooleanSupplier stopped) throws Exception {
+    static Stream resolve(Context context, Source source, BooleanSupplier stopped) throws Exception { return resolve(context, source, stopped, false); }
+
+    /**
+     * Reads the recording page and follows media redirects without downloading the media. fallback is true only for a
+     * link that the person pasted, opened or chose to download: when the generic provider finds no media on an unknown
+     * site, packaged yt-dlp tries that page once, without cookies. Subscriptions, queue advance and headset restoration pass false.
+     */
+    static Stream resolve(Context context, Source source, BooleanSupplier stopped, boolean fallback) throws Exception {
         SiteHttp.Policy policy = policy(context);
         String media = source.url, auth = source.auth, title = null;
         try {
@@ -80,6 +88,7 @@ final class SiteMedia {
                 if (page.media != null) media = page.media;
                 else {
                     JSONObject found = policy.decide(new JSONObject().put("type", "media").put("source", source.json()).put("html", page.text));
+                    if (found.has("error") && fallback && "missing".equals(found.getString("error")) && "generic".equals(source.provider)) return extract(context, source.url, stopped);
                     if (found.has("error")) throw new Failure(found.getString("error"));
                     media = found.getJSONObject("media").getString("url"); auth = found.getJSONObject("media").getString("auth"); title = found.optString("title", null);
                 }
@@ -106,11 +115,56 @@ final class SiteMedia {
                     if (status == 401 || status == 403) throw new Failure("site-session".equals(auth) ? "auth" : "network");
                     if (status < 200 || status >= 300) throw new Failure("network");
                     if (title == null || title.isEmpty()) { String path = new URL(media).getPath(); title = path.substring(path.lastIndexOf('/') + 1); if (title.isEmpty()) title = new URL(media).getHost(); }
-                    return new Stream(media, cookie == null || cookie.isEmpty() ? null : cookie, title.substring(0, Math.min(300, title.length())));
+                    java.util.Map<String, String> headers = cookie == null || cookie.isEmpty() ? java.util.Collections.emptyMap() : java.util.Collections.singletonMap("Cookie", cookie);
+                    return new Stream(media, headers, title.substring(0, Math.min(300, title.length())), null);
                 } finally { connection.disconnect(); }
             }
         } catch (Failure | InterruptedException failure) { throw failure; }
+        catch (com.yausername.youtubedl_android.YoutubeDLException failure) { throw new Failure("missing"); }
         catch (java.io.IOException failure) { throw new Failure("network"); }
         catch (IllegalArgumentException failure) { throw new Failure("format"); }
+    }
+
+    // One bounded metadata-only run of the packaged yt-dlp generic extractor. Its output stays in memory and is never logged.
+    private static Stream extract(Context context, String url, BooleanSupplier stopped) throws Exception {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+        YouTubeRuntime.initialize(context);
+        com.yausername.youtubedl_android.YoutubeDLRequest request = new com.yausername.youtubedl_android.YoutubeDLRequest(url);
+        for (String option : new String[] { "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--dump-single-json" }) request.addOption(option);
+        request.addOption("--socket-timeout", "15").addOption("--retries", "1").addOption("--extractor-retries", "1").addOption("-f", "bestaudio[protocol=https]/best[protocol=https]");
+        String processId = "shravanam-site-fallback-" + android.os.SystemClock.elapsedRealtime();
+        PlaybackDiagnostics.record("site.fallback.extract", processId);
+        // The owner stops by flag or interrupt, which do not end the extractor process; this watcher ends it, also after 60 seconds.
+        long deadline = android.os.SystemClock.elapsedRealtime() + 60000;
+        java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread watcher = new Thread(() -> {
+            try { while (!done.get() && !stopped.getAsBoolean() && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(250); }
+            catch (InterruptedException ignored) { return; }
+            if (!done.get()) { try { com.yausername.youtubedl_android.YoutubeDL.INSTANCE.destroyProcessById(processId); } catch (Exception | LinkageError ignored) { /* Only this metadata process is owned here. */ } }
+        }, "shravanam-site-fallback-watch");
+        watcher.start();
+        String output;
+        try { output = com.yausername.youtubedl_android.YoutubeDL.INSTANCE.execute(request, processId).getOut(); }
+        finally { done.set(true); watcher.interrupt(); }
+        if (stopped.getAsBoolean()) throw new InterruptedException();
+        if (output.length() > 8 * 1024 * 1024) throw new Failure("format");
+        JSONObject info = new JSONObject(output);
+        if ("playlist".equals(info.optString("_type")) || info.optBoolean("is_live") || "is_upcoming".equals(info.optString("live_status"))) throw new Failure("missing");
+        JSONObject format = info;
+        JSONArray requested = info.optJSONArray("requested_formats");
+        if (requested != null) for (int idx = 0; idx < requested.length(); idx++) { JSONObject candidate = requested.getJSONObject(idx); if (!"none".equals(candidate.optString("acodec", "none"))) { format = candidate; break; } }
+        String address = format.optString("url", "");
+        java.net.URI checked = new java.net.URI(address);
+        if (!"https".equalsIgnoreCase(checked.getScheme()) || checked.getHost() == null || checked.getRawUserInfo() != null) throw new Failure("missing");
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+        JSONObject supplied = format.optJSONObject("http_headers") != null ? format.optJSONObject("http_headers") : info.optJSONObject("http_headers");
+        if (supplied != null) for (java.util.Iterator<String> keys = supplied.keys(); keys.hasNext(); ) {
+            String name = keys.next(), value = supplied.optString(name, "");
+            if (name.equalsIgnoreCase("cookie") || !name.matches("[A-Za-z0-9-]{1,64}") || value.length() > 4096 || value.matches("(?s).*[\\r\\n\\x00].*")) continue;
+            headers.put(name, value);
+        }
+        String title = info.optString("title", checked.getHost());
+        String extension = format.optString("ext", "");
+        return new Stream(address, headers, title.substring(0, Math.min(300, title.length())), extension.matches("[a-z0-9]{2,5}") ? extension : null);
     }
 }

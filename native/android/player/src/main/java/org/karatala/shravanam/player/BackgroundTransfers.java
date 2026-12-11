@@ -164,6 +164,7 @@ final class BackgroundTransfers {
         if (!SiteMedia.isYouTube(url)) { SiteMedia.Source site = SiteMedia.parse(this.context, url); if (site == null) throw new IllegalArgumentException("Cannot download this link. Paste a link to one YouTube video or one recording page, for example https://audioveda.ru/audios/1762."); url = site.url; audioOnly = true; }
         OfflineDownloads.Source source = OfflineDownloads.Source.of(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.key + "-video-" + DownloadProtocol.quality(quality)) != null) return;
         JSONObject request = new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audioOnly).put("quality", audioOnly ? 0 : quality);
+        if (source.site && !automatic) request.put("explicit", true);
         this.enqueue(request, automatic ? "auto" : "manual");
         if (!automatic) this.retryDownload(downloadId(source, audioOnly, quality));
         this.startQueuedWork();
@@ -304,6 +305,7 @@ final class BackgroundTransfers {
                 bytes.update(update.format, update.bytes, update.total);
                 this.progress(job, bytes.bytes(), bytes.total(), Math.max(0, bytes.transferred() - update.reused));
             });
+            transfer.siteFallback(request.optBoolean("explicit", false));
             synchronized (this.lock) {
                 JSONObject current = this.job(job.getString("id"));
                 if (this.stopping || current == null || !"running".equals(current.optString("status")) || current.optLong("generation") != job.getLong("generation")) throw new InterruptedException("Download stopped");

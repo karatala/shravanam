@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { access, mkdir, open, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { downloaderArguments, findDownloader, youtubeSource } from "./youtube.js";
+import { downloaderArguments, findDownloader, resolveSiteFallback, youtubeSource } from "./youtube.js";
 import { mediaKind } from "../src/playback.ts";
 import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
@@ -82,7 +82,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: ["ready", "failed", "queued"].includes(entry.status) ? entry.status : "interrupted", percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: ["ready", "failed", "queued"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
   } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
   function persist() {
@@ -214,7 +214,8 @@ export async function createDownloads(profile, media, idRules = () => []) {
   }
   let queueWrites = 0;
   let enqueueWrites = Promise.resolve();
-  function queueDownloads(urls, audioOnly, quality, restart) {
+  // explicit marks a link that the person pasted or chose in Browser; only those may use the yt-dlp site fallback.
+  function queueDownloads(urls, audioOnly, quality, restart, explicit = false) {
     if (closing) return Promise.reject(new Error("Download queue is closing"));
     downloadFormat(audioOnly, quality);
     const sources = [...new Set(urls)].map(downloadSource);
@@ -225,11 +226,12 @@ export async function createDownloads(profile, media, idRules = () => []) {
       for (const source of sources) {
         const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
         if (existing) {
+          if (explicit) existing.explicit = true;
           if (restart && ["failed", "interrupted"].includes(existing.status)) { restarted.push([existing, existing.status]); existing.status = "queued"; }
           continue;
         }
         const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
-        const record = { id, url: source.url, name: source.videoId ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued" };
+        const record = { id, url: source.url, name: source.videoId ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued", ...(explicit ? { explicit: true } : {}) };
         added.push(record);
         records.push(record);
       }
@@ -248,7 +250,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
    * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
    */
   async function downloadSiteFile(record, job, source, directory) {
-    const stream = await resolveSite(source, job.abort.signal);
+    const stream = await resolveSite(source, job.abort.signal, { fallback: record.explicit ? resolveSiteFallback : undefined });
     if (stream.title) record.name = stream.title.slice(0, 300);
     const partPath = join(directory, "media.part");
     let offset = 0;
@@ -260,7 +262,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
     const response = await fetch(stream.url, { signal: job.abort.signal, headers, redirect: "manual" });
     if (response.status === 200) offset = 0;
     else if (response.status !== 206) { await response.body?.cancel().catch(() => {}); throw new Error(`Download failed: the site answered ${response.status}. Open the page in Browser, sign in if needed, then retry. / Загрузка не удалась: сайт ответил ${response.status}. Откройте страницу в Browser, при необходимости войдите и повторите.`); }
-    const extension = siteMediaExtension(stream.url, response.headers.get("content-type")) ?? (stream.mediaType === "video" ? "mp4" : "mp3");
+    const extension = stream.extension ?? siteMediaExtension(stream.url, response.headers.get("content-type")) ?? (stream.mediaType === "video" ? "mp4" : "mp3");
     const total = offset + Number(response.headers.get("content-length") || 0);
     if (total > maxSiteDownloadBytes) { await response.body?.cancel().catch(() => {}); throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ."); }
     const output = await open(partPath, offset > 0 ? "a" : "w", 0o600);
@@ -284,7 +286,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
   return {
     snapshot: () => records.map(({ filename, ...record }) => ({ ...record })),
     async enqueueFeed({ url, audioOnly, quality }) { await queueDownloads([url], audioOnly, quality, false); return true; },
-    download(url, audioOnly, quality) { return queueDownloads([url], audioOnly, quality, true); },
+    download(url, audioOnly, quality) { return queueDownloads([url], audioOnly, quality, true, true); },
     playlist(urls, audioOnly, quality) { return queueDownloads(urls, audioOnly, quality, false); },
     async retry(id) {
       const record = records.find(entry => entry.id === id);
