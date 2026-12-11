@@ -166,14 +166,15 @@ async function dispatch(request: LibraryRequest) {
       const recordedSources = new Map(store.library.records.filter(record => record.kind === "media").map(record => [record.value.sourceId, record.id]));
       const tombstones = new Set(store.library.tombstones?.map(record => record.id));
       for (const item of downloads.items) {
-        const url = item.status === "ready" && browserDownloadUrl(item.url);
+        const youtube = browserDownloadUrl(item.url), site = !youtube && item.audioOnly && /^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(item.url);
+        const url = item.status === "ready" && (youtube ?? (site ? item.url : null));
         if (!url || !/^[a-f0-9]{64}$/.test(item.sourceId)) continue;
         const hash = feedDigest(url), existingSource = sources.get(url), sourceId = existingSource ?? "s-" + hash;
         const existingMedia = recordedSources.get(sourceId), mediaId = existingMedia ?? "m-" + hash;
         if (tombstones.has(sourceId) || tombstones.has(mediaId)) continue;
         const updatedAt = Date.now(), title = item.title.trim().slice(0, 4096) || url;
-        if (!existingSource) putPrimary(store.library, {id: sourceId, kind:"source", updatedAt, value:{url, title, sourceType:"video"}});
-        if (!existingMedia) putPrimary(store.library, {id: mediaId, kind:"media", updatedAt, value:{title, sourceId, file:null, mediaType:"video"}});
+        if (!existingSource) putPrimary(store.library, {id: sourceId, kind:"source", updatedAt, value:{url, title, sourceType: site ? "site" : "video"}});
+        if (!existingMedia) putPrimary(store.library, {id: mediaId, kind:"media", updatedAt, value:{title, sourceId, file:null, mediaType: site ? "audio" : "video"}});
         store.bindings[item.sourceId] ??= {mediaId,progressId:"p-" + feedDigest(store.deviceId + ":" + mediaId)};
         sources.set(url, sourceId); recordedSources.set(sourceId, mediaId);
       }
@@ -318,7 +319,7 @@ async function dispatch(request: LibraryRequest) {
           const source = media.value.sourceId ? records.get(media.value.sourceId) : undefined;
           const preferred = store.preferred?.[media.id], key = preferred && currentFiles.has(preferred) ? preferred : boundKeys.get(media.id);
           if (key && !currentFiles.get(key)?.url) return { mediaId, key };
-          const url = source?.kind === "source" && browserDownloadUrl(source.value.url);
+          const url = source?.kind === "source" && (source.value.sourceType === "site" ? source.value.url : browserDownloadUrl(source.value.url));
           if (url) return { mediaId, url };
           if (key) return { mediaId, key };
         }

@@ -32,12 +32,30 @@ final class OfflineDownloads {
         final String title;
         final File file;
         final boolean video;
-        Copy(Job job, File file) { this.id = job.id; this.sourceId = job.source.id; this.url = job.source.url; this.title = job.title; this.file = file; this.video = !job.audioOnly; }
+        final boolean site;
+        Copy(Job job, File file) { this.id = job.id; this.sourceId = job.source.id; this.url = job.source.url; this.title = job.title; this.file = file; this.video = !job.audioOnly; this.site = job.source.site; }
     }
+
+    /** A canonical YouTube or site recording address. key is the YouTube video ID or "site-" with 24 hex digits of the site ID. */
+    static final class Source {
+        final String id, url, key;
+        final boolean site;
+        private Source(String id, String url, String key, boolean site) { this.id = id; this.url = url; this.key = key; this.site = site; }
+        static Source of(String url) {
+            if (SiteMedia.storedUrl(url)) {
+                try { String id = SiteMedia.id(url); return new Source(id, url, "site-" + id.substring(0, 24), true); }
+                catch (Exception failure) { throw new IllegalArgumentException("Invalid site link", failure); }
+            }
+            YouTubeSource source = YouTubeSource.parse(url);
+            return new Source(source.id, source.url, source.videoId, false);
+        }
+        String downloadId(boolean audioOnly, int quality) { return this.key + (audioOnly ? "-audio" : "-video-" + quality); }
+    }
+    static final String ID_PATTERN = "([A-Za-z0-9_-]{11}|site-[a-f0-9]{24})-(audio|video-(480|720|1080))";
 
     static final class Job {
         final String id;
-        final YouTubeSource source;
+        final Source source;
         final boolean audioOnly;
         final int quality;
         String title;
@@ -55,12 +73,13 @@ final class OfflineDownloads {
         String format = "";
         long reused;
         boolean favorite;
-        Job(YouTubeSource source, boolean audioOnly, int quality) {
+        Job(Source source, boolean audioOnly, int quality) {
+            if (source.site && !audioOnly) throw new IllegalArgumentException("Site recordings download as one file. Choose Audio.");
             this.source = source;
             this.audioOnly = audioOnly;
             this.quality = audioOnly ? 0 : DownloadProtocol.quality(quality);
-            this.id = source.videoId + (audioOnly ? "-audio" : "-video-" + this.quality);
-            this.title = source.videoId;
+            this.id = source.downloadId(audioOnly, this.quality);
+            this.title = source.site ? android.net.Uri.parse(source.url).getHost() : source.key;
         }
         JSObject snapshot() {
             return new JSObject().put("id", this.id).put("sourceId", this.source.id).put("url", this.source.url).put("title", this.title).put("audioOnly", this.audioOnly).put("quality", this.quality)
@@ -94,7 +113,7 @@ final class OfflineDownloads {
             JSONArray entries = saved.getJSONArray("items");
             for (int idx = 0; idx < entries.length(); idx++) {
                 JSONObject value = entries.getJSONObject(idx);
-                Job job = new Job(YouTubeSource.parse(value.getString("url")), value.getBoolean("audioOnly"), value.getInt("quality"));
+                Job job = new Job(Source.of(value.getString("url")), value.getBoolean("audioOnly"), value.getInt("quality"));
                 if (!job.id.equals(value.getString("id"))) throw new IOException("Invalid download identity");
                 job.title = value.getString("title");
                 job.filename = value.getString("filename");
@@ -128,14 +147,14 @@ final class OfflineDownloads {
 
     synchronized Job start(String url, boolean audioOnly, int quality, String retryId) throws IOException {
         if (!this.active.isEmpty()) throw new IllegalStateException("A download is running. Cancel it or wait for it to finish.");
-        Job job = retryId == null ? new Job(YouTubeSource.parse(url), audioOnly, quality) : this.jobs.get(retryId);
+        Job job = retryId == null ? new Job(Source.of(url), audioOnly, quality) : this.jobs.get(retryId);
         if (job == null) throw new IllegalArgumentException("This download is not in the list. Add its YouTube link again.");
         Job previous = this.jobs.get(job.id);
         if (previous != null && previous.status.equals("ready") && this.copy(previous) != null) return previous;
         if (previous != null) job = previous;
         this.directory(job.id);
         if (!job.filename.isEmpty()) {
-            File old = DownloadProtocol.ownedFile(this.directory(job.id), job.source.videoId, new File(this.directory(job.id), job.filename).getPath());
+            File old = DownloadProtocol.ownedFile(this.directory(job.id), job.source.key, new File(this.directory(job.id), job.filename).getPath());
             if (old.exists() && (!old.isFile() || old.length() != job.bytes || old.length() == 0)) this.quarantine(job.id, old);
         }
         job.status = "downloading";
@@ -154,7 +173,7 @@ final class OfflineDownloads {
     }
 
     synchronized File directory(String id) throws IOException {
-        if (!id.matches("[A-Za-z0-9_-]{11}-(audio|video-(480|720|1080))")) throw new IOException("Invalid download identity");
+        if (!id.matches(ID_PATTERN)) throw new IOException("Invalid download identity");
         File directory = new File(this.root, id).getCanonicalFile();
         if (!this.root.equals(directory.getParentFile())) throw new IOException("Invalid download directory");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Cannot create download directory");
@@ -196,7 +215,7 @@ final class OfflineDownloads {
 
     synchronized int remove(List<String> ids, String playingId, String playingSourceId) throws IOException {
         if (ids.isEmpty() || ids.size() > 100 || new java.util.LinkedHashSet<>(ids).size() != ids.size()) throw new IllegalArgumentException("Select one to 100 downloads");
-        for (String id : ids) if (id == null || !id.matches("[A-Za-z0-9_-]{11}-(audio|video-(480|720|1080))")) throw new IllegalArgumentException("Invalid download identity");
+        for (String id : ids) if (id == null || !id.matches(ID_PATTERN)) throw new IllegalArgumentException("Invalid download identity");
         int removed = 0;
         for (String id : ids) {
             Job job = this.jobs.get(id);
@@ -217,7 +236,7 @@ final class OfflineDownloads {
     synchronized void quarantine(String id, File file) throws IOException {
         Job job = this.jobs.get(id);
         if (job == null) throw new IOException("Unknown completed download");
-        File owned = DownloadProtocol.ownedFile(this.directory(id), job.source.videoId, file.getPath());
+        File owned = DownloadProtocol.ownedFile(this.directory(id), job.source.key, file.getPath());
         if (!owned.exists()) return;
         File rejected = new File(this.directory(id), ".rejected").getCanonicalFile();
         if (!this.directory(id).equals(rejected.getParentFile()) || (!rejected.isDirectory() && !rejected.mkdir())) throw new IOException("Cannot retain the damaged file");
@@ -276,7 +295,7 @@ final class OfflineDownloads {
         Job job = this.jobs.get(id);
         try {
             if (job.status.equals("cancelling")) { status = "cancelled"; error = ""; file = null; }
-            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), job.source.videoId, file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; }
+            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), job.source.key, file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; }
             job.status = status;
             job.error = error;
             this.save();
@@ -288,7 +307,7 @@ final class OfflineDownloads {
     private Copy copy(Job job) {
         if (!job.status.equals("ready") || job.filename.isEmpty()) return null;
         try {
-            File file = DownloadProtocol.completedFile(this.directory(job.id), job.source.videoId, new File(this.directory(job.id), job.filename).getPath());
+            File file = DownloadProtocol.completedFile(this.directory(job.id), job.source.key, new File(this.directory(job.id), job.filename).getPath());
             return file.length() == job.bytes ? new Copy(job, file) : null;
         } catch (IOException failure) { return null; }
     }

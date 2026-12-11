@@ -241,7 +241,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
             }
         });
         this.picture.setPlayer(this.video);
-        if (!file.youtube()) { this.prepareVideo(file, null, null, version); return; }
+        if (!file.online()) { this.prepareVideo(file, null, null, version); return; }
         String job = "shravanam-video-" + jobs.incrementAndGet();
         String preferred = this.service.offlineDownload();
         this.extraction = this.worker.submit(() -> {

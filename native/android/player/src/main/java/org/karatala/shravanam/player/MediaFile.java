@@ -23,10 +23,15 @@ final class MediaFile {
     final String name;
     final String kind;
     final boolean temporary;
+    /** An HTTPS recording on a site other than YouTube; its media address is resolved again on every open. */
+    final boolean site;
     private long byteSize = -1;
     private long modified = -1;
 
-    private MediaFile(String id, Uri uri, String name, String kind, boolean temporary) {
+    private MediaFile(String id, Uri uri, String name, String kind, boolean temporary) { this(id, uri, name, kind, temporary, false); }
+
+    private MediaFile(String id, Uri uri, String name, String kind, boolean temporary, boolean site) {
+        this.site = site;
         this.id = id;
         this.uri = uri;
         this.name = name;
@@ -80,14 +85,16 @@ final class MediaFile {
 
     JSObject portable() {
         JSObject result = this.snapshot();
-        if (this.youtube()) result.put("url", this.uri.toString());
+        if (this.online()) result.put("url", this.uri.toString());
         else if (this.byteSize >= 0 && this.modified > 0 && !this.name.contains("/") && !this.name.contains("\\")) result.put("file", new JSObject().put("name", this.name).put("size", this.byteSize).put("lastModified", this.modified));
         return result;
     }
 
-    JSObject stored() { return this.snapshot().put("uri", this.uri.toString()).put("byteSize", this.byteSize).put("modified", this.modified); }
+    JSObject stored() { return this.snapshot().put("uri", this.uri.toString()).put("byteSize", this.byteSize).put("modified", this.modified).put("site", this.site); }
 
-    boolean youtube() { return "https".equals(this.uri.getScheme()); }
+    /** A YouTube or other site link rather than a granted local file. */
+    boolean online() { return "https".equals(this.uri.getScheme()); }
+    boolean youtube() { return this.online() && !this.site; }
 
     static boolean persistedRead(ContentResolver resolver, Uri uri) {
         for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
@@ -102,11 +109,20 @@ final class MediaFile {
 
     static MediaFile youtube(YouTubeSource source, String title) { return new MediaFile(source.id, Uri.parse(source.url), title, "video", false); }
 
+    static MediaFile site(SiteMedia.Source source, String title, String kind) { return new MediaFile(source.id, Uri.parse(source.url), title, kind, false, true); }
+
+    /** The online descriptor that a completed download belongs to. */
+    static MediaFile download(OfflineDownloads.Copy copy) { return copy.site ? new MediaFile(copy.sourceId, Uri.parse(copy.url), copy.title, "audio", false, true) : youtube(YouTubeSource.parse(copy.url), copy.title); }
+
     static MediaFile fromStored(JSONObject value) throws Exception {
         String id = value.getString("id");
         Uri uri = Uri.parse(value.getString("uri"));
         String name = value.getString("name");
         String kind = value.getString("kind");
+        if ("https".equals(uri.getScheme()) && value.optBoolean("site", false)) {
+            if (!SiteMedia.storedUrl(uri.toString()) || !id.equals(SiteMedia.id(uri.toString())) || name.isEmpty() || !("audio".equals(kind) || "video".equals(kind))) throw new IOException("Invalid recent site source");
+            return new MediaFile(id, uri, name, kind, false, true);
+        }
         if ("https".equals(uri.getScheme())) {
             YouTubeSource source = YouTubeSource.parse(uri.toString());
             if (!id.equals(source.id) || !uri.toString().equals(source.url) || name.isEmpty()) throw new IOException("Invalid recent YouTube source");

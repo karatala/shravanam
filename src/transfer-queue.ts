@@ -55,6 +55,8 @@ function normalizeRequest(value: unknown): TransferRequest {
   if (value.type === "feed" && exact(value, ["type", "operationId", "title"]) && integer(value.operationId) && Number(value.operationId) > 0 && typeof value.title === "string" && value.title.length <= 4096) return { type: "feed", operationId: value.operationId as number, title: value.title };
   if (value.type === "folder-sync" && exact(value, ["type"])) return { type: "folder-sync" };
   if (value.type === "download" && exact(value, ["type", "url", "audioOnly", "quality"]) && typeof value.url === "string" && typeof value.audioOnly === "boolean" && (value.audioOnly ? [0, 480, 720, 1080] : [480, 720, 1080]).includes(value.quality as number)) {
+    // A site recording page that the native site parser already accepted downloads as one audio file.
+    if (value.audioOnly && value.url.length <= 2048 && /^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(value.url) && !/^https:\/\/(?:youtu\.be|(?:[a-z0-9-]+\.)?youtube\.com)\//i.test(value.url)) return { type: "download", url: value.url, audioOnly: true, quality: 0 };
     return { type: "download", url: canonicalTransferUrl(value.url), audioOnly: value.audioOnly, quality: value.audioOnly ? 0 : value.quality as number };
   }
   if (value.type === "media" && exact(value, ["type", "mediaId", "direction"], ["manifest", "expected", "sourceRevision"]) && typeof value.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value.mediaId) && ["copy", "restore"].includes(value.direction as string)) {

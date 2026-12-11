@@ -66,13 +66,13 @@ final class FolderMediaTransfer {
         HashMap<String, MediaFile> result = new HashMap<>();
         SharedPreferences settings = this.context.getSharedPreferences("shravanam.playback", Context.MODE_PRIVATE);
         for (String key : new String[] { "recent", "recent-youtube" }) try { JSONArray items = new JSONArray(settings.getString(key, "[]")); for (int idx = 0; idx < Math.min(20, items.length()); idx++) try { MediaFile file = MediaFile.fromStored(items.getJSONObject(idx)); result.put(file.id, file); } catch (Exception ignored) { } } catch (Exception ignored) { }
-        try { for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.context).readyCopies()) if (!result.containsKey(copy.sourceId)) result.put(copy.sourceId, MediaFile.youtube(YouTubeSource.parse(copy.url), copy.title)); } catch (Exception failure) { PlaybackDiagnostics.record("background.sources.failed", "Cannot read completed local downloads", failure); }
+        try { for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.context).readyCopies()) if (!result.containsKey(copy.sourceId)) result.put(copy.sourceId, MediaFile.download(copy)); } catch (Exception failure) { PlaybackDiagnostics.record("background.sources.failed", "Cannot read completed local downloads", failure); }
         return result;
     }
     private void refreshAvailable() throws Exception {
         JSONObject bindings = LibraryPlugin.portableLibrary(this.context).getJSONObject("bindings");
         HashMap<String, MediaFile> known = this.known(); JSONArray result = new JSONArray(); java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (Iterator<String> keys = bindings.keys(); keys.hasNext();) { String key = keys.next(); MediaFile file = known.get(key); if (file == null) continue; boolean readable = file.youtube() ? OfflineDownloads.get(this.context).ready(key, false, null) != null : this.readable(file); String mediaId = bindings.getJSONObject(key).optString("mediaId"); if (readable && mediaId.matches("[a-z][a-z0-9_-]{0,95}") && seen.add(mediaId)) result.put(mediaId); }
+        for (Iterator<String> keys = bindings.keys(); keys.hasNext();) { String key = keys.next(); MediaFile file = known.get(key); if (file == null) continue; boolean readable = file.online() ? OfflineDownloads.get(this.context).ready(key, false, null) != null : this.readable(file); String mediaId = bindings.getJSONObject(key).optString("mediaId"); if (readable && mediaId.matches("[a-z][a-z0-9_-]{0,95}") && seen.add(mediaId)) result.put(mediaId); }
         synchronized (this.lock) { this.available = result; }
     }
     JSONArray availableIds() throws Exception { this.refreshAvailable(); synchronized (this.lock) { return new JSONArray(this.available.toString()); } }
@@ -103,7 +103,7 @@ final class FolderMediaTransfer {
         for (Iterator<String> keys = bindings.keys(); keys.hasNext();) {
             String key = keys.next(); if (!mediaId.equals(bindings.getJSONObject(key).optString("mediaId"))) continue; MediaFile file = known.get(key); if (file == null) continue;
             Source source = new Source(); source.file = file; source.title = title; source.expectedHash = expectedHash;
-            if (file.youtube()) { OfflineDownloads.Copy copy = OfflineDownloads.get(this.context).ready(key, false, null); if (copy == null) continue; source.local = copy.file; source.name = copy.file.getName(); source.kind = copy.video ? "video" : "audio"; source.size = copy.file.length(); source.modified = copy.file.lastModified(); }
+            if (file.online()) { OfflineDownloads.Copy copy = OfflineDownloads.get(this.context).ready(key, false, null); if (copy == null) continue; source.local = copy.file; source.name = copy.file.getName(); source.kind = copy.video ? "video" : "audio"; source.size = copy.file.length(); source.modified = copy.file.lastModified(); }
             else { if (!this.readable(file)) continue; source.name = file.name; source.kind = file.kind; JSONObject stored = file.stored(); source.size = Math.max(0, stored.optLong("byteSize", 0)); source.modified = Math.max(0, stored.optLong("modified", 0)); }
             if (source.size > LIMIT || source.name.length() > 1024 || source.name.contains("/") || source.name.contains("\\")) throw new IllegalStateException("Invalid source file"); return source;
         }

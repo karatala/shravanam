@@ -239,7 +239,7 @@ public final class PlaybackService extends MediaSessionService {
             JSONArray saved = new JSONArray(this.settings.getString("recent", "[]"));
             for (int idx = 0; idx < Math.min(20, saved.length()); idx++) {
                 MediaFile file = MediaFile.fromStored(saved.getJSONObject(idx));
-                if (file.youtube()) continue;
+                if (file.online()) continue;
                 boolean duplicate = false;
                 for (MediaFile existing : this.recent) if (existing.uri.equals(file.uri)) duplicate = true;
                 if (!duplicate) this.recent.add(file);
@@ -249,7 +249,7 @@ public final class PlaybackService extends MediaSessionService {
             JSONArray saved = new JSONArray(this.settings.getString("recent-youtube", "[]"));
             for (int idx = 0; idx < Math.min(20, saved.length()); idx++) {
                 MediaFile file = MediaFile.fromStored(saved.getJSONObject(idx));
-                if (file.youtube() && this.recentLinks.stream().noneMatch(existing -> existing.id.equals(file.id))) this.recentLinks.add(file);
+                if (file.online() && this.recentLinks.stream().noneMatch(existing -> existing.id.equals(file.id))) this.recentLinks.add(file);
             }
         } catch (Exception failure) { Log.e("Shravanam", "Cannot read recent YouTube links"); this.error = PlaybackService.failure("storage", null); }
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(this.getResources().openRawResource(R.raw.shravanam_media_types), StandardCharsets.UTF_8))) {
@@ -322,12 +322,12 @@ public final class PlaybackService extends MediaSessionService {
                 }
             }
             @Override public void onPlayerError(PlaybackException failure) {
-                PlaybackDiagnostics.record("audio.player.failed", "source=" + (PlaybackService.this.current != null && PlaybackService.this.current.youtube() ? "youtube" : "local"), failure);
-                if (PlaybackService.this.current != null && PlaybackService.this.current.youtube()) Log.e("Shravanam", "YouTube playback failed: " + failure.errorCode);
+                PlaybackDiagnostics.record("audio.player.failed", "source=" + (PlaybackService.this.current != null && PlaybackService.this.current.online() ? "youtube" : "local"), failure);
+                if (PlaybackService.this.current != null && PlaybackService.this.current.online()) Log.e("Shravanam", "YouTube playback failed: " + failure.errorCode);
                 else Log.e("Shravanam", "Android playback failed: " + failure.errorCode);
                 String code = failure.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ? "audio-processing" : failure.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ? "access" : "play";
                 PlaybackService.this.error = PlaybackService.failure(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
-                if (PlaybackService.this.current != null && PlaybackService.this.current.youtube()) PlaybackService.this.settings.edit().putLong("position." + PlaybackService.this.current.id, Math.max(0, PlaybackService.this.player.getCurrentPosition())).apply();
+                if (PlaybackService.this.current != null && PlaybackService.this.current.online()) PlaybackService.this.settings.edit().putLong("position." + PlaybackService.this.current.id, Math.max(0, PlaybackService.this.player.getCurrentPosition())).apply();
                 PlaybackService.this.failResumption(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
             }
             @Override public void onEvents(Player player, Player.Events events) {
@@ -365,7 +365,7 @@ public final class PlaybackService extends MediaSessionService {
         }
         if (last == null) return;
         this.startupId = last.id;
-        if (!last.youtube()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); return; }
+        if (!last.online()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); return; }
         this.restoreSavedPlaylist(last);
         this.resuming = last;
         this.resumeItem = new MediaItem.Builder().setMediaId(last.id).setMediaMetadata(this.metadata(last)).build();
@@ -426,7 +426,7 @@ public final class PlaybackService extends MediaSessionService {
             this.resumeForeground = true;
             this.resumePlayRequested = false;
             this.setForegroundServiceTimeoutMs(0);
-            this.resumeTimeout = () -> { this.resumePlayRequested = true; this.failResumption(saved != null && saved.youtube() ? "youtube" : "open", saved == null ? null : saved.name); };
+            this.resumeTimeout = () -> { this.resumePlayRequested = true; this.failResumption(saved != null && saved.youtube() ? "youtube" : saved != null && saved.site ? "site-network" : "open", saved == null ? null : saved.site ? saved.uri.getHost() : saved.name); };
             this.handler.postDelayed(this.resumeTimeout, 60000);
             return true;
         } catch (IllegalStateException | SecurityException failure) {
@@ -609,8 +609,8 @@ public final class PlaybackService extends MediaSessionService {
             if (PlaybackService.this.openingFile || PlaybackService.this.resolvingYouTube) PlaybackService.this.selectionAutoplay = ready;
             if (PlaybackService.this.current == null) return Futures.immediateVoidFuture();
             if (ready) {
-                if (PlaybackService.this.resolvingYouTube && PlaybackService.this.current.youtube() && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) return Futures.immediateVoidFuture();
-                if (PlaybackService.this.current.youtube() && !PlaybackService.this.resolvingYouTube && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) {
+                if (PlaybackService.this.resolvingYouTube && PlaybackService.this.current.online() && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) return Futures.immediateVoidFuture();
+                if (PlaybackService.this.current.online() && !PlaybackService.this.resolvingYouTube && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) {
                     PlaybackService.this.reopenCurrentYouTube(true, Math.max(0, PlaybackService.this.player.getCurrentPosition()), null);
                     return Futures.immediateVoidFuture();
                 }
@@ -623,7 +623,7 @@ public final class PlaybackService extends MediaSessionService {
 
         @Override protected ListenableFuture<?> handlePrepare() {
             if (PlaybackService.this.resuming != null) return Futures.immediateVoidFuture();
-            if (PlaybackService.this.current != null && PlaybackService.this.current.youtube() && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) {
+            if (PlaybackService.this.current != null && PlaybackService.this.current.online() && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) {
                 if (!PlaybackService.this.resolvingYouTube) PlaybackService.this.reopenCurrentYouTube(PlaybackService.this.player.getPlayWhenReady(), Math.max(0, PlaybackService.this.player.getCurrentPosition()), null);
                 return Futures.immediateVoidFuture();
             }
@@ -665,7 +665,7 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private MediaMetadata metadata(MediaFile file) {
-        String source = this.getString(file.youtube() ? R.string.shravanam_source_youtube : R.string.shravanam_source_local);
+        String source = file.site ? file.uri.getHost() : this.getString(file.online() ? R.string.shravanam_source_youtube : R.string.shravanam_source_local);
         return new MediaMetadata.Builder().setTitle(file.name).setDisplayTitle(file.name).setSubtitle(source).setArtist(source).setIsPlayable(true).build();
     }
 
@@ -754,14 +754,14 @@ public final class PlaybackService extends MediaSessionService {
         MediaFile file = this.files.get(key);
         if (file == null && this.current != null && this.current.id.equals(key)) file = this.current;
         if (file == null) for (MediaFile recent : this.recent) if (recent.id.equals(key)) { file = recent; break; }
-        return file != null && !file.youtube() ? file : null;
+        return file != null && !file.online() ? file : null;
     }
     JSONObject metadataTypes() { return this.types; }
     String offlineDownload() { return this.offlineDownload; }
     String audioCacheSource(JSObject command) {
         if (this.videoRequested) return "";
         String type = command.optString("type");
-        if ("open-youtube".equals(type)) return YouTubeSource.parse(command.optString("url")).url;
+        if ("open-youtube".equals(type)) { try { return YouTubeSource.parse(command.optString("url")).url; } catch (IllegalArgumentException site) { return ""; } }
         if (!"recent".equals(type) && !"select".equals(type)) return "";
         String id = command.optString("id");
         MediaFile source = this.files.get(id);
@@ -845,7 +845,7 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private void remember(List<MediaFile> entries) {
-        boolean youtube = entries.get(0).youtube();
+        boolean youtube = entries.get(0).online();
         ArrayList<MediaFile> recents = youtube ? this.recentLinks : this.recent;
         ArrayList<MediaFile> ordered = new ArrayList<>();
         ArrayList<MediaFile> candidates = new ArrayList<>(entries);
@@ -871,7 +871,7 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) if (file.id.equals(id)) { selected = file; break; }
         if (selected == null) { MediaFile saved = SavedPlayback.last(this.settings); if (saved != null && saved.id.equals(id)) selected = saved; }
         if (selected == null) return;
-        if (selected.youtube()) { this.openYouTube(selected.uri.toString(), !automatic, start); return; }
+        if (selected.online()) { this.openYouTube(selected.uri.toString(), !automatic, start); return; }
         this.cancelYouTube();
         this.cancelFileRead();
         CancellationSignal read = new CancellationSignal();
@@ -909,7 +909,7 @@ public final class PlaybackService extends MediaSessionService {
     private void select(String id, boolean autoplay, Long start) {
         MediaFile file = this.files.get(id);
         if (file == null) return;
-        if (file.youtube()) { this.openYouTube(file.uri.toString(), autoplay, start); return; }
+        if (file.online()) { this.openYouTube(file.uri.toString(), autoplay, start); return; }
         if (!file.kind.equals("video") && this.videoRequested) this.requestVideo(false);
         this.cancelYouTube();
         this.cancelFileRead();
@@ -1018,10 +1018,100 @@ public final class PlaybackService extends MediaSessionService {
         } catch (Exception | LinkageError failure) { this.audioSaveVideoId = ""; PlaybackDiagnostics.record("download.auto.failed", "Audio save was not started; playback stays available", failure); }
     }
 
+    // Site recordings play as audio: a checked downloaded copy first, otherwise the media found on their page.
+    private void openSite(String input, boolean autoplay, Long resume, String preferredDownload) {
+        String shownInput = input == null ? "" : input.substring(0, Math.min(200, input.length()));
+        this.cancelYouTube();
+        this.cancelFileRead();
+        if (this.videoRequested) this.requestVideo(false);
+        long version = ++this.selectionVersion;
+        this.openingFile = false;
+        this.resolvingYouTube = true;
+        this.selectionAutoplay = autoplay;
+        this.error = null;
+        this.controls.refresh();
+        String processId = "shravanam-site-" + youtubeJobs.incrementAndGet();
+        this.youtubeTask = this.youtubeWorker.submit(() -> {
+            SiteMedia.Source source = null;
+            try {
+                source = SiteMedia.parse(this, input);
+                SiteMedia.Source found = source;
+                if (found == null) { this.handler.post(() -> { if (this.destroyed || version != this.selectionVersion) return; this.cancelYouTube(); this.error = PlaybackService.failure("youtube-link", shownInput); this.failResumption("youtube-link", shownInput); }); return; }
+                this.handler.post(() -> {
+                    if (this.destroyed || version != this.selectionVersion) return;
+                    this.youtubeSelectionId = found.id;
+                    MediaFile shown = this.shownMedia();
+                    if (shown != null && found.id.equals(shown.id)) this.youtubeSeekPosition = resume;
+                });
+                OfflineDownloads.Copy foundCopy = null;
+                try { foundCopy = OfflineDownloads.get(this).ready(found.id, false, preferredDownload); }
+                catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
+                if (preferredDownload != null && foundCopy == null) throw new SiteMedia.Failure("missing");
+                final OfflineDownloads.Copy local = foundCopy;
+                SiteMedia.Stream stream = local == null ? SiteMedia.resolve(this, found, () -> Thread.currentThread().isInterrupted()) : null;
+                this.handler.post(() -> {
+                    if (this.destroyed || version != this.selectionVersion) return;
+                    boolean play = this.selectionAutoplay;
+                    Long requestedSeek = this.youtubeSeekPosition;
+                    this.cancelYouTube();
+                    MediaFile previous = this.files.get(found.id);
+                    MediaFile file = MediaFile.site(found, previous != null ? previous.name : local != null ? local.title : stream.title, "audio");
+                    try {
+                        this.saveProgress();
+                        this.changingMedia = true;
+                        this.player.pause();
+                        this.current = file;
+                        this.offlineDownload = local == null ? "" : local.id;
+                        this.cacheStream = null; this.cacheKey = null; this.cacheWriting = false;
+                        this.files.put(file.id, file);
+                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setMediaMetadata(this.metadata(file)).build();
+                        long start = requestedSeek != null ? requestedSeek : resume != null ? resume : Math.max(0, this.settings.getLong("position." + file.id, 0));
+                        if (local != null) this.player.setMediaItem(item, start);
+                        else {
+                            java.util.Map<String, String> headers = stream.cookie == null ? java.util.Collections.emptyMap() : java.util.Collections.singletonMap("Cookie", stream.cookie);
+                            ((ExoPlayer) this.player).setMediaSource(new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, YouTubeHttp.factory(headers, "site.audio"))).createMediaSource(item), start);
+                        }
+                        this.applyAudioRate();
+                        PlaybackDiagnostics.record("site.audio.prepare", processId + " native source accepted at " + start + "ms");
+                        this.player.prepare();
+                        this.settings.edit().putString("last-media", file.id).apply();
+                        this.forgetSavedPlaylist();
+                        this.remember(java.util.Collections.singletonList(file));
+                        if (play) this.player.play();
+                        this.acceptedResumption(file);
+                    } catch (RuntimeException failure) { PlaybackDiagnostics.record("site.audio.prepare.failed", processId, failure); this.error = PlaybackService.failure("site-format", Uri.parse(found.url).getHost()); this.failResumption("site-format", Uri.parse(found.url).getHost()); }
+                    finally { this.changingMedia = false; this.finishResumeNotification(); }
+                });
+            } catch (Exception failure) {
+                String host = source == null ? shownInput : Uri.parse(source.url).getHost();
+                String code = preferredDownload != null ? "offline" : "site-" + (failure instanceof SiteMedia.Failure ? ((SiteMedia.Failure) failure).code : failure instanceof java.io.IOException ? "network" : "format");
+                this.handler.post(() -> {
+                    if (this.destroyed || version != this.selectionVersion) return;
+                    this.cancelYouTube();
+                    PlaybackDiagnostics.record("site.audio.resolve.failed", processId + " " + code, failure);
+                    this.error = PlaybackService.failure(code, host);
+                    this.failResumption(code, host);
+                });
+            }
+        });
+        this.youtubeTimeout = () -> {
+            if (this.destroyed || version != this.selectionVersion || !this.resolvingYouTube) return;
+            PlaybackDiagnostics.record("site.audio.timeout", processId + " page reading exceeded 60s; work cancelled");
+            ++this.selectionVersion;
+            this.cancelYouTube();
+            this.error = PlaybackService.failure("site-network", Uri.parse(input).getHost());
+            this.failResumption("site-network", Uri.parse(input).getHost());
+        };
+        this.handler.postDelayed(this.youtubeTimeout, 60000);
+    }
+
     private void openYouTube(String input, boolean autoplay, Long resume, String preferredDownload) {
         YouTubeSource source;
         try { source = YouTubeSource.parse(input); }
-        catch (IllegalArgumentException failure) { this.error = PlaybackService.failure("youtube-link", input == null ? "" : input.substring(0, Math.min(200, input.length()))); return; }
+        catch (IllegalArgumentException failure) {
+            if (input != null && input.trim().startsWith("https://")) { this.openSite(input.trim(), autoplay, resume, preferredDownload); return; }
+            this.error = PlaybackService.failure("youtube-link", input == null ? "" : input.substring(0, Math.min(200, input.length()))); return;
+        }
         this.cancelYouTube();
         this.cancelFileRead();
         long version = ++this.selectionVersion;
@@ -1109,8 +1199,9 @@ public final class PlaybackService extends MediaSessionService {
         switch (type) {
             case "open-youtube":
                 String url = command.getString("url", "");
+                // Other HTTPS links are checked by the packaged site parsers on the worker.
                 try { YouTubeSource.parse(url); }
-                catch (IllegalArgumentException failure) { this.error = PlaybackService.failure("youtube-link", url.substring(0, Math.min(200, url.length()))); break; }
+                catch (IllegalArgumentException failure) { if (!url.trim().startsWith("https://")) { this.error = PlaybackService.failure("youtube-link", url.substring(0, Math.min(200, url.length()))); break; } }
                 this.dismissResumption(false);
                 if (command.has("audioOnly")) {
                     if (!(command.opt("audioOnly") instanceof Boolean)) throw new IllegalArgumentException("Invalid playback mode");
@@ -1316,7 +1407,7 @@ public final class PlaybackService extends MediaSessionService {
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
             .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
-            .put("sourceUrl", shown != null && shown.youtube() ? shown.uri.toString() : "")
+            .put("sourceUrl", shown != null && shown.online() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
@@ -1459,7 +1550,7 @@ public final class PlaybackService extends MediaSessionService {
         for (int index = 0; index < items.length(); index++) {
             JSONObject item = items.optJSONObject(index);
             if (item == null || !item.optString("mediaId").matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid playlist entry");
-            if (item.has("url")) YouTubeSource.parse(item.optString("url"));
+            if (item.has("url") && !SiteMedia.storedUrl(item.optString("url"))) YouTubeSource.parse(item.optString("url"));
             else if (!item.optString("key").matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid playlist entry");
         }
     }
@@ -1517,13 +1608,17 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private static String playlistTargetId(JSONObject item) {
-        return item.has("url") ? YouTubeSource.parse(item.optString("url")).id : item.optString("key");
+        if (!item.has("url")) return item.optString("key");
+        String url = item.optString("url");
+        if (!SiteMedia.storedUrl(url)) return YouTubeSource.parse(url).id;
+        try { return SiteMedia.id(url); } catch (Exception failure) { throw new IllegalArgumentException("Invalid playlist entry", failure); }
     }
 
     private void openLibraryTarget(JSObject values) {
         Long start = values.has("time") ? (long) (number(values, "time", 0, Long.MAX_VALUE / 1000.0) * 1000) : null;
         if (values.has("url")) {
-            String url = YouTubeSource.parse(values.getString("url", "")).url;
+            String requested = values.getString("url", "");
+            String url = SiteMedia.storedUrl(requested) ? requested : YouTubeSource.parse(requested).url;
             this.dismissResumption(false);
             this.openYouTube(url, true, start);
         } else {

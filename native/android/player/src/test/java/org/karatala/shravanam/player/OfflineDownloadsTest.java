@@ -31,6 +31,23 @@ public final class OfflineDownloadsTest {
         return media;
     }
 
+    @Test public void siteRecordingsDownloadAsOneAudioCopyWithTheDesktopSourceId() throws Exception {
+        File root = this.files.newFolder();
+        OfflineDownloads store = new OfflineDownloads(root);
+        String page = "https://audioveda.ru/audios/1762";
+        assertThrows(IllegalArgumentException.class, () -> store.start(page, false, 720, null));
+        OfflineDownloads.Job audio = store.start(page, true, 720, null);
+        assertTrue(audio.id.matches("site-[a-f0-9]{24}-audio"));
+        assertEquals(SiteMedia.id(page), audio.source.id);
+        File media = new File(store.directory(audio.id), "media.mp3");
+        Files.write(media.toPath(), new byte[] { 1, 2, 3 });
+        store.finish(audio.id, "ready", "", media);
+        OfflineDownloads.Copy copy = new OfflineDownloads(root).ready(SiteMedia.id(page), false, null);
+        assertTrue(copy.site);
+        assertEquals(page, copy.url);
+        assertTrue(MediaFile.download(copy).site);
+    }
+
     @Test public void sharesSourceIdentityAcrossAudioAndVideoAndRestoresReadyCopies() throws Exception {
         File root = this.files.newFolder();
         OfflineDownloads store = new OfflineDownloads(root);
@@ -71,7 +88,7 @@ public final class OfflineDownloadsTest {
         File root = this.files.newFolder("source-name");
         OfflineDownloads store = new OfflineDownloads(root);
         OfflineDownloads.Job job = store.start(URL, true, 720, null);
-        File audio = new File(store.directory(job.id), "yt_" + job.source.videoId + ".m4a");
+        File audio = new File(store.directory(job.id), "yt_" + job.source.key + ".m4a");
         Files.write(audio.toPath(), new byte[] { 1, 2, 3 });
         store.finish(job.id, "ready", "", audio);
         assertEquals(audio.getCanonicalFile(), store.exact(job.id).file);

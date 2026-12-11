@@ -17,11 +17,19 @@ final class SiteHttp {
 
     interface Policy { JSONObject decide(JSONObject input) throws Exception; }
 
+    /** A page text, or the final media address when detectMedia is set and the address answers with media. */
+    static final class Page {
+        final String text, media;
+        Page(String text, String media) { this.text = text; this.media = media; }
+    }
+
     /**
      * Reads one HTTPS page. cookies returns the built-in browser Cookie header for an address, or null.
      * stopped is checked between reads so cancellation and deadlines end the transfer.
      */
-    static String read(String address, String auth, Policy policy, Function<String, String> cookies, BooleanSupplier stopped) throws Exception {
+    static String read(String address, String auth, Policy policy, Function<String, String> cookies, BooleanSupplier stopped) throws Exception { return fetch(address, auth, policy, cookies, stopped, false).text; }
+
+    static Page fetch(String address, String auth, Policy policy, Function<String, String> cookies, BooleanSupplier stopped, boolean detectMedia) throws Exception {
         JSONObject limits = policy.decide(new JSONObject().put("type", "limits"));
         int maxBytes = limits.getInt("maxBytes"), timeout = limits.getInt("timeoutMs"), maxRedirects = limits.getInt("maxRedirects");
         String current = address;
@@ -43,6 +51,7 @@ final class SiteHttp {
                 }
                 if (status == 404) throw new IllegalArgumentException("The site page was not found");
                 if (status < 200 || status >= 300) throw new IOException("The site answered " + status);
+                if (detectMedia && policy.decide(new JSONObject().put("type", "media-content").put("contentType", connection.getContentType() == null ? JSONObject.NULL : connection.getContentType())).optBoolean("media")) return new Page(null, current);
                 if (connection.getContentLengthLong() > maxBytes) throw new IllegalArgumentException("The site page is too large");
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 try (InputStream input = connection.getInputStream()) {
@@ -56,7 +65,7 @@ final class SiteHttp {
                 byte[] bytes = output.toByteArray();
                 String head = new String(bytes, 0, Math.min(bytes.length, 2048), StandardCharsets.ISO_8859_1);
                 String charset = policy.decide(new JSONObject().put("type", "charset").put("contentType", connection.getContentType() == null ? JSONObject.NULL : connection.getContentType()).put("head", head)).getString("charset");
-                return new String(bytes, Charset.forName(charset));
+                return new Page(new String(bytes, Charset.forName(charset)), null);
             } finally { connection.disconnect(); }
         }
     }

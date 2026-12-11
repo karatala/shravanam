@@ -28,7 +28,7 @@ final class BackgroundPlayback {
         JSONArray files = facts.getJSONArray("files"); SharedPreferences settings = context.getSharedPreferences("shravanam.playback", Context.MODE_PRIVATE);
         for (OfflineDownloads.Copy copy : OfflineDownloads.get(context).readyCopies()) {
             JSONObject descriptor = null; for (int idx = 0; idx < files.length(); idx++) if (copy.sourceId.equals(files.getJSONObject(idx).optString("id"))) descriptor = files.getJSONObject(idx);
-            if (descriptor == null) { descriptor = MediaFile.youtube(YouTubeSource.parse(copy.url), copy.title).portable().put("position", settings.getLong("position." + copy.sourceId, 0) / 1000.0).put("duration", settings.getLong("duration." + copy.sourceId, 0) / 1000.0).put("completed", settings.getBoolean("ended." + copy.sourceId, false)); files.put(descriptor); }
+            if (descriptor == null) { descriptor = MediaFile.download(copy).portable().put("position", settings.getLong("position." + copy.sourceId, 0) / 1000.0).put("duration", settings.getLong("duration." + copy.sourceId, 0) / 1000.0).put("completed", settings.getBoolean("ended." + copy.sourceId, false)); files.put(descriptor); }
             if (!descriptor.has("file")) descriptor.put("file", new JSONObject().put("name", copy.file.getName()).put("size", copy.file.length()).put("lastModified", Math.max(0, copy.file.lastModified())));
         }
         return facts;

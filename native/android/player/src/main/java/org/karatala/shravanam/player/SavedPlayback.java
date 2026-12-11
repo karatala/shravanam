@@ -45,7 +45,7 @@ final class SavedPlayback {
 
     static boolean readable(Context context, MediaFile file) {
         if (file == null) return false;
-        if (file.youtube()) return true;
+        if (file.online()) return true;
         try { return MediaFile.persistedRead(context.getContentResolver(), file.uri); }
         catch (SecurityException failure) { return false; }
     }

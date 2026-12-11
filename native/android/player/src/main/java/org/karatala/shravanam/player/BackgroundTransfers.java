@@ -160,7 +160,9 @@ final class BackgroundTransfers {
         OfflineDownloads.Job previous = retryId == null ? null : store.job(retryId);
         if (retryId != null && previous == null) throw new IllegalArgumentException("Add this YouTube link again");
         if (previous != null) { url = previous.source.url; audioOnly = previous.audioOnly; quality = previous.quality; }
-        YouTubeSource source = YouTubeSource.parse(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.videoId + "-video-" + DownloadProtocol.quality(quality)) != null) return;
+        // A site link is checked by the packaged parsers; only links they accept, in their canonical form, reach the queue.
+        if (!SiteMedia.isYouTube(url)) { SiteMedia.Source site = SiteMedia.parse(this.context, url); if (site == null) throw new IllegalArgumentException("Cannot download this link. Paste a link to one YouTube video or one recording page, for example https://audioveda.ru/audios/1762."); url = site.url; audioOnly = true; }
+        OfflineDownloads.Source source = OfflineDownloads.Source.of(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.key + "-video-" + DownloadProtocol.quality(quality)) != null) return;
         JSONObject request = new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audioOnly).put("quality", audioOnly ? 0 : quality);
         this.enqueue(request, automatic ? "auto" : "manual");
         if (!automatic) this.retryDownload(downloadId(source, audioOnly, quality));
@@ -172,10 +174,10 @@ final class BackgroundTransfers {
         this.dispatch(new JSONObject().put("type", "retry").put("id", queueId));
         return true;
     }
-    private static String downloadId(YouTubeSource source, boolean audioOnly, int quality) { return source.videoId + (audioOnly ? "-audio" : "-video-" + quality); }
+    private static String downloadId(OfflineDownloads.Source source, boolean audioOnly, int quality) { return source.downloadId(audioOnly, quality); }
     private void startQueuedWork() throws Exception { startTransferWork(() -> BackgroundTransferService.start(this.context), this::schedule, (route, failure) -> TransferLog.failure("transfer.start." + route, "Android could not start work through the " + route + " route", failure)); }
     String downloadQueueId(String id) throws Exception {
-        synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { YouTubeSource source = YouTubeSource.parse(request.getString("url")); if (downloadId(source, request.getBoolean("audioOnly"), request.getInt("quality")).equals(id)) return job.getString("id"); } } } return null;
+        synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { OfflineDownloads.Source source = OfflineDownloads.Source.of(request.getString("url")); if (downloadId(source, request.getBoolean("audioOnly"), request.getInt("quality")).equals(id)) return job.getString("id"); } } } return null;
     }
     void downloadCommand(String id, String type) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) this.dispatch(new JSONObject().put("type", type).put("id", queueId)); this.schedule(); }
     void forgetDownload(String id) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) { this.dispatch(new JSONObject().put("type", "cancel").put("id", queueId)); this.dispatch(new JSONObject().put("type", "remove").put("id", queueId)); } }
@@ -185,9 +187,9 @@ final class BackgroundTransfers {
             JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs");
             for (int idx = 0; idx < jobs.length(); idx++) {
                 JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if (!"download".equals(request.optString("type"))) continue;
-                YouTubeSource source = YouTubeSource.parse(request.getString("url")); boolean audio = request.getBoolean("audioOnly"); String id = source.videoId + (audio ? "-audio" : "-video-" + request.getInt("quality")); JSONObject item = null;
+                OfflineDownloads.Source source = OfflineDownloads.Source.of(request.getString("url")); boolean audio = request.getBoolean("audioOnly"); String id = source.downloadId(audio, audio ? 0 : request.getInt("quality")); JSONObject item = null;
                 for (int itemIdx = 0; itemIdx < items.length(); itemIdx++) if (id.equals(items.getJSONObject(itemIdx).optString("id"))) item = items.getJSONObject(itemIdx);
-                if (item == null) { item = new JSONObject().put("id", id).put("sourceId", source.id).put("url", source.url).put("title", source.videoId).put("audioOnly", audio).put("quality", audio ? 0 : request.getInt("quality")).put("favorite", false).put("percent", 0).put("downloaded", 0).put("bytes", 0).put("total", 0).put("speed", 0).put("eta", 0).put("part", 0).put("height", 0).put("audioBitrateKbps", 0).put("error", ""); items.put(item); }
+                if (item == null) { item = new JSONObject().put("id", id).put("sourceId", source.id).put("url", source.url).put("title", source.site ? android.net.Uri.parse(source.url).getHost() : source.key).put("audioOnly", audio).put("quality", audio ? 0 : request.getInt("quality")).put("favorite", false).put("percent", 0).put("downloaded", 0).put("bytes", 0).put("total", 0).put("speed", 0).put("eta", 0).put("part", 0).put("height", 0).put("audioBitrateKbps", 0).put("error", ""); items.put(item); }
                 String status = job.getString("status"); if (!"ready".equals(status) && !"running".equals(status)) item.put("status", status).put("retryAt", job.getLong("retryAt")).put("waitReason", job.opt("reason"));
                 if ("running".equals(status) && !"downloading".equals(item.optString("status")) && !"finishing".equals(item.optString("status"))) item.put("status", "downloading");
                 item.put("queueId", job.getString("id"));

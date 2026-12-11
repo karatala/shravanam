@@ -4,7 +4,8 @@ import { sourceFeedPolicy, type FeedAction } from "./source-feed-engine";
 import { feedRequest, feedTitleLanguage, type FeedLocalState } from "./source-feeds";
 import { useSiteConfigs } from "./sites/index";
 import { checkSiteConfig } from "./sites/config";
-import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "./sites/fetch-policy";
+import { mediaRedirect, siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "./sites/fetch-policy";
+import { mediaContentType, siteMediaExtension, siteMediaFromPage, SiteMediaError, siteSource, type SiteSource } from "./sites/resolve";
 
 /** Private user site configs travel with each call because Rhino keeps no state between owners. Invalid entries are skipped. */
 function installConfigs(configs: unknown) {
@@ -24,10 +25,23 @@ export function androidSourceFeeds(input: { store: string | null; deviceId?: str
   const request = result.operation && ["queued", "running"].includes(result.operation.status) ? feedRequest(result.operation.url, result.operation.offset, result.operation.titleLanguage) : null;
   return { store: JSON.stringify(store), state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled, request, arguments: request?.type === "yt-dlp" ? request.arguments : [] };
 }
-/** Decisions for the native page reader: redirect target, cookie eligibility, character set and limits. */
-export function androidSitePolicy(input: { siteConfigs?: unknown[]; type: "redirect"; from: string; location: string | null } | { siteConfigs?: unknown[]; type: "session"; url: string; auth: "none" | "site-session" } | { siteConfigs?: unknown[]; type: "charset"; contentType: string | null; head: string } | { siteConfigs?: unknown[]; type: "limits" }) {
+/** Decisions for the native page and media readers: link matching, page parsing, redirects, cookie eligibility, character set and limits. */
+type SitePolicyInput = { siteConfigs?: unknown[] } & ({ type: "redirect" | "media-redirect"; from: string; location: string | null } | { type: "session"; url: string; auth: "none" | "site-session" } | { type: "charset"; contentType: string | null; head: string } | { type: "limits" } | { type: "source"; url: string } | { type: "media"; source: SiteSource; html: string } | { type: "media-content"; contentType: string | null } | { type: "extension"; url: string; contentType: string | null });
+export function androidSitePolicy(input: SitePolicyInput) {
   installConfigs(input.siteConfigs);
   if (input.type === "redirect") return { url: siteRedirect(input.from, input.location) };
+  if (input.type === "media-redirect") return { url: mediaRedirect(input.from, input.location) };
+  if (input.type === "source") return { source: typeof input.url === "string" ? siteSource(input.url) : null };
+  if (input.type === "media-content") return { media: mediaContentType(input.contentType) };
+  if (input.type === "extension") return { extension: siteMediaExtension(input.url, input.contentType) };
+  if (input.type === "media") {
+    // The source is checked again here, so a damaged native value cannot select another site or address.
+    const source = siteSource(input.source?.url);
+    if (!source || source.provider !== input.source.provider) return { error: "format" };
+    try { const found = siteMediaFromPage(source, input.html); return { media: found.media, title: found.title, mediaType: found.mediaType }; }
+    // ES5 output loses Error subclass prototypes, so the code field identifies the failure.
+    catch (error) { const code = (error as SiteMediaError | null)?.code; return { error: code === "auth" || code === "missing" ? code : "format" }; }
+  }
   if (input.type === "session") return { allowed: siteSessionAllowed(input.url, input.auth) };
   if (input.type === "charset") return { charset: siteCharset(input.contentType, input.head) };
   return siteFetchPolicy;

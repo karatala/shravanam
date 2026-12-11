@@ -47,13 +47,15 @@ function bind(store: AndroidRecords, file: NativeFile, now: number, hash: (text:
   let previousSourceTitle: string | undefined;
   let title = file.name;
   if (file.url) {
-    if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(file.url)) throw new DataError("format");
+    // Other HTTPS addresses are canonical site recording pages that the native player already checked.
+    const youtube = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(file.url);
+    if (!youtube && (file.url.length > 2048 || !/^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(file.url))) throw new DataError("format");
     const source = store.library.records.find(record => record.kind === "source" && record.value.url === file.url);
     previousSourceTitle = source?.kind === "source" ? source.value.title : undefined;
     sourceId = source?.id ?? "s-" + hash(file.url);
     mediaId ??= store.library.records.find(record => record.kind === "media" && record.value.sourceId === sourceId)?.id ?? "m-" + hash(file.url);
     if (previousSourceTitle && previousSourceTitle !== file.name && inFeed(mediaId)) title = previousSourceTitle;
-    putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title, url: file.url, sourceType: "video" } });
+    putPrimary(store.library, { id: sourceId, kind: "source", updatedAt: now, value: { title, url: file.url, sourceType: youtube ? "video" : "site" } });
   } else if (!mediaId && validFile(file.file)) {
     const identity = filenameSourceId(file.file.name);
     const sources = identity ? store.library.records.filter(record => record.kind === "source" && sourceFileId(record.value.url, rules) === identity) : [];

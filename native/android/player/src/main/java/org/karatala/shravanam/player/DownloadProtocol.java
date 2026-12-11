@@ -47,7 +47,8 @@ final class DownloadProtocol {
     }
 
     static File ownedFile(File directory, String videoId, String path) throws IOException {
-        if (!videoId.matches("[A-Za-z0-9_-]{11}")) throw new IOException("Invalid download source");
+        // Site recordings use the key "site-" plus 24 hex digits and save only media.<extension>.
+        if (!videoId.matches("[A-Za-z0-9_-]{11}|site-[a-f0-9]{24}")) throw new IOException("Invalid download source");
         File requested = new File(path).getAbsoluteFile();
         File file = requested.getCanonicalFile();
         String name = file.getName(), prefix = "yt_" + videoId + ".";
@@ -55,7 +56,7 @@ final class DownloadProtocol {
         return file;
     }
 
-    private static boolean supportedExtension(String extension) { return extension.matches("m4a|aac|mp3|opus|ogg|flac|wav|mp4|mkv|webm"); }
+    private static boolean supportedExtension(String extension) { return extension.matches("m4a|m4b|aac|mp3|opus|ogg|oga|flac|wav|mp4|m4v|mkv|webm|mov"); }
 
     static File completedFile(File directory, String videoId, String path) throws IOException {
         File file = ownedFile(directory, videoId, path);

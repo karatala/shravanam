@@ -34,7 +34,7 @@ Site parsers are JSON descriptions of websites other than YouTube. They contain 
 
 Some sites play or download media only for signed-in users. For such a site the parser has `"auth": "site-session"`. Open the site in **Browser** and sign in there once; Shravanam never asks for or stores your password. After that the app reads the Browser cookies of that site's hosts only and sends them only to those hosts, to read pages, play media and check subscriptions in the background. Cookies of other sites, including YouTube, are never read. Desktop keeps a private copy in `site-sessions.json` in the native profile; Android uses the Browser cookie store of the separate website profile. Cookies never go to logs, snapshots, library archives or exports. Sign out on the website in Browser to stop this; the next copy then contains no session.
 
-On desktop, paste the link of one recording page (for example `https://audioveda.ru/audios/1762`) or a direct `.mp3` link into the Library link field to play it, or use Download in Browser on that page. Description and timed transcript of the page are saved as materials of the recording. Android support for site recordings is pending.
+On desktop, paste the link of one recording page (for example `https://audioveda.ru/audios/1762`) or a direct `.mp3` link into the Library link field to play it, or use Download in Browser on that page. Description and timed transcript of the page are saved as materials of the recording. On Android (new APK), paste the same link into the Library link field to play it, or paste it into Library → Downloads to keep an audio copy. Android site recordings play as audio only, and Android does not yet save their page materials.
 
 ## Import or edit a userscript
 

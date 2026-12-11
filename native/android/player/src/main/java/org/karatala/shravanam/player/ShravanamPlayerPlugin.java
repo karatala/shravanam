@@ -182,7 +182,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private JSObject downloadsSnapshot(OfflineDownloads store) throws java.io.IOException {
         String playing = PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload();
         MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
-        try { return BackgroundTransfers.get(this.getContext()).downloadsSnapshot(store).put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.youtube() ? current.id : org.json.JSONObject.NULL); }
+        try { return BackgroundTransfers.get(this.getContext()).downloadsSnapshot(store).put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.online() ? current.id : org.json.JSONObject.NULL); }
         catch (Exception failure) { throw new java.io.IOException("Cannot read the transfer queue", failure); }
     }
 
@@ -220,8 +220,8 @@ public final class ShravanamPlayerPlugin extends Plugin {
                     ArrayList<String> ids = new ArrayList<>();
                     for (int idx = 0; idx < requested.length(); idx++) ids.add(requested.getString(idx));
                     MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
-                    for (String id : ids) { OfflineDownloads.Job download = store.job(id); if (download == null || !download.favorite && !store.running(id) && (current == null || !current.youtube() || !current.id.equals(download.source.id)) && (PlaybackService.instance == null || !id.equals(PlaybackService.instance.offlineDownload()))) BackgroundTransfers.get(this.getContext()).forgetDownload(id); }
-                    store.remove(ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.youtube() ? current.id : "");
+                    for (String id : ids) { OfflineDownloads.Job download = store.job(id); if (download == null || !download.favorite && !store.running(id) && (current == null || !current.online() || !current.id.equals(download.source.id)) && (PlaybackService.instance == null || !id.equals(PlaybackService.instance.offlineDownload()))) BackgroundTransfers.get(this.getContext()).forgetDownload(id); }
+                    store.remove(ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.online() ? current.id : "");
                 }
                 else if (type.equals("start") || type.equals("retry")) {
                     boolean audioOnly = true;

@@ -35,6 +35,8 @@ final class DownloadTransfer {
     private volatile boolean cancelled, stopping, downloadStarted;
     private volatile Thread task;
     private volatile CacheWriter writer;
+    private volatile java.net.HttpURLConnection connection;
+    private static final long MAX_SITE_BYTES = 20L * 1024 * 1024 * 1024;
     private static final long CACHE_CHUNK_BYTES = 10L * 1024 * 1024;
     DownloadTransfer(Context context, String jobId, java.util.function.Consumer<OfflineDownloads.Job> progress) throws IOException {
         this.context = context.getApplicationContext(); this.store = OfflineDownloads.get(context); this.jobId = jobId; this.processId = "shravanam-download-" + processes.incrementAndGet(); this.progress = progress;
@@ -48,12 +50,14 @@ final class DownloadTransfer {
             this.checkCancelled();
             OfflineDownloads.Job job = this.store.job(this.jobId);
             File directory = this.store.directory(this.jobId);
-            YouTubeRuntime.initialize(this.context);
-            FFmpeg.INSTANCE.init(this.context);
+            if (!job.source.site) { YouTubeRuntime.initialize(this.context); FFmpeg.INSTANCE.init(this.context); }
             this.checkCancelled();
             stage = "transfer";
             DownloadProtocol.Facts formatFacts = new DownloadProtocol.Facts("0|0");
-            if (job.audioOnly) {
+            if (job.source.site) {
+                completed = this.siteFile(job, directory);
+                stage = "verify-file";
+            } else if (job.audioOnly) {
                 completed = this.cacheAudio(job, directory);
                 stage = "verify-file";
             } else {
@@ -72,7 +76,7 @@ final class DownloadTransfer {
                 for (String line : response.getOut().split("\\r?\\n")) {
                     if (line.startsWith(DownloadProtocol.FACTS)) formatFacts = new DownloadProtocol.Facts(line.substring(DownloadProtocol.FACTS.length()));
                     if (line.startsWith(DownloadProtocol.FILE)) {
-                        completed = DownloadProtocol.completedFile(directory, job.source.videoId, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
+                        completed = DownloadProtocol.completedFile(directory, job.source.key, DownloadProtocol.string(line.substring(DownloadProtocol.FILE.length())));
                     }
                 }
             }
@@ -119,11 +123,12 @@ final class DownloadTransfer {
 
     // Audio uses the playback format and the shared cache. Bytes that playback already received are not transferred again.
     private File cacheAudio(OfflineDownloads.Job job, File directory) throws Exception {
-        String videoId = job.source.videoId;
+        String videoId = job.source.key;
+        YouTubeSource youtube = YouTubeSource.parse(job.source.url);
         MediaCache.filling(videoId, true);
         try {
             YouTubeResolver.Stream stream = MediaCache.remembered(videoId);
-            if (stream == null || MediaCache.key(videoId, stream) == null) stream = YouTubeResolver.resolve(this.context, job.source, this.processId);
+            if (stream == null || MediaCache.key(videoId, stream) == null) stream = YouTubeResolver.resolve(this.context, youtube, this.processId);
             for (int attempt = 1; ; attempt++) {
                 this.checkCancelled();
                 String key = MediaCache.key(videoId, stream);
@@ -150,7 +155,7 @@ final class DownloadTransfer {
                     if (attempt >= 3 || this.cancelled || this.stopping) throw expired;
                     PlaybackDiagnostics.record("download.audio.refresh", this.processId + " HTTP " + expired.responseCode + "; resolving a fresh stream", expired);
                     MediaCache.forget(videoId);
-                    stream = YouTubeResolver.resolve(this.context, job.source, this.processId);
+                    stream = YouTubeResolver.resolve(this.context, youtube, this.processId);
                 }
                 finally { this.writer = null; }
             }
@@ -164,6 +169,64 @@ final class DownloadTransfer {
             PlaybackDiagnostics.record("download.audio.cache.done", this.processId + " bytes=" + completed.length());
             return completed;
         } finally { MediaCache.filling(videoId, false); }
+    }
+
+    // A site recording is one HTTPS file. The page is read again for a fresh media address; a partial file resumes when the site supports ranges.
+    private File siteFile(OfflineDownloads.Job job, File directory) throws Exception {
+        SiteMedia.Source source = SiteMedia.parse(this.context, job.source.url);
+        if (source == null || !source.id.equals(job.source.id)) throw new IOException("The site parsers no longer accept this recording");
+        SiteMedia.Stream stream = SiteMedia.resolve(this.context, source, () -> this.cancelled || this.stopping || Thread.currentThread().isInterrupted());
+        if (stream.title != null && !stream.title.isEmpty()) this.store.title(this.jobId, stream.title);
+        File part = new File(directory, "media.part");
+        long offset = part.isFile() ? part.length() : 0;
+        String contentType;
+        java.net.HttpURLConnection request = (java.net.HttpURLConnection) new java.net.URL(stream.url).openConnection();
+        this.connection = request;
+        try {
+            request.setInstanceFollowRedirects(false); request.setUseCaches(false); request.setConnectTimeout(30000); request.setReadTimeout(30000);
+            request.setRequestProperty("User-Agent", "Mozilla/5.0 Shravanam");
+            if (stream.cookie != null) request.setRequestProperty("Cookie", stream.cookie);
+            if (offset > 0) request.setRequestProperty("Range", "bytes=" + offset + "-");
+            int status = request.getResponseCode();
+            contentType = request.getContentType();
+            String range = request.getHeaderField("Content-Range");
+            boolean complete = status == 416 && offset > 0;
+            if (!complete && status != 200 && status != 206) throw new IOException("The site answered " + status);
+            boolean append = status == 206 && offset > 0 && range != null && range.startsWith("bytes " + offset + "-");
+            if (status == 206 && !append) throw new IOException("The site returned an unexpected part of the file");
+            if (!complete) {
+                long start = append ? offset : 0, length = request.getContentLengthLong(), total = length >= 0 ? start + length : 0, written = start, reported = 0;
+                if (total > MAX_SITE_BYTES) throw new IOException("The recording is larger than 20 GiB");
+                try (java.io.InputStream input = request.getInputStream(); java.io.FileOutputStream output = new java.io.FileOutputStream(part, append)) {
+                    byte[] buffer = new byte[65536];
+                    for (int count; (count = input.read(buffer)) >= 0; ) {
+                        this.checkCancelled();
+                        written += count;
+                        if (written > MAX_SITE_BYTES) throw new IOException("The recording is larger than 20 GiB");
+                        output.write(buffer, 0, count);
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (now - reported >= 500) { reported = now; this.siteProgress(written, total); }
+                    }
+                }
+                if (total > 0 && written != total) throw new IOException("The site closed the connection before the end of the file");
+                this.siteProgress(written, Math.max(total, written));
+            }
+        } finally { this.connection = null; request.disconnect(); }
+        this.checkCancelled();
+        String extension = SiteMedia.extension(this.context, stream.url, contentType);
+        if (extension == null) throw new IOException("The site file has no known audio or video type");
+        this.store.finishing(this.jobId);
+        File target = new File(directory, "media." + extension);
+        if (target.exists()) this.store.quarantine(this.jobId, target);
+        if (!part.renameTo(target)) throw new IOException("Cannot save the downloaded file");
+        return DownloadProtocol.completedFile(directory, job.source.key, target.getPath());
+    }
+
+    private void siteProgress(long written, long total) {
+        try {
+            this.store.progress(this.jobId, new DownloadProtocol.Progress("downloading|" + written + "|" + total + "|0|0|site"));
+            OfflineDownloads.Job current = this.store.job(this.jobId); if (current != null) this.progress.accept(current);
+        } catch (Exception failure) { PlaybackDiagnostics.record("download.progress.invalid", "Ignored an invalid site progress record", failure); }
     }
 
     private void cacheProgress(YouTubeResolver.Stream stream, String key) {
@@ -228,6 +291,8 @@ final class DownloadTransfer {
         if (worker == null) return;
         CacheWriter cacheWriter = this.writer;
         if (cacheWriter != null) cacheWriter.cancel();
+        java.net.HttpURLConnection site = this.connection;
+        if (site != null) new Thread(site::disconnect, "shravanam-cancel-site").start();
         String process = this.processId;
         new Thread(() -> {
             try { YoutubeDL.INSTANCE.destroyProcessById(process); }

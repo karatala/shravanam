@@ -19,7 +19,7 @@ final class LocalChapterReader implements AutoCloseable {
     private void check() throws IOException { if (this.cancellation.isCanceled() || Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > this.deadline) throw new IOException("Chapter reading cancelled or timed out"); }
     JSONObject read(Context context, MediaFile file, JSONObject types) throws Exception {
         this.check();
-        if (file.youtube() || !"content".equals(file.uri.getScheme())) throw new IOException("Open the local file on this device first / Сначала откройте локальный файл на устройстве");
+        if (file.online() || !"content".equals(file.uri.getScheme())) throw new IOException("Open the local file on this device first / Сначала откройте локальный файл на устройстве");
         MediaFile before = MediaFile.read(context.getContentResolver(), file.uri, types, this.cancellation);
         if (!before.id.equals(file.id) || !before.stored().toString().equals(file.stored().toString())) throw new IOException("The file changed; reopen it / Файл изменился: откройте его снова");
         try (AssetFileDescriptor asset = context.getContentResolver().openAssetFileDescriptor(file.uri, "r", this.cancellation)) {
