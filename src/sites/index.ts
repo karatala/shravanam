@@ -2,6 +2,7 @@ import { builtinSiteConfigs } from "./builtin";
 import { configProvider, type SiteConfig } from "./config";
 import { setSiteProviders, type SiteProvider } from "./provider";
 import { youtubeProvider } from "./youtube";
+import { genericProvider } from "./generic";
 
 export * from "./provider";
 let userConfigs: SiteConfig[] = [];
@@ -12,7 +13,8 @@ export function activeSiteConfigs(): SiteConfig[] {
 }
 export const siteConfigById = (id: string) => activeSiteConfigs().find(config => config.id === id) ?? null;
 function install() {
-  const list: SiteProvider[] = [youtubeProvider, ...activeSiteConfigs().map(configProvider)];
+  // The generic fallback stays last so configured sites win for their own hosts.
+  const list: SiteProvider[] = [youtubeProvider, ...activeSiteConfigs().map(configProvider), genericProvider];
   setSiteProviders(list);
 }
 /** Hosts pass the checked private user configs here at startup and after each change. */

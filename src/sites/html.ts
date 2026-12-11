@@ -33,7 +33,9 @@ function parseAttributes(source: string): Record<string, string> {
   return attrs;
 }
 
-export function parseHtml(source: string): HtmlNode {
+/** xml: true reads feeds: no void or raw-text tags, no implied paragraph ends, CDATA as text. */
+export function parseHtml(source: string, options: { xml?: boolean } = {}): HtmlNode {
+  const xml = !!options.xml;
   if (typeof source !== "string") throw new DataError("format");
   if (source.length > maxHtmlLength) throw new DataError("size");
   const root: HtmlNode = { tag: "#root", attrs: {}, children: [], parent: null };
@@ -48,6 +50,7 @@ export function parseHtml(source: string): HtmlNode {
     if (open < 0) { append(decodeEntities(source.slice(idx))); break; }
     if (open > idx) append(decodeEntities(source.slice(idx, open)));
     if (source.startsWith("<!--", open)) { const end = source.indexOf("-->", open + 4); idx = end < 0 ? source.length : end + 3; continue; }
+    if (source.startsWith("<![CDATA[", open)) { const end = source.indexOf("]]>", open + 9); append(source.slice(open + 9, end < 0 ? source.length : end)); idx = end < 0 ? source.length : end + 3; continue; }
     if (source[open + 1] === "!" || source[open + 1] === "?") { const end = source.indexOf(">", open); idx = end < 0 ? source.length : end + 1; continue; }
     const head = /^<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)/.exec(source.slice(open, open + 80));
     let end = head ? open + head[0].length : -1, quote = "";
@@ -62,12 +65,12 @@ export function parseHtml(source: string): HtmlNode {
     idx = end + 1;
     const tag = tagMatch[2].toLowerCase();
     if (tagMatch[1]) { close(tag); continue; }
-    if (tag === "p" || closesParagraph.has(tag)) close("p");
-    if (tag === "li") close("li");
+    if (!xml && (tag === "p" || closesParagraph.has(tag))) close("p");
+    if (!xml && tag === "li") close("li");
     const node: HtmlNode = { tag, attrs: parseAttributes(tagMatch[3]), children: [], parent: current };
     append(node);
-    if (voidTags.has(tag) || /\/\s*$/.test(tagMatch[3])) continue;
-    if (rawTags.has(tag)) {
+    if (!xml && voidTags.has(tag) || /\/\s*$/.test(tagMatch[3])) continue;
+    if (!xml && rawTags.has(tag)) {
       const end = lower.indexOf("</" + tag, idx);
       const text = source.slice(idx, end < 0 ? source.length : end);
       node.children.push(tag === "script" || tag === "style" ? text : decodeEntities(text));

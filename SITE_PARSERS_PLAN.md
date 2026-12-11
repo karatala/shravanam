@@ -82,7 +82,7 @@ type MediaRef = { url: string; mime?: string; auth: "none" | "site-session" };
 - ✅ 2. Формат конфига, валидатор, движок извлечения (jsonld/og/meta/css/regex), тесты на сохранённых HTML-фикстурах. (`src/sites/html.ts`, `extract.ts`, `config.ts`, `tests/site-parsers.test.ts`. Альтернативы задаются списком, а не через `|`.)
 - ✅ 3. Конфиг audioveda: запись, сборник, автор, транскрипт. Импорт сборника как плейлиста и подписка. (`src/sites/builtin.ts`, `materials.ts`, `fetch-policy.ts`; desktop `site-fetch.js`, Android `SiteHttp.java`. Проверено на реальных гостевых страницах.)
   - [ ] Правило `media` для audioveda проверить на странице после входа (сейчас принимаются только `<audio>` и ссылка `#download_link`, которая заканчивается на `.mp3`). Пользовательский конфиг с тем же `id` заменяет встроенный без нового APK.
-- [ ] 4. Generic-провайдер: RSS/podcast, JSON-LD, audio-теги, yt-dlp generic.
+- ✅ 4. Generic-провайдер: RSS/podcast, JSON-LD, audio-теги, yt-dlp generic. (`src/sites/generic.ts`: ленты RSS/Atom с enclosure/media:content, `discoverFeed`, `genericPageMedia` для JSON-LD/og:audio/тегов/ссылок. Шаг yt-dlp generic выполняется при открытии ссылки, этап 5.)
 - [ ] 5. Воспроизведение и загрузка не-YouTube медиа: desktop (mpv / прямой HTTP), Android (Media3 + transfer queue). Сейчас обе стороны принимают только YouTube.
 - [ ] 6. Вход на сайтах (по выбранному варианту из вопроса 1).
 - [ ] 7. Settings → Site parsers: импорт/редактирование пользовательских конфигов.

@@ -17,7 +17,8 @@ export function siteRedirect(from: string, location: string | null): string | nu
   const provider = ownerOf(from);
   if (!provider || !location) return null;
   const next = absoluteUrl(location, from, provider.hosts);
-  return next && sameSite(provider, next) ? next : null;
+  // The generic fallback sends no session, so podcast hosts may redirect to any HTTPS address.
+  return next && (!provider.hosts.length || sameSite(provider, next)) ? next : null;
 }
 /** True when the adapter may attach the built-in browser cookies of this host to the request. */
 export function siteSessionAllowed(url: string, auth: SiteAuth): boolean {
