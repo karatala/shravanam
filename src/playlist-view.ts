@@ -50,3 +50,11 @@ export function inferRecordingAlbum(title: string, playlists?: ReadonlySet<strin
   });
   return matches.length === 1 ? matches[0] : "";
 }
+
+/** Chooses the playlist to link from the player for the current recording: the active queue's playlist, then the album, then the first membership. */
+export function recordingPlaylist(records: readonly LibraryRecord[], mediaId: string | null | undefined, preferredId?: string | null, album = "") {
+  if (!mediaId) return undefined;
+  const playlists = records.flatMap(record => record.kind === "playlist" && record.value.mediaIds.includes(mediaId) ? [{ id: record.id, title: record.value.title }] : []);
+  const name = album.trim();
+  return playlists.find(playlist => playlist.id === preferredId) ?? (name ? playlists.find(playlist => playlist.title.trim() === name) : undefined) ?? playlists[0];
+}

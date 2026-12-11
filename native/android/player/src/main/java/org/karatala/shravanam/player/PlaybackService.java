@@ -142,6 +142,7 @@ public final class PlaybackService extends MediaSessionService {
     private MediaSession session;
     private SharedPreferences settings;
     private SharedPreferences listeningLog;
+    private SharedPreferences savedQueue;
     private JSONObject types;
     private MediaFile current;
     private String offlineDownload = "";
@@ -223,6 +224,7 @@ public final class PlaybackService extends MediaSessionService {
         PlaybackDiagnostics.record("audio.service.create", "Native audio owner created");
         this.settings = this.getSharedPreferences("shravanam.playback", MODE_PRIVATE);
         this.listeningLog = this.getSharedPreferences("shravanam.listening", MODE_PRIVATE);
+        this.savedQueue = this.getSharedPreferences("shravanam.queue", MODE_PRIVATE);
         this.backward = Math.max(1, Math.min(600, this.settings.getInt("backward", 15)));
         this.forward = Math.max(1, Math.min(600, this.settings.getInt("forward", 30)));
         try {
@@ -355,7 +357,8 @@ public final class PlaybackService extends MediaSessionService {
         }
         if (last == null) return;
         this.startupId = last.id;
-        if (!last.youtube()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); return; }
+        if (!last.youtube()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); return; }
+        this.restoreSavedPlaylist(last);
         this.resuming = last;
         this.resumeItem = new MediaItem.Builder().setMediaId(last.id).setMediaMetadata(this.metadata(last)).build();
         this.resumePosition = SavedPlayback.pausedPosition(this.settings, last);
@@ -457,6 +460,7 @@ public final class PlaybackService extends MediaSessionService {
         this.resumePosition = this.sleepResumePosition(saved, SavedPlayback.position(this.settings, saved));
         this.resumeError = null;
         this.files.put(saved.id, saved);
+        if (!this.hasPlaylist()) this.restoreSavedPlaylist(saved);
         boolean preserveQueue = this.hasPlaylist();
         this.openRecent(saved.id, true, this.resumePosition);
         if (preserveQueue) this.playlistVersion = this.selectionVersion;
@@ -913,6 +917,7 @@ public final class PlaybackService extends MediaSessionService {
             this.player.setMediaItem(item, position);
             this.applyAudioRate();
             this.settings.edit().putString("last-media", file.id).apply();
+            this.forgetSavedPlaylist();
             this.player.prepare();
             if (autoplay) this.player.play();
         } finally { this.changingMedia = false; }
@@ -998,6 +1003,7 @@ public final class PlaybackService extends MediaSessionService {
                         PlaybackDiagnostics.record(local == null ? "youtube.audio.prepare" : "offline.audio.prepare", processId + " native source accepted at " + start + "ms");
                         this.player.prepare();
                         this.settings.edit().putString("last-media", file.id).apply();
+                        this.forgetSavedPlaylist();
                         this.remember(java.util.Collections.singletonList(file));
                         if (play) this.player.play();
                         this.acceptedResumption(file);
@@ -1403,6 +1409,47 @@ public final class PlaybackService extends MediaSessionService {
         this.playlistIndex = currentIndex;
         this.playlistVersion = this.selectionVersion;
         this.playlistRevision++;
+        this.savePlaylist();
+    }
+
+    // The queue outlives the service so startup restores the whole queue around the last recording.
+    private void savePlaylist() {
+        if (this.savedQueue == null) return;
+        if (this.playlistItems == null || this.playlistItems.length() == 0) { this.savedQueue.edit().remove("queue").apply(); return; }
+        try { this.savedQueue.edit().putString("queue", new JSONObject().put("id", this.playlistId).put("idx", this.playlistIndex).put("items", this.playlistItems).toString()).apply(); }
+        catch (org.json.JSONException failure) { PlaybackDiagnostics.record("playlist.save.failed", "Cannot save the playback queue", failure); }
+    }
+
+    // An explicit selection outside the queue replaces it, including after restart.
+    private void forgetSavedPlaylist() {
+        if (this.savedQueue != null && !this.hasPlaylist()) this.savedQueue.edit().remove("queue").apply();
+    }
+
+    private void restoreSavedPlaylist(MediaFile last) {
+        if (this.savedQueue == null || last == null || !last.id.equals(this.settings.getString("last-media", ""))) return;
+        String saved = this.savedQueue.getString("queue", "");
+        if (saved.isEmpty()) return;
+        try {
+            JSONObject value = new JSONObject(saved);
+            JSONArray items = value.getJSONArray("items");
+            int idx = value.getInt("idx");
+            String id = value.getString("id");
+            if (items.length() == 0 || items.length() > 20000 || idx < -1 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid saved playback queue");
+            this.validatePlaylistTargets(items);
+            if (idx >= 0 && !last.id.equals(PlaybackService.playlistTargetId(items.getJSONObject(idx)))) { this.savedQueue.edit().remove("queue").apply(); return; }
+            this.playlistId = id;
+            this.playlistItems = items;
+            this.playlistIndex = idx;
+            this.playlistVersion = this.selectionVersion;
+            this.playlistRevision++;
+        } catch (Exception failure) {
+            PlaybackDiagnostics.record("playlist.restore.failed", "Cannot restore the playback queue", failure);
+            this.savedQueue.edit().remove("queue").apply();
+        }
+    }
+
+    private static String playlistTargetId(JSONObject item) {
+        return item.has("url") ? YouTubeSource.parse(item.optString("url")).id : item.optString("key");
     }
 
     private void openLibraryTarget(JSObject values) {

@@ -18,6 +18,8 @@
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
+  import { recordingPlaylist } from "./playlist-view";
+  import { primaryRecords } from "./library";
   import RecordingStatus from "./RecordingStatus.svelte";
   import LogSettings from "./LogSettings.svelte";
   import LibraryHeader from "./LibraryHeader.svelte";
@@ -330,6 +332,8 @@
   const queueMembership = $derived(queuePlaylist?.kind === "playlist" ? new Set(queuePlaylist.value.mediaIds) : undefined);
   const playerAlbum = $derived(playerCard?.album || (currentLibraryId && queueMembership?.has(currentLibraryId) && queuePlaylist?.kind === "playlist" ? queuePlaylist.value.title : ""));
   const currentTrackTitle = $derived(currentTitle === undefined ? undefined : recordingTrackTitle({ title: currentTitle, album: playerAlbum }));
+  const playerPlaylist = $derived(savedLibrary && currentLibraryId ? recordingPlaylist(primaryRecords(savedLibrary), currentLibraryId, queuePlaylist?.id, playerAlbum) : undefined);
+  const playerPlaylistTitle = $derived(playerAlbum || playerPlaylist?.title || "");
   function queueRecording(mediaId: string) {
     const data = recordingCardData(libraryCards, savedLibrary, {mediaId});
     if (data.album || !queueMembership?.has(mediaId) || queuePlaylist?.kind !== "playlist") return data;
@@ -899,7 +903,8 @@
       <div class="player-header" bind:clientWidth={controlsWidth}>
         <h2 class:empty={!current} title={currentTitle}>
           {currentTrackTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}
-          {#if current && playerAlbum && playerAlbum !== currentTrackTitle}<small class="player-album">{playerAlbum}</small>{/if}
+          {#if current && playerPlaylist && playerPlaylistTitle !== currentTrackTitle}<small class="player-album"><button type="button" class="player-album-link" title={text("Open playlist", "Открыть плейлист")} onclick={() => openSavedPlaylist(playerPlaylist.id)}>{playerPlaylistTitle}</button></small>
+          {:else if current && playerAlbum && playerAlbum !== currentTrackTitle}<small class="player-album">{playerAlbum}</small>{/if}
         </h2>
         <div class="source-actions">
           <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
@@ -1100,6 +1105,8 @@
   .player-header h2 { grid-column: 1 / -1; margin: 0; font-size: 15px; line-height: 1.3; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
   .player-header h2.empty { color: var(--ui-text-muted); font-size: 13px; font-weight: 500; }
   .player-album { display: block; margin-block-start: 2px; color: var(--ui-text-muted); font-size: 11px; font-weight: 400; }
+  .player-album-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+  .player-album-link:hover, .player-album-link:focus-visible { color: var(--ui-text); text-decoration-style: solid; }
   .source-actions, .mode { display: flex; align-items: center; gap: 2px; }
   .resources { min-width: 0; }
   video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--ui-canvas); }

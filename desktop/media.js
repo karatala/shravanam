@@ -15,7 +15,7 @@ import { bindRestoredMedia } from "./media-folder.js";
 import { createWebDav } from "./webdav.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
-import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, queuedRecording } from "../src/playback-queue.ts";
+import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, queuedRecording, savedPlaybackQueue } from "../src/playback-queue.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -55,6 +55,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let audioOnly = true;
   let mpvPath = "";
   let activePlaylist = null;
+  let savedQueue = null;
   let sourceIdRules = [];
   let endedHandled = false;
   let importPreview = null;
@@ -67,6 +68,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.forward = settings.forward;
     if (typeof settings.audioOnly === "boolean") audioOnly = settings.audioOnly;
     if (typeof settings.lastId === "string" && /^[a-f0-9]{64}$/.test(settings.lastId)) lastId = settings.lastId;
+    if (lastId) savedQueue = savedPlaybackQueue(settings.queue);
     if (settings.positions && typeof settings.positions === "object" && !Array.isArray(settings.positions)) positions = Object.fromEntries(Object.entries(settings.positions).filter(([id, time]) => /^[a-f0-9]{64}$/.test(id) && Number.isFinite(time) && time >= 0));
     if (settings.tapeRates && typeof settings.tapeRates === "object" && !Array.isArray(settings.tapeRates)) tapeRates = Object.fromEntries(Object.entries(settings.tapeRates).filter(([id, value]) => /^[a-f0-9]{64}$/.test(id) && validTapeRate(value)));
     if (settings.sourceBindings && typeof settings.sourceBindings === "object" && !Array.isArray(settings.sourceBindings)) sourceBindings = Object.fromEntries(Object.entries(settings.sourceBindings).filter(([id, sourceId]) => /^[a-f0-9]{64}$/.test(id) && typeof sourceId === "string" && /^[a-f0-9]{64}$/.test(sourceId)));
@@ -378,7 +380,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (heard) pendingHistory = heard;
     const temporary = `${settingsPath}.pending`;
     try {
-      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
       await rename(temporary, settingsPath);
       if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
       if (pendingHistory) {
@@ -560,8 +562,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             if (!mediaIds.length) throw new Error(noPlayableQueueEntries);
             if (!activePlaylist && player.ended) endedHandled = true;
             activePlaylist = enqueuePlayback(activePlaylist, mediaIds, command.afterCurrent).queue;
+            await saveSettings();
           } else if (command.type === "queue-edit") {
             activePlaylist = editPlaybackQueue(activePlaylist, command);
+            await saveSettings();
           } else if (command.type === "queue-play") {
             const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
             if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);
@@ -608,6 +612,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const source = links.get(id), binding = library.binding(id);
       const progress = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value : null;
       const position = progress ? progress.completed && progress.duration > 0 ? progress.duration : progress.position : 0;
+      // The saved queue belongs to the last recording: restore it whole instead of a one-item session.
+      const restoredQueue = id === lastId && savedQueue && (savedQueue.idx < 0 || savedQueue.mediaIds[savedQueue.idx] === binding?.mediaId) ? savedQueue : null;
+      savedQueue = null;
+      if (restoredQueue) activePlaylist = restoredQueue;
       if (source && binding) {
         const record = library.snapshot().records.find(record => record.id === binding.mediaId && record.kind === "media");
         state.items = [{ id, name: record?.value.title ?? source.name, kind: source.kind }];
@@ -617,7 +625,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         return;
       }
       const entry = recent.find(entry => entry.id === id);
-      if (entry) { Object.assign(player.state, { time: position, duration: progress?.duration ?? 0, paused: true, loading: false }); register(entry); await select(id, false, position); }
+      if (entry) {
+        Object.assign(player.state, { time: position, duration: progress?.duration ?? 0, paused: true, loading: false });
+        register(entry);
+        await select(id, false, position);
+        // A completed recording is restored at its end: do not let the restored queue advance without an explicit Play.
+        if (progress?.completed) endedHandled = true;
+      }
     }); },
     openPaths(incoming) {
       if (incoming.length) openedExplicitly = true;

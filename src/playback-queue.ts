@@ -5,6 +5,17 @@ export type PlaybackQueueEdit = QueuePosition & { queueId: string; destination?:
 export const playbackQueueLimit = 20000;
 export const manualPlaybackQueueId = "playback-queue";
 
+const queueId = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value);
+
+/** Validates a queue saved by a playback host before it is restored at startup. */
+export function savedPlaybackQueue(value: unknown): PlaybackQueue | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { id, mediaIds, idx } = value as Record<string, unknown>;
+  if (!queueId(id) || !Array.isArray(mediaIds) || !mediaIds.length || mediaIds.length > playbackQueueLimit || !mediaIds.every(queueId)) return null;
+  if (typeof idx !== "number" || !Number.isInteger(idx) || idx < -1 || idx >= mediaIds.length) return null;
+  return { id, mediaIds: [...mediaIds], idx };
+}
+
 export function enqueuePlayback(queue: PlaybackQueue | null | undefined, mediaIds: readonly string[], afterCurrent: boolean) {
   const prior = queue?.mediaIds ?? [];
   if (prior.length + mediaIds.length > playbackQueueLimit) throw new Error("The playback queue is full. / Очередь воспроизведения заполнена.");
