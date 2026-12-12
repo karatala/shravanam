@@ -13,8 +13,15 @@ import { feedImportCommand } from "../src/source-feeds.ts";
 import { validSourceIdRules } from "../src/source-file-id.ts";
 import { browserDownloadUrl } from "../src/download-choice.ts";
 import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
+import { httpFallback } from "../src/sites/https.ts";
 
-export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded }) {
+/** True when the HTTPS address answers at all. Any HTTP status counts; only a failed connection, TLS error or timeout does not. */
+async function httpsReachable(url) {
+  try { const response = await fetch(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10000) }); await response.body?.cancel().catch(() => {}); return true; }
+  catch { return false; }
+}
+
+export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded, reachable = httpsReachable }) {
   const scripts = await createSourceScripts(profile);
   const siteConfigs = await siteConfigStore(profile), sessions = await siteSessionStore(profile);
   const downloads = await createDownloads(profile, media);
@@ -95,7 +102,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   function currentUrl() {
     if (browser) {
       const value = browser.page?.url();
-      if (value?.startsWith("https://") && value.length <= 2048) { if (lastUrl !== value) preview?.abort(); lastUrl = value; }
+      if (/^https?:\/\//.test(value ?? "") && value.length <= 2048) { if (lastUrl !== value) preview?.abort(); lastUrl = value; }
     }
     return lastUrl;
   }
@@ -116,26 +123,47 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
     }
   }
-  /** Allows HTTPS. A plain http:// navigation or redirect loads the same HTTPS address instead, unless that keeps coming back. */
+  /**
+   * Loads a plain http:// address over HTTPS. When HTTPS does not connect at all, the http:// address loads instead and its
+   * host stays on HTTP for this Browser session; the toolbar shows a warning while the page is on HTTP.
+   */
+  async function loadUpgraded(selected, secure, plain) {
+    const host = new URL(secure).host;
+    let target = secure;
+    if (selected.insecureHosts.has(host)) target = plain;
+    else if (!selected.secureHosts.has(host)) {
+      if (await reachable(secure)) selected.secureHosts.add(host);
+      else { selected.insecureHosts.add(host); target = plain; }
+    }
+    if (browser === selected && selected.page) selected.page.loadUrl(target);
+  }
+  /**
+   * Allows HTTPS. A plain http:// navigation or redirect loads the same HTTPS address instead. HTTP stays allowed for a host
+   * whose HTTPS does not connect, or that keeps returning to HTTP after the upgrade.
+   */
   function upgradeNavigation(selected, url) {
     const decision = sourceNavigation(url);
     if (!decision) return false;
     if (!decision.upgraded) return true;
     const host = new URL(decision.url).host, now = Date.now();
-    selected.upgrades = (selected.upgrades ?? []).filter(entry => entry.host === host && now - entry.time < sourceUpgradeLimit.windowMs);
-    if (selected.upgrades.length >= sourceUpgradeLimit.count) { console.error("The site keeps returning to HTTP; HTTPS upgrade stopped for " + host); return false; }
+    if (selected.insecureHosts.has(host)) return true;
+    selected.upgrades = selected.upgrades.filter(entry => entry.host === host && now - entry.time < sourceUpgradeLimit.windowMs);
+    if (selected.upgrades.length >= sourceUpgradeLimit.count) { selected.insecureHosts.add(host); return true; }
     selected.upgrades.push({ host, time: now });
-    setTimeout(() => { if (browser === selected && selected.page) selected.page.loadUrl(decision.url); }, 0);
+    setTimeout(() => void loadUpgraded(selected, decision.url, url), 0);
     return false;
   }
   /** A new-window request opens its address in the same website view; a second window never opens. */
   function openInPage(selected, url) {
     const address = sourceNewWindow(url);
-    if (address) setTimeout(() => { if (browser === selected && selected.page) selected.page.loadUrl(address); }, 0);
+    if (!address) return false;
+    const plain = /^http:\/\//i.test(url) ? url : null;
+    setTimeout(() => { if (plain) void loadUpgraded(selected, address, plain); else if (browser === selected && selected.page) selected.page.loadUrl(address); }, 0);
     return false;
   }
   function createPage() {
     const selected = browser;
+    selected.upgrades = []; selected.insecureHosts ??= new Set(); selected.secureHosts ??= new Set();
     selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => upgradeNavigation(selected, url), newWindowHandler: event => openInPage(selected, event.url) });
     selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = title.slice(0, 300); });
   }
@@ -192,7 +220,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
-    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "" }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
+    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "", insecure: Boolean(browser) && currentUrl().startsWith("http://") }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
     async command(command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
@@ -204,7 +232,11 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         try { const paths = await chooseFiles(current.signal); if (!closing && !current.signal.aborted && paths.length) { const result = await media.openPaths(paths); if (result.error) throw new Error("Cannot open these files. Select a supported audio or video file and retry. / Не удалось открыть файлы. Выберите поддерживаемое аудио или видео и повторите."); } }
         finally { if (picker === current) picker = null; }
       }
-      if (command.type === "navigate") { preview?.abort(); lastUrl = sourceAddress(command.address); if (browser) browser.page.loadUrl(lastUrl); else await openBrowser(); }
+      if (command.type === "navigate") {
+        preview?.abort(); lastUrl = sourceAddress(command.address);
+        const plain = /^\s*http:\/\//i.test(command.address) ? httpFallback(lastUrl) : null;
+        if (browser && plain) await loadUpgraded(browser, lastUrl, plain); else if (browser) browser.page.loadUrl(lastUrl); else await openBrowser();
+      }
       if (command.type === "back") { preview?.abort(); browser?.page.evaluateScript("history.back()"); }
       if (command.type === "forward") { preview?.abort(); browser?.page.evaluateScript("history.forward()"); }
       if (command.type === "reload") { preview?.abort(); browser?.page.reload(); }

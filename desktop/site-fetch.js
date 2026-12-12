@@ -1,6 +1,23 @@
 import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 import { mediaContentType } from "../src/sites/resolve.ts";
+import { httpFallback } from "../src/sites/https.ts";
+
+/**
+ * One request that tries the https:// address first. Only when it cannot connect at all (refused, TLS error) and the
+ * whole operation is not cancelled, the same address is tried once over plain http://, and onInsecure is called.
+ * Build headers per address: siteSessionAllowed refuses http://, so cookies never go over HTTP.
+ */
+export async function fetchWithHttpFallback(fetchPage, url, options, headersFor, onInsecure) {
+  try { return { response: await fetchPage(url, { ...options, headers: await headersFor(url) }), url }; }
+  catch (error) {
+    const plain = httpFallback(url);
+    if (options.signal?.aborted || !plain) throw error;
+    const response = await fetchPage(plain, { ...options, headers: await headersFor(plain) });
+    onInsecure?.();
+    return { response, url: plain };
+  }
+}
 
 /**
  * Reads one site page for the shared parsers. Shared TypeScript owns limits, redirects and cookie eligibility.
@@ -10,11 +27,16 @@ export async function fetchSitePage(url, auth, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
   let current = url;
-  for (let redirects = 0; ; redirects++) {
+  const headersFor = async address => {
     const headers = { accept: siteFetchPolicy.accept, "user-agent": "Mozilla/5.0 Shravanam" };
-    const cookie = siteSessionAllowed(current, auth) ? await cookieHeader(current) : null;
+    const cookie = siteSessionAllowed(address, auth) ? await cookieHeader(address) : null;
     if (cookie) headers.cookie = cookie;
-    const response = await fetchPage(current, { signal: abort, redirect: "manual", headers });
+    return headers;
+  };
+  for (let redirects = 0; ; redirects++) {
+    const attempt = await fetchWithHttpFallback(fetchPage, current, { signal: abort, redirect: "manual" }, headersFor, dependencies.onInsecure);
+    const response = attempt.response;
+    current = attempt.url;
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel().catch(() => {});
       const next = siteRedirect(current, response.headers.get("location"));

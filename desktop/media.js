@@ -252,6 +252,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   }
   async function select(id, autoplay = true, position, explicit = false) {
     speech.stop();
+    state.insecureSource = false;
     if (links.has(id)) return selectLink(links.get(id), autoplay, position, undefined, explicit);
     const path = paths.get(id);
     if (!path) return;
@@ -280,6 +281,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     cancelVideo();
     resolving = true;
     state.error = null;
+    state.insecureSource = false;
     try {
       // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
       const stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
@@ -305,6 +307,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
       await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate(), effects());
       lastId = source.id;
+      // A site that answers only over plain HTTP plays, and the interface shows a short warning.
+      state.insecureSource = Boolean(stream.insecure);
       if (!audioOnly && !source.site && player.audioMaster !== false) startVideo(source);
       if (stream.site) await saveSiteMaterials(binding.mediaId, stream.site);
       await readChapters(binding.mediaId, stream.chapters);

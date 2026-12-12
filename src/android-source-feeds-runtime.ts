@@ -6,6 +6,7 @@ import { useSiteConfigs } from "./sites/index";
 import { checkSiteConfig } from "./sites/config";
 import { mediaRedirect, siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "./sites/fetch-policy";
 import { mediaContentType, siteMediaExtension, siteMediaFromPage, SiteMediaError, siteSource, type SiteSource } from "./sites/resolve";
+import { httpFallback } from "./sites/https";
 
 /** Private user site configs travel with each call because Rhino keeps no state between owners. Invalid entries are skipped. */
 function installConfigs(configs: unknown) {
@@ -26,11 +27,12 @@ export function androidSourceFeeds(input: { store: string | null; deviceId?: str
   return { store: JSON.stringify(store), state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled, request, arguments: request?.type === "yt-dlp" ? request.arguments : [] };
 }
 /** Decisions for the native page and media readers: link matching, page parsing, redirects, cookie eligibility, character set and limits. */
-type SitePolicyInput = { siteConfigs?: unknown[] } & ({ type: "redirect" | "media-redirect"; from: string; location: string | null } | { type: "session"; url: string; auth: "none" | "site-session" } | { type: "charset"; contentType: string | null; head: string } | { type: "limits" } | { type: "source"; url: string } | { type: "media"; source: SiteSource; html: string } | { type: "media-content"; contentType: string | null } | { type: "extension"; url: string; contentType: string | null });
+type SitePolicyInput = { siteConfigs?: unknown[] } & ({ type: "redirect" | "media-redirect"; from: string; location: string | null } | { type: "session"; url: string; auth: "none" | "site-session" } | { type: "charset"; contentType: string | null; head: string } | { type: "limits" } | { type: "source"; url: string } | { type: "media"; source: SiteSource; html: string } | { type: "media-content"; contentType: string | null } | { type: "extension"; url: string; contentType: string | null } | { type: "http-fallback"; url: string });
 export function androidSitePolicy(input: SitePolicyInput) {
   installConfigs(input.siteConfigs);
   if (input.type === "redirect") return { url: siteRedirect(input.from, input.location) };
   if (input.type === "media-redirect") return { url: mediaRedirect(input.from, input.location) };
+  if (input.type === "http-fallback") return { url: httpFallback(input.url) };
   if (input.type === "source") return { source: typeof input.url === "string" ? siteSource(input.url) : null };
   if (input.type === "media-content") return { media: mediaContentType(input.contentType) };
   if (input.type === "extension") return { extension: siteMediaExtension(input.url, input.contentType) };

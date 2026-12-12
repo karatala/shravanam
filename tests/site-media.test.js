@@ -89,3 +89,37 @@ test("the yt-dlp site fallback sends no cookies and keeps only safe stream facts
   expect(stream).toEqual({ url: "https://media.example.org/a.mp3", headers: ["User-Agent: UA"], title: "Talk", duration: 61, mediaType: "audio", extension: "mp3" });
   await expect(resolveSiteFallback("https://example.org/list", undefined, { findDownloader: async () => "yt-dlp", arguments: () => [], execFile: (file, values, options, done) => done(null, JSON.stringify({ _type: "playlist" })) })).rejects.toThrow();
 });
+/** Fake network where HTTPS does not connect for the given hosts, as for a site without a certificate. */
+function plainOnly(routes, hosts) {
+  const fake = network(routes), requests = [];
+  const inner = fake.fetch;
+  fake.fetch = async (url, options) => {
+    requests.push(url);
+    if (hosts.some(host => url.startsWith(`https://${host}/`))) throw new TypeError("TLS connection failed");
+    return inner(url, options);
+  };
+  fake.requests = requests;
+  return fake;
+}
+
+test("a site without working HTTPS plays over HTTP, without cookies, and says so", async () => {
+  const fake = plainOnly({ "http://audioveda.ru/audios/1762": { body: signedIn }, "http://audioveda.ru/files/talk.mp3": { status: 206, headers: { "content-type": "audio/mpeg" } } }, ["audioveda.ru"]);
+  const stream = await resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, fake);
+  expect(stream.url).toBe("http://audioveda.ru/files/talk.mp3");
+  expect(stream.insecure).toBe(true);
+  expect(stream.headers).toEqual([]);
+  expect(fake.cookies).toEqual([]);
+  // HTTPS is always tried first.
+  expect(fake.requests.slice(0, 2)).toEqual(["https://audioveda.ru/audios/1762", "http://audioveda.ru/audios/1762"]);
+  expect(fake.requests).toContain("https://audioveda.ru/files/talk.mp3");
+});
+
+test("an HTTP answer such as 404 does not fall back to HTTP", async () => {
+  const fake = network({ "http://example.org/show/page": { body: "<audio src=\"/a.mp3\"></audio>" } });
+  await expect(resolveSite(siteSource("https://example.org/show/page"), undefined, fake)).rejects.toMatchObject({ code: "site-format" });
+});
+
+test("a working HTTPS site is not marked insecure", async () => {
+  const fake = network({ "https://audioveda.ru/audios/1762": { body: signedIn }, "https://audioveda.ru/files/talk.mp3": { status: 206, headers: { "content-type": "audio/mpeg" } } });
+  expect((await resolveSite(siteSource("https://audioveda.ru/audios/1762"), undefined, fake)).insecure).toBe(false);
+});

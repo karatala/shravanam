@@ -41,6 +41,8 @@ export type PlaybackState = {
   loading: boolean;
   videoLoading?: boolean;
   videoError?: PlaybackError | null;
+  /** The current site recording plays over plain HTTP because its site has no HTTPS. */
+  insecureSource?: boolean;
   videoWindowOpen?: boolean;
   systemControls?: SystemControlsState;
   speed: number;

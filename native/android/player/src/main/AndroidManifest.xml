@@ -11,7 +11,8 @@
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
-    <application android:extractNativeLibs="true">
+    <!-- Plain HTTP is allowed only as a fallback after HTTPS failed: Browser pages, site pages, site media and site downloads. -->
+    <application android:extractNativeLibs="true" android:usesCleartextTraffic="true">
         <receiver android:name="org.karatala.shravanam.player.ResumeMediaButtonReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />

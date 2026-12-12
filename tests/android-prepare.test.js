@@ -147,7 +147,8 @@ test("standard Android preparation includes runtime server settings and the debu
   const debugManifest = await readFile(join(modulePath, "src/debug/AndroidManifest.xml"), "utf8");
   expect(debugManifest).toContain('android:usesCleartextTraffic="true"');
   const mainManifest = await readFile(join(modulePath, "src/main/AndroidManifest.xml"), "utf8");
-  expect(mainManifest).not.toContain("usesCleartextTraffic");
+  // Site pages, media and downloads may fall back to plain HTTP after HTTPS failed.
+  expect(mainManifest).toContain('android:usesCleartextTraffic="true"');
   expect(mainManifest).toContain('android:mimeType="text/plain"');
   expect(await Bun.file(join(modulePath, "src/test/java/org/karatala/shravanam/player/SharedYouTubeIntentTest.java")).exists()).toBe(true);
   expect(mainManifest).toContain('android:extractNativeLibs="true"');

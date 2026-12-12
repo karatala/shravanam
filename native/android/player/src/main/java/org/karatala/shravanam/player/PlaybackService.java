@@ -96,6 +96,8 @@ public final class PlaybackService extends MediaSessionService {
     private boolean videoRequested;
     private boolean videoLoading;
     private JSObject videoError;
+    /** The site recording that plays over plain HTTP because its site has no working HTTPS; the interface shows a warning. */
+    private String insecureSourceId;
     private long videoRevision;
     private long videoOwner;
     private long videoOwners;
@@ -1059,6 +1061,7 @@ public final class PlaybackService extends MediaSessionService {
                     this.cancelYouTube();
                     MediaFile previous = this.files.get(found.id);
                     MediaFile file = MediaFile.site(found, previous != null ? previous.name : local != null ? local.title : stream.title, "audio");
+                    this.insecureSourceId = stream != null && stream.insecure ? file.id : null;
                     try {
                         this.saveProgress();
                         this.changingMedia = true;
@@ -1419,7 +1422,7 @@ public final class PlaybackService extends MediaSessionService {
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
             .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
             .put("sourceUrl", shown != null && shown.online() ? shown.uri.toString() : "")
-            .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError)
+            .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError).put("insecureSource", this.current != null && this.current.id.equals(this.insecureSourceId))
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))

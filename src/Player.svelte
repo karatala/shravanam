@@ -937,6 +937,7 @@
   </div>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
   {#if bookmarkError}<ErrorNotice message={bookmarkError} action={{label: text("Retry", "Повторить"), run: addBookmark}} />{/if}
+  {#if playback.insecureSource}<ErrorNotice message={text("This recording plays without encryption (HTTP) because its site has no HTTPS.", "Запись идёт без шифрования (HTTP), потому что у сайта нет HTTPS.")} />{/if}
   {#if diagnosticsError}<ErrorNotice message={diagnosticsError} action={{label: text("Retry", "Повторить"), run: openDiagnostics}} />{/if}
   {#if backgroundError}<ErrorNotice message={backgroundError} action={{label: text("Retry", "Повторить"), run: backgroundWindow}} />{/if}
   {#if androidBrowserError}<ErrorNotice message={androidBrowserError} action={{label: text("Retry", "Повторить"), run: openSourceBrowser}} />{/if}

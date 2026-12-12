@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { httpsUpgrade } from "../src/sites/https";
+import { httpFallback, httpsUpgrade } from "../src/sites/https";
 import { mediaRedirect, siteRedirect } from "../src/sites/fetch-policy";
 import { sourceAddress, sourceNavigation, sourceNewWindow } from "../src/sources";
 
@@ -34,4 +34,12 @@ test("links that ask for a new window open in the same website view", () => {
   expect(sourceNewWindow(undefined)).toBeNull();
   expect(sourceNewWindow("javascript:alert(1)")).toBeNull();
   expect(sourceNewWindow("file:///etc/passwd")).toBeNull();
+});
+test("the http fallback address is the same address over plain HTTP", () => {
+  expect(httpFallback("https://audioveda.ru/audios/1762?a=1")).toBe("http://audioveda.ru/audios/1762?a=1");
+  expect(httpFallback("HTTPS://audioveda.ru")).toBe("http://audioveda.ru");
+  expect(httpFallback("https://audioveda.ru:8443/x")).toBeNull();
+  expect(httpFallback("https://user@audioveda.ru/")).toBeNull();
+  expect(httpFallback("http://audioveda.ru/")).toBeNull();
+  expect(httpFallback("ftp://audioveda.ru/")).toBeNull();
 });

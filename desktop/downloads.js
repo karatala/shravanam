@@ -246,12 +246,14 @@ export async function createDownloads(profile, media, idRules = () => []) {
     return next.finally(() => { queueWrites--; pump(); });
   }
   /**
-   * Downloads one site recording over HTTPS into its private folder. A .part file keeps finished bytes for Retry; the
+   * Downloads one site recording over HTTPS (or HTTP when the site has no working HTTPS) into its private folder. A .part file keeps finished bytes for Retry; the
    * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
    */
   async function downloadSiteFile(record, job, source, directory) {
     const stream = await resolveSite(source, job.abort.signal, { fallback: record.explicit ? resolveSiteFallback : undefined });
     if (stream.title) record.name = stream.title.slice(0, 300);
+    // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
+    if (stream.insecure) record.insecure = true; else delete record.insecure;
     const partPath = join(directory, "media.part");
     let offset = 0;
     try { offset = (await stat(partPath)).size; } catch { /* A new download starts at zero. */ }

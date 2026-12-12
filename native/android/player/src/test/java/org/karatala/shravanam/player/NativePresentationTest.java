@@ -71,4 +71,13 @@ public final class NativePresentationTest {
         assertEquals("https://audioveda.ru/audios/1762", SourceBrowserUrl.address("http://audioveda.ru/audios/1762"));
         assertTrue(SourceBrowserUrl.navigable(SourceBrowserUrl.upgrade("http://audioveda.ru/")));
     }
+
+    @Test
+    public void httpFallbackUsesTheSameAddressOverPlainHttp() {
+        assertEquals("http://audioveda.ru/audios/1762?a=1", SourceBrowserUrl.plain("https://audioveda.ru/audios/1762?a=1"));
+        assertEquals("http://audioveda.ru", SourceBrowserUrl.plain("HTTPS://audioveda.ru"));
+        assertEquals(null, SourceBrowserUrl.plain("https://audioveda.ru:8443/"));
+        assertEquals(null, SourceBrowserUrl.plain("https://user@audioveda.ru/"));
+        assertEquals(null, SourceBrowserUrl.plain("http://audioveda.ru/"));
+    }
 }

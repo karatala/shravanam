@@ -174,7 +174,7 @@ final class DownloadTransfer {
         } finally { MediaCache.filling(videoId, false); }
     }
 
-    // A site recording is one HTTPS file. The page is read again for a fresh media address; a partial file resumes when the site supports ranges.
+    // A site recording is one HTTPS file, or HTTP when SiteMedia found that the site has no working HTTPS. The page is read again for a fresh media address; a partial file resumes when the site supports ranges.
     private File siteFile(OfflineDownloads.Job job, File directory) throws Exception {
         SiteMedia.Source source = SiteMedia.parse(this.context, job.source.url);
         if (source == null || !source.id.equals(job.source.id)) throw new IOException("The site parsers no longer accept this recording");

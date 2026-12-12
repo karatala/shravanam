@@ -112,7 +112,7 @@ test("an embedded browser uses the main window and releases only its own views",
       return context;
     },
   };
-  const sources = await createSourceBrowser({ profile, origin, media: {}, getApplication: async () => app, embedded: { window, setActive(active) { activeStates.push(active); } } });
+  const sources = await createSourceBrowser({ profile, origin, media: {}, getApplication: async () => app, embedded: { window, setActive(active) { activeStates.push(active); } }, reachable: async url => !url.startsWith("https://plain.example/") });
   try {
     await expect(sources.bridge.command({ type: "open-browser" })).rejects.toThrow("Cannot create fixture toolbar");
     expect(views[0].disposed).toBe(true);
@@ -132,6 +132,18 @@ test("an embedded browser uses the main window and releases only its own views",
     expect(page.options.navigationHandler("https://example.com/")).toBe(true);
     expect(page.options.navigationHandler(origin)).toBe(false);
     expect(page.options.newWindowHandler({ event: "new-window", target: "new-window", url: "https://audioveda.ru/tags/146" })).toBe(false);
+    // http:// opens over HTTPS; only a host whose HTTPS does not connect stays on HTTP, and the state marks it insecure.
+    expect(page.options.navigationHandler("http://secure.example/a")).toBe(false);
+    await Bun.sleep(10);
+    expect(page.url()).toBe("https://secure.example/a");
+    expect(page.options.navigationHandler("http://plain.example/a")).toBe(false);
+    await Bun.sleep(10);
+    expect(page.url()).toBe("http://plain.example/a");
+    expect(page.options.navigationHandler("http://plain.example/b")).toBe(true);
+    expect((await sources.bridge.getState()).browser).toMatchObject({ url: "http://plain.example/a", insecure: true });
+    expect(page.options.navigationHandler("http://secure.example/b")).toBe(false);
+    await Bun.sleep(10);
+    expect(page.url()).toBe("https://secure.example/b");
     expect(toolbar.options).toMatchObject({ child: true, transparent: true, url: `${origin}/?tool=sources` });
     expect(toolbar.exposed).toContain("shravanamSources");
     expect(toolbar.options.navigationHandler("https://example.com/")).toBe(false);

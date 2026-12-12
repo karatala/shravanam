@@ -31,7 +31,10 @@ final class SiteMedia {
         final String url, title, extension;
         /** Request headers for the media address: the site cookie, or the headers that yt-dlp chose. */
         final java.util.Map<String, String> headers;
-        Stream(String url, java.util.Map<String, String> headers, String title, String extension) { this.url = url; this.headers = headers; this.title = title; this.extension = extension; }
+        /** True when the page or media came over plain HTTP because the site has no working HTTPS. */
+        final boolean insecure;
+        Stream(String url, java.util.Map<String, String> headers, String title, String extension) { this(url, headers, title, extension, false); }
+        Stream(String url, java.util.Map<String, String> headers, String title, String extension, boolean insecure) { this.url = url; this.headers = headers; this.title = title; this.extension = extension; this.insecure = insecure || url.startsWith("http://"); }
     }
     /** A failure with a code that the interface explains: auth, missing, network or format. */
     static final class Failure extends Exception {
@@ -82,9 +85,11 @@ final class SiteMedia {
     static Stream resolve(Context context, Source source, BooleanSupplier stopped, boolean fallback) throws Exception {
         SiteHttp.Policy policy = policy(context);
         String media = source.url, auth = source.auth, title = null;
+        boolean insecure = false;
         try {
             if (!source.direct) {
                 SiteHttp.Page page = SiteHttp.fetch(source.url, source.auth, policy, SiteCookies::header, stopped, true);
+                insecure = page.insecure;
                 if (page.media != null) media = page.media;
                 else {
                     JSONObject found = policy.decide(new JSONObject().put("type", "media").put("source", source.json()).put("html", page.text));
@@ -97,14 +102,21 @@ final class SiteMedia {
             int timeout = limits.getInt("timeoutMs"), maxRedirects = limits.getInt("maxRedirects");
             for (int redirects = 0; ; redirects++) {
                 if (stopped.getAsBoolean()) throw new InterruptedException("Site read stopped");
+                // An address that came over the HTTP fallback is tried over HTTPS first again.
+                media = SourceBrowserUrl.upgrade(media);
                 if (!media.startsWith("https://")) throw new Failure("network");
-                boolean session = policy.decide(new JSONObject().put("type", "session").put("url", media).put("auth", auth)).getBoolean("allowed");
-                String cookie = session ? SiteCookies.header(media) : null;
-                HttpURLConnection connection = (HttpURLConnection) new URL(media).openConnection();
+                final String mediaAuth = auth;
+                final String[] cookie = { null };
+                // The cookie is decided for the address actually used; the shared rule never allows it for plain HTTP.
+                HttpURLConnection connection = SiteHttp.connect(media, policy, timeout, stopped, (request, used) -> {
+                    request.setRequestProperty("Range", "bytes=0-0");
+                    boolean session = policy.decide(new JSONObject().put("type", "session").put("url", used).put("auth", mediaAuth)).getBoolean("allowed");
+                    cookie[0] = session ? SiteCookies.header(used) : null;
+                    if (cookie[0] != null && !cookie[0].isEmpty() && cookie[0].indexOf('\r') < 0 && cookie[0].indexOf('\n') < 0) request.setRequestProperty("Cookie", cookie[0]);
+                    else cookie[0] = null;
+                });
                 try {
-                    connection.setInstanceFollowRedirects(false); connection.setUseCaches(false); connection.setConnectTimeout(timeout); connection.setReadTimeout(timeout);
-                    connection.setRequestProperty("Range", "bytes=0-0"); connection.setRequestProperty("User-Agent", "Mozilla/5.0 Shravanam");
-                    if (cookie != null && !cookie.isEmpty() && cookie.indexOf('\r') < 0 && cookie.indexOf('\n') < 0) connection.setRequestProperty("Cookie", cookie);
+                    media = connection.getURL().toString();
                     int status = connection.getResponseCode();
                     if (status >= 300 && status < 400) {
                         String location = connection.getHeaderField("Location");
@@ -115,8 +127,8 @@ final class SiteMedia {
                     if (status == 401 || status == 403) throw new Failure("site-session".equals(auth) ? "auth" : "network");
                     if (status < 200 || status >= 300) throw new Failure("network");
                     if (title == null || title.isEmpty()) { String path = new URL(media).getPath(); title = path.substring(path.lastIndexOf('/') + 1); if (title.isEmpty()) title = new URL(media).getHost(); }
-                    java.util.Map<String, String> headers = cookie == null || cookie.isEmpty() ? java.util.Collections.emptyMap() : java.util.Collections.singletonMap("Cookie", cookie);
-                    return new Stream(media, headers, title.substring(0, Math.min(300, title.length())), null);
+                    java.util.Map<String, String> headers = cookie[0] == null ? java.util.Collections.emptyMap() : java.util.Collections.singletonMap("Cookie", cookie[0]);
+                    return new Stream(media, headers, title.substring(0, Math.min(300, title.length())), null, insecure);
                 } finally { connection.disconnect(); }
             }
         } catch (Failure | InterruptedException failure) { throw failure; }

@@ -527,20 +527,30 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { SourceBrowserActivity.this.pageLoading = true; SourceBrowserActivity.this.updateActions(); }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String target = request.getUrl().toString();
-                if (SourceBrowserUrl.navigable(target)) return false;
+                if (SourceBrowserUrl.navigable(target) || SourceBrowserActivity.this.insecureAllowed(target)) return false;
                 String upgraded = SourceBrowserUrl.upgrade(target);
                 if (request.isForMainFrame() && !upgraded.equals(target) && SourceBrowserUrl.navigable(upgraded)) {
-                    // A plain http:// page or redirect opens as the same HTTPS address, as browsers do.
-                    if (SourceBrowserActivity.this.allowUpgrade(android.net.Uri.parse(upgraded).getHost())) { view.loadUrl(upgraded); return true; }
-                    NativeControls.notice(SourceBrowserActivity.this, SourceBrowserActivity.this.text("This site keeps returning to HTTP, which is not safe. Open its HTTPS address, for example https://audioveda.ru.", "Сайт снова и снова переходит на HTTP, это небезопасно. Откройте его HTTPS-адрес, например https://audioveda.ru."));
-                    return true;
+                    // A plain http:// page or redirect opens as the same HTTPS address, as browsers do. If HTTPS does not connect,
+                    // onReceivedError opens the http:// address instead.
+                    String host = android.net.Uri.parse(upgraded).getHost();
+                    if (SourceBrowserActivity.this.allowUpgrade(host)) { SourceBrowserActivity.this.upgradedTo = upgraded; view.loadUrl(upgraded); return true; }
+                    // The site keeps sending HTTPS back to HTTP: let it work over HTTP and warn.
+                    SourceBrowserActivity.this.useHttp(host);
+                    return false;
                 }
                 if (request.isForMainFrame()) NativeControls.notice(SourceBrowserActivity.this, SourceBrowserActivity.this.text("Only HTTPS pages can open here.", "Здесь можно открывать только HTTPS-страницы."));
                 return true;
             }
+            @Override public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler, android.net.http.SslError error) {
+                handler.cancel();
+                SourceBrowserActivity.this.httpsFailed(error.getUrl());
+            }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) { SourceBrowserActivity.this.locationChanged(url); }
             @Override public void onPageFinished(WebView view, String url) { SourceBrowserActivity.this.pageLoading = false; SourceBrowserActivity.this.locationChanged(url); }
-            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (!request.isForMainFrame()) return;
+                if (!SourceBrowserActivity.this.httpsFailed(request.getUrl().toString())) SourceBrowserActivity.this.pageFailed();
+            }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
         });
         this.page.setDownloadListener((url, agent, disposition, type, size) -> this.showSettings());
@@ -551,6 +561,36 @@ public final class SourceBrowserActivity extends AppCompatActivity {
 
     private final java.util.ArrayDeque<long[]> upgrades = new java.util.ArrayDeque<>();
     private String upgradeHost;
+    /** The HTTPS address that the last upgrade loaded instead of an http:// address. */
+    private String upgradedTo;
+    /** Hosts whose HTTPS does not work, so their pages stay on plain HTTP until this screen closes. */
+    private final java.util.Set<String> insecureHosts = new java.util.HashSet<>();
+
+    /** True for an http:// address of a host that already uses HTTP because its HTTPS does not work. */
+    private boolean insecureAllowed(String url) {
+        if (url == null || !url.regionMatches(true, 0, "http://", 0, 7)) return false;
+        String upgraded = SourceBrowserUrl.upgrade(url);
+        return SourceBrowserUrl.navigable(upgraded) && this.insecureHosts.contains(android.net.Uri.parse(upgraded).getHost());
+    }
+
+    private void useHttp(String host) {
+        if (host == null || !this.insecureHosts.add(host)) return;
+        NativeControls.notice(this, this.text(host + " opened without encryption (HTTP) because its HTTPS does not work. Do not enter important passwords here.", host + " открыт без шифрования (HTTP), потому что HTTPS у сайта не работает. Не вводите здесь важные пароли."));
+    }
+
+    /**
+     * Called when a main page failed. When it is the HTTPS address of an upgrade, the http:// address loads instead with a warning.
+     * Returns false for other failures.
+     */
+    private boolean httpsFailed(String url) {
+        if (url == null || this.page == null || !url.equals(this.upgradedTo)) return false;
+        String plain = SourceBrowserUrl.plain(url);
+        this.upgradedTo = null;
+        if (plain == null) return false;
+        this.useHttp(android.net.Uri.parse(url).getHost());
+        this.page.loadUrl(plain);
+        return true;
+    }
 
     /** At most 3 HTTPS upgrades to one host in 10 seconds (src/sources.ts sourceUpgradeLimit); more means the site sends HTTPS back to HTTP. */
     private boolean allowUpgrade(String host) {
@@ -576,7 +616,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     }
 
     private void locationChanged(String url) {
-        if (!this.resumed || !SourceBrowserUrl.navigable(url)) return;
+        if (!this.resumed || !SourceBrowserUrl.navigable(url) && !this.insecureAllowed(url)) return;
         if (!url.equals(this.currentUrl) && this.qualityPopup != null) this.qualityPopup.dismiss();
         this.currentUrl = url;
         this.observeAddress();
@@ -630,7 +670,12 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private boolean navigate(String value) {
         try {
             this.currentUrl = SourceBrowserUrl.address(value);
-            if (this.page == null) this.createPage(); else this.page.loadUrl(this.currentUrl);
+            // A typed http:// address opens over HTTPS first; onReceivedError opens the http:// address if HTTPS does not connect.
+            boolean typedHttp = value != null && value.trim().regionMatches(true, 0, "http://", 0, 7);
+            this.upgradedTo = typedHttp ? this.currentUrl : null;
+            String host = android.net.Uri.parse(this.currentUrl).getHost();
+            String target = typedHttp && this.insecureHosts.contains(host) ? SourceBrowserUrl.plain(this.currentUrl) : this.currentUrl;
+            if (this.page == null) this.createPage(); else this.page.loadUrl(target);
             return true;
         } catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Enter an HTTPS address, for example https://m.youtube.com, or a search.", "Введите HTTPS-адрес, например https://m.youtube.com, или поисковый запрос.")); return false; }
     }

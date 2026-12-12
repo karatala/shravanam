@@ -31,6 +31,8 @@
   let ready = $state(false);
   let failure = $state("");
   let failedCommand = $state<SourceCommand | null>(null);
+  // The website host that opened over plain HTTP because its HTTPS does not connect; the warning shows once per host.
+  let insecureHost = $state("");
   let announcement = $state("");
   let width = $state(1000);
   let downloadOpen = $state(false);
@@ -152,13 +154,17 @@
     closeAddress();
     return true;
   }
+  function observeInsecure(browser: { url: string; insecure?: boolean }) {
+    const host = browser.insecure ? /^http:\/\/([^/?#]+)/i.exec(browser.url)?.[1] ?? "" : "";
+    if (host !== insecureHost) insecureHost = host;
+  }
   async function action(command: SourceCommand) {
     if (busy && command.type !== "close-browser") return;
     busy = true; failure = ""; failedCommand = null;
     try {
       if (tabMode && navigateTab(command)) return;
       const next = await sourceBridge()!.command(command);
-      if (!tabMode) observeAddress(next.browser.url);
+      if (!tabMode) { observeAddress(next.browser.url); observeInsecure(next.browser); }
       if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
       if (command.type === "navigate") { downloadOpen = false; historyOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
@@ -186,7 +192,7 @@
     const refresh = async () => {
       const bridge = sourceBridge(); if (!bridge || polling || document.hidden) return;
       polling = true;
-      try { const next = await bridge.getState(); if (!disposed) { ready = true; history = next.browserHistory ?? []; if (!tabMode) observeAddress(next.browser.url); if (!failedCommand) failure = ""; } }
+      try { const next = await bridge.getState(); if (!disposed) { ready = true; history = next.browserHistory ?? []; if (!tabMode) { observeAddress(next.browser.url); observeInsecure(next.browser); } if (!failedCommand) failure = ""; } }
       catch (error) { if (!disposed && !failedCommand) failure = sourceErrorText(error); }
       finally { polling = false; }
     };
@@ -254,6 +260,7 @@
   </main>
 {/if}
 <ErrorNotice message={failure} action={failureAction} />
+{#if insecureHost}<ErrorNotice message={text(`${insecureHost} opened without encryption (HTTP) because its HTTPS does not work. Do not enter important passwords here.`, `${insecureHost} открыт без шифрования (HTTP), потому что HTTPS у сайта не работает. Не вводите здесь важные пароли.`)} />{/if}
 
 <UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={224} align="end" initialFocus={'button[aria-pressed="true"], button:not(:disabled)'} restoreFocus={downloadKeyboard}>
   <div class="download-options ui-field is-stacked">

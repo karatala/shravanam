@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { siteSource as sharedSiteSource, siteMediaFromPage, SiteMediaError } from "../src/sites/resolve.ts";
 import { mediaRedirect, siteFetchPolicy, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
-import { fetchSitePage } from "./site-fetch.js";
+import { fetchSitePage, fetchWithHttpFallback } from "./site-fetch.js";
+import { httpsUpgrade } from "../src/sites/https.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 
 /**
  * Recordings on sites other than YouTube. Shared TypeScript owns link matching, page parsing and cookie rules;
  * this adapter only reads pages and finds the final media address. Media addresses and cookies stay in memory.
  */
-const hostName = url => (/^https:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").replace(/^www\./, "");
+const hostName = url => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").replace(/^www\./, "");
 const failure = (code, url) => Object.assign(new Error(`Site recording failed: ${code}`), { code: `site-${code}`, mediaName: hostName(url) });
 
 /** A site recording link with a stable private key, or an error with code "youtube-link" for an unsupported address. */
@@ -20,13 +21,19 @@ export function siteSource(input) {
 export function isSiteSource(input) { try { siteSource(input); return true; } catch { return false; } }
 
 /** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
-async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader) {
-  let current = url;
-  for (let redirects = 0; ; redirects++) {
+async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure) {
+  // An address that came over the HTTP fallback is tried over HTTPS first again.
+  let current = httpsUpgrade(url);
+  const headersFor = async address => {
     const headers = { range: "bytes=0-0", "user-agent": "Mozilla/5.0 Shravanam" };
-    const cookie = siteSessionAllowed(current, auth) ? await cookieHeader(current) : null;
+    const cookie = siteSessionAllowed(address, auth) ? await cookieHeader(address) : null;
     if (cookie) headers.cookie = cookie;
-    const response = await fetchPage(current, { signal, redirect: "manual", headers });
+    return headers;
+  };
+  for (let redirects = 0; ; redirects++) {
+    const attempt = await fetchWithHttpFallback(fetchPage, current, { signal, redirect: "manual" }, headersFor, onInsecure);
+    const response = attempt.response;
+    current = attempt.url;
     await response.body?.cancel().catch(() => {});
     if (response.status >= 300 && response.status < 400) {
       const next = mediaRedirect(current, response.headers.get("location"));
@@ -47,10 +54,11 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader) {
 export async function resolveSite(source, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
-  let media = { url: source.url, auth: source.auth }, found = null;
+  let media = { url: source.url, auth: source.auth }, found = null, insecure = false;
+  const onInsecure = () => { insecure = true; };
   try {
     if (!source.direct) {
-      const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true });
+      const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true, onInsecure });
       if (typeof page === "string") {
         try { found = siteMediaFromPage(source, page); media = found.media; }
         catch (error) {
@@ -63,10 +71,10 @@ export async function resolveSite(source, signal, dependencies = {}) {
       }
       else media = { url: page.media, auth: source.auth };
     }
-    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader);
+    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure);
     const cookie = siteSessionAllowed(url, media.auth) ? await cookieHeader(url) : null;
     const title = found?.title ?? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || hostName(url)).slice(0, 4096);
-    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found };
+    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:") };
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SiteMediaError) throw failure(error.code, source.url);

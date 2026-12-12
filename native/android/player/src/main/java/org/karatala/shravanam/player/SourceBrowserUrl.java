@@ -44,6 +44,16 @@ final class SourceBrowserUrl {
         return match.find() ? "https://" + match.group(1) + value.substring(match.end()) : value;
     }
 
+    /**
+     * The plain http:// address to try after the https:// address did not connect at all, the same rule as httpFallback in
+     * src/sites/https.ts. Null for anything else.
+     */
+    static String plain(String value) {
+        if (value == null) return null;
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile("^(?i:https)://([A-Za-z0-9.-]+)(?=[/?#]|$)").matcher(value);
+        return match.find() ? "http://" + match.group(1) + value.substring(match.end()) : null;
+    }
+
     static boolean navigable(String url) {
         try { return new URI(url).isAbsolute() && address(url).equals(new URI(url).toASCIIString()); }
         catch (Exception failure) { return false; }

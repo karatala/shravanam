@@ -9,11 +9,11 @@ export function playlistAddress(value: string) {
 }
 
 export type SourceScript = { id: string; name: string; matches: string[]; enabled: boolean };
-export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "queued" | "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string } & import("./download-facts").DownloadFacts;
+export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "queued" | "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string; insecure?: boolean } & import("./download-facts").DownloadFacts;
 export type DownloadPreview = { url: string; audioOnly: boolean; quality: number; bytes?: number; approximate?: boolean; format?: string; height?: number; audioBitrateKbps?: number };
 /** A private user site config. source is the saved JSON text. */
 export type SourceSiteConfig = { id: string; name: string; hosts: string[]; source: string };
-export type SourceState = { browser: { open: boolean; url: string; title: string }; scripts: SourceScript[]; siteConfigs?: SourceSiteConfig[]; downloads: DownloadItem[]; browserHistory?: BrowserMediaVisit[]; idRules?: SourceIdRule[]; script?: { id: string; name: string; source: string }; downloadPreview?: DownloadPreview };
+export type SourceState = { browser: { open: boolean; url: string; title: string; insecure?: boolean }; scripts: SourceScript[]; siteConfigs?: SourceSiteConfig[]; downloads: DownloadItem[]; browserHistory?: BrowserMediaVisit[]; idRules?: SourceIdRule[]; script?: { id: string; name: string; source: string }; downloadPreview?: DownloadPreview };
 export type SourceCommand = { type: "import-playlist"; url: string; titleLanguage?: string } | { type: "queue-playlist"; id: string; audioOnly: boolean; quality: number } | { type: "source-id-rules"; rules: SourceIdRule[] } | { type: "open-files" | "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "toolbar-overlay"; value: boolean } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download" | "preview-download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean } | { type: "import-site-config"; source: string } | { type: "remove-site-config"; id: string };
 export type SourceBridge = { getState: () => Promise<SourceState>; command: (command: SourceCommand) => Promise<SourceState> };
 
