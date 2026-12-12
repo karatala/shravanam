@@ -329,6 +329,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
             if (!store.autoAudio()) return;
             String url = service.audioCacheSource(command);
             if (url.isEmpty()) return;
+            if (PlaybackService.SITE_AUDIO.equals(url)) { service.armSiteAudioSave(); return; }
             YouTubeSource source = YouTubeSource.parse(url);
             if (store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
             service.armAudioSave(source.url);

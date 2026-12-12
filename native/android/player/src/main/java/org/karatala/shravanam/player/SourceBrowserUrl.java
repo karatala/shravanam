@@ -73,6 +73,12 @@ final class SourceBrowserUrl {
         return mobile.replaceFirst("\\([^)]*\\)", "(X11; Linux x86_64)").replace(" Version/4.0", "").replace(" Mobile", "");
     }
 
+    /** True for any YouTube page; only single videos and playlists download from there, other YouTube pages do not. */
+    static boolean isYouTubeHost(String url) {
+        try { String host = new URI(url).getHost(); return host != null && host.toLowerCase(java.util.Locale.ROOT).matches("(.+\\.)?(youtube\\.com|youtu\\.be)"); }
+        catch (Exception invalid) { return false; }
+    }
+
     static boolean navigable(String url) {
         try { return new URI(url).isAbsolute() && address(url).equals(new URI(url).toASCIIString()); }
         catch (Exception failure) { return false; }

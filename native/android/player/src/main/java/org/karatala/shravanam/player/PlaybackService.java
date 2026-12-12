@@ -155,6 +155,8 @@ public final class PlaybackService extends MediaSessionService {
     private String audioSaveVideoId = "";
     private long audioSaveListenedMs;
     private long audioSaveCheckedAt;
+    /** The selection whose site recording saves its audio after listening, or -1. */
+    private long audioSaveSiteVersion = -1;
     private JSObject error;
     private int backward;
     private int forward;
@@ -763,14 +765,20 @@ public final class PlaybackService extends MediaSessionService {
     String audioCacheSource(JSObject command) {
         if (this.videoRequested) return "";
         String type = command.optString("type");
-        if ("open-youtube".equals(type)) { try { return YouTubeSource.parse(command.optString("url")).url; } catch (IllegalArgumentException site) { return ""; } }
+        if ("open-youtube".equals(type)) {
+            String url = command.optString("url");
+            try { return YouTubeSource.parse(url).url; }
+            catch (IllegalArgumentException site) { return this.resolvingYouTube && SourceBrowserUrl.upgrade(url.trim()).startsWith("https://") ? SITE_AUDIO : ""; }
+        }
         if (!"recent".equals(type) && !"select".equals(type)) return "";
         String id = command.optString("id");
         MediaFile source = this.files.get(id);
         if (source == null) for (MediaFile file : this.recentLinks) if (id.equals(file.id)) { source = file; break; }
         if (source == null) for (MediaFile file : this.recent) if (id.equals(file.id)) { source = file; break; }
-        return source != null && source.youtube() ? YouTubeSource.parse(source.uri.toString()).url : "";
+        return source != null && source.youtube() ? YouTubeSource.parse(source.uri.toString()).url : source != null && source.site ? SITE_AUDIO : "";
     }
+    /** audioCacheSource answer for a site recording; its canonical address is known only after its page is read. */
+    static final String SITE_AUDIO = "site";
     boolean openingMedia() { return this.openingFile || this.resolvingYouTube; }
     boolean failed() { return this.error != null; }
     boolean wantsVideo() { return this.videoRequested; }
@@ -997,13 +1005,46 @@ public final class PlaybackService extends MediaSessionService {
     // Save Audio starts after real listening, so a link that was only opened does not start a full download.
     void armAudioSave(String url) {
         this.audioSaveVideoId = YouTubeSource.parse(url).videoId;
+        this.audioSaveSiteVersion = -1;
         this.audioSaveListenedMs = 0;
         this.audioSaveCheckedAt = android.os.SystemClock.elapsedRealtime();
+    }
+
+    /** The same Save Audio rule for a site recording that the current interface command opened, after its page is read. */
+    void armSiteAudioSave() {
+        this.audioSaveVideoId = "";
+        this.audioSaveSiteVersion = this.selectionVersion;
+        this.audioSaveListenedMs = 0;
+        this.audioSaveCheckedAt = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private void checkSiteAudioSave(long elapsed) {
+        try {
+            MediaFile file = this.current;
+            if (this.audioSaveSiteVersion != this.selectionVersion) { this.audioSaveSiteVersion = -1; return; }
+            if (this.resolvingYouTube || file == null || !file.site || !this.player.isPlaying()) return;
+            this.audioSaveListenedMs += Math.max(0, Math.min(elapsed, 10000));
+            if (this.audioSaveListenedMs < MediaCache.saveAfterMs(this)) return;
+            this.audioSaveSiteVersion = -1;
+            if (!this.offlineDownload.isEmpty()) return;
+            String url = file.uri.toString();
+            // The queue reads the site parsers again; keep that work off the playback thread.
+            new Thread(() -> {
+                try {
+                    OfflineDownloads store = OfflineDownloads.get(this);
+                    OfflineDownloads.Source source = OfflineDownloads.Source.of(url);
+                    if (!store.autoAudio() || store.ready(source.id, false, null) != null || store.job(source.downloadId(true, 0)) != null) return;
+                    DownloadService.enqueue(this, source.url, true, 0, null, true);
+                    PlaybackDiagnostics.record("download.auto.start", "Site audio save started after listening");
+                } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Site audio save was not started; playback stays available", failure); }
+            }, "shravanam-site-audio-save").start();
+        } catch (Exception | LinkageError failure) { this.audioSaveSiteVersion = -1; PlaybackDiagnostics.record("download.auto.failed", "Site audio save was not started; playback stays available", failure); }
     }
 
     private void checkAudioSave() {
         long now = android.os.SystemClock.elapsedRealtime(), elapsed = now - this.audioSaveCheckedAt;
         this.audioSaveCheckedAt = now;
+        if (this.audioSaveSiteVersion >= 0) { this.checkSiteAudioSave(elapsed); return; }
         if (this.audioSaveVideoId.isEmpty() || this.resolvingYouTube) return;
         try {
             YouTubeSource source = this.current == null || !this.current.youtube() ? null : YouTubeSource.parse(this.current.uri.toString());

@@ -86,6 +86,10 @@ public final class NativePresentationTest {
         assertEquals("audioveda.ru", SourceBrowserUrl.modeHost("https://www.AudioVeda.ru/audios/1762"));
         assertEquals("audioveda.ru", SourceBrowserUrl.modeHost("http://audioveda.ru/"));
         assertEquals(null, SourceBrowserUrl.modeHost("intent://open"));
+        assertTrue(SourceBrowserUrl.isYouTubeHost("https://m.youtube.com/feed"));
+        assertTrue(SourceBrowserUrl.isYouTubeHost("https://youtu.be/dQw4w9WgXcQ"));
+        assertFalse(SourceBrowserUrl.isYouTubeHost("https://audioveda.ru/audios/1762"));
+        assertFalse(SourceBrowserUrl.isYouTubeHost("https://notyoutube.com/"));
         String mobile = "Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UQ1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36";
         assertEquals("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", SourceBrowserUrl.desktopAgent(mobile));
     }

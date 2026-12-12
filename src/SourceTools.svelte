@@ -19,6 +19,7 @@
   import { playlistAddress, sourceAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
   import { sourceTabEmbedUrl } from "./source-tab";
   import { pageModeHost } from "./source-page-modes";
+  import { siteSource } from "./sites/resolve";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
@@ -64,7 +65,14 @@
   const downloadUrl = $derived(browserDownloadUrl(pageUrl));
   const playlistUrl = $derived(playlistAddress(pageUrl));
   const playlistOnly = $derived(!!playlistUrl && !downloadUrl);
-  const primary = $derived(playlistOnly
+  // Any other website page: the host finds its audio with the site parsers, the page media or yt-dlp and saves one audio file.
+  const siteUrl = $derived.by(() => {
+    if (downloadUrl || playlistUrl || /(^|\.)(youtube\.com|youtu\.be)$/.test(pageModeHost(pageUrl) ?? "")) return undefined;
+    try { return siteSource(pageUrl)?.url; } catch { return undefined; }
+  });
+  const primary = $derived(siteUrl
+    ? { label: text("Download audio of this page", "Скачать аудио этой страницы"), caption: text("Audio", "Аудио"), icon: iconPaths.volume }
+    : playlistOnly
     ? { label: text("Import playlist", "Импортировать плейлист"), caption: text("List", "Список"), icon: iconPaths.playlist }
     : choice.audioOnly
       ? { label: text("Download audio", "Скачать аудио"), caption: text("Audio", "Аудио"), icon: iconPaths.volume }
@@ -179,13 +187,16 @@
       if (tabMode && navigateTab(command)) return;
       const next = await sourceBridge()!.command(command);
       if (!tabMode) { observeAddress(next.browser.url); observeInsecure(next.browser); }
-      if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
+      if (command.type === "download") { if (command.url === siteUrl || matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
       if (command.type === "navigate") { downloadOpen = false; historyOpen = false; pageOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
-  function download() { if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality }); }
+  function download() {
+    if (siteUrl) return action({ type: "download", url: siteUrl, audioOnly: true, quality: sourceToolbar.defaultQuality });
+    if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality });
+  }
   function importPlaylist() {
     if (!playlistUrl) return;
     const titleLanguage = $subtitlePreferences.preferred.map(feedTitleLanguage).find(Boolean);
@@ -251,7 +262,7 @@
     <UiButton label={historyLabel} variant="icon" path={iconPaths.history} {size} {iconSize} disabled={!ready || busy} aria-expanded={historyOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "history")} />
     <UiButton label={pageLabel} variant="icon" path={iconPaths.effects} {size} {iconSize} disabled={!ready || busy} aria-expanded={pageOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "page")} />
     <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
-      <UiSegmentedButton label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl} onclick={playlistOnly ? importPlaylist : download} />
+      <UiSegmentedButton label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl && !siteUrl} onclick={playlistOnly ? importPlaylist : download} />
       <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={size} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
     </UiSegmentedGroup>
   </div>
@@ -279,7 +290,10 @@
 
 <UiMiniPopup bind:open={downloadOpen} anchorElement={downloadAnchor} label={text("Download settings", "Настройки скачивания")} width={224} align="end" initialFocus={'button[aria-pressed="true"], button:not(:disabled)'} restoreFocus={downloadKeyboard}>
   <div class="download-options ui-field is-stacked">
-    {#if !playlistOnly}
+    {#if siteUrl}
+      <span class="site-note">{text("Shravanam finds the audio of this page and saves it in Downloads.", "Shravanam найдёт аудио этой страницы и сохранит его в «Загрузках».")}</span>
+      <div class="download-confirm"><UiButton label={primary.label} text={text("Download audio", "Скачать аудио")} tone="primary" path={iconPaths.download} disabled={busy} onclick={download} /></div>
+    {:else if !playlistOnly}
       <DownloadFormatOptions {russian} {choice} onchange={chooseFormat} />
       <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
       <div class="download-confirm"><UiButton label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
@@ -323,6 +337,7 @@
   .download-options { min-width: 0; gap: 6px; }
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .site-note { font-size: 12px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
   .page-options { display: grid; gap: 6px; min-width: 0; }
   .page-host { font-size: 12px; color: var(--ui-text-muted); overflow-wrap: anywhere; }

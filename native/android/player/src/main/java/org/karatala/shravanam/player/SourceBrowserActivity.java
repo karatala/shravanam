@@ -338,7 +338,27 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         }, "shravanam-playlist-intake").start();
     }
 
+    /** A website page other than YouTube. Its audio downloads as one file found by the site parsers, the page media or yt-dlp. */
+    private boolean sitePage() {
+        String url = SourceBrowserUrl.upgrade(this.currentUrl);
+        return SourceBrowserUrl.navigable(url) && !SourceBrowserUrl.isYouTubeHost(url);
+    }
+
+    private void addSiteDownload(LinearLayout options) {
+        TextView note = new TextView(this); note.setTextSize(12); note.setTextColor(Color.rgb(170, 166, 157)); note.setPadding(NativeControls.pixels(this, 4), 0, NativeControls.pixels(this, 4), NativeControls.pixels(this, 6));
+        note.setText(text("Shravanam finds the audio of this page and saves it in Downloads.", "Shravanam найдёт аудио этой страницы и сохранит его в «Загрузках»."));
+        options.addView(note);
+        LinearLayout confirmation = NativeControls.primaryGroup(this); Button confirm = NativeControls.browserButton(this, "", view -> { this.chooseDownload(); this.qualityPopup.dismiss(); });
+        NativeControls.downloadLabel(confirm, "download", text("Download audio", "Скачать аудио"), NativeControls.pixels(this, 20)); confirm.setEnabled(this.download.isEnabled());
+        confirmation.addView(confirm, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, this.downloadHeight())); options.addView(confirmation);
+    }
+
     private void updateDownloadLabel(int glyph) {
+        if (this.sitePage()) {
+            NativeControls.downloadLabel(this.download, "volume", text("Audio", "Аудио"), this.downloadGlyph(glyph));
+            this.download.setContentDescription(text("Download audio of this page", "Скачать аудио этой страницы"));
+            return;
+        }
         if (this.playlistOnly()) {
             NativeControls.downloadLabel(this.download, "playlist", text("List", "Список"), this.downloadGlyph(glyph));
             this.download.setContentDescription(text("Import playlist", "Импортировать плейлист"));
@@ -487,6 +507,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         LinearLayout options = NativeControls.popupGroup(this); options.setContentDescription(text("Download options", "Параметры загрузки"));
         this.audioOption = null;
         this.previewText = null;
+        if (this.sitePage()) { this.addSiteDownload(options); this.qualityPopup = this.popup(options, 248); this.qualityPopup.showAsDropDown(this.settings, 0, NativeControls.pixels(this, 6), Gravity.END); return; }
         if (!this.playlistOnly()) this.addDownloadOptions(options);
         String playlist = SourceBrowserUrl.playlist(this.currentUrl);
         if (playlist != null) options.addView(NativeControls.browserButton(this, text("Import playlist", "Импорт плейлиста"), view -> { this.qualityPopup.dismiss(); this.importPlaylist(playlist); }));
@@ -644,7 +665,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) { if (request.isForMainFrame()) SourceBrowserActivity.this.pageFailed(); }
         });
-        this.page.setDownloadListener((url, agent, disposition, type, size) -> this.showSettings());
+        // A file link of a site (for example the mp3 of audioveda.ru) is saved by Shravanam; the WebView itself saves no files.
+        this.page.setDownloadListener((url, agent, disposition, type, size) -> { if (SourceBrowserUrl.isYouTubeHost(this.currentUrl)) this.showSettings(); else this.downloadLink(url); });
         this.root.addView(this.page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.updateActions();
         this.applyDesktop(this.currentUrl);
@@ -724,7 +746,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         boolean supported;
         try { YouTubeSource.parse(this.currentUrl); supported = true; }
         catch (IllegalArgumentException failure) { supported = false; }
-        boolean ready = (supported || this.playlistOnly()) && !this.addingDownload && !this.pageLoading;
+        boolean ready = (supported || this.playlistOnly() || this.sitePage()) && !this.addingDownload && !this.pageLoading;
         this.backward.setEnabled(this.page != null && this.page.canGoBack() && !this.addingDownload);
         this.forward.setEnabled(this.page != null && this.page.canGoForward() && !this.addingDownload);
         this.reload.setEnabled(!this.addingDownload);
@@ -735,9 +757,22 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private void chooseDownload() {
         String actual = this.page != null && this.page.getUrl() != null ? this.page.getUrl() : this.currentUrl;
         if (this.playlistOnly()) { this.importPlaylist(SourceBrowserUrl.playlist(actual)); return; }
+        if (this.sitePage()) { this.downloadLink(actual); return; }
         try { this.downloadUrl = YouTubeSource.parse(actual).url; }
         catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Open one recorded YouTube video first.", "Сначала откройте один записанный ролик YouTube.")); return; }
         this.downloadAudioOnly = this.audioOnly; this.downloadQuality = this.quality;
+        this.startWithPermission();
+    }
+
+    /** Queues the audio of a site page or of a media link, for example the mp3 behind the "Download" link of audioveda.ru. */
+    private void downloadLink(String url) {
+        String address = SourceBrowserUrl.upgrade(url);
+        if (address == null || !address.startsWith("https://")) return;
+        this.downloadUrl = address; this.downloadAudioOnly = true; this.downloadQuality = this.quality;
+        this.startWithPermission();
+    }
+
+    private void startWithPermission() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) this.notifications.launch("android.permission.POST_NOTIFICATIONS");
         else this.startDownload();
     }
@@ -750,8 +785,10 @@ public final class SourceBrowserActivity extends AppCompatActivity {
                 DownloadService.enqueue(this, url, audio, quality, null);
                 NativeControls.notice(this, text("Added to Downloads.", "Добавлено в «Загрузки»."));
             } catch (Exception failure) {
-                PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected YouTube transfer", failure);
-                String message = failure instanceof java.io.IOException ? text("Cannot save this download. Existing files were kept.", "Не удалось сохранить загрузку. Существующие файлы сохранены.") : text("Android could not start this download.", "Android не смог запустить загрузку.");
+                PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected transfer", failure);
+                String message = failure instanceof java.io.IOException ? text("Cannot save this download. Existing files were kept.", "Не удалось сохранить загрузку. Существующие файлы сохранены.")
+                    : failure.getCause() instanceof IllegalArgumentException ? text("No audio found on this page. Open the page of one recording and try again.", "На этой странице не найдено аудио. Откройте страницу одной записи и повторите.")
+                    : text("Android could not start this download.", "Android не смог запустить загрузку.");
                 NativeControls.notice(this, message);
             } finally { this.runOnUiThread(() -> { this.addingDownload = false; if (!this.isFinishing()) this.updateActions(); }); }
         }, "shravanam-download-intake").start();

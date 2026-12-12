@@ -12,6 +12,10 @@ Play the website with its own controls and normal sound. The toolbar no longer h
 
 The main Download action queues the last selected audio/video format. Its chevron opens compact settings: Audio/Video, maximum video quality, optional format and estimated size, Retry size, and Download. Choices persist on this device. Size estimates use bounded metadata-only extraction, do not download media, and can be unknown. An unavailable estimate does not block downloading. Estimates are marked approximately because the finished file can differ after merging or metadata changes. Video quality is a maximum; actual quality can be lower.
 
+On a page of any other site (not YouTube) the main action shows **Audio** and saves the audio of that page as one file: Shravanam finds it with the site parser, the page feed or audio tag, or once with yt-dlp. Its chevron shows only Download audio. On Android, a file link of the site (for example **Скачать** on audioveda.ru) also goes to Shravanam Downloads instead of the WebView. If the page has no audio, a short notice asks you to open the page of one recording.
+
+On Android, a site recording that you open for listening in Shravanam is saved like a YouTube recording: when automatic audio saving is on (Settings, default on), its audio goes to Downloads after the same listening time. Desktop has no automatic saving yet.
+
 Downloads continue outside the browser and appear in **Library → Downloads**. Android queues explicit foreground work even when its deferred scheduler is refused. A blocked foreground start can wait for an accepted scheduled job. Failures name the operation instead of treating every error as low storage. The selected data-sync folder is separate from private download storage. Recorded public YouTube videos are supported; YouTube sign-in in Browser does not authenticate the extractor. Private videos and live streams remain pending. Sites whose parser has `"auth": "site-session"` are different: see **Site parsers and sign-in** below. A new APK is needed for native browser/service changes.
 
 ## Page settings: desktop version and reading mode
