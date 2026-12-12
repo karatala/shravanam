@@ -369,7 +369,7 @@ public final class PlaybackService extends MediaSessionService {
         }
         if (last == null) return;
         this.startupId = last.id;
-        if (!last.online()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); return; }
+        if (!last.online()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); this.refreshSleepContext(); return; }
         this.restoreSavedPlaylist(last);
         this.resuming = last;
         this.resumeItem = new MediaItem.Builder().setMediaId(last.id).setMediaMetadata(this.metadata(last)).build();
@@ -378,7 +378,11 @@ public final class PlaybackService extends MediaSessionService {
         this.selectionAutoplay = false;
         this.files.put(last.id, last);
         this.controls.refresh();
+        this.refreshSleepContext();
     }
+
+    // A restored recording changes no player event, so publish its timeline with the first interface snapshot.
+    private void refreshSleepContext() { if (this.sleepTimer != null) this.sleepTimer.tick(); }
 
     @Override public MediaSession onGetSession(MediaSession.ControllerInfo controller) {
         if (!this.startupRestored && !this.resumeForeground && controller.getUid() == android.os.Process.myUid() && !this.session.isMediaNotificationController(controller)) this.restoreForInterface();

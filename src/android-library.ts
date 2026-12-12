@@ -79,7 +79,9 @@ let dav: ReturnType<typeof webDavSession> | undefined;
 let idleSignature: string | null = null;
 let importPreview: { token: string; library: Library } | null = null;
 
-async function persist(local = true) {
+async function persist(local = true, unchangedSinceRead = false) {
+  // Reads compare one serialization with the stored text before the full change stamp and validation.
+  if (unchangedSinceRead && store.sync && persisted && JSON.stringify(store) === persisted) return;
   const previous = persisted ? JSON.parse(persisted).library as Library : {schemaVersion:1 as const,records:[]};
   if (!store.sync) { store.sync = newSyncState(); store.library = stampLocalChanges({schemaVersion:1,records:[]}, store.library, store.deviceId, store.sync); }
   else if (local) store.library = stampLocalChanges(previous, store.library, store.deviceId, store.sync);
@@ -109,7 +111,7 @@ async function load(skipCollection = false) {
   facts = await androidPlayer.libraryFacts();
   reconcilePending(store, facts);
   const ack = skipCollection || store.pending ? {} : await collectPlayback(store, facts, Date.now(), readSourceIdRules(localStorage));
-  await persist();
+  await persist(true, true);
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
   await projectEffects();
 }

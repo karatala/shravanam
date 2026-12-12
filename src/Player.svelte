@@ -90,6 +90,7 @@
   import SubtitlePreferences from "./SubtitlePreferences.svelte";
   import { subtitlePreferences, primarySubtitleLanguage } from "./subtitle-preferences";
   import { sourceBridge, sourceErrorText } from "./source-client";
+  import { readCachedCover, writeCachedCover } from "./player-startup-cache";
 
   let { connectionStatus = "", online = true }: { connectionStatus?: string; online?: boolean } = $props();
 
@@ -341,7 +342,13 @@
     if (data.album || !queueMembership?.has(mediaId) || queuePlaylist?.kind !== "playlist") return data;
     return { ...data, album: queuePlaylist.value.title };
   }
-  const playerCover = $derived(current ? playerCard?.cover ?? recordingCover(savedLibrary, {mediaId: currentLibraryId, url: playback.sourceUrl}) : undefined);
+  // Android shows the restored recording before its library state arrives. Until then use the last confirmed cover instead of a provisional one.
+  const libraryPending = $derived(android && !!current && !!playback.librarySupported && shownLibraryTarget !== playback.currentId && !libraryError);
+  const resolvedCover = $derived(current ? playerCard?.cover ?? recordingCover(savedLibrary, {mediaId: currentLibraryId, url: playback.sourceUrl}) : undefined);
+  const startupCover = $derived(libraryPending ? readCachedCover(localStorage, playback.currentId) : undefined);
+  const playerCover = $derived(libraryPending ? startupCover ?? undefined : resolvedCover);
+  const coverPending = $derived(libraryPending && startupCover === undefined);
+  $effect(() => { if (android && current && !libraryPending) writeCachedCover(localStorage, playback.currentId, resolvedCover); });
   const inlineVideo = $derived(!nativePlayer && current?.kind === "video");
   let failedCover = $state<string>();
   const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
@@ -366,7 +373,7 @@
     returnPoints = id ? returnTracker.recent(id) : [];
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
-  const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
+  const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : libraryPending ? text("Loading recording data…", "Загрузка данных записи…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
   $effect(() => {
     const mediaId = currentLibraryId;
     const library = nativeLibrary?.library;
@@ -888,13 +895,17 @@
 <section data-ui-owner="Player" data-notice-page="player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
-  <div class="player-layout" class:with-cover={!!playerCover && playerCover !== failedCover && !inlineVideo}>
-    {#if playerCover && playerCover !== failedCover && !inlineVideo}
+  <div class="player-layout" class:with-cover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo}>
+    {#if coverPending && !inlineVideo}
+      <div class="recording-art is-pending" role="status" aria-label={text("Loading cover", "Загрузка обложки")}><span class="loading-spinner" aria-hidden="true"></span></div>
+    {:else if playerCover && playerCover !== failedCover && !inlineVideo}
       <div class="recording-art"><img src={playerCover} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} /></div>
     {/if}
     {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={!inlineVideo} playsinline preload="metadata"><track kind="captions" /></video>{/if}
     <div class="listening">
-  {#if ready && !current}
+  {#if nativePlayer && !ready && !playback.error && !interfaceError}
+    <div class="player-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span>{text("Loading player…", "Загрузка плеера…")}</div>
+  {:else if ready && !current}
     <div class="player-intake">
       <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
       <UiButton label={text("Choose from library", "Выбрать из библиотеки")} text={text("From library", "Из библиотеки")} path={iconPaths.library} onclick={() => navigate("saved")} />
@@ -1104,6 +1115,11 @@
   .player-layout { display: grid; align-items: start; gap: 6px; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ui-canvas); }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--ui-surface); }
+  .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--ui-text-muted); }
+  .loading-spinner { width: 28px; height: 28px; box-sizing: border-box; border: 3px solid var(--ui-control-surface); border-top-color: var(--ui-accent); border-radius: 50%; animation: loading-spin 0.9s linear infinite; }
+  @keyframes loading-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .loading-spinner { animation-duration: 2.4s; } }
   .listening { min-width: 0; }
   .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
   .player-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; }

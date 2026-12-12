@@ -9,6 +9,7 @@
   import { canonicalTransferUrl } from "./transfer-queue";
   import { downloadAvailabilityFor, type DownloadAvailability, type DownloadStatus } from "./offline-downloads";
   import { untrack } from "svelte";
+  import { readCachedAvailability, writeCachedAvailability } from "./player-startup-cache";
 
   let { library, mediaId, resources, playback, active, platform, russian, onread, onavailability }: {
     library: Library | null; mediaId: string | null; resources: RecordingCardData["resources"]; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean;
@@ -19,18 +20,25 @@
   const source = $derived(media?.kind === "media" ? library?.records.find(record => record.kind === "source" && record.id === media.value.sourceId) : undefined);
   const url = $derived(source?.kind === "source" ? source.value.url : playback.sourceUrl ?? "");
   let download = $state<DownloadAvailability>("unknown");
+  // The first offline-index read after a recording change shows the last confirmed state or a spinner, not an unchecked online source.
+  let checking = $state(false);
   let matches = $state.raw<readonly DownloadStatus[]>([]);
   let refreshCurrent: (() => void) | undefined;
   const local = $derived(!url && !!playback.currentId);
   $effect(() => { const state = local || playback.offline ? "ready" : download, address = url, items = matches; untrack(() => onavailability?.(state, address, items)); });
-  const storage = $derived(local || playback.offline || download === "ready" ? { icon: "download" as const, label: local ? text("Local file", "Локальный файл") : text("Available offline", "Скачано для прослушивания без сети") } : download === "pending" ? { icon: "download" as const, label: text("Download in progress", "Загрузка файла") } : { icon: "globe" as const, label: download === "unknown" ? text("Online source · offline copy not checked", "Онлайн-источник · офлайн-копия не проверена") : text("Online source · not downloaded", "Онлайн-источник · файл не скачан") });
   function canonical(value: string) { try { return canonicalTransferUrl(value); } catch { return ""; } }
+  // Library records and the native snapshot may spell the same address differently; only a different recording restarts the check.
+  const target = $derived(canonical(url));
+  const cached = $derived(checking && target ? readCachedAvailability(localStorage, target) : undefined);
+  const shown = $derived(download === "unknown" && cached ? cached : download);
+  const storage = $derived(local || playback.offline || shown === "ready" ? { icon: "download" as const, label: local ? text("Local file", "Локальный файл") : text("Available offline", "Скачано для прослушивания без сети") } : shown === "pending" ? { icon: "download" as const, label: text("Download in progress", "Загрузка файла") } : { icon: "globe" as const, label: shown === "unknown" ? text("Online source · offline copy not checked", "Онлайн-источник · офлайн-копия не проверена") : text("Online source · not downloaded", "Онлайн-источник · файл не скачан") });
   export function refreshDownload() { refreshCurrent?.(); }
   $effect(() => {
-    const target = canonical(url);
-    const enabled = active && !!target && platform !== "browser";
+    const address = target;
+    const enabled = active && !!address && platform !== "browser";
     download = "unknown";
     matches = [];
+    checking = enabled;
     if (!enabled) return;
     let disposed = false, reading = false, refreshRequested = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -43,12 +51,14 @@
       try {
         const items = platform === "android" ? (await androidPlayer.getDownloads()).items : (await sourceBridge()?.getState())?.downloads ?? [];
         if (!disposed) {
-          matches = items.filter(item => canonical(item.url) === target);
+          matches = items.filter(item => canonical(item.url) === address);
           download = downloadAvailabilityFor(matches);
+          writeCachedAvailability(localStorage, address, download);
         }
       } catch { if (!disposed) download = "unknown"; }
       finally {
         reading = false;
+        if (!disposed) checking = false;
         if (!disposed) {
           if (refreshRequested) { refreshRequested = false; void refresh(); }
           else timer = setTimeout(refresh, download === "pending" ? 1000 : 5000);
@@ -63,11 +73,14 @@
 </script>
 
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
-  <span data-ui-tooltip={storage.label}><Icon name={storage.icon} label={storage.label} size={16} /></span>
+  {#if checking && shown === "unknown" && !local && !playback.offline}<span class="checking" role="status" aria-label={text("Checking offline copy…", "Проверка офлайн-копии…")}></span>
+  {:else}<span data-ui-tooltip={storage.label}><Icon name={storage.icon} label={storage.label} size={16} /></span>{/if}
   <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
 </div>
 
 <style>
   .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 22px; color: var(--ui-text-muted); }
   .recording-status > span { display: inline-flex; }
+  .checking { width: 14px; height: 14px; margin: 1px; box-sizing: border-box; border: 2px solid var(--ui-control-surface); border-top-color: var(--ui-accent); border-radius: 50%; animation: checking-spin 0.9s linear infinite; }
+  @keyframes checking-spin { to { transform: rotate(360deg); } }
 </style>
