@@ -13,6 +13,7 @@
   import { Capacitor } from "@capacitor/core";
   import type { PlaybackState, PlaybackCommand } from "./playback";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
   import Icon from "./Icon.svelte";
   import { DraftHistory } from "./draft-history";
@@ -74,6 +75,8 @@
   onDestroy(() => { void autosave.finish(); });
   function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);
+  // Names the long toolbar operation that shows the spinner; empty for other actions.
+  let busyAction = $state("");
   let chapterImport = $state<string | null>(null);
   let chapterSequence = Date.now();
   const localChapterSupported = Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamMediaTools");
@@ -277,12 +280,12 @@
     return `${formatTime(milliseconds / 1000)}${milliseconds % 1000 ? `.${String(milliseconds % 1000).padStart(3, "0")}` : ""}`;
   }
 
-  async function action(operation: () => Promise<unknown> | void) {
+  async function action(operation: () => Promise<unknown> | void, key = "") {
     if (busy) return;
-    busy = true; failure = "";
+    busy = true; busyAction = key; failure = "";
     try { await operation(); }
     catch (error) { failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : timedTextError(error, russian); }
-    finally { busy = false; }
+    finally { busy = false; busyAction = ""; }
   }
   function newNote() {
     historyFocus = null;
@@ -684,19 +687,19 @@
           <UiButton size={toolbarButtonSize} label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
           <UiButton size={toolbarButtonSize} label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
           <UiButton size={toolbarButtonSize} label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
-          {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<UiButton size={toolbarButtonSize} label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /><UiButton size={toolbarButtonSize} label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
-          {#if youtube}<UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
+          {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<BusyButton busy={!!chapterImport} label={text("Reading chapters…", "Чтение глав…")}><UiButton size={toolbarButtonSize} label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /></BusyButton><UiButton size={toolbarButtonSize} label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
+          {#if youtube}<BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>{/if}
         {:else if view === "subtitles"}
           {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton size={toolbarButtonSize} label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
           <UiButton size={toolbarButtonSize} label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput?.click()} variant="icon" path={iconPaths.upload} />
-          {#if youtube}<UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />{/if}
+          {#if youtube}<BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>{/if}
           <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
         {:else if youtube && view === "comments"}
-          <UiButton size={toolbarButtonSize} label={previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Find comments", "Найти комментарии")} aria-expanded={previewVisible} disabled={busy || loading} path={iconPaths[previewVisible ? "close" : "search"]} variant="icon" onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50)); }} />
-          {#if previewVisible && commentLimit < 200}<UiButton size={toolbarButtonSize} label={text("More comments", "Ещё комментарии")} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200))} path={iconPaths.plus} variant="icon" />{/if}
+          <BusyButton busy={busyAction === "find-comments"} label={text("Loading comments…", "Загрузка комментариев…")}><UiButton size={toolbarButtonSize} label={previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Find comments", "Найти комментарии")} aria-expanded={previewVisible} disabled={busy || loading} path={iconPaths[previewVisible ? "close" : "search"]} variant="icon" onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50), "find-comments"); }} /></BusyButton>
+          {#if previewVisible && commentLimit < 200}<BusyButton busy={busyAction === "more-comments"} label={text("Loading comments…", "Загрузка комментариев…")}><UiButton size={toolbarButtonSize} label={text("More comments", "Ещё комментарии")} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments")} path={iconPaths.plus} variant="icon" /></BusyButton>{/if}
           {#if previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
         {:else if youtube && view === "description"}
-          <UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube)} />
+          <BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>
         {/if}
         {#if transcriptionSupported}<div hidden={view !== "subtitles"}><TranscriptionPanel mediaId={currentMediaId} active={active && view === "subtitles"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} /></div>{/if}
       </div>
@@ -743,7 +746,7 @@
   </div>
   {#if importNotice && importNotice.mediaId === currentMediaId}<p class="material-status" role="status">{importNotice.message}</p>{/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
-  {#if materialsFailure}{@const target = materialsFailure}<ErrorNotice message={target.message} action={{ label: text("Retry", "Повторить"), run: () => action(() => importYouTube(target)) }} />{/if}
+  {#if materialsFailure}{@const target = materialsFailure}<ErrorNotice message={target.message} action={{ label: text("Retry", "Повторить"), run: () => action(() => importYouTube(target), "materials") }} />{/if}
   {#if autosaveState.error}<ErrorNotice message={autosaveError} action={autosaveState.error instanceof TimedTextError ? { label: text("Edit", "Исправить"), run: focusInvalidDraft } : { label: text("Retry", "Повторить"), run: () => autosave.retry() }} />{/if}
   <div class="library-view" hidden={view !== "effects"}>
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}

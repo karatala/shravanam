@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import type { RecordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
@@ -73,7 +74,7 @@
 </script>
 
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
-  {#if checking && shown === "unknown" && !local && !playback.offline}<span class="checking" role="status" aria-label={text("Checking offline copy…", "Проверка офлайн-копии…")}></span>
+  {#if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
   {:else}<span data-ui-tooltip={storage.label}><Icon name={storage.icon} label={storage.label} size={16} /></span>{/if}
   <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
 </div>
@@ -81,6 +82,4 @@
 <style>
   .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 22px; color: var(--ui-text-muted); }
   .recording-status > span { display: inline-flex; }
-  .checking { width: 14px; height: 14px; margin: 1px; box-sizing: border-box; border: 2px solid var(--ui-control-surface); border-top-color: var(--ui-accent); border-radius: 50%; animation: checking-spin 0.9s linear infinite; }
-  @keyframes checking-spin { to { transform: rotate(360deg); } }
 </style>

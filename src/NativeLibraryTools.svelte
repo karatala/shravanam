@@ -6,6 +6,8 @@
   import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import ConflictReview from "./ConflictReview.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -23,6 +25,8 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
   let busy = $state(false);
+  // Names the long operation whose button shows the spinner; empty for other actions.
+  let busyAction = $state("");
   let scheduleBusy = $state(false);
   let failure = $state("");
   let message = $state("");
@@ -45,12 +49,12 @@
     const message = libraryFailure(error).split(" / ");
     failure = russian ? message.at(-1)! : message[0];
   }
-  async function action(operation: () => Promise<unknown>) {
+  async function action(operation: () => Promise<unknown>, key = "") {
     if (unavailable) return;
-    busy = true; failure = ""; message = "";
+    busy = true; busyAction = key; failure = ""; message = "";
     try { await operation(); }
     catch (error) { report(error); }
-    finally { busy = false; }
+    finally { busy = false; busyAction = ""; }
   }
   function showPreview(value: NonNullable<typeof preview>) {
     preview = value; preferIncoming = false; dialogOpen = true;
@@ -58,7 +62,7 @@
   async function prepareBackup() {
     try { await flushApplicationWrites(); }
     catch (error) { const labels = libraryFailure(error).split(" / "); failure = labels[russian ? 1 : 0] ?? labels[0]; return; }
-    await action(exportArchive);
+    await action(exportArchive, "export");
   }
   async function exportArchive() {
     const result = await requestLibrary({ type: "export" }) as { archive: string };
@@ -126,23 +130,23 @@
   <div hidden={view !== "backup"}>
     <h3>{text("Portable archive", "Переносимый архив")}</h3>
     <div class="actions">
-      <UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} />
-      <UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} />
+      <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
+      <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
     </div>
-    <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]))} />
+    <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
   </div>
 
   <div hidden={view !== "sync"}>
     <div class="heading">
       <h3>{text("WebDAV connection", "Подключение WebDAV")}</h3>
-      <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
+      <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{#if libraryState.webdav.busy}<InlineSpinner label={text("Synchronizing", "Синхронизация")} /> {/if}{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
     </div>
-    <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync); }}>
+    <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync, "connect"); }}>
       <label class="full">{text("WebDAV folder", "Папка WebDAV")}<UiTextInput type="url" required maxlength={8192} placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Username", "Имя пользователя")}<UiTextInput maxlength={1024} autocomplete="username" bind:value={username} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Session password", "Пароль на сеанс")}<UiTextInput type="password" maxlength={4096} autocomplete="off" bind:value={password} /></label>
-      <div class="actions full"><UiButton label={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} disabled={unavailable} type="submit" text={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} />
-        <UiButton label={text("Review synchronization", "Проверить синхронизацию")} text={text("Review changes", "Проверить изменения")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync)} path={iconPaths.refresh} />
+      <div class="actions full"><BusyButton busy={busyAction === "connect"} label={text("Connecting…", "Подключение…")}><UiButton label={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} disabled={unavailable} type="submit" text={String(libraryState.webdav.connected ? text("Reconnect", "Переподключить") : text("Connect", "Подключить"))} /></BusyButton>
+        <BusyButton busy={busyAction === "inspect-sync"} label={text("Reading WebDAV changes…", "Чтение изменений WebDAV…")}><UiButton label={text("Review synchronization", "Проверить синхронизацию")} text={text("Review changes", "Проверить изменения")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync, "inspect-sync")} path={iconPaths.refresh} /></BusyButton>
         <UiButton label={text("Disconnect WebDAV", "Отключить WebDAV")} text={text("Disconnect", "Отключить")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} path={iconPaths.disconnect} />
       </div>
     </form>
@@ -175,7 +179,7 @@
     {/if}
     <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
-  {#snippet actions()}<UiButton label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><UiButton label={confirmation} disabled={unavailable} onclick={() => action(applyPreview)} text={confirmation} tone="primary" />{/snippet}
+  {#snippet actions()}<UiButton label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton label={confirmation} disabled={unavailable} onclick={() => action(applyPreview, "apply")} text={confirmation} tone="primary" /></BusyButton>{/snippet}
 </ModalDialog>
 {/if}
 

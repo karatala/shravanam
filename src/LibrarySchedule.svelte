@@ -3,6 +3,7 @@
   import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -20,6 +21,8 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let stored = $state.raw<MaintenanceState | null>(null);
   let working = $state(false);
+  // Names the explicit operation whose button shows the spinner; empty for scheduled work.
+  let workingAction = $state("");
   let selected = $state("");
   let failure = $state("");
   let needsReview = $state(false);
@@ -38,12 +41,12 @@
     stored = await maintenance(command) as MaintenanceState;
     if (!stored.backups.some(entry => entry.id === selected)) selected = stored.backups[0]?.id ?? "";
   }
-  async function run(operation: () => Promise<void>) {
+  async function run(operation: () => Promise<void>, key = "") {
     if (working || blocked || !mounted) return;
-    working = true; onbusy(true); failure = "";
+    working = true; workingAction = key; onbusy(true); failure = "";
     try { await operation(); }
     catch (error) { const detail = libraryFailure(error).split(" / "); failure = russian ? detail.at(-1)! : detail[0]; }
-    finally { working = false; onbusy(false); }
+    finally { working = false; workingAction = ""; onbusy(false); }
   }
   function configure(key: keyof Schedule, value: number) {
     if (!stored) return;
@@ -107,7 +110,7 @@
     <section class="schedule" aria-label={text("Local backups", "Локальные копии")}>
       <div class="heading">
         <h3>{text("Local backups", "Локальные копии")}</h3>
-        <UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }))} path={iconPaths.save} />
+        <BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>
       </div>
       <div class="settings">
         <div class="setting"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
@@ -117,7 +120,7 @@
     {#if stored.backups.length}
       <div class="versions">
         <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
-        <UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} path={iconPaths.history} />
+        <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
       </div>
     {/if}
     </section>

@@ -12,6 +12,8 @@
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
@@ -229,7 +231,7 @@
 
 <section class="feeds" bind:this={feedPanel} aria-label={text("Playlists", "Плейлисты")}>
   {#if supported && importing}<div class="toolbar feed-tools">
-    <span class="status" role="status">{status}</span>
+    <span class="status" role="status"><InlineSpinner label={status} /> {status}</span>
     {#if importing}<UiButton label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy} onclick={() => action({ type: "cancel" })} />{/if}
   </div>{/if}
   <UiContextMenu bind:this={playlistMenu} label={text("Playlist actions", "Действия с плейлистом")} actionsFor={playlistActions} holdOnControls={false}>
@@ -278,7 +280,7 @@
               share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} /></li>
           {/each}</ul>
           {#if displayIds.length > (limits[playlist.id] ?? 20)}{#key limits[playlist.id]}<div aria-hidden="true" use:loadMoreOnView={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20}></div>{/key}{/if}
-          {#if feed && feed.nextOffset !== null}<div class="toolbar"><UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></div>{/if}
+          {#if feed && feed.nextOffset !== null}<div class="toolbar"><BusyButton busy={importing} label={text("Importing…", "Импорт…")}><UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></BusyButton></div>{/if}
         {/if}
       </article>
     {/each}
@@ -355,7 +357,7 @@
   .feed-tools { min-height: var(--ui-tab-button-height); }
   .toolbar { flex-wrap: wrap; }
   .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: 11px; }
-  .status { flex: 1; min-width: 0; height: 1.4em; font-size: 11px; color: var(--ui-text-muted); overflow: hidden; }
+  .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: 11px; color: var(--ui-text-muted); overflow: hidden; }
   .spacer { flex: 1; }
   ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }
   .playlist-entries { gap: 4px; margin-block-start: 6px; }

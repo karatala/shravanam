@@ -11,6 +11,7 @@
   import {canonical,type LibraryRecord} from "./data/model";
   import {compareContent,hashContent,type RelinkPreview} from "./data/content-identity";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   let {media,russian=false,onrefresh}: {media:Extract<LibraryRecord,{kind:"media"}>;russian?:boolean;onrefresh?:()=>Promise<unknown>|void} = $props();
   const text=(english:string,translation:string)=>russian?translation:english;
   const native=Capacitor.isNativePlatform()||Boolean(window.shravanamDesktopHost||window.shravanamBunHost);
@@ -47,10 +48,10 @@
 </script>
 {#if !media.value.sourceId}
 <section class="relink" aria-label={text("File access","Доступ к файлу")}>
-  <UiButton label={text("Choose or verify local file","Выбрать или проверить локальный файл")} text={busy?text("Checking file…","Проверка файла…"):text("Link file","Привязать файл")} path={iconPaths.folderOpen} disabled={busy} onclick={choose} />
+  <BusyButton busy={busy&&!preview} label={text("Checking file…","Проверка файла…")}><UiButton label={text("Choose or verify local file","Выбрать или проверить локальный файл")} text={busy?text("Checking file…","Проверка файла…"):text("Link file","Привязать файл")} path={iconPaths.folderOpen} disabled={busy} onclick={choose} /></BusyButton>
   {#if preview && target===media.id}<div class="preview"><p>{preview.file.name} · {(preview.file.size/1000000).toFixed(1)} MB</p><p>{preview.comparison==="same"?text("Same content","Содержимое совпадает"):preview.comparison==="changed"?text("File content differs","Содержимое файла отличается"):text("No previous content hash","Нет прежней проверки содержимого")}</p>
     {#if preview.comparison!=="same"}<UiCheckboxButton compact label={text("Keep positions and notes for this file","Сохранить позиции и заметки для этого файла")} checked={confirmed} onchange={checked=>{confirmed=checked;}} />{/if}
-    <UiButton label={text("Use this file","Использовать этот файл")} text={text("Link","Привязать")} path={iconPaths.check} disabled={busy||preview.comparison!=="same"&&!confirmed} onclick={apply} />
+    <BusyButton busy={busy} label={text("Linking file…","Привязка файла…")}><UiButton label={text("Use this file","Использовать этот файл")} text={text("Link","Привязать")} path={iconPaths.check} disabled={busy||preview.comparison!=="same"&&!confirmed} onclick={apply} /></BusyButton>
   </div>{/if}
   {#if message}<p role="status">{message}</p>{/if}<ErrorNotice message={failure}/>
 </section>

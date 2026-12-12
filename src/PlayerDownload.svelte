@@ -2,6 +2,7 @@
   import { Capacitor } from "@capacitor/core";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import { androidPlayer } from "./android-player";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { browserDownloadUrl, defaultDownloadChoice, matchingDownload, readDownloadChoice, type DownloadChoice } from "./download-choice";
@@ -60,5 +61,5 @@
     try { await perform(); } catch { /* ErrorNotice owns the error and the next retry. */ }
   }
 </script>
-{#if address && (availability === "none" || availability === "pending")}<UiButton variant="icon" tone="primary" path={iconPaths[busy || availability === "pending" ? "refresh" : "download"]} label={busy || availability === "pending" ? text("Download in progress", "Загрузка файла") : text("Download recording", "Скачать запись")} disabled={busy || availability === "pending"} onclick={download} />{/if}
+{#if address && (availability === "none" || availability === "pending")}<BusyButton busy={busy || availability === "pending"} label={text("Download in progress", "Загрузка файла")}><UiButton variant="icon" tone="primary" path={iconPaths.download} label={busy || availability === "pending" ? text("Download in progress", "Загрузка файла") : text("Download recording", "Скачать запись")} disabled={busy || availability === "pending"} onclick={download} /></BusyButton>{/if}
 <ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"),run:retry} : undefined} />

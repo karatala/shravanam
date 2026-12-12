@@ -2,6 +2,7 @@
   import { localization } from "./localization";
   import DownloadFormatOptions from "./DownloadFormatOptions.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import { iconPaths } from "./icon-paths";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -295,7 +296,7 @@
       <div class="download-confirm"><UiButton label={primary.label} text={text("Download audio", "Скачать аудио")} tone="primary" path={iconPaths.download} disabled={busy} onclick={download} /></div>
     {:else if !playlistOnly}
       <DownloadFormatOptions {russian} {choice} onchange={chooseFormat} />
-      <div class="estimate"><output aria-live="polite">{previewSummary}</output><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></div>
+      <div class="estimate"><output aria-live="polite">{previewSummary}</output><BusyButton busy={previewBusy} label={text("Checking file size…", "Проверка размера файла…")}><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></BusyButton></div>
       <div class="download-confirm"><UiButton label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
     {/if}
     {#if playlistUrl}<UiButton label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.playlist} disabled={busy} onclick={importPlaylist} />{/if}

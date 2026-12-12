@@ -55,6 +55,9 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
+  import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { androidPlayer } from "./android-player";
@@ -374,6 +377,7 @@
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
   const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : libraryPending ? text("Loading recording data…", "Загрузка данных записи…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
+  const playbackBusy = $derived(!dragging && (playback.loading || openingLink || !!playback.videoLoading || libraryPending || materialsTarget === currentLibraryId && materialsLoading));
   $effect(() => {
     const mediaId = currentLibraryId;
     const library = nativeLibrary?.library;
@@ -897,14 +901,14 @@
 
   <div class="player-layout" class:with-cover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo}>
     {#if coverPending && !inlineVideo}
-      <div class="recording-art is-pending" role="status" aria-label={text("Loading cover", "Загрузка обложки")}><span class="loading-spinner" aria-hidden="true"></span></div>
+      <div class="recording-art is-pending"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></div>
     {:else if playerCover && playerCover !== failedCover && !inlineVideo}
       <div class="recording-art"><img src={playerCover} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} /></div>
     {/if}
     {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={!inlineVideo} playsinline preload="metadata"><track kind="captions" /></video>{/if}
     <div class="listening">
   {#if nativePlayer && !ready && !playback.error && !interfaceError}
-    <div class="player-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span>{text("Loading player…", "Загрузка плеера…")}</div>
+    <div class="player-loading"><UiLoading label={text("Loading player…", "Загрузка плеера…")} /><span aria-hidden="true">{text("Loading player…", "Загрузка плеера…")}</span></div>
   {:else if ready && !current}
     <div class="player-intake">
       <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
@@ -943,7 +947,7 @@
     {/snippet}
   </PlaybackTimeline>{/key}
   {/if}
-  <div class="player-status" role="status" title={playbackStatus}>{playbackStatus}</div>
+  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}</span></div>
     </div>
   </div>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
@@ -1001,7 +1005,7 @@
           <form class="link-form" onsubmit={importPlaylistLink}>
             <UiButton label={text("Paste link from clipboard", "Вставить ссылку из буфера")} variant="icon" path={iconPaths.link} onclick={pastePlaylistLink} />
             <UiTextInput type="url" aria-label={text("Channel or playlist link", "Ссылка на канал или плейлист")} bind:value={playlistLink} required maxlength={2048} placeholder={text("Channel or playlist link", "Ссылка на канал или плейлист")} />
-            <UiButton label={text("Import playlist", "Импортировать плейлист")} type="submit" variant="icon" path={mdiPlaylistPlus} disabled={openingLink || !playlistLink.trim()} />
+            <BusyButton busy={openingLink} label={text("Importing playlist…", "Импорт плейлиста…")}><UiButton label={text("Import playlist", "Импортировать плейлист")} type="submit" variant="icon" path={mdiPlaylistPlus} disabled={openingLink || !playlistLink.trim()} /></BusyButton>
           </form>
         {/if}
         <UiButton label={text("New playlist", "Новый плейлист")} text={text("New playlist", "Новый плейлист")} path={iconPaths.plus} disabled={!nativePlayer} onclick={() => { libraryAdding = false; void playlistsPanel?.openCreate(); }} />
@@ -1010,7 +1014,7 @@
           <form class="link-form" onsubmit={openLink}>
             <UiButton label={text("Open link from clipboard", "Открыть ссылку из буфера")} variant="icon" path={iconPaths.link} disabled={!ready || playback.loading || openingLink} onclick={clipboardLink} />
             <UiTextInput type="url" aria-label={text("Recording or playlist link", "Ссылка на запись или плейлист")} bind:value={link} required maxlength={2048} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} />
-            <UiButton label={text("Open link", "Открыть ссылку")} type="submit" disabled={!ready || !link.trim() || playback.loading || openingLink} variant="icon" path={iconPaths.browserForward} />
+            <BusyButton busy={openingLink} label={text("Opening link…", "Открытие ссылки…")}><UiButton label={text("Open link", "Открыть ссылку")} type="submit" disabled={!ready || !link.trim() || playback.loading || openingLink} variant="icon" path={iconPaths.browserForward} /></BusyButton>
           </form>
         {/if}
         <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} disabled={!ready} path={iconPaths.folderOpen} onclick={() => { libraryAdding = false; void openFiles(); }} />
@@ -1035,7 +1039,7 @@
       <form class="path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
         <UiButton label={String(text("Browse", "Обзор"))} type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} path={iconPaths["folderOpen"]} variant="icon" />
         <div class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}><UiTextInput type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength={32768} placeholder={mpvExample} autocomplete="off" spellcheck="false" /></div>
-        <UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" />
+        <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
       </form>
     {/if}
     <CardSwipeSettings {russian} />
@@ -1106,7 +1110,8 @@
 {/if}
 <style>
   .player, .workspace { padding: 0; }
-  .player-status { height: 20px; line-height: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ui-text-muted); font-size: 11px; }
+  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--ui-text-muted); font-size: 11px; }
+  .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
   .player.dragging { background: #322a18; }
   .link-form { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -1117,9 +1122,6 @@
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--ui-surface); }
   .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--ui-text-muted); }
-  .loading-spinner { width: 28px; height: 28px; box-sizing: border-box; border: 3px solid var(--ui-control-surface); border-top-color: var(--ui-accent); border-radius: 50%; animation: loading-spin 0.9s linear infinite; }
-  @keyframes loading-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .loading-spinner { animation-duration: 2.4s; } }
   .listening { min-width: 0; }
   .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
   .player-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; }

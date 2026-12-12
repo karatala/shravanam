@@ -7,6 +7,7 @@
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import { iconPaths } from "./icon-paths";
@@ -78,7 +79,7 @@
 {#snippet transferProgress(job: TransferJob)}<span class="progress-label" role="status">{status(job)}{job.total ? ` · ${Math.floor(job.bytes / job.total * 100)}%` : ""}{job.bytes ? ` · ${(job.bytes / 1e6).toFixed(1)} MB` : ""}</span>{/snippet}
 
 <section class="queue" aria-label={text("Transfer queue", "Очередь передач")}>
-  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {pendingJobs.length}</strong><span class="spacer"></span><UiButton variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
+  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {pendingJobs.length}</strong>{#if queue.jobs.some(job => job.status === "running")}<InlineSpinner label={text("Transferring", "Передача")} />{/if}<span class="spacer"></span><UiButton variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
   {#each pendingJobs.slice(0, shown) as job (job.id)}
     {@const data = jobCard(job)}
     {@const primary = transferPrimary(job)}

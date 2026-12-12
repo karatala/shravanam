@@ -5,6 +5,7 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";
   import { requestLibrary } from "./library-client";
   import { transcriptionDefaults, validTranscriptionConfig, type TranscriptionConfig, type TranscriptionState, type TranscriptionCommand } from "./transcription";
@@ -59,7 +60,7 @@
     <details><summary>{text("Local programs", "Локальные программы")}</summary><div class="paths"><UiTextInput aria-label={text("Path to whisper-cli", "Путь к whisper-cli")} placeholder={text("whisper-cli · empty: PATH", "whisper-cli · пусто: PATH")} value={draft.executable} disabled={!!running || busy} oninput={event => { draft.executable = event.currentTarget.value; dirty = true; }} /><UiTextInput aria-label={text("Path to ffmpeg", "Путь к ffmpeg")} placeholder={text("ffmpeg · empty: PATH", "ffmpeg · пусто: PATH")} value={draft.ffmpeg} disabled={!!running || busy} oninput={event => { draft.ffmpeg = event.currentTarget.value; dirty = true; }} /></div></details>
   </form>
   <p class="hint">{text("On this computer only. Use a local file or downloaded copy. No model download or audio upload.", "На этом компьютере. Нужен локальный файл или скачанная копия. Модель и аудио никуда не отправляются.")}</p>
-  {#if jobState?.job}<div class="job" role="status"><span>{phases[jobState.job.phase]}{jobState.job.phase === "transcribing" ? ` · ${jobState.job.percent}%` : ""}{jobState.job.mediaId && jobState.job.mediaId !== mediaId ? text(" · another recording", " · другая запись") : ""}</span>{#if jobState.job.phase === "complete" && jobState.job.recordId && jobState.job.mediaId === mediaId}<UiButton label={text("Open transcript", "Открыть расшифровку")} text={text("Open", "Открыть")} path={iconPaths.subtitles} onclick={() => { onopen?.(jobState!.job!.recordId!); popupOpen = false; }} />{/if}</div>{/if}
+  {#if jobState?.job}<div class="job" role="status"><span>{#if running}<InlineSpinner label={phases[jobState.job.phase]} /> {/if}{phases[jobState.job.phase]}{jobState.job.phase === "transcribing" ? ` · ${jobState.job.percent}%` : ""}{jobState.job.mediaId && jobState.job.mediaId !== mediaId ? text(" · another recording", " · другая запись") : ""}</span>{#if jobState.job.phase === "complete" && jobState.job.recordId && jobState.job.mediaId === mediaId}<UiButton label={text("Open transcript", "Открыть расшифровку")} text={text("Open", "Открыть")} path={iconPaths.subtitles} onclick={() => { onopen?.(jobState!.job!.recordId!); popupOpen = false; }} />{/if}</div>{/if}
   <ErrorNotice message={failure || jobState?.job?.error?.split(" / ")[russian ? 1 : 0] || ""} />
   </section>
 </UiMiniPopup>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";
   import { applicationUpdatesSupported, prepareApplicationUpdate, applyApplicationUpdate } from "./application-updates";
   import type { UpdateCheck } from "@karatala/karatala-ts/web-updater";
@@ -20,7 +21,7 @@
 {#if supported}<section aria-label={text("Interface updates", "Обновления интерфейса")}>
   <div class="actions"><UiButton label={text("Check and download update", "Проверить и скачать обновление")} text={text("Check update", "Проверить обновление")} path={iconPaths.refresh} disabled={busy} onclick={() => action()} />
   {#if check?.kind === "available"}<UiButton label={text("Apply update now", "Применить обновление сейчас")} text={text("Apply", "Применить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(true)} />{/if}</div>
-  <p role="status">{busy ? text("Checking…", "Проверка…") : check?.kind === "available" ? playing ? text("Downloaded. Pause playback to apply, or leave it for the next launch.", "Скачано. Поставьте на паузу для применения или оставьте до следующего запуска.") : text("Downloaded. Apply now or on the next launch.", "Скачано. Можно применить сейчас или при следующем запуске.") : check?.kind === "native-required" ? text("Install a new APK/application package for this update.", "Для этого обновления установите новый APK или полную версию приложения.") : check?.kind === "current" ? text("No newer interface is available.", "Нового интерфейса пока нет.") : ""}</p>
+  <p role="status">{#if busy}<InlineSpinner label={text("Checking…", "Проверка…")} /> {/if}{busy ? text("Checking…", "Проверка…") : check?.kind === "available" ? playing ? text("Downloaded. Pause playback to apply, or leave it for the next launch.", "Скачано. Поставьте на паузу для применения или оставьте до следующего запуска.") : text("Downloaded. Apply now or on the next launch.", "Скачано. Можно применить сейчас или при следующем запуске.") : check?.kind === "native-required" ? text("Install a new APK/application package for this update.", "Для этого обновления установите новый APK или полную версию приложения.") : check?.kind === "current" ? text("No newer interface is available.", "Нового интерфейса пока нет.") : ""}</p>
   {#if check?.kind === "native-required"}<UiButton label={text("Copy release link", "Скопировать ссылку на версию")} text={text("Release link", "Ссылка на версию")} path={iconPaths.copy} onclick={copyRelease} />{/if}
   <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => action()}} />
 </section>{/if}

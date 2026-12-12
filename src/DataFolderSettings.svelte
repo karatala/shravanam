@@ -15,6 +15,7 @@
   import { browserLibrary } from "./data/browser-store";
   import { iconPaths } from "./icon-paths";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import FolderCleanup from "./FolderCleanup.svelte";
   import { mediaFolderRequest } from "./media-folder-client";
   import type { MediaFolderState } from "./data/media-folder";
@@ -28,6 +29,8 @@
   const native = Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.isNativePlatform());
   let folder = $state<DataFolderState | null>(null);
   let busy = $state(false);
+  // Names the long operation whose button shows the spinner; empty for other actions.
+  let busyAction = $state("");
   let failure = $state("");
   let message = $state("");
   let setup = $state(false);
@@ -92,20 +95,20 @@
       }
       message = failures.length ? text(`Library saved · ${available.length - failures.length} files copied`, `Библиотека сохранена · файлов скопировано: ${available.length - failures.length}`) : text(`Backup saved · ${available.length} files`, `Копия сохранена · файлов: ${available.length}`);
       if (failures.length) throw new Error(`Could not copy ${failures.length} files. Check folder access and free space, then retry. / Не скопировано файлов: ${failures.length}. Проверьте доступ к папке и свободное место и повторите.`);
-    });
+    }, "backup");
   }
-  async function action(operation: () => Promise<void>) {
+  async function action(operation: () => Promise<void>, key = "") {
     if (busy) return;
-    busy = true; failure = "";
+    busy = true; busyAction = key; failure = "";
     try { await operation(); }
     catch (error) { const label = libraryFailure(error).split(" / "); failure = russian ? label.at(-1)! : label[0]; }
-    finally { busy = false; }
+    finally { busy = false; busyAction = ""; }
   }
   async function choose() {
     if (busy) return;
     // dataFolder.choose invokes the browser picker before its first await.
     const result = dataFolder.choose();
-    await action(async () => { folder = await result; if (folder.configured && folder.available) { folderEpoch++; setup = false; sessionReady = true; importDeferred = false; await publish(); if (!playing) { await inspect(); if (!preview?.changed) { preview = null; reviewOpen = false; } } } });
+    await action(async () => { folder = await result; if (folder.configured && folder.available) { folderEpoch++; setup = false; sessionReady = true; importDeferred = false; await publish(); if (!playing) { await inspect(); if (!preview?.changed) { preview = null; reviewOpen = false; } } } }, "choose");
   }
   async function inspect() {
     const current = await local();
@@ -181,18 +184,18 @@
   <div class="folder-choice">
     {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
     {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
-    <UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} />
+    <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
     {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />{/if}
   </div>
   {#if folder?.configured}
     <h4>{text("Library synchronization", "Синхронизация библиотеки")}</h4>
     <div class="folder-actions">
-      <UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish)} />
-      <UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect)} />
+      <BusyButton busy={busyAction === "publish"} label={text("Saving to folder…", "Сохранение в папку…")}><UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish, "publish")} /></BusyButton>
+      <BusyButton busy={busyAction === "inspect"} label={text("Reading folder changes…", "Чтение изменений из папки…")}><UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect, "inspect")} /></BusyButton>
     </div>
     <h4>{text("Folder copies", "Копии в папке")}</h4>
     <div class="folder-actions">
-      <UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} />
+      <BusyButton busy={busyAction === "backup"} label={text("Backing up…", "Копирование…")}><UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} /></BusyButton>
     </div>
     <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
@@ -216,7 +219,7 @@
   <p>{text(`Devices: ${preview.devices}. New records: ${preview.added}. Conflicts: ${preview.conflicts}.`, `Устройств: ${preview.devices}. Новых записей: ${preview.added}. Конфликтов: ${preview.conflicts}.`)}</p>
   {#if preview.incomplete}<p role="status">{text("Some copies are incomplete. Only the last complete versions are shown.", "Часть копий ещё не загружена целиком. Показаны только последние целые версии.")}</p>{/if}
   <p>{text("Both versions of conflicting edits are kept. No media files are included in these snapshots.", "Обе версии конфликтующих правок сохранятся. Медиафайлы в эти снимки не входят.")}</p>
-  {#snippet actions()}<UiButton label={text("Merge", "Объединить")} text={text("Merge", "Объединить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(apply)} /><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={closeReview} />{/snippet}
+  {#snippet actions()}<BusyButton busy={busyAction === "apply"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge", "Объединить")} text={text("Merge", "Объединить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(apply, "apply")} /></BusyButton><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={closeReview} />{/snippet}
 </ModalDialog>
 {/if}
 

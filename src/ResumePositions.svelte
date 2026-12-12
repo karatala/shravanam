@@ -2,6 +2,7 @@
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import type { Snippet } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { loadMoreOnView } from "./load-more-on-view";
@@ -161,6 +162,7 @@
     {/each}
   </div>
     {#if history.length > historyLimit}{#key historyLimit}<div aria-hidden="true" use:loadMoreOnView={() => { historyLimit += 50; }}></div>{/key}{/if}
+    {#if !history.length && historyLoading}<UiLoading label={text("Loading history…", "Загрузка истории…")} />{/if}
     {#if !history.length && !historyLoading}<p>{query.trim() ? text("No matching recordings.", "Записи не найдены.") : text("No playback history yet.", "История воспроизведения пока пуста.")}</p>{/if}
   <ErrorNotice message={failure} action={recovery} />
 </section>

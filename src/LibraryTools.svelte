@@ -3,6 +3,7 @@
   import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -19,6 +20,8 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let input: HTMLInputElement;
   let busy = $state(false);
+  // Names the long operation whose button shows the spinner.
+  let busyAction = $state("");
   let dialogOpen = $state(false);
   let message = $state("");
   let failure = $state("");
@@ -49,7 +52,7 @@
   onMount(() => { void refresh().catch(report); });
 
   async function exportData() {
-    busy = true; failure = ""; message = "";
+    busy = true; busyAction = "export"; failure = ""; message = "";
     try {
       await beforeExport();
       const library = await browserLibrary();
@@ -62,11 +65,11 @@
       setTimeout(() => URL.revokeObjectURL(url), 60000);
       message = text("Archive prepared. Keep the downloaded file outside the browser.", "Архив подготовлен. Сохраните скачанный файл отдельно от браузера.");
     } catch (error) { report(error); }
-    finally { busy = false; }
+    finally { busy = false; busyAction = ""; }
   }
   async function inspect(file?: File) {
     if (!file) return;
-    busy = true; failure = ""; message = "";
+    busy = true; busyAction = "import"; failure = ""; message = "";
     try {
       if (file.size > MAX_BYTES) throw new DataError("size");
       const archive = await decodeArchive(await file.text());
@@ -77,10 +80,10 @@
       preview = { archive, local };
       dialogOpen = true;
     } catch (error) { report(error); }
-    finally { busy = false; input.value = ""; }
+    finally { busy = false; busyAction = ""; input.value = ""; }
   }
   async function inspectPrevious() {
-    busy = true; failure = ""; message = "";
+    busy = true; busyAction = "restore"; failure = ""; message = "";
     try {
       const library = await browserLibrary();
       const recovery = await library.recovery();
@@ -88,12 +91,12 @@
       preview = { recovery, local: await library.snapshot() };
       dialogOpen = true;
     } catch (error) { report(error); }
-    finally { busy = false; }
+    finally { busy = false; busyAction = ""; }
   }
   async function apply() {
     if (!preview) return;
     const selected = preview;
-    busy = true; failure = "";
+    busy = true; busyAction = "apply"; failure = "";
     let stopped = false;
     try {
       stopped = true;
@@ -111,7 +114,7 @@
     } catch (error) { report(error); }
     finally {
       if (stopped) { try { await afterChange(); } catch (error) { report(error); } }
-      busy = false;
+      busy = false; busyAction = "";
     }
   }
   function clearPreview() { dialogOpen = false; preview = null; }
@@ -124,15 +127,15 @@
   </div>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <div class="actions">
-    <UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} />
-    <UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} />
+    <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} /></BusyButton>
+    <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
   </div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
   {#if previousDate !== null}
     <div class="recovery">
       <h3>{text("Local recovery", "Локальное восстановление")}</h3>
       <div class="actions">
-        <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} disabled={busy || !enabled} path={iconPaths.history} onclick={inspectPrevious} />
+        <BusyButton busy={busyAction === "restore"} label={text("Reading recovery copy…", "Чтение резервной копии…")}><UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} disabled={busy || !enabled} path={iconPaths.history} onclick={inspectPrevious} /></BusyButton>
         <small>{date(previousDate)}</small>
       </div>
     </div>
@@ -153,7 +156,7 @@
     {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}
       <UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={clearPreview} text={text("Cancel", "Отмена")} />
-      <UiButton label={confirmation} disabled={busy} onclick={apply} text={confirmation} tone="primary" />
+      <BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton label={confirmation} disabled={busy} onclick={apply} text={confirmation} tone="primary" /></BusyButton>
     {/snippet}
 </ModalDialog>
 {/if}

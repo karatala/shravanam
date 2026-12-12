@@ -2,6 +2,7 @@
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { loadMoreOnView } from "./load-more-on-view";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import PlaylistSummaryCard from "./PlaylistSummaryCard.svelte";
   import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
@@ -148,7 +149,7 @@
   {#if searching}<div class="saved-toolbar" class:selecting bind:clientWidth={toolbarWidth}>
     <div class="selection-actions">
       <UiButton size={filterSize} variant="icon" label={text("Select materials", "Выбрать материалы")} path={iconPaths.check} active={selecting} onclick={() => { selecting = !selecting; if (!selecting) selectedIds = []; }} />
-      {#if selecting}<UiButton size={filterSize} variant="icon" label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} />{/if}
+      {#if selecting}<BusyButton busy={busy === "export"} label={text("Preparing export…", "Подготовка экспорта…")}><UiButton size={filterSize} variant="icon" label={text(`Export selected · ${exportIds.length}`, `Экспорт выбранного · ${exportIds.length}`)} path={iconPaths.download} disabled={!exportIds.length || !!busy} onclick={() => action("export", prepareExport)} /></BusyButton>{/if}
     </div>
     <span class="count" title={text(`${rows.length} items · ${itemCount} saved materials`, `${rows.length} элементов · ${itemCount} сохранённых материалов`)}>{rows.length}<span>{text(" items", " элементов")}</span> · {itemCount}</span>
     <SegmentedFilter size={filterSize} label={text("Material types", "Виды материалов")} value={selected} options={savedKinds.map(kind => ({ value: kind, label: labels[kind], icon: icons[kind] }))} allLabel={text("All", "Все")} iconOnly onchange={value => { selected = value; itemLimits = {}; groupLimit = 40; }} />
