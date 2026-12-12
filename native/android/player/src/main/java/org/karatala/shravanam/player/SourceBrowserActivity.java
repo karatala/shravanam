@@ -61,6 +61,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private ImageButton reload;
     private ImageButton search;
     private ImageButton history;
+    private ImageButton pageSettings;
     private Button download;
     private ImageButton settings;
     private ImageButton submitAddress;
@@ -76,6 +77,11 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private boolean updatingAddress;
     private PopupWindow qualityPopup;
     private PopupWindow historyPopup;
+    private PopupWindow pagePopup;
+    /** True while the page uses the PC user agent and wide layout of desktop mode. */
+    private boolean desktopApplied;
+    private static final String DESKTOP_HOSTS = "desktop-hosts";
+    private static final String READER_HOSTS = "reader-hosts";
     private WebView page;
     private String currentUrl = "https://m.youtube.com";
     private boolean resumed;
@@ -134,6 +140,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.search = this.icon(this.navigation, "search", text("Address or search", "Адрес или поиск"), view -> { if (this.addressInline()) this.navigateDraft(); else this.showAddress(); });
         this.toolbar.addView(this.navigation); this.spacer();
         this.history = this.icon(this.toolbar, "history", text("Browser playback history", "История воспроизведения в браузере"), view -> this.showHistory());
+        this.pageSettings = this.icon(this.toolbar, "tune", text("Page settings", "Настройки страницы"), view -> this.showPageSettings());
         LinearLayout transfer = NativeControls.primaryGroup(this);
         this.download = NativeControls.browserButton(this, "", view -> this.chooseDownload());
         transfer.addView(this.download, new LinearLayout.LayoutParams(NativeControls.pixels(this, this.policy.optInt("downloadWidth")), this.downloadHeight()));
@@ -157,7 +164,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         int resource = this.getResources().getIdentifier("shravanam_source_toolbar", "raw", this.getPackageName());
         try (InputStream input = this.getResources().openRawResource(resource); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] bytes = new byte[2048]; int count;
-            while ((count = input.read(bytes)) != -1) { if (output.size() + count > 16384) throw new IllegalArgumentException("Browser policy exceeds its bound"); output.write(bytes, 0, count); }
+            while ((count = input.read(bytes)) != -1) { if (output.size() + count > 65536) throw new IllegalArgumentException("Browser policy exceeds its bound"); output.write(bytes, 0, count); }
             JSONObject result = new JSONObject(output.toString(StandardCharsets.UTF_8.name())); result.getJSONArray("sizes"); result.getJSONArray("qualities"); result.getInt("height"); result.getInt("addressInlineAt"); return result;
         }
     }
@@ -354,11 +361,13 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private void dismissPopups() {
         if (this.qualityPopup != null) this.qualityPopup.dismiss();
         if (this.historyPopup != null) this.historyPopup.dismiss();
+        if (this.pagePopup != null) this.pagePopup.dismiss();
     }
 
     private void showHistory() {
         if (this.historyPopup != null && this.historyPopup.isShowing()) { this.historyPopup.dismiss(); return; }
         if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        if (this.pagePopup != null) this.pagePopup.dismiss();
         LinearLayout content = NativeControls.popupGroup(this);
         content.setContentDescription(text("Browser playback history", "История воспроизведения в браузере"));
         LinearLayout rows = new LinearLayout(this);
@@ -395,11 +404,86 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.historyPopup.showAsDropDown(this.history, 0, NativeControls.pixels(this, 6), Gravity.END);
     }
 
+    private void showPageSettings() {
+        if (this.pagePopup != null && this.pagePopup.isShowing()) { this.pagePopup.dismiss(); return; }
+        if (this.qualityPopup != null) this.qualityPopup.dismiss();
+        if (this.historyPopup != null) this.historyPopup.dismiss();
+        String host = SourceBrowserUrl.modeHost(this.currentUrl);
+        LinearLayout options = NativeControls.popupGroup(this); options.setContentDescription(text("Page settings", "Настройки страницы"));
+        TextView site = new TextView(this); site.setText(host == null ? text("No website page", "Страница сайта не открыта") : host); site.setTextSize(12); site.setTextColor(Color.rgb(170, 166, 157)); site.setPadding(NativeControls.pixels(this, 4), 0, NativeControls.pixels(this, 4), NativeControls.pixels(this, 4));
+        options.addView(site);
+        options.addView(this.modeToggle(DESKTOP_HOSTS, host, text("Desktop version for this site", "Версия для ПК для этого сайта")), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, NativeControls.pixels(this, 40)));
+        options.addView(this.modeToggle(READER_HOSTS, host, text("Reading mode for this site", "Режим чтения для этого сайта")), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, NativeControls.pixels(this, 40)));
+        this.pagePopup = this.popup(options, 280);
+        this.pagePopup.showAsDropDown(this.pageSettings, 0, NativeControls.pixels(this, 6), Gravity.END);
+    }
+
+    /** One on/off row of the page settings popup. A check icon shows the on state. */
+    private Button modeToggle(String key, String host, String label) {
+        Button toggle = NativeControls.browserButton(this, label, null);
+        toggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        toggle.setEnabled(host != null);
+        toggle.setOnClickListener(view -> { boolean enabled = !view.isSelected(); this.setPageMode(key, host, enabled); this.markToggle(toggle, enabled); });
+        this.markToggle(toggle, host != null && this.modeHosts(key).contains(host));
+        return toggle;
+    }
+
+    private void markToggle(Button toggle, boolean on) {
+        toggle.setSelected(on);
+        int glyph = NativeControls.pixels(this, 20);
+        android.graphics.drawable.Drawable icon = on ? ContextCompat.getDrawable(this, this.getResources().getIdentifier("shravanam_browser_check", "drawable", this.getPackageName())) : new ColorDrawable(Color.TRANSPARENT);
+        if (icon != null) { icon = icon.mutate(); if (on) icon.setTint(Color.rgb(196, 171, 232)); icon.setBounds(0, 0, glyph, glyph); }
+        toggle.setCompoundDrawablePadding(NativeControls.pixels(this, 6));
+        toggle.setCompoundDrawables(icon, null, null, null);
+    }
+
+    private java.util.Set<String> modeHosts(String key) { return new java.util.HashSet<>(this.preferences.getStringSet(key, java.util.Collections.emptySet())); }
+
+    private boolean modeOn(String key, String url) { String host = SourceBrowserUrl.modeHost(url); return host != null && this.modeHosts(key).contains(host); }
+
+    /** Saves the mode of one site and applies it to the open page: desktop mode reloads the page, reading mode changes it in place. */
+    private void setPageMode(String key, String host, boolean enabled) {
+        if (host == null) return;
+        java.util.Set<String> hosts = this.modeHosts(key);
+        if (enabled && hosts.size() >= 500) hosts.remove(hosts.iterator().next());
+        if (enabled) hosts.add(host); else hosts.remove(host);
+        this.preferences.edit().putStringSet(key, hosts).apply();
+        if (this.page == null) return;
+        if (key.equals(DESKTOP_HOSTS)) { if (this.applyDesktop(this.currentUrl)) this.page.reload(); }
+        else this.page.evaluateJavascript(this.policy.optString("readerMode") + "(" + enabled + ")", null);
+    }
+
+    /**
+     * Sets the PC user agent, wide layout and zoom of desktop mode when the site of url uses it, or the normal phone settings.
+     * Returns true when the settings changed; the page must load again to use them.
+     */
+    private boolean applyDesktop(String url) {
+        boolean desktop = this.modeOn(DESKTOP_HOSTS, url);
+        if (this.page == null || desktop == this.desktopApplied) return false;
+        this.desktopApplied = desktop;
+        WebSettings settings = this.page.getSettings();
+        settings.setUserAgentString(desktop ? SourceBrowserUrl.desktopAgent(WebSettings.getDefaultUserAgent(this)) : null);
+        settings.setUseWideViewPort(desktop);
+        settings.setLoadWithOverviewMode(desktop);
+        settings.setSupportZoom(desktop);
+        settings.setBuiltInZoomControls(desktop);
+        settings.setDisplayZoomControls(false);
+        return true;
+    }
+
+    /** Applies the desktop layout and the reading view of the page site. The reader script waits for the page load itself. */
+    private void applyPageModes(WebView view, String url) {
+        if (view != this.page) return;
+        if (this.desktopApplied) view.evaluateJavascript(this.policy.optString("desktopViewport"), null);
+        if (this.modeOn(READER_HOSTS, url)) view.evaluateJavascript(this.policy.optString("readerMode") + "(true)", null);
+    }
+
     private void saveDownloadOptions() { this.preferences.edit().putBoolean("audioOnly", this.audioOnly).putInt("quality", this.quality).apply(); this.updateActions(); this.refreshPopup(); this.requestPreview(); }
 
     private void showSettings() {
         if (this.qualityPopup != null && this.qualityPopup.isShowing()) { this.qualityPopup.dismiss(); return; }
         if (this.historyPopup != null) this.historyPopup.dismiss();
+        if (this.pagePopup != null) this.pagePopup.dismiss();
         LinearLayout options = NativeControls.popupGroup(this); options.setContentDescription(text("Download options", "Параметры загрузки"));
         this.audioOption = null;
         this.previewText = null;
@@ -459,7 +543,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.setIntent(intent);
         this.currentUrl = SourceBrowserUrl.address(intent.getStringExtra("address"));
         this.observeAddress();
-        if (this.page != null) this.page.loadUrl(this.currentUrl);
+        if (this.page != null) { this.applyDesktop(this.currentUrl); this.page.loadUrl(this.currentUrl); }
     }
 
     @Override protected void onResume() {
@@ -491,6 +575,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private void createPage() {
         // This is a website view, never a Capacitor view. Do not attach any native JS bridge.
         this.page = new WebView(this);
+        this.desktopApplied = false;
         this.page.post(this.samplePlayback);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(this.page, SiteCookies.PROFILE);
         WebSettings settings = this.page.getSettings();
@@ -524,10 +609,16 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, Message result) { return false; }
         });
         this.page.setWebViewClient(new WebViewClient() {
-            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { SourceBrowserActivity.this.pageLoading = true; SourceBrowserActivity.this.updateActions(); }
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { SourceBrowserActivity.this.pageLoading = true; SourceBrowserActivity.this.updateActions(); if (view == SourceBrowserActivity.this.page) SourceBrowserActivity.this.applyDesktop(url); }
+            @Override public void onPageCommitVisible(WebView view, String url) { SourceBrowserActivity.this.applyPageModes(view, url); }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String target = request.getUrl().toString();
-                if (SourceBrowserUrl.navigable(target) || SourceBrowserActivity.this.insecureAllowed(target)) return false;
+                if (SourceBrowserUrl.navigable(target) || SourceBrowserActivity.this.insecureAllowed(target)) {
+                    // A link to a site with another desktop mode loads again with that user agent. Redirects and form posts keep loading.
+                    if (!request.isForMainFrame() || !SourceBrowserActivity.this.applyDesktop(target) || request.isRedirect() || !"GET".equalsIgnoreCase(request.getMethod())) return false;
+                    view.loadUrl(target);
+                    return true;
+                }
                 String upgraded = SourceBrowserUrl.upgrade(target);
                 if (request.isForMainFrame() && !upgraded.equals(target) && SourceBrowserUrl.navigable(upgraded)) {
                     // A plain http:// page or redirect opens as the same HTTPS address, as browsers do. If HTTPS does not connect,
@@ -546,7 +637,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
                 SourceBrowserActivity.this.httpsFailed(error.getUrl());
             }
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) { SourceBrowserActivity.this.locationChanged(url); }
-            @Override public void onPageFinished(WebView view, String url) { SourceBrowserActivity.this.pageLoading = false; SourceBrowserActivity.this.locationChanged(url); }
+            @Override public void onPageFinished(WebView view, String url) { SourceBrowserActivity.this.pageLoading = false; SourceBrowserActivity.this.locationChanged(url); SourceBrowserActivity.this.applyPageModes(view, url); }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (!request.isForMainFrame()) return;
                 if (!SourceBrowserActivity.this.httpsFailed(request.getUrl().toString())) SourceBrowserActivity.this.pageFailed();
@@ -556,6 +647,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.page.setDownloadListener((url, agent, disposition, type, size) -> this.showSettings());
         this.root.addView(this.page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.updateActions();
+        this.applyDesktop(this.currentUrl);
         this.page.loadUrl(this.currentUrl);
     }
 
@@ -675,7 +767,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             this.upgradedTo = typedHttp ? this.currentUrl : null;
             String host = android.net.Uri.parse(this.currentUrl).getHost();
             String target = typedHttp && this.insecureHosts.contains(host) ? SourceBrowserUrl.plain(this.currentUrl) : this.currentUrl;
-            if (this.page == null) this.createPage(); else this.page.loadUrl(target);
+            if (this.page == null) this.createPage(); else { this.applyDesktop(target); this.page.loadUrl(target); }
             return true;
         } catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Enter an HTTPS address, for example https://m.youtube.com, or a search.", "Введите HTTPS-адрес, например https://m.youtube.com, или поисковый запрос.")); return false; }
     }

@@ -4,7 +4,7 @@ Desktop and Android provide an audible website browser, manual offline audio/vid
 
 ## Browse and download
 
-Use **Browser** to open the website. Its toolbar has Back, Forward, Reload and Search, one primary Download split button, and Close. Wide windows show the address field. On a phone, Search replaces the toolbar with address/Search/Close; closing it keeps the draft. Local files open from **Library**, not from this toolbar.
+Use **Browser** to open the website. Its toolbar has Back, Forward, Reload and Search, History, Page settings, one primary Download split button, and Close. Wide windows show the address field. On a phone, Search replaces the toolbar with address/Search/Close; closing it keeps the draft. Local files open from **Library**, not from this toolbar.
 
 In the localhost tab, choose **Enter video or playlist link** to select the address field. The embedded YouTube player fills the space below the toolbar. Open the full website with the external-link icon beside the address field. Other pages show a link to the full website in the preview area.
 
@@ -13,6 +13,15 @@ Play the website with its own controls and normal sound. The toolbar no longer h
 The main Download action queues the last selected audio/video format. Its chevron opens compact settings: Audio/Video, maximum video quality, optional format and estimated size, Retry size, and Download. Choices persist on this device. Size estimates use bounded metadata-only extraction, do not download media, and can be unknown. An unavailable estimate does not block downloading. Estimates are marked approximately because the finished file can differ after merging or metadata changes. Video quality is a maximum; actual quality can be lower.
 
 Downloads continue outside the browser and appear in **Library → Downloads**. Android queues explicit foreground work even when its deferred scheduler is refused. A blocked foreground start can wait for an accepted scheduled job. Failures name the operation instead of treating every error as low storage. The selected data-sync folder is separate from private download storage. Recorded public YouTube videos are supported; YouTube sign-in in Browser does not authenticate the extractor. Private videos and live streams remain pending. Sites whose parser has `"auth": "site-session"` are different: see **Site parsers and sign-in** below. A new APK is needed for native browser/service changes.
+
+## Page settings: desktop version and reading mode
+
+Some sites, for example audioveda.ru, have no phone layout and look broken on a phone. Use the **Page settings** button next to History in the Browser toolbar. Its small window shows the site name and these switches:
+
+- **Desktop version for this site** (Android). The site gets the PC browser identity and a 1024-pixel-wide page. The page reloads and fits the screen; zoom it with two fingers.
+- **Reading mode for this site** (Android and desktop). The page shows only its main text in one readable column on a black background. Audio and video of the page move to the top of this view and keep playing. Turn the switch off to return to the full page.
+
+Each choice applies to the whole site (`www.audioveda.ru` and `audioveda.ru` are one site) and stays saved on this device until you turn it off. Reading mode finds the main text automatically; on some pages it can choose the wrong block. Then turn it off for that site.
 
 ## Playlists
 

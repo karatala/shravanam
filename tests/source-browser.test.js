@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createSourceBrowser } from "../desktop/source-browser.js";
 import { sourceAddress, validSourceCommand } from "../src/sources.ts";
+import { readerModeScript } from "../src/source-page-modes.ts";
 
 test("source address and command validation rejects privileged or oversized input", () => {
   expect(sourceAddress("music for sleep")).toBe("https://www.youtube.com/results?search_query=music%20for%20sleep");
@@ -24,8 +25,9 @@ test("source pages use a separate context and receive no application bridge", as
   let created = 0;
   let hidden = false;
   let playing = false;
+  const evaluated = [];
   const window = { setMinSize() {}, setMinimized() {}, focus() {}, hide() { hidden = true; }, show() { hidden = false; }, getInnerSize: () => ({ width: 1000, height: 800 }), on() {}, dispose() { disposed = true; }, createWebview(options) {
-    const view = { options, exposed: [], disposed: false, bounds: { x: options.x, y: options.y, width: options.width, height: options.height }, setBounds(bounds) { this.bounds = bounds; }, expose(name) { this.exposed.push(name); }, on() {}, url: () => options.url, loadUrl(url) { options.url = url; }, evaluateScript() {}, evaluateScriptWithCallback(_script, callback) { callback(null, playing ? JSON.stringify({url:options.url,title:"Played recording",kind:"video"}) : "null"); }, dispose() { this.disposed = true; } };
+    const view = { options, exposed: [], disposed: false, bounds: { x: options.x, y: options.y, width: options.width, height: options.height }, setBounds(bounds) { this.bounds = bounds; }, expose(name) { this.exposed.push(name); }, on() {}, url: () => options.url, loadUrl(url) { options.url = url; }, evaluateScript(script) { evaluated.push(script); }, evaluateScriptWithCallback(_script, callback) { callback(null, playing ? JSON.stringify({url:options.url,title:"Played recording",kind:"video"}) : "null"); }, dispose() { this.disposed = true; } };
     views.push(view); return view;
   } };
   const app = { createBrowserWindow() { created++; return window; }, createWebContext(options) { const context = { ...options, disposed: false, dispose() { this.disposed = true; } }; contexts.push(context); return context; } };
@@ -61,6 +63,16 @@ test("source pages use a separate context and receive no application bridge", as
     playing = false;
     await sources.bridge.command({ type: "play", audioOnly: false });
     expect(commands).toEqual([{ type: "open-youtube", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", audioOnly: false }]);
+    await sources.bridge.command({ type: "navigate", address: "https://www.audioveda.ru/audios/1762" });
+    const reading = await sources.bridge.command({ type: "reader-mode", enabled: true });
+    expect(reading.browser.reader).toBe(true);
+    expect(evaluated).toContain(`${readerModeScript}(true)`);
+    expect(JSON.parse(await readFile(join(profile, "source-preferences.json"), "utf8")).readerHosts).toEqual(["audioveda.ru"]);
+    await sources.bridge.command({ type: "navigate", address: "https://audioveda.ru/audios/1763" });
+    expect((await sources.bridge.getState()).browser.reader).toBe(true);
+    evaluated.length = 0;
+    expect((await sources.bridge.command({ type: "reader-mode", enabled: false })).browser.reader).toBe(false);
+    expect(evaluated).toEqual([`${readerModeScript}(false)`]);
     await sources.bridge.command({ type: "close-browser" });
     expect(disposed).toBe(false);
     expect(hidden).toBe(true);

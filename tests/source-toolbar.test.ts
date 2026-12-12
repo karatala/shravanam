@@ -9,7 +9,7 @@ test("browser controls fit one row through phone and small-window breakpoints", 
     expect(icon).toBeGreaterThan(0);
     expect(action).toBeLessThanOrEqual(button);
   }
-  expect(sourceControlSize(320)).toEqual({ button: 30, icon: 24, action: 30 });
+  expect(sourceControlSize(320)).toEqual({ button: 27, icon: 21, action: 27 });
   expect(sourceControlSize(1000)).toEqual({ button: 40, icon: 28, action: 32 });
 });
 

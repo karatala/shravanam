@@ -8,6 +8,7 @@
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import { onMount, tick } from "svelte";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { subtitlePreferences } from "./subtitle-preferences";
@@ -17,6 +18,7 @@
   import { downloadFactsLabel } from "./download-facts";
   import { playlistAddress, sourceAddress, type BrowserMediaVisit, type DownloadPreview, type SourceCommand } from "./sources";
   import { sourceTabEmbedUrl } from "./source-tab";
+  import { pageModeHost } from "./source-page-modes";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { noticeQueue, type NoticeAction } from "./notices";
@@ -37,11 +39,16 @@
   let width = $state(1000);
   let downloadOpen = $state(false);
   let historyOpen = $state(false);
+  let pageOpen = $state(false);
+  // Reading mode of the current site, as the host reports it.
+  let readerOn = $state(false);
   let history = $state.raw<BrowserMediaVisit[]>([]);
   let downloadAnchor = $state<HTMLElement>();
   let historyAnchor = $state<HTMLElement>();
+  let pageAnchor = $state<HTMLElement>();
   let downloadKeyboard = $state(false);
   let historyKeyboard = $state(false);
+  let pageKeyboard = $state(false);
   let preview = $state<DownloadPreview>();
   let previewBusy = $state(false);
   let previewGeneration = 0;
@@ -67,6 +74,8 @@
   const iconSize = $derived(control.icon);
   const actionIcon = $derived(Math.min(iconSize, sourceToolbar.actionIcon));
   const historyLabel = $derived(text("Browser playback history", "История воспроизведения в браузере"));
+  const pageLabel = $derived(text("Page settings", "Настройки страницы"));
+  const pageHost = $derived(pageModeHost(pageUrl));
   const inlineAddress = $derived(width >= sourceToolbar.addressInlineAt);
   const previewSummary = $derived.by(() => {
     if (previewBusy) return text("Checking size…", "Проверяем размер…");
@@ -76,7 +85,7 @@
   });
   $effect(() => {
     if (tabMode || !window.shravanamSources) return;
-    const value = downloadOpen || historyOpen || touchHintActive || $noticeQueue.length > 0;
+    const value = downloadOpen || historyOpen || pageOpen || touchHintActive || $noticeQueue.length > 0;
     if (value === overlayRequested) return;
     overlayRequested = value;
     void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error);
@@ -93,12 +102,13 @@
     if (changed) { previewGeneration++; preview = undefined; previewBusy = false; if (downloadOpen) void requestPreview(); }
   }
   function closeAddress() { addressExpanded = false; addressInput?.blur(); }
-  async function openAddress() { downloadOpen = false; historyOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
-  async function togglePopup(event: MouseEvent, type: "download" | "history") {
+  async function openAddress() { downloadOpen = false; historyOpen = false; pageOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
+  async function togglePopup(event: MouseEvent, type: "download" | "history" | "page") {
     const opener = event.currentTarget as HTMLElement, keyboard = event.detail === 0;
-    if (type === "download" ? downloadOpen : historyOpen) {
+    if (type === "download" ? downloadOpen : type === "history" ? historyOpen : pageOpen) {
       downloadOpen = false;
       historyOpen = false;
+      pageOpen = false;
       return;
     }
     failure = ""; failedCommand = null;
@@ -108,12 +118,14 @@
         await bridge.command({ type: "toolbar-overlay", value: true });
         overlayRequested = true;
       }
-      downloadOpen = type === "download"; historyOpen = type === "history";
+      downloadOpen = type === "download"; historyOpen = type === "history"; pageOpen = type === "page";
       if (downloadOpen) {
         downloadAnchor = opener; downloadKeyboard = keyboard;
         void requestPreview();
-      } else {
+      } else if (historyOpen) {
         historyAnchor = opener; historyKeyboard = keyboard;
+      } else {
+        pageAnchor = opener; pageKeyboard = keyboard;
       }
     } catch (error) { failure = sourceErrorText(error); }
   }
@@ -150,11 +162,13 @@
     addressDirty = false;
     downloadOpen = false;
     historyOpen = false;
+    pageOpen = false;
     observeAddress(tabAddresses[tabIndex]);
     closeAddress();
     return true;
   }
-  function observeInsecure(browser: { url: string; insecure?: boolean }) {
+  function observeInsecure(browser: { url: string; insecure?: boolean; reader?: boolean }) {
+    readerOn = !!browser.reader;
     const host = browser.insecure ? /^http:\/\/([^/?#]+)/i.exec(browser.url)?.[1] ?? "" : "";
     if (host !== insecureHost) insecureHost = host;
   }
@@ -167,7 +181,7 @@
       if (!tabMode) { observeAddress(next.browser.url); observeInsecure(next.browser); }
       if (command.type === "download") { if (matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
-      if (command.type === "navigate") { downloadOpen = false; historyOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
+      if (command.type === "navigate") { downloadOpen = false; historyOpen = false; pageOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
@@ -235,6 +249,7 @@
   <span class="spacer"></span>
   <div class="controls download-actions" data-webview-drag-region="false">
     <UiButton label={historyLabel} variant="icon" path={iconPaths.history} {size} {iconSize} disabled={!ready || busy} aria-expanded={historyOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "history")} />
+    <UiButton label={pageLabel} variant="icon" path={iconPaths.effects} {size} {iconSize} disabled={!ready || busy} aria-expanded={pageOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "page")} />
     <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
       <UiSegmentedButton label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl} onclick={playlistOnly ? importPlaylist : download} />
       <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={size} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
@@ -281,6 +296,13 @@
   </div>
 </UiMiniPopup>
 
+<UiMiniPopup bind:open={pageOpen} anchorElement={pageAnchor} label={pageLabel} width={260} align="end" initialFocus="button:not(:disabled), input:not(:disabled)" restoreFocus={pageKeyboard}>
+  <div class="page-options">
+    <span class="page-host">{pageHost ?? text("No website page", "Страница сайта не открыта")}</span>
+    <UiCheckboxButton compact label={text("Reading mode for this site", "Режим чтения для этого сайта")} checked={readerOn} disabled={busy || !pageHost || tabMode} onchange={checked => action({ type: "reader-mode", enabled: checked })} />
+  </div>
+</UiMiniPopup>
+
 <style>
   :global(html:has(.source-toolbar)), :global(body:has(.source-toolbar)) { background: transparent; scrollbar-width: none; scrollbar-gutter: auto; }
   .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: 4px; background: var(--ui-surface); }
@@ -302,6 +324,8 @@
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
+  .page-options { display: grid; gap: 6px; min-width: 0; }
+  .page-host { font-size: 12px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .history-list { display: grid; gap: 6px; max-height: min(45vh, 360px); overflow: auto; }
   .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
   .history-item :global(.ui-button) { justify-content: flex-start; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }

@@ -54,6 +54,25 @@ final class SourceBrowserUrl {
         return match.find() ? "http://" + match.group(1) + value.substring(match.end()) : null;
     }
 
+    /** The site key of Browser page modes, the same rule as pageModeHost in src/source-page-modes.ts: lower-case host without "www.". */
+    static String modeHost(String url) {
+        try {
+            URI uri = new URI(url);
+            String scheme = uri.getScheme(), host = uri.getHost();
+            if (scheme == null || !scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http") || host == null || host.isEmpty()) return null;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return host.startsWith("www.") ? host.substring(4) : host;
+        } catch (Exception invalid) { return null; }
+    }
+
+    /**
+     * The PC version of the WebView user agent for desktop mode: a Linux PC instead of the Android device, without the WebView
+     * "Version/4.0" and "Mobile" parts, as the "Desktop site" choice of Chrome does. Sites then send their PC pages.
+     */
+    static String desktopAgent(String mobile) {
+        return mobile.replaceFirst("\\([^)]*\\)", "(X11; Linux x86_64)").replace(" Version/4.0", "").replace(" Mobile", "");
+    }
+
     static boolean navigable(String url) {
         try { return new URI(url).isAbsolute() && address(url).equals(new URI(url).toASCIIString()); }
         catch (Exception failure) { return false; }

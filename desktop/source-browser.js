@@ -14,6 +14,7 @@ import { validSourceIdRules } from "../src/source-file-id.ts";
 import { browserDownloadUrl } from "../src/download-choice.ts";
 import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
 import { httpFallback } from "../src/sites/https.ts";
+import { nextPageModeHosts, pageModeHost, readerModeScript, validPageModeHosts } from "../src/source-page-modes.ts";
 
 /** True when the HTTPS address answers at all. Any HTTP status counts; only a failed connection, TLS error or timeout does not. */
 async function httpsReachable(url) {
@@ -41,23 +42,34 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   catch (error) { if (error.code !== "ENOENT") console.error(error); }
   let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
   let browserHistory = Array.isArray(stored.browserHistory) ? stored.browserHistory.slice(0, 200) : [];
+  // Sites where the person turned on reading mode in the Browser page settings.
+  let readerHosts = validPageModeHosts(stored.readerHosts) ? stored.readerHosts : [];
   media.setSourceIdRules?.(idRules);
   function savePreferences(nextRules) {
     const next = profileWrites.then(async () => {
       const temporary = preferencesPath + ".pending";
-      await writeFile(temporary, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory }), { mode: 0o600 });
+      await writeFile(temporary, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory, readerHosts }), { mode: 0o600 });
       await rename(temporary, preferencesPath);
       if (nextRules) { idRules = nextRules; media.setSourceIdRules?.(idRules); }
     });
     profileWrites = next.catch(() => {});
     return next;
   }
+  function readerOn(address) { const host = pageModeHost(address); return Boolean(host && readerHosts.includes(host)); }
+  /**
+   * Keeps the reading view on sites with reading mode. It runs with each toolbar state poll because a new document or a site route
+   * change removes the view. The page script does nothing when the view of this address exists and waits for the page load itself.
+   */
+  function applyReader(selected, address) {
+    if (selected?.page?.evaluateScript && readerOn(address)) selected.page.evaluateScript(`${readerModeScript}(true)`);
+  }
   function observePlayback() {
     const selected = browser, page = selected?.page;
     // Keep site-session sign-in for configured sites current while the browser is open.
     try { sessions.capture(page); } catch { /* The page is closing; the previous sign-in stays saved. */ }
-    if (!page?.evaluateScriptWithCallback) return;
     const address = currentUrl();
+    applyReader(selected, address);
+    if (!page?.evaluateScriptWithCallback) return;
     if (selected.sampledUrl === address && Date.now() - selected.sampledAt < 2000) return;
     selected.sampledAt = Date.now();
     selected.sampledUrl = address;
@@ -220,7 +232,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
-    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "", insecure: Boolean(browser) && currentUrl().startsWith("http://") }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
+    async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "", insecure: Boolean(browser) && currentUrl().startsWith("http://"), reader: readerOn(currentUrl()) }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
     async command(command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
@@ -250,6 +262,13 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
       if (command.type === "download") await downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
       if (command.type === "source-id-rules") await savePreferences(command.rules);
+      if (command.type === "reader-mode") {
+        const address = currentUrl(), host = pageModeHost(address);
+        if (!host) throw new Error("Open a website page before turning on reading mode. / Откройте страницу сайта, затем включите режим чтения.");
+        readerHosts = nextPageModeHosts(readerHosts, host, command.enabled);
+        await savePreferences();
+        browser?.page?.evaluateScript?.(`${readerModeScript}(${command.enabled})`);
+      }
       if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: { ...feedImportCommand(playlistAddress(command.url)), ...(command.titleLanguage ? { titleLanguage: command.titleLanguage } : {}) } });
       if (command.type === "queue-playlist") {
         const { library } = await media.libraryRequest({ type: "state" });
