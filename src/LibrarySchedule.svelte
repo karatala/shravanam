@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -114,7 +116,7 @@
       </div>
     {#if stored.backups.length}
       <div class="versions">
-        <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{new Date(entry.createdAt).toLocaleString(russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
+        <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
         <UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive))} path={iconPaths.history} />
       </div>
     {/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import { registerApplicationWriter } from "./application-writes";
   import { timestampChapters } from "./timestamp-import";
@@ -820,7 +822,7 @@
     {/each}{/if}
     {#if alternativeNotes.length}<UiButton label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
       <p>{text("All versions stay in the data archive. Edit and save a version to make it current.", "Все версии сохраняются в архиве данных. Измените и сохраните нужную версию, чтобы сделать её текущей.")}</p>
-      <ul>{#each alternativeNotes as note}<li><span class="note">{new Date(note.updatedAt).toLocaleString(russian ? "ru" : "en")} · {note.value.text}</span><UiButton label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
+      <ul>{#each alternativeNotes as note}<li><span class="note">{formatDateTime(note.updatedAt, $dateFormat, russian ? "ru" : "en")} · {note.value.text}</span><UiButton label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
     </div>{/if}
   </div>
 

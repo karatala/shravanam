@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import { onMount, tick } from "svelte";
   import { Capacitor } from "@capacitor/core";
@@ -15,7 +17,7 @@
   import { iconPaths } from "./icon-paths";
   let { active = true, bottomOffset = 0, nativeDiagnostics }: { active?: boolean; bottomOffset?: number; nativeDiagnostics?: () => unknown | Promise<unknown> } = $props();
   const russian = $derived($localization.language === "ru"), text = (english: string, translation: string) => russian ? translation : english;
-  const dates = $derived(new Intl.DateTimeFormat($localization.language, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }));
+  const dates = $derived({ format: (value: number) => formatDateTime(value, $dateFormat, $localization.language) });
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
   const android = Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamBackground");
   const host = desktop || android;

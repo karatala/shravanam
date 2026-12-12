@@ -167,6 +167,7 @@ Read `DOX.md` before editing. This file is the repository-wide contract.
 ## Shared DOM input
 
 - M01 uses @karatala/dom-input from vendor/shared, pinned by the vendor/shared Git entry. The application manifest and lockfile own its local package dependency.
+- src/main.ts calls suppressNativeContextMenu from @karatala/dom-input, so the WebView page menu never opens outside text fields. All date and time text uses formatDateTime from @karatala/date-format with the dateFormat store in src/date-format.ts; DateFormatSetting.svelte edits it in General settings. Do not use toLocaleString for dates.
 - Application pointer-focus callers and main.ts import the package; shared controls own their internal pointer handling. The application still owns event timing, hover installation and disposal. Playback and keyboard commands are unchanged.
 - The old src/pointer-input.ts is archived in .deleted/m01-local-input/pointer-input.ts.bak. Shared implementation, provenance and portable tests belong to karatala-ts.
 - Consumer type validation passed with zero errors and warnings. Actual touch/pen, native WebView and device focus checks remain pending.

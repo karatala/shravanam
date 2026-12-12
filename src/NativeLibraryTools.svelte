@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import {onDestroy} from "svelte";
   import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
@@ -19,7 +21,7 @@
   let { state: libraryState, playing, onrefresh }: { state: NativeLibraryState; playing: boolean; onrefresh: () => Promise<void> } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
-  const date = (value: number) => new Date(value).toLocaleString(russian ? "ru" : "en");
+  const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
   let busy = $state(false);
   let scheduleBusy = $state(false);
   let failure = $state("");

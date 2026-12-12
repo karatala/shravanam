@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import type { Snippet } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
@@ -65,7 +67,7 @@
     const target = failedTrashId, position = failedPosition, playbackTarget = failedPlay;
     return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playbackTarget ? { label: text("Retry", "Повторить"), run: () => play(playbackTarget.mediaId, true, playbackTarget.playlistId) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
   });
-  const date = $derived(new Intl.DateTimeFormat(russian ? "ru" : "en"));
+  const date = $derived({ format: (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en") });
   const seekDisabled = (id: string) => busy || (loading && !(id === currentMediaId && currentSeekEnabled));
   async function open(mediaId: string, time: number) {
     if (busy) return;

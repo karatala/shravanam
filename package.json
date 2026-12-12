@@ -25,6 +25,7 @@
     "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
     "@karatala/browser-files": "file:vendor/shared/packages/browser-files",
     "@karatala/offline-shell": "file:vendor/shared/packages/offline-shell",
+    "@karatala/date-format": "file:vendor/shared/packages/date-format",
     "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@karatala/ui-komandir": "file:vendor/shared/packages/ui-komandir",

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { formatDateTime } from "@karatala/date-format";
+  import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
@@ -27,7 +29,7 @@
   let preview = $state.raw<{ archive?: Archive; recovery?: { createdAt: number; library: Library }; local: Library } | null>(null);
   const counts = $derived(preview?.archive ? mergeLibraries(preview.local, preview.archive.payload, preferIncoming) : null);
   const confirmation = $derived(preview?.archive ? text("Import", "Импортировать") : text("Restore copy", "Восстановить копию"));
-  const date = (value: number) => new Date(value).toLocaleString(russian ? "ru" : "en");
+  const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
 
   function report(error: unknown) {
     console.error("Library operation failed", error);
