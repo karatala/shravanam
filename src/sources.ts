@@ -60,6 +60,14 @@ export function sourceNavigation(input: string): { url: string; upgraded: boolea
   } catch { return null; }
 }
 
+/**
+ * A link with target="blank" or window.open asks for a new window. The source browser has one view, so the address opens there
+ * with the same rules as a navigation; null means ignore it. audioveda.ru opens tags, recordings and mp3 links this way.
+ */
+export function sourceNewWindow(input: string | undefined): string | null {
+  return input ? sourceNavigation(input)?.url ?? null : null;
+}
+
 /** Upgrades in a row to the same host within this window mean that the HTTPS site sends the browser back to HTTP. */
 export const sourceUpgradeLimit = { count: 3, windowMs: 10000 };
 

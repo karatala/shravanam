@@ -501,7 +501,9 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setSupportMultipleWindows(true);
+        // Links with target="blank" (audioveda.ru tags, recordings and the mp3 link) open in this same view, never a new window.
+        // Scripts still cannot open windows without a tap.
+        settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         try {
             String preload = SourceScripts.get(this).preload();

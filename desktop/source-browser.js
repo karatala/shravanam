@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
-import { playlistAddress, sourceAddress, sourceFailure, sourceNavigation, sourceUpgradeLimit, validSourceCommand } from "../src/sources.ts";
+import { playlistAddress, sourceAddress, sourceFailure, sourceNavigation, sourceNewWindow, sourceUpgradeLimit, validSourceCommand } from "../src/sources.ts";
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
 import { siteConfigStore } from "./site-configs.js";
@@ -128,9 +128,15 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     setTimeout(() => { if (browser === selected && selected.page) selected.page.loadUrl(decision.url); }, 0);
     return false;
   }
+  /** A new-window request opens its address in the same website view; a second window never opens. */
+  function openInPage(selected, url) {
+    const address = sourceNewWindow(url);
+    if (address) setTimeout(() => { if (browser === selected && selected.page) selected.page.loadUrl(address); }, 0);
+    return false;
+  }
   function createPage() {
     const selected = browser;
-    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => upgradeNavigation(selected, url), newWindowHandler: () => false });
+    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => upgradeNavigation(selected, url), newWindowHandler: event => openInPage(selected, event.url) });
     selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = title.slice(0, 300); });
   }
   function createToolbar() {

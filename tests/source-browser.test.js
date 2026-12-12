@@ -43,7 +43,7 @@ test("source pages use a separate context and receive no application bridge", as
     expect(views[toolbar].options.navigationHandler("https://example.com")).toBe(false);
     expect(views[page].options.navigationHandler("file:///etc/passwd")).toBe(false);
     expect(views[page].options.navigationHandler("http://127.0.0.1:3000")).toBe(false);
-    expect(views[page].options.newWindowHandler()).toBe(false);
+    expect(views[page].options.newWindowHandler({ event: "new-window", target: "new-window" })).toBe(false);
     expect(views[toolbar].options.transparent).toBe(true);
     expect(views[page].bounds).toMatchObject({ y: 48, height: 752 });
     await sources.bridge.command({ type: "toolbar-overlay", value: true });
@@ -131,7 +131,7 @@ test("an embedded browser uses the main window and releases only its own views",
     expect(page.exposed).toEqual([]);
     expect(page.options.navigationHandler("https://example.com/")).toBe(true);
     expect(page.options.navigationHandler(origin)).toBe(false);
-    expect(page.options.newWindowHandler()).toBe(false);
+    expect(page.options.newWindowHandler({ event: "new-window", target: "new-window", url: "https://audioveda.ru/tags/146" })).toBe(false);
     expect(toolbar.options).toMatchObject({ child: true, transparent: true, url: `${origin}/?tool=sources` });
     expect(toolbar.exposed).toContain("shravanamSources");
     expect(toolbar.options.navigationHandler("https://example.com/")).toBe(false);
