@@ -31,10 +31,12 @@ export function nextPageModeHosts(hosts: readonly string[], host: string, enable
 /**
  * Runs inside the website page. With on=true it shows a reading view of the main text above the hidden page; with on=false it
  * removes that view. Audio and video elements of the page move into the reading view and move back, so playback continues.
+ * A player frame (an iframe whose id, class, name, title or address has "player" or "audio", as on audioveda.ru) cannot move
+ * without a reload, so it stays in place, visible and fixed at the bottom of the screen.
  * It waits for the page load when the page is still loading. The function must not use anything outside its own body.
  */
 function shravanamReaderMode(on: boolean): string {
-  const doc = document, viewId = "shravanam-reader", styleId = "shravanam-reader-style", pageClass = "shravanam-reader-on";
+  const doc = document, viewId = "shravanam-reader", styleId = "shravanam-reader-style", pageClass = "shravanam-reader-on", pathMark = "data-shravanam-reader-path", playerMark = "data-shravanam-reader-player";
   const state: any = (window as any).__shravanamReader ?? ((window as any).__shravanamReader = { marks: [], viewport: null });
   const restore = () => {
     const view = doc.getElementById(viewId);
@@ -43,6 +45,7 @@ function shravanamReaderMode(on: boolean): string {
     view?.remove();
     doc.getElementById(styleId)?.remove();
     doc.documentElement.classList.remove(pageClass);
+    for (const marked of Array.from(doc.querySelectorAll(`[${pathMark}],[${playerMark}]`))) { marked.removeAttribute(pathMark); marked.removeAttribute(playerMark); }
     const meta = doc.querySelector('meta[name="viewport"]');
     if (meta && state.viewport !== null) { if (state.viewport === "") meta.remove(); else meta.setAttribute("content", state.viewport); }
     state.viewport = null;
@@ -93,12 +96,22 @@ function shravanamReaderMode(on: boolean): string {
     view.append(media);
   }
   view.append(...Array.from(content.childNodes));
+  let playerHeight = 0;
+  for (const frame of Array.from(doc.querySelectorAll("iframe"))) {
+    if (!/player|audio/i.test(`${frame.id} ${frame.className} ${frame.name} ${frame.title} ${frame.getAttribute("src") ?? ""}`)) continue;
+    playerHeight = Math.max(playerHeight, frame.offsetHeight);
+    frame.setAttribute(playerMark, "");
+    for (let parent = frame.parentElement; parent && parent !== doc.body; parent = parent.parentElement) parent.setAttribute(pathMark, "");
+  }
+  if (playerHeight) view.style.paddingBottom = `${playerHeight + 16}px`;
   const style = doc.createElement("style");
   style.id = styleId;
   style.textContent = `html.${pageClass},html.${pageClass} body{background:#000!important;margin:0!important;padding:0!important;overflow:auto!important;height:auto!important}`
-    + `html.${pageClass} body>*:not(#${viewId}){display:none!important}`
+    + `html.${pageClass} body>*:not(#${viewId}):not([${pathMark}]):not([${playerMark}]),html.${pageClass} [${pathMark}]>*:not([${pathMark}]):not([${playerMark}]){display:none!important}`
+    + `html.${pageClass} [${pathMark}]{display:block!important;margin:0!important;padding:0!important;border:0!important;height:0!important;min-height:0!important;overflow:visible!important;background:none!important;position:static!important;transform:none!important;filter:none!important}`
+    + `html.${pageClass} [${playerMark}]{display:block!important;visibility:visible!important;position:fixed!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;max-width:none!important;margin:0!important;z-index:2147483647!important}`
     + `#${viewId}{all:initial;display:block;box-sizing:border-box;max-width:42em;margin:0 auto;padding:16px 16px 64px;background:#000;color:#e6e1d8;font:18px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere;text-align:start}`
-    + `#${viewId} *{box-sizing:border-box;max-width:100%;color:inherit;background:transparent;font-family:inherit;font-size:inherit;line-height:inherit;position:static;float:none}`
+    + `#${viewId} *{box-sizing:border-box;max-width:100%;color:inherit;background:transparent;font-family:inherit;font-size:inherit;line-height:inherit;text-align:start;position:static;float:none}`
     + `#${viewId} h1{font-size:1.5em;line-height:1.3;margin:.6em 0}#${viewId} h2{font-size:1.3em;line-height:1.3}#${viewId} h3{font-size:1.15em}`
     + `#${viewId} a{color:#c4abe8}#${viewId} img,#${viewId} video{height:auto;display:block;margin:12px auto}#${viewId} audio{display:block;width:100%;margin:12px 0}`
     + `#${viewId} pre{white-space:pre-wrap}#${viewId} table{display:block;overflow-x:auto}#${viewId} blockquote{margin:0 0 0 12px;padding-left:12px;color:#aaa69d}`;
