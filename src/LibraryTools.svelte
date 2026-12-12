@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDateTime } from "@karatala/date-format";
+  import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";

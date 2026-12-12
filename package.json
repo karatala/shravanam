@@ -23,10 +23,7 @@
   },
   "dependencies": {
     "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
-    "@karatala/browser-files": "file:vendor/shared/packages/browser-files",
-    "@karatala/offline-shell": "file:vendor/shared/packages/offline-shell",
-    "@karatala/date-format": "file:vendor/shared/packages/date-format",
-    "@karatala/dom-input": "file:vendor/shared/packages/dom-input",
+    "@karatala/karatala-ts": "file:vendor/shared/packages/karatala-ts",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
     "@karatala/ui-komandir": "file:vendor/shared/packages/ui-komandir",
     "dompurify": "3.4.8",
@@ -35,7 +32,6 @@
     "@capacitor/core": "8.6.0",
     "@mdi/js": "7.4.47",
     "svelte": "5.57.1",
-    "@karatala/web-updater": "file:vendor/shared/packages/web-updater",
     "@capgo/capacitor-updater": "8.54.0"
   },
   "devDependencies": {

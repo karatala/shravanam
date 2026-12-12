@@ -2,7 +2,7 @@
 
 ## Purpose
 
-- Owns the PWA manifest and runtime icons. scripts/build-web.js generates the shell worker through @karatala/offline-shell; its implementation is not duplicated here.
+- Owns the PWA manifest and runtime icons. scripts/build-web.js generates the shell worker through @karatala/karatala-ts/offline-shell; its implementation is not duplicated here.
 
 ## Local Contracts
 

@@ -1,4 +1,4 @@
-import { listedShellWorkerSource } from "@karatala/offline-shell";
+import { listedShellWorkerSource } from "@karatala/karatala-ts/offline-shell";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";

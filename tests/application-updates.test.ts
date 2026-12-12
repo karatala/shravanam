@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { createDesktopWebUpdates } from "../desktop/web-updates.js";
 import { prepareWebUpdate, webUpdateZip } from "../scripts/prepare-web-update";
-import { unpackWebUpdate } from "@karatala/web-updater/zip";
+import { unpackWebUpdate } from "@karatala/karatala-ts/web-updater/zip";
 import { flushApplicationWrites, registerApplicationWriter } from "../src/application-writes";
 
 const builtin = { appId: "org.karatala.shravanam", runtime: "1".repeat(64), revision: "a".repeat(40), version: "v1", sequence: 100 };

@@ -1,5 +1,5 @@
 import { mount, tick } from "svelte";
-import { installHoverInput, suppressNativeContextMenu } from "@karatala/dom-input";
+import { installHoverInput, suppressNativeContextMenu } from "@karatala/karatala-ts/dom-input";
 import { initializeApplicationUpdates, applicationUpdateReady } from "./application-updates";
 import "@karatala/ui-rachana/styles.css";
 import "./theme.css";

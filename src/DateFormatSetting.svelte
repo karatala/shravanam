@@ -1,7 +1,7 @@
 <script lang="ts">
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
-  import { formatDateTime, isDateFormat } from "@karatala/date-format";
+  import { formatDateTime, isDateFormat } from "@karatala/karatala-ts/date-format";
   import { dateFormat, setDateFormat } from "./date-format";
 
   let { russian }: { russian: boolean } = $props();

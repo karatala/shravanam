@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatDateTime } from "@karatala/date-format";
+  import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
   import UiButton from "@karatala/ui-rachana/UiButton.svelte";
   import type { Snippet } from "svelte";

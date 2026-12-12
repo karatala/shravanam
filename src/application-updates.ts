@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { readWebBuild, type UpdateCheck } from "@karatala/web-updater";
+import { readWebBuild, type UpdateCheck } from "@karatala/karatala-ts/web-updater";
 import configuration from "../application-updates.json";
 import { flushApplicationWrites } from "./application-writes";
 
@@ -19,7 +19,7 @@ export async function initializeApplicationUpdates() {
     // This handshake precedes dynamic App import and all user-data initialization.
     const response = await fetch(new URL("app-build.json", document.baseURI), { cache: "no-store" });
     if (!response.ok) throw new Error("Cannot read the application version. Install the complete APK again. / Не удалось прочитать версию приложения. Установите полный APK снова.");
-    const { createCapacitorWebUpdater } = await import("@karatala/web-updater/capacitor");
+    const { createCapacitorWebUpdater } = await import("@karatala/karatala-ts/web-updater/capacitor");
     const updater = await createCapacitorWebUpdater(configuration, readWebBuild(await response.json()));
     updates = { ready: () => updater.ready(), prepare: () => updater.update(false), apply: beforeActivate => updater.update(true, async () => {
       await beforeActivate();

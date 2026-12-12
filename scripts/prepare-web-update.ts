@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, lstat } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
-import { readWebBuild, readWebUpdate, releaseAssetName } from "@karatala/web-updater";
-import { unpackWebUpdate, updatePath } from "@karatala/web-updater/zip";
+import { readWebBuild, readWebUpdate, releaseAssetName } from "@karatala/karatala-ts/web-updater";
+import { unpackWebUpdate, updatePath } from "@karatala/karatala-ts/web-updater/zip";
 import configuration from "../application-updates.json";
 
 function crc32(bytes: Uint8Array) { let checksum = 0xffffffff; for (const byte of bytes) { checksum ^= byte; for (let bit = 0; bit < 8; bit++) checksum = checksum >>> 1 ^ (checksum & 1 ? 0xedb88320 : 0); } return (checksum ^ 0xffffffff) >>> 0; }

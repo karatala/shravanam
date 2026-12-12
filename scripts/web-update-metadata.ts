@@ -17,7 +17,7 @@ export function webUpdateMetadata(version: string, root = join(import.meta.dirna
       }
     }
   }
-  for (const path of ["native", "desktop", "vendor/shared/packages/web-updater/src"]) include(join(root, path));
+  for (const path of ["native", "desktop", "vendor/shared/packages/karatala-ts/src/web-updater"]) include(join(root, path));
   const runtimeFiles = new Set<string>();
   function includeRuntime(path: string) {
     if (runtimeFiles.has(path)) return; runtimeFiles.add(path);

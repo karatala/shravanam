@@ -1,5 +1,5 @@
-import { createBunUpdateHost } from "@karatala/web-updater/bun";
-import { createWebUpdater, readWebBuild } from "@karatala/web-updater";
+import { createBunUpdateHost } from "@karatala/karatala-ts/web-updater/bun";
+import { createWebUpdater, readWebBuild } from "@karatala/karatala-ts/web-updater";
 import configuration from "../application-updates.json";
 
 export async function createDesktopWebUpdates(cache, builtin, enabled, beforeActivate) {

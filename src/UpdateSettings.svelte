@@ -3,7 +3,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import { applicationUpdatesSupported, prepareApplicationUpdate, applyApplicationUpdate } from "./application-updates";
-  import type { UpdateCheck } from "@karatala/web-updater";
+  import type { UpdateCheck } from "@karatala/karatala-ts/web-updater";
   let { playing, beforeActivate, russian }: { playing: boolean; beforeActivate: () => Promise<void>; russian: boolean } = $props();
   const supported = applicationUpdatesSupported();
   const text = (english: string, translation: string) => russian ? translation : english;

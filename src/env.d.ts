@@ -17,7 +17,7 @@ interface Window {
     playbackCommand: (command: import("./playback").PlaybackCommand) => Promise<import("./playback").PlaybackState>;
     libraryRequest: (request: import("./library-client").LibraryRequest) => Promise<any>;
     dataFolderRequest: (request: import("./data/folder-sync").FolderRequest) => Promise<any>;
-    webUpdateRequest?: (action: import("./application-updates").UpdateAction) => Promise<import("@karatala/web-updater").UpdateCheck>;
+    webUpdateRequest?: (action: import("./application-updates").UpdateAction) => Promise<import("@karatala/karatala-ts/web-updater").UpdateCheck>;
     sleepCommand: (command: import("./sleep").SleepCommand) => Promise<import("./playback").PlaybackState>;
   };
 }
