@@ -1111,7 +1111,8 @@ public final class PlaybackService extends MediaSessionService {
         YouTubeSource source;
         try { source = YouTubeSource.parse(input); }
         catch (IllegalArgumentException failure) {
-            if (input != null && input.trim().startsWith("https://")) { this.openSite(input.trim(), autoplay, resume, preferredDownload); return; }
+            // Site links may be pasted as http://; the site policy opens the same HTTPS address.
+            if (input != null && SourceBrowserUrl.upgrade(input.trim()).startsWith("https://")) { this.openSite(input.trim(), autoplay, resume, preferredDownload); return; }
             this.error = PlaybackService.failure("youtube-link", input == null ? "" : input.substring(0, Math.min(200, input.length()))); return;
         }
         this.cancelYouTube();
@@ -1211,7 +1212,7 @@ public final class PlaybackService extends MediaSessionService {
                 String url = command.getString("url", "");
                 // Other HTTPS links are checked by the packaged site parsers on the worker.
                 try { YouTubeSource.parse(url); }
-                catch (IllegalArgumentException failure) { if (!url.trim().startsWith("https://")) { this.error = PlaybackService.failure("youtube-link", url.substring(0, Math.min(200, url.length()))); break; } }
+                catch (IllegalArgumentException failure) { if (!SourceBrowserUrl.upgrade(url.trim()).startsWith("https://")) { this.error = PlaybackService.failure("youtube-link", url.substring(0, Math.min(200, url.length()))); break; } }
                 this.dismissResumption(false);
                 if (command.has("audioOnly")) {
                     if (!(command.opt("audioOnly") instanceof Boolean)) throw new IllegalArgumentException("Invalid playback mode");

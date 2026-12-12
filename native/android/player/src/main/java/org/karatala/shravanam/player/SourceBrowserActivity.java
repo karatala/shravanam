@@ -524,7 +524,15 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.page.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) { SourceBrowserActivity.this.pageLoading = true; SourceBrowserActivity.this.updateActions(); }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (SourceBrowserUrl.navigable(request.getUrl().toString())) return false;
+                String target = request.getUrl().toString();
+                if (SourceBrowserUrl.navigable(target)) return false;
+                String upgraded = SourceBrowserUrl.upgrade(target);
+                if (request.isForMainFrame() && !upgraded.equals(target) && SourceBrowserUrl.navigable(upgraded)) {
+                    // A plain http:// page or redirect opens as the same HTTPS address, as browsers do.
+                    if (SourceBrowserActivity.this.allowUpgrade(android.net.Uri.parse(upgraded).getHost())) { view.loadUrl(upgraded); return true; }
+                    NativeControls.notice(SourceBrowserActivity.this, SourceBrowserActivity.this.text("This site keeps returning to HTTP, which is not safe. Open its HTTPS address, for example https://audioveda.ru.", "Сайт снова и снова переходит на HTTP, это небезопасно. Откройте его HTTPS-адрес, например https://audioveda.ru."));
+                    return true;
+                }
                 if (request.isForMainFrame()) NativeControls.notice(SourceBrowserActivity.this, SourceBrowserActivity.this.text("Only HTTPS pages can open here.", "Здесь можно открывать только HTTPS-страницы."));
                 return true;
             }
@@ -537,6 +545,19 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.root.addView(this.page, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.updateActions();
         this.page.loadUrl(this.currentUrl);
+    }
+
+    private final java.util.ArrayDeque<long[]> upgrades = new java.util.ArrayDeque<>();
+    private String upgradeHost;
+
+    /** At most 3 HTTPS upgrades to one host in 10 seconds (src/sources.ts sourceUpgradeLimit); more means the site sends HTTPS back to HTTP. */
+    private boolean allowUpgrade(String host) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (host == null || !host.equals(this.upgradeHost)) { this.upgrades.clear(); this.upgradeHost = host; }
+        while (!this.upgrades.isEmpty() && now - this.upgrades.peekFirst()[0] >= 10000) this.upgrades.removeFirst();
+        if (this.upgrades.size() >= 3) return false;
+        this.upgrades.addLast(new long[] { now });
+        return true;
     }
 
     private void destroyPage() {

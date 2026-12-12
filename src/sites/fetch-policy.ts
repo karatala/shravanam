@@ -13,11 +13,11 @@ function sameSite(provider: SiteProvider, url: string) {
   const host = /^https:\/\/([^/?#]+)/i.exec(url)?.[1].toLowerCase().replace(/^www\./, "");
   return !!host && provider.hosts.some(item => host === item || host.endsWith("." + item));
 }
-/** The next address of a redirect, or null when the adapter must stop. Redirects stay on HTTPS and on the hosts of the same site. */
+/** The next address of a redirect, or null when the adapter must stop. Redirects stay on HTTPS (http:// is upgraded) and on the hosts of the same site. */
 export function siteRedirect(from: string, location: string | null): string | null {
   const provider = ownerOf(from);
   if (!provider || !location) return null;
-  const next = absoluteUrl(location, from, provider.hosts);
+  const next = absoluteUrl(location, from);
   // The generic fallback sends no session, so podcast hosts may redirect to any HTTPS address.
   return next && (!provider.hosts.length || sameSite(provider, next)) ? next : null;
 }
@@ -26,7 +26,7 @@ export function siteRedirect(from: string, location: string | null): string | nu
  * accepted; the adapter checks siteSessionAllowed again for every address and never sends cookies to another site.
  */
 export function mediaRedirect(from: string, location: string | null): string | null {
-  const next = location ? absoluteUrl(location, from, []) : null;
+  const next = location ? absoluteUrl(location, from) : null;
   return next && next.startsWith("https://") ? next : null;
 }
 /** True when the adapter may attach the built-in browser cookies of this host to the request. */

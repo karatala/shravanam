@@ -1,5 +1,6 @@
 import { DataError } from "../data/model";
 import { cleanText, decodeEntities, parseHtml, selectAll, selectFirst, textOf, type HtmlNode } from "./html";
+import { httpsUpgrade } from "./https";
 
 /** One value source: jsonld:path, og:name, meta:name, css:selector, css:selector@attribute or regex:pattern. */
 export type FieldSource = string;
@@ -107,14 +108,12 @@ export function parseClock(value: string): number | null {
   return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) + (match[4] ? Number("0." + match[4]) : 0);
 }
 
-/** Resolves a page address. Plain HTTP on the site's own hosts is upgraded to HTTPS; other HTTP is refused. */
-export function absoluteUrl(value: string | null, base: string, hosts: string[]): string | null {
+/** Resolves a page address. Plain HTTP is upgraded to the same HTTPS address; other schemes are refused. */
+export function absoluteUrl(value: string | null, base: string): string | null {
   if (!value || value.length > 4096 || /[\s\0]/.test(value.trim())) return null;
-  const url = resolveUrl(value.trim(), base);
+  const url = resolveUrl(httpsUpgrade(value.trim()), base);
   if (!url) return null;
-  const bare = url.host.replace(/^www\./, "");
-  const own = hosts.some(item => bare === item || bare.endsWith("." + item));
-  if (url.scheme === "http" && own) url.scheme = "https";
+  if (url.scheme === "http") url.scheme = "https";
   if (url.scheme !== "https") return null;
   return `https://${url.host}${url.path}${url.query}`;
 }

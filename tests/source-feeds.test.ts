@@ -32,7 +32,7 @@ test("feed addresses and extractor arguments stay canonical, bounded and separat
   expect(isCollectionLink(`https://www.youtube.com/watch?v=${video(1)}`)).toBe(false);
   expect(isCollectionLink(`https://www.youtube.com.evil/watch?v=${video(1)}&list=${listId}`)).toBe(false);
   expect(feedAddress("https://www.youtube.com/@example/featured")).toMatchObject({ kind: "channel", url: "https://www.youtube.com/@example/videos" });
-  for (const address of ["http://www.youtube.com/@example", "https://www.youtube.com.evil/@example", "https://user@www.youtube.com/@example", "https://www.youtube.com:443/@example", watch(1), `${url}&list=${listId}`, "https://www.youtube.com/@bad%2Fname"]) expect(() => feedAddress(address)).toThrow();
+  for (const address of ["ftp://www.youtube.com/@example", "https://www.youtube.com.evil/@example", "https://user@www.youtube.com/@example", "https://www.youtube.com:443/@example", watch(1), `${url}&list=${listId}`, "https://www.youtube.com/@bad%2Fname"]) expect(() => feedAddress(address)).toThrow();
   const args = feedArguments(url, 100); expect(args).toContain("--flat-playlist"); expect(args).toContain("--skip-download"); expect(args.slice(-5)).toEqual(["--playlist-start", "101", "--playlist-end", "200", url]);
   expect(() => feedArguments(url, maxFeedItems)).toThrow(); expect(validFeedCommand({ type: "import", url, subscription: defaultFeedSubscription, headers: {} })).toBe(false);
   expect(validFeedCommand({ type: "configure", sourceId: "source", subscription: { ...defaultFeedSubscription, intervalHours: 0 } })).toBe(false);

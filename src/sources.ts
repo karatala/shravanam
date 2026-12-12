@@ -1,5 +1,6 @@
 import { validSourceIdRules, type SourceIdRule } from "./source-file-id";
 import { feedAddress, feedTitleLanguage } from "./source-feeds";
+import { httpsUpgrade } from "./sites/https";
 
 export type BrowserMediaVisit = { url: string; title: string; thumbnail?: string; playedAt: number; kind: "audio" | "video" };
 
@@ -47,12 +48,27 @@ export function sourceFailure(error: unknown): string {
   return "Cannot use sources. Check the connection, free space and profile access, then restart Shravanam and retry. / Не удалось открыть источники. Проверьте подключение, свободное место и доступ к профилю, затем перезапустите Shravanam и повторите попытку.";
 }
 
+/**
+ * Decision for a top-level website navigation or redirect: null blocks it. For a plain http:// address, upgraded is true and
+ * the adapter loads the HTTPS address instead, as browsers do. Sites such as audioveda.ru redirect to http:// after sign-in.
+ */
+export function sourceNavigation(input: string): { url: string; upgraded: boolean } | null {
+  try {
+    const target = new URL(httpsUpgrade(input));
+    if (target.protocol !== "https:" || target.username || target.password) return null;
+    return { url: target.href, upgraded: /^http:/i.test(input) };
+  } catch { return null; }
+}
+
+/** Upgrades in a row to the same host within this window mean that the HTTPS site sends the browser back to HTTP. */
+export const sourceUpgradeLimit = { count: 3, windowMs: 10000 };
+
 export function sourceAddress(input: string): string {
   const value = input.trim();
   if (!value || value.length > 2048) throw new SourceError('Enter a search or an HTTPS address, for example https://www.youtube.com/. / Введите запрос или HTTPS-адрес, например https://www.youtube.com/.');
   if (!/^[a-z][a-z\d+.-]*:/i.test(value)) return `https://www.youtube.com/results?search_query=${encodeURIComponent(value)}`;
   try {
-    const url = new URL(value);
+    const url = new URL(httpsUpgrade(value));
     if (url.protocol === "https:" && !url.username && !url.password) return url.href;
   } catch { /* Show one actionable address error below. */ }
   throw new SourceError(`Cannot open «${value}». Use an HTTPS address, for example https://www.youtube.com/. / Не удалось открыть «${value}». Используйте HTTPS-адрес, например https://www.youtube.com/.`);

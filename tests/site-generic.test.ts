@@ -40,13 +40,13 @@ test("typed feed items without extensions import as audio recordings", () => {
 });
 
 test("ordinary pages expose media through JSON-LD, og:audio, elements and links", () => {
-  expect(directMediaUrl("https://cdn.example/a.MP3#t=3")).toBe("https://cdn.example/a.MP3"); expect(directMediaUrl("http://cdn.example/a.mp3")).toBeNull();
+  expect(directMediaUrl("https://cdn.example/a.MP3#t=3")).toBe("https://cdn.example/a.MP3"); expect(directMediaUrl("http://cdn.example/a.mp3")).toBe("https://cdn.example/a.mp3"); expect(directMediaUrl("ftp://cdn.example/a.mp3")).toBeNull();
   expect(feedItemUrl("https://cdn.example/a.mp3")).toBe("https://cdn.example/a.mp3");
   const base = "https://site.example/talk/1";
   expect(genericPageMedia(`<script type="application/ld+json">{"@type":"PodcastEpisode","name":"Ep","duration":"PT2M","associatedMedia":{"contentUrl":"/m/ep.mp3"}}</script>`, base)).toEqual({ url: "https://site.example/m/ep.mp3", title: "Ep", mediaType: "audio", duration: 120 });
   expect(genericPageMedia(`<meta property="og:title" content="T"><meta property="og:audio" content="https://cdn.example/x.ogg">`, base)).toMatchObject({ url: "https://cdn.example/x.ogg", title: "T" });
   expect(genericPageMedia(`<h1>V</h1><video><source src="clip.mp4"></video>`, base)).toMatchObject({ url: "https://site.example/talk/clip.mp4", mediaType: "video" });
   expect(genericPageMedia(`<a href="/files/lecture.mp3?dl=1">Download</a>`, base)?.url).toBe("https://site.example/files/lecture.mp3?dl=1");
-  expect(genericPageMedia(`<a href="http://other.example/x.mp3">x</a><p>nothing</p>`, base)).toBeNull();
+  expect(genericPageMedia(`<a href="ftp://other.example/x.mp3">x</a><p>nothing</p>`, base)).toBeNull();
   expect(discoverFeed(`<link rel="alternate" type="application/rss+xml" href="/rss.xml">`, base)).toBe("https://site.example/rss.xml");
 });

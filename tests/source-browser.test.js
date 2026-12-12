@@ -6,7 +6,7 @@ import { sourceAddress, validSourceCommand } from "../src/sources.ts";
 
 test("source address and command validation rejects privileged or oversized input", () => {
   expect(sourceAddress("music for sleep")).toBe("https://www.youtube.com/results?search_query=music%20for%20sleep");
-  for (const address of ["http://localhost/", "file:///etc/passwd", "javascript:alert(1)", "https://user:pass@example.com/"]) expect(() => sourceAddress(address)).toThrow();
+  for (const address of ["http://localhost:3000/", "file:///etc/passwd", "javascript:alert(1)", "https://user:pass@example.com/"]) expect(() => sourceAddress(address)).toThrow();
   expect(validSourceCommand({ type: "download", url: "https://youtu.be/dQw4w9WgXcQ", audioOnly: true, quality: 720 })).toBe(true);
   expect(validSourceCommand({ type: "download", url: "x", audioOnly: true, quality: 9999 })).toBe(false);
   expect(validSourceCommand({ type: "import-script", name: "script.js", source: "x".repeat(128 * 1024 + 1) })).toBe(false);

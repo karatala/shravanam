@@ -27,7 +27,9 @@ test("site links get stable private keys and YouTube stays separate", () => {
   expect(siteSource("https://audioveda.ru/audios/1762").id).toBe(source.id);
   expect(siteSource("https://example.org/show/episode-1.mp3")).toMatchObject({ provider: "generic", direct: true, mediaType: "audio" });
   expect(() => siteSource("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toThrow();
-  expect(() => siteSource("http://example.org/a.mp3")).toThrow();
+  expect(siteSource("http://example.org/a.mp3")).toMatchObject({ url: "https://example.org/a.mp3", direct: true });
+  expect(siteSource("http://audioveda.ru/audios/1762").id).toBe(source.id);
+  expect(() => siteSource("ftp://example.org/a.mp3")).toThrow();
 });
 
 test("a signed-in audioveda page plays with cookies on its own host only", async () => {

@@ -59,6 +59,16 @@ public final class NativePresentationTest {
             assertFalse(value, SourceBrowserUrl.navigable(value));
         }
         assertThrows(IllegalArgumentException.class, () -> SourceBrowserUrl.address("javascript:alert(1)"));
-        assertThrows(IllegalArgumentException.class, () -> SourceBrowserUrl.address("http://example.com"));
+        assertThrows(IllegalArgumentException.class, () -> SourceBrowserUrl.address("http://example.com:8080"));
+    }
+
+    @Test
+    public void plainHttpPagesAndRedirectsOpenOverHttps() {
+        assertEquals("https://audioveda.ru/", SourceBrowserUrl.upgrade("http://audioveda.ru/"));
+        assertEquals("https://audioveda.ru/x?a=1", SourceBrowserUrl.upgrade("HTTP://audioveda.ru:80/x?a=1"));
+        assertEquals("http://audioveda.ru:8080/", SourceBrowserUrl.upgrade("http://audioveda.ru:8080/"));
+        assertEquals("intent://open", SourceBrowserUrl.upgrade("intent://open"));
+        assertEquals("https://audioveda.ru/audios/1762", SourceBrowserUrl.address("http://audioveda.ru/audios/1762"));
+        assertTrue(SourceBrowserUrl.navigable(SourceBrowserUrl.upgrade("http://audioveda.ru/")));
     }
 }

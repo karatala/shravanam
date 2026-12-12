@@ -135,10 +135,10 @@ export function parseSiteItem(config: SiteConfig, html: string, url: string): Si
   const page = pageContext(html, address.url), rules = config.item;
   const title = textValue(extractField(page, rules.title), 4096);
   if (!title) throw new DataError("format");
-  const mediaUrl = absoluteUrl(extractField(page, rules.media), address.url, config.hosts);
+  const mediaUrl = absoluteUrl(extractField(page, rules.media), address.url);
   const item: SiteItem = { provider: config.id, url: address.url, externalId: address.externalId, title, mediaType: rules.mediaType ?? "audio", media: mediaUrl ? { url: mediaUrl, auth: config.auth } : null, loginRequired: !mediaUrl && !!extractField(page, rules.loginRequired), transcript: rules.transcript ? transcript(page, rules.transcript) : null };
   const author = textValue(extractField(page, rules.author), 512), duration = parseDuration(extractField(page, rules.duration)), published = textValue(extractField(page, rules.published), 64);
-  const cover = absoluteUrl(extractField(page, rules.cover), address.url, config.hosts), description = textValue(extractField(page, rules.description), 1000000), album = textValue(extractField(page, rules.album), 4096);
+  const cover = absoluteUrl(extractField(page, rules.cover), address.url), description = textValue(extractField(page, rules.description), 1000000), album = textValue(extractField(page, rules.album), 4096);
   if (author) item.author = author;
   if (duration !== undefined) item.duration = duration;
   if (published) item.published = published;
@@ -171,7 +171,7 @@ function collectionPage(config: SiteConfig, rule: NonNullable<SiteConfig["collec
   if (!title) throw new DataError("format");
   const all: { url: string; title: string }[] = [], seen = new Set<string>();
   for (const link of extractNodes(page, rule.items, maxFeedItems * 4)) {
-    const href = absoluteUrl(link.attrs.href ?? null, address.url, config.hosts), item = href ? matchPath(config, href, config.item.path) : null;
+    const href = absoluteUrl(link.attrs.href ?? null, address.url), item = href ? matchPath(config, href, config.item.path) : null;
     const name = cleanText(link.attrs.title || textOf(link)).slice(0, 4096);
     if (!item || !name || seen.has(item.url)) continue;
     seen.add(item.url); all.push({ url: item.url, title: name });

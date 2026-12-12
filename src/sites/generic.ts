@@ -3,6 +3,7 @@ import { utf8Length } from "../data/utf8";
 import { feedPageSize, maxFeedItems } from "../source-feed-types";
 import { absoluteUrl, extractField, pageContext, parseDuration, parseUrl } from "./extract";
 import { cleanText, parseHtml, selectAll, textOf, type HtmlNode } from "./html";
+import { httpsUpgrade } from "./https";
 import { ownsHost, siteProviders, type FeedAddress, type FeedPage, type SiteProvider } from "./provider";
 
 /** Fallback for sites without a config: podcast/RSS/Atom feeds and direct media files. */
@@ -13,7 +14,7 @@ const maxPageBytes = 4 * 1024 * 1024;
 
 function canonical(input: string) {
   if (typeof input !== "string" || input.length > 2048 || /[\s\0]/.test(input.trim())) return null;
-  const url = parseUrl(input.trim());
+  const url = parseUrl(httpsUpgrade(input.trim()));
   return url && url.scheme === "https" ? { url: `https://${url.host}${url.path}${url.query}`, path: url.path } : null;
 }
 /** A direct HTTPS media file address, without its fragment. */
@@ -46,7 +47,7 @@ function entryMedia(entry: HtmlNode, base: string): string | null {
 }
 /** Feeds often serve media through tracking addresses without an extension; a declared audio or video type is enough there. */
 function directOrTyped(value: string | undefined, type: string | undefined, base: string) {
-  const url = absoluteUrl(value ?? null, base, []);
+  const url = absoluteUrl(value ?? null, base);
   if (!url) return null;
   return directMediaUrl(url) ?? (/^(?:audio|video)(?:\/|$)/i.test(type ?? "") ? url : null);
 }
@@ -77,7 +78,7 @@ export function discoverFeed(html: string, url: string): string | null {
   if (typeof html !== "string" || utf8Length(html) > maxPageBytes) return null;
   for (const link of selectAll(parseHtml(html), "link[rel][href]", 64)) {
     if (!/(?:^|\s)alternate(?:\s|$)/i.test(link.attrs.rel) || !/^application\/(?:rss|atom)\+xml$/i.test(link.attrs.type ?? "")) continue;
-    const found = absoluteUrl(link.attrs.href, url, []);
+    const found = absoluteUrl(link.attrs.href, url);
     if (found) return found;
   }
   return null;
@@ -102,11 +103,11 @@ export function genericPageMedia(html: string, url: string): PageMedia | null {
   for (const node of selectAll(page.root, "audio[src], video[src], audio source[src], video source[src]", 16)) candidates.push(node.attrs.src);
   for (const node of selectAll(page.root, "a[href]", 2000)) if (mediaExtensions.test((node.attrs.href.split(/[?#]/)[0]))) candidates.push(node.attrs.href);
   for (const candidate of candidates) {
-    const media = absoluteUrl(candidate, url, []);
+    const media = absoluteUrl(candidate, url);
     if (!media) continue;
     const title = (extractField(page, ["jsonld:name", "og:title", "css:title", "css:h1"]) ?? media).slice(0, 4096);
     const result: PageMedia = { url: media, title, mediaType: directMediaType(media) };
-    const duration = parseDuration(extractField(page, "jsonld:duration")), description = extractField(page, ["jsonld:description", "og:description"]), cover = absoluteUrl(extractField(page, ["og:image", "jsonld:image"]), url, []);
+    const duration = parseDuration(extractField(page, "jsonld:duration")), description = extractField(page, ["jsonld:description", "og:description"]), cover = absoluteUrl(extractField(page, ["og:image", "jsonld:image"]), url);
     if (duration !== undefined) result.duration = duration;
     if (description) result.description = description.slice(0, 1000000);
     if (cover) result.cover = cover;

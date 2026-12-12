@@ -1,4 +1,5 @@
 import { DataError } from "../data/model";
+import { httpsUpgrade } from "./https";
 
 export type FeedKind = "channel" | "playlist";
 export type FeedAddress = { url: string; kind: FeedKind; externalId: string };
@@ -48,6 +49,7 @@ export function ownsHost(provider: SiteProvider, input: string) {
 
 export function providerForFeed(input: string): { provider: SiteProvider; address: FeedAddress } {
   if (typeof input !== "string" || input.length > 2048 || /[\s\0]/.test(input.trim())) throw new DataError("format");
+  input = httpsUpgrade(input.trim());
   for (const provider of registered) {
     const address = provider.feedAddress(input);
     if (address) return { provider, address };
@@ -56,6 +58,7 @@ export function providerForFeed(input: string): { provider: SiteProvider; addres
 }
 export function providerForItem(input: string): { provider: SiteProvider; url: string } | null {
   if (typeof input !== "string" || input.length > 2048) return null;
+  input = httpsUpgrade(input.trim());
   for (const provider of registered) {
     const url = provider.itemUrl(input);
     if (url) return { provider, url };

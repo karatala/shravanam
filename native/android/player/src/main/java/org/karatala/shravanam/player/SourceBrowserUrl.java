@@ -13,7 +13,7 @@ final class SourceBrowserUrl {
                 if (value.contains(".") && !value.matches("(?s).*\\s.*")) value = "https://" + value;
                 else return "https://m.youtube.com/results?search_query=" + URLEncoder.encode(value, "UTF-8");
             }
-            URI uri = new URI(value);
+            URI uri = new URI(upgrade(value));
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getHost().isEmpty() || uri.getRawUserInfo() != null || uri.getPort() != -1) throw new IllegalArgumentException();
             return uri.toASCIIString();
         } catch (Exception failure) { throw new IllegalArgumentException("Use an HTTPS address or a YouTube search", failure); }
@@ -32,6 +32,16 @@ final class SourceBrowserUrl {
             }
             return id == null ? null : "https://www.youtube.com/playlist?list=" + id;
         } catch (Exception invalid) { return null; }
+    }
+
+    /**
+     * Automatic HTTPS upgrade, the same rule as src/sites/https.ts: http:// becomes https://, and port 80 is dropped. Sites such
+     * as audioveda.ru redirect to http:// after sign-in but serve the same pages over HTTPS. Other addresses stay unchanged.
+     */
+    static String upgrade(String value) {
+        if (value == null) return null;
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile("^(?i:http)://([^/?#:]*)(:80)?(?=[/?#]|$)").matcher(value);
+        return match.find() ? "https://" + match.group(1) + value.substring(match.end()) : value;
     }
 
     static boolean navigable(String url) {

@@ -1,4 +1,4 @@
-﻿import { expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { parseHtml, selectAll, textOf } from "../src/sites/html";
 import { absoluteUrl, pageContext, extractField, parseClock, parseDuration } from "../src/sites/extract";
 import { checkSiteConfig, configProvider, parseSiteItem, SiteConfigError, siteConfigErrorText } from "../src/sites/config";
@@ -36,10 +36,12 @@ test("field sources read JSON-LD, meta, css and regex with fallbacks", () => {
   expect(extractField(page, "regex:cover\\.(\\w+)")).toBe("png");
   expect(parseDuration("PT1H8M29S")).toBe(4109); expect(parseDuration("01:08:29")).toBe(4109); expect(parseDuration("bad")).toBeUndefined();
   expect(parseClock("00:01:19")).toBe(79); expect(parseClock("1:99")).toBeNull();
-  expect(absoluteUrl("http://lectures.example/a.mp3", "https://lectures.example/talks/5", ["lectures.example"])).toBe("https://lectures.example/a.mp3");
-  expect(absoluteUrl("http://other.example/a.mp3", "https://lectures.example/talks/5", ["lectures.example"])).toBeNull();
-  expect(absoluteUrl("../x/./y.mp3?a=1#t", "https://lectures.example/talks/5", [])).toBe("https://lectures.example/x/y.mp3?a=1");
-  expect(absoluteUrl("https://user:pw@lectures.example/a", "https://lectures.example/", [])).toBeNull();
+  expect(absoluteUrl("http://lectures.example/a.mp3", "https://lectures.example/talks/5")).toBe("https://lectures.example/a.mp3");
+  expect(absoluteUrl("http://other.example:80/a.mp3", "https://lectures.example/talks/5")).toBe("https://other.example/a.mp3");
+  expect(absoluteUrl("http://other.example:8080/a.mp3", "https://lectures.example/talks/5")).toBeNull();
+  expect(absoluteUrl("ftp://other.example/a.mp3", "https://lectures.example/talks/5")).toBeNull();
+  expect(absoluteUrl("../x/./y.mp3?a=1#t", "https://lectures.example/talks/5")).toBe("https://lectures.example/x/y.mp3?a=1");
+  expect(absoluteUrl("https://user:pw@lectures.example/a", "https://lectures.example/")).toBeNull();
 });
 
 test("config item parsing finds metadata, guest state and a timed transcript", () => {
