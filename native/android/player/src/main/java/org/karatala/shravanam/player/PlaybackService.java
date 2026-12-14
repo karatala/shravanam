@@ -148,8 +148,11 @@ public final class PlaybackService extends MediaSessionService {
     private JSONObject types;
     private MediaFile current;
     private String offlineDownload = "";
-    // Shared cache state of the opened YouTube audio stream. Playback writes to the cache until a download fills the same key.
-    private YouTubeResolver.Stream cacheStream;
+    // Shared cache state of the opened YouTube or site audio stream. Playback writes to the cache until a download fills the same key.
+    // cacheFillId is the YouTube video ID or the site recording ID that a download marks with MediaCache.filling.
+    private java.util.Map<String, String> cacheHeaders;
+    private String cacheStage = "youtube.audio";
+    private String cacheFillId;
     private volatile String cacheKey;
     private boolean cacheWriting;
     private String audioSaveVideoId = "";
@@ -972,13 +975,15 @@ public final class PlaybackService extends MediaSessionService {
         this.openYouTube(copy.url, true, null, copy.id);
     }
 
-    private androidx.media3.exoplayer.source.MediaSource youtubeAudioSource(MediaItem item, YouTubeResolver.Stream stream, String key, String videoId) {
-        DataSource.Factory upstream = new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "youtube.audio"));
-        this.cacheStream = stream;
+    private androidx.media3.exoplayer.source.MediaSource cachedAudioSource(MediaItem item, java.util.Map<String, String> headers, String stage, String key, String fillId) {
+        DataSource.Factory upstream = new DefaultDataSource.Factory(this, YouTubeHttp.factory(headers, stage));
+        this.cacheHeaders = headers;
+        this.cacheStage = stage;
+        this.cacheFillId = fillId;
         this.cacheKey = key;
         this.cacheWriting = false;
         if (key != null) {
-            try { this.cacheWriting = !MediaCache.filling(videoId); upstream = MediaCache.factory(this, upstream, this.cacheWriting); }
+            try { this.cacheWriting = !MediaCache.filling(fillId); upstream = MediaCache.factory(this, upstream, this.cacheWriting); }
             catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.open.failed", "Streaming without the shared cache", failure); this.cacheKey = null; this.cacheWriting = false; }
         }
         return new DefaultMediaSourceFactory(this).setDataSourceFactory(upstream).createMediaSource(item);
@@ -987,16 +992,16 @@ public final class PlaybackService extends MediaSessionService {
     boolean readingCache(String key) { return key.equals(this.cacheKey); }
 
     // A download fills the key of the opened stream. Reopen playback as a reader at the same position, so only the download writes these bytes.
-    void cacheFillStarted(String videoId) {
+    void cacheFillStarted(String fillId) {
         this.handler.post(() -> {
-            if (this.destroyed || !this.cacheWriting || this.cacheStream == null || this.cacheKey == null || this.resolvingYouTube || this.current == null || !this.current.youtube() || !this.offlineDownload.isEmpty()) return;
+            if (this.destroyed || !this.cacheWriting || this.cacheHeaders == null || this.cacheKey == null || this.resolvingYouTube || this.current == null || !this.offlineDownload.isEmpty()) return;
             MediaItem item = this.player.getCurrentMediaItem();
-            if (item == null || !videoId.equals(YouTubeSource.parse(this.current.uri.toString()).videoId)) return;
+            if (item == null || !fillId.equals(this.cacheFillId)) return;
             long position = Math.max(0, this.player.getCurrentPosition());
             boolean play = this.player.getPlayWhenReady();
             this.changingMedia = true;
             try {
-                ((ExoPlayer) this.player).setMediaSource(this.youtubeAudioSource(item, this.cacheStream, this.cacheKey, videoId), position);
+                ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, this.cacheHeaders, this.cacheStage, this.cacheKey, fillId), position);
                 this.applyAudioRate();
                 this.player.prepare();
                 this.player.setPlayWhenReady(play);
@@ -1113,13 +1118,15 @@ public final class PlaybackService extends MediaSessionService {
                         this.player.pause();
                         this.current = file;
                         this.offlineDownload = local == null ? "" : local.id;
-                        this.cacheStream = null; this.cacheKey = null; this.cacheWriting = false;
+                        this.cacheHeaders = null; this.cacheFillId = null; this.cacheKey = null; this.cacheWriting = false;
                         this.files.put(file.id, file);
-                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setMediaMetadata(this.metadata(file)).build();
+                        // Site audio uses the same shared cache as YouTube: a download of this recording fills the key that playback reads.
+                        String key = local == null ? MediaCache.siteKey(found.id) : null;
+                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = requestedSeek != null ? requestedSeek : resume != null ? resume : Math.max(0, this.settings.getLong("position." + file.id, 0));
                         if (local != null) this.player.setMediaItem(item, start);
                         else {
-                            ((ExoPlayer) this.player).setMediaSource(new DefaultMediaSourceFactory(this).setDataSourceFactory(new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "site.audio"))).createMediaSource(item), start);
+                            ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, stream.headers, "site.audio", key, found.id), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record("site.audio.prepare", processId + " native source accepted at " + start + "ms");
@@ -1203,10 +1210,10 @@ public final class PlaybackService extends MediaSessionService {
                         MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = followCurrentClock ? Math.max(0, this.player.getCurrentPosition()) : position;
                         if (requestedSeek != null) start = requestedSeek;
-                        if (local != null) { this.cacheStream = null; this.cacheKey = null; this.player.setMediaItem(item, start); }
+                        if (local != null) { this.cacheHeaders = null; this.cacheFillId = null; this.cacheKey = null; this.cacheWriting = false; this.player.setMediaItem(item, start); }
                         else {
                             MediaCache.remember(source.videoId, stream);
-                            ((ExoPlayer) this.player).setMediaSource(this.youtubeAudioSource(item, stream, key, source.videoId), start);
+                            ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, stream.headers, "youtube.audio", key, source.videoId), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record(local == null ? "youtube.audio.prepare" : "offline.audio.prepare", processId + " native source accepted at " + start + "ms");

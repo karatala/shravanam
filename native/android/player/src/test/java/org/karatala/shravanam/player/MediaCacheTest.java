@@ -16,4 +16,15 @@ public class MediaCacheTest {
         assertNull(MediaCache.key("dQw4w9WgXcQ", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of(), "../251", "webm", 10)));
         assertNull(MediaCache.key("short", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of(), "251", "webm", 10)));
     }
+    @Test public void siteKeyUsesOnlyThePrivateRecordingId() throws Exception {
+        String id = SiteMedia.id("https://audioveda.ru/audios/1762");
+        assertEquals("site:" + id, MediaCache.siteKey(id));
+        assertNull(MediaCache.siteKey("https://audioveda.ru/audios/1762"));
+        assertNull(MediaCache.siteKey(null));
+    }
+    @Test public void videoAndAudioOfOneRecordingHaveSeparateKeys() {
+        YouTubeResolver.Stream audio = new YouTubeResolver.Stream("https://rr1.googlevideo.com/a", "Title", Map.of(), "251", "webm", 100);
+        YouTubeResolver.Stream video = new YouTubeResolver.Stream("https://rr1.googlevideo.com/v", "Title", Map.of(), "136", "mp4", 100);
+        assertNotEquals(MediaCache.key("dQw4w9WgXcQ", audio), MediaCache.key("dQw4w9WgXcQ", video));
+    }
 }

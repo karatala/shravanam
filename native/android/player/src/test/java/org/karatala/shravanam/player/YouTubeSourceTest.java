@@ -56,6 +56,15 @@ public final class YouTubeSourceTest {
     }
 
     @Test
+    public void videoDownloadQualityBoundsTheSharedVideoStream() throws Exception {
+        YouTubeSource source = YouTubeSource.parse("https://youtu.be/dQw4w9WgXcQ");
+        JSONObject video = this.metadata().put("url", "https://rr1.googlevideo.com/video").put("vcodec", "avc1").put("acodec", "none").put("height", 720);
+        JSONObject info = this.metadata().put("requested_formats", new JSONArray().put(video));
+        assertEquals(video.getString("url"), YouTubeResolver.parse(info.toString(), source, 720).url);
+        assertThrows(IllegalArgumentException.class, () -> YouTubeResolver.parse(info.toString(), source, 480));
+    }
+
+    @Test
     public void rejectsUnexpectedSourcesLiveAndUnsafeStreamMetadata() throws Exception {
         YouTubeSource source = YouTubeSource.parse("https://youtu.be/dQw4w9WgXcQ");
         assertThrows(IllegalArgumentException.class, () -> YouTubeResolver.parse(this.metadata().put("id", "jNQXAC9IVRw").toString(), source));

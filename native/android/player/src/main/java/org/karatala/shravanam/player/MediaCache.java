@@ -23,14 +23,15 @@ import java.util.Map;
 import java.util.Set;
 import org.json.JSONObject;
 
-// One private byte cache for streamed YouTube audio. Playback and audio downloads share it, so the same bytes are not transferred twice.
-// Keys contain the video ID, selected format and length, never signed stream addresses.
+// One private byte cache for streamed media. Playback and downloads share it, so the same bytes are not transferred twice.
+// YouTube keys contain the video ID, selected format and length; site keys contain the private site recording ID. Keys never contain signed stream addresses.
 @OptIn(markerClass = UnstableApi.class)
 final class MediaCache {
     private static SimpleCache cache;
     private static JSONObject policy;
     private static final Set<String> filling = new HashSet<>();
     private static final Map<String, YouTubeResolver.Stream> streams = new LinkedHashMap<>();
+    private static final Map<String, YouTubeResolver.Stream> videoStreams = new LinkedHashMap<>();
 
     private MediaCache() {}
 
@@ -60,6 +61,9 @@ final class MediaCache {
         return "yt:" + videoId + ":" + stream.formatId + ":" + stream.length;
     }
 
+    /** The key of a site recording; the ID is the SHA-256 from SiteMedia.id. Its length is learned from the first response. */
+    static String siteKey(String siteId) { return siteId != null && siteId.matches("[a-f0-9]{64}") ? "site:" + siteId : null; }
+
     // A reading source does not write. It reads cached ranges and switches to the cache when a download fills the range it streams.
     static DataSource.Factory factory(Context context, DataSource.Factory upstream, boolean writing) throws IOException {
         CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(get(context)).setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
@@ -85,11 +89,28 @@ final class MediaCache {
 
     static synchronized void forget(String videoId) { streams.remove(videoId); }
 
+    /** The video-only stream of a video download, by video ID and maximum height, so playback in Watch reads the same key that the download fills. */
+    static synchronized void rememberVideo(String videoId, int height, YouTubeResolver.Stream stream) {
+        String id = videoId + "@" + height;
+        videoStreams.remove(id);
+        videoStreams.put(id, stream);
+        while (videoStreams.size() > 10) videoStreams.remove(videoStreams.keySet().iterator().next());
+    }
+
+    static synchronized YouTubeResolver.Stream rememberedVideo(String videoId, int height) { return videoStreams.get(videoId + "@" + height); }
+
+    static synchronized void forgetVideo(String videoId, int height) { videoStreams.remove(videoId + "@" + height); }
+
+    /** Content length that the cache learned from the response, or -1 while it is unknown. */
+    static long length(Context context, String key) throws IOException { return androidx.media3.datasource.cache.ContentMetadata.getContentLength(get(context).getContentMetadata(key)); }
+
+    static boolean complete(Context context, String key, long length) throws IOException { return length > 0 && get(context).isCached(key, 0, length); }
+
     static long cached(Context context, String key, long length) throws IOException { return get(context).getCachedBytes(key, 0, length); }
 
     static void export(Context context, String key, long length, File target) throws IOException {
         SimpleCache store = get(context);
-        if (!store.isCached(key, 0, length)) throw new IOException("The cached audio is incomplete");
+        if (!store.isCached(key, 0, length)) throw new IOException("The cached media is incomplete");
         File part = new File(target.getPath() + ".part");
         DataSource source = new CacheDataSource.Factory().setCache(store).setUpstreamDataSourceFactory(null).setCacheWriteDataSinkFactory(null).createDataSource();
         long copied = 0;
@@ -103,8 +124,9 @@ final class MediaCache {
             }
             output.getFD().sync();
         } finally { source.close(); }
-        if (copied != length) { if (!part.delete()) PlaybackDiagnostics.record("cache.export.cleanup.failed", "Cannot remove an incomplete export"); throw new IOException("The cached audio length changed"); }
-        if (!part.renameTo(target)) throw new IOException("Cannot save the offline audio file");
+        if (copied != length) { if (!part.delete()) PlaybackDiagnostics.record("cache.export.cleanup.failed", "Cannot remove an incomplete export"); throw new IOException("The cached media length changed"); }
+        if (target.exists() && !target.delete()) throw new IOException("Cannot replace the previous offline file");
+        if (!part.renameTo(target)) throw new IOException("Cannot save the offline media file");
     }
 
     static void remove(Context context, String key) {

@@ -102,6 +102,9 @@ public final class SourceBrowserActivity extends AppCompatActivity {
     private String downloadUrl;
     private boolean downloadAudioOnly;
     private int downloadQuality;
+    /** The recording that the main Download action started. Closing Browser plays it from the shared cache while the download continues. */
+    private String playUrl;
+    private boolean playAudioOnly;
     private DownloadPreview preview;
     private TextView previewText;
     private ImageButton previewRetry;
@@ -127,6 +130,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         this.audioOnly = savedMode instanceof Boolean ? (Boolean) savedMode : this.policy.optBoolean("defaultAudioOnly");
         this.quality = savedQuality instanceof Integer && this.qualityAllowed((Integer) savedQuality) ? (Integer) savedQuality : this.policy.optInt("defaultQuality");
         if (savedState != null && savedState.getString("downloadUrl") != null) { this.downloadUrl = savedState.getString("downloadUrl"); this.downloadAudioOnly = savedState.getBoolean("downloadAudioOnly"); this.downloadQuality = savedState.getInt("downloadQuality"); }
+        if (savedState != null && savedState.getString("playUrl") != null) { this.playUrl = savedState.getString("playUrl"); this.playAudioOnly = savedState.getBoolean("playAudioOnly", true); }
         this.currentUrl = SourceBrowserUrl.address(savedState == null ? this.getIntent().getStringExtra("address") : savedState.getString("address"));
         this.root = new LinearLayout(this);
         this.root.setOrientation(LinearLayout.VERTICAL);
@@ -588,6 +592,7 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         if (this.addressDraft != null) state.putString("addressDraft", this.addressDraft.getText().toString());
         state.putBoolean("addressExpanded", this.addressExpanded); state.putBoolean("addressDirty", this.addressDirty);
         if (this.downloadUrl != null) { state.putString("downloadUrl", this.downloadUrl); state.putBoolean("downloadAudioOnly", this.downloadAudioOnly); state.putInt("downloadQuality", this.downloadQuality); }
+        if (this.playUrl != null) { state.putString("playUrl", this.playUrl); state.putBoolean("playAudioOnly", this.playAudioOnly); }
         super.onSaveInstanceState(state);
     }
 
@@ -783,7 +788,8 @@ public final class SourceBrowserActivity extends AppCompatActivity {
         new Thread(() -> {
             try {
                 DownloadService.enqueue(this, url, audio, quality, null);
-                NativeControls.notice(this, text("Added to Downloads.", "Добавлено в «Загрузки»."));
+                this.runOnUiThread(() -> { this.playUrl = url; this.playAudioOnly = audio; });
+                NativeControls.notice(this, text("Downloading. Close Browser to play it now.", "Загрузка началась. Закройте браузер, чтобы сразу слушать."));
             } catch (Exception failure) {
                 PlaybackDiagnostics.record("browser.download.failed", "Cannot start selected transfer", failure);
                 String message = failure instanceof java.io.IOException ? text("Cannot save this download. Existing files were kept.", "Не удалось сохранить загрузку. Существующие файлы сохранены.")
@@ -807,6 +813,27 @@ public final class SourceBrowserActivity extends AppCompatActivity {
             if (this.page == null) this.createPage(); else { this.applyDesktop(target); this.page.loadUrl(target); }
             return true;
         } catch (IllegalArgumentException failure) { NativeControls.notice(this, text("Enter an HTTPS address, for example https://m.youtube.com, or a search.", "Введите HTTPS-адрес, например https://m.youtube.com, или поисковый запрос.")); return false; }
+    }
+
+    // Every explicit exit (Close, Back on the first page) finishes here. Playback opens the same address in the selected mode; it reads the
+    // shared cache that the download fills, so no byte is transferred twice. A system-destroyed browser does not start playback.
+    @Override public void finish() {
+        if (!this.isFinishing()) this.playStarted();
+        super.finish();
+    }
+
+    private void playStarted() {
+        String url = this.playUrl;
+        this.playUrl = null;
+        if (url == null) return;
+        PlaybackService service = PlaybackService.instance;
+        if (service == null) { PlaybackDiagnostics.record("browser.play.skipped", "The player service is not running; the download continues"); return; }
+        try {
+            com.getcapacitor.JSObject command = new com.getcapacitor.JSObject().put("type", "open-youtube").put("url", url).put("audioOnly", this.playAudioOnly);
+            service.command(command);
+            NativeVideoActivity.present(this, service, command);
+            PlaybackDiagnostics.record("browser.play.started", "Playback of the downloading recording started after closing Browser audioOnly=" + this.playAudioOnly);
+        } catch (RuntimeException failure) { PlaybackDiagnostics.record("browser.play.failed", "Cannot start playback after closing Browser; the download continues", failure); }
     }
 
     private void back() { if (!this.addressInline() && this.addressExpanded) this.closeAddress(); else if (this.page != null && this.page.canGoBack()) this.page.goBack(); else this.finish(); }

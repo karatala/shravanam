@@ -266,9 +266,12 @@ Goal: start playback fast, never transfer the same bytes twice, keep disk use bo
 - [ ] Stage 1 device checks: open a link, listen 30 s, confirm one download starts and the Downloads progress starts from the played bytes; seek while the download runs; cancel/retry; expired address during a long download; replay a cached part without network; cache limit eviction; metered traffic counts only new bytes.
 - [ ] Stage 1 open item: play a partly cached stream offline. This needs saved stream metadata without a network resolve.
 - [ ] Stage 2: desktop local range proxy in the Bun host with the same key rules; mpv reads from it, downloads fill the same file.
-- [ ] Stage 3: Browser split action Listen / Download; Play in Downloads while a download runs; downloaded range on the timeline.
+- ✅ Stage 3a (Android source): the Browser main action starts the download at once; closing Browser (Close or Back on the first page) plays that recording in Listen (Audio) or Watch (Video) from the shared cache while the download continues. Video downloads fill the playback audio stream and the Watch video-only stream of the selected quality in the same cache, Watch reads them while they fill, and the packaged ffmpeg combines the cached tracks into one Matroska file without re-encoding. A stream without a known length, or an ffmpeg failure, falls back to the earlier yt-dlp transfer.
+- [ ] Stage 3a device checks: Audio and Video from Browser on YouTube and audioveda.ru, close Browser at once and after the download ends, seek past the downloaded part, cancel and retry, a second download that waits in the queue, ffmpeg combination on a real APK, metered traffic counts each byte one time.
+- [ ] Stage 3b: Play in Downloads while a download runs; downloaded range on the timeline; desktop Browser.
 - [ ] Stage 4: cache limit setting, background fill only on Wi-Fi, metered networks fill only what plays.
-- [ ] Stage 5: direct media files and site parser sources use the same store.
+- ✅ Stage 5a (Android source): site recordings (site parsers, page media, direct links) fill the shared cache under the private site recording key. Site playback writes or reads the same key, and a stopped site download resumes from the cached ranges.
+- [ ] Stage 5b: desktop site recordings use the same store.
 
 ### [ ] Embedded browser and offline workflow
 

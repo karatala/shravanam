@@ -20,6 +20,11 @@ import com.yausername.youtubedl_android.YoutubeDLResponse;
 import com.yausername.youtubedl_android.YoutubeDLException;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeUnit;
 import kotlin.Unit;
@@ -35,8 +40,9 @@ final class DownloadTransfer {
     private volatile boolean cancelled, stopping, downloadStarted;
     private volatile Thread task;
     private volatile CacheWriter writer;
-    private volatile java.net.HttpURLConnection connection;
+    private volatile Process muxing;
     private boolean siteFallback;
+    private long progressAt;
     private static final long MAX_SITE_BYTES = 20L * 1024 * 1024 * 1024;
     private static final long CACHE_CHUNK_BYTES = 10L * 1024 * 1024;
     DownloadTransfer(Context context, String jobId, java.util.function.Consumer<OfflineDownloads.Job> progress) throws IOException {
@@ -64,6 +70,11 @@ final class DownloadTransfer {
                 completed = this.cacheAudio(job, directory);
                 stage = "verify-file";
             } else {
+                // Without a known stream length or a working ffmpeg the earlier yt-dlp transfer still saves the video.
+                try { completed = this.cacheVideo(job, directory); stage = "verify-file"; }
+                catch (Uncacheable unavailable) { PlaybackDiagnostics.record("download.video.cache.unavailable", this.processId + " yt-dlp downloads this video", unavailable); }
+            }
+            if (!job.source.site && !job.audioOnly && completed == null) {
                 PlaybackDiagnostics.record("download.extract.start", this.processId + " audioOnly=" + job.audioOnly + " quality=" + job.quality);
                 YoutubeDLResponse response;
                 try { response = this.execute(this.request(job, directory, YouTubeRuntime.PRIMARY_CLIENT)); }
@@ -124,105 +135,255 @@ final class DownloadTransfer {
         }
     }
 
+    /** Media that the shared cache cannot save, for example a stream without a known length or tracks that ffmpeg cannot combine. The caller may use another transfer. */
+    private static final class Uncacheable extends IOException { Uncacheable(String message) { super(message); } }
+
+    /** One stream that a download fills into the shared cache: "audio" is the playback audio format, "video" the Watch video-only stream. */
+    private static final class Part {
+        final String name;
+        YouTubeResolver.Stream stream;
+        String key;
+        long position;
+        int refreshes;
+        Part(String name, YouTubeResolver.Stream stream, String key) { this.name = name; this.stream = stream; this.key = key; }
+        double done() { return (double) this.position / this.stream.length; }
+    }
+
     // Audio uses the playback format and the shared cache. Bytes that playback already received are not transferred again.
     private File cacheAudio(OfflineDownloads.Job job, File directory) throws Exception {
         String videoId = job.source.key;
         YouTubeSource youtube = YouTubeSource.parse(job.source.url);
         MediaCache.filling(videoId, true);
         try {
-            YouTubeResolver.Stream stream = MediaCache.remembered(videoId);
-            if (stream == null || MediaCache.key(videoId, stream) == null) stream = YouTubeResolver.resolve(this.context, youtube, this.processId);
-            for (int attempt = 1; ; attempt++) {
-                this.checkCancelled();
-                String key = MediaCache.key(videoId, stream);
-                if (key == null || stream.extension.isEmpty()) throw new IOException("The audio stream has no known length or container");
-                MediaCache.remember(videoId, stream);
-                if (PlaybackService.instance != null) PlaybackService.instance.cacheFillStarted(videoId);
-                this.store.title(this.jobId, stream.title);
-                this.store.reused(this.jobId, MediaCache.cached(this.context, key, stream.length));
-                final YouTubeResolver.Stream selected = stream;
-                androidx.media3.datasource.cache.CacheDataSource source = MediaCache.writer(this.context, new DefaultDataSource.Factory(this.context, YouTubeHttp.factory(stream.headers, "download.audio")));
-                PlaybackDiagnostics.record("download.audio.cache.start", this.processId + " attempt=" + attempt + " format=" + stream.formatId + " length=" + stream.length);
-                try {
-                    // YouTube serves bounded range requests faster than one request for the whole file.
-                    for (long position = 0; position < stream.length; position += CACHE_CHUNK_BYTES) {
-                        DataSpec request = new DataSpec.Builder().setUri(stream.url).setKey(key).setPosition(position).setLength(Math.min(CACHE_CHUNK_BYTES, stream.length - position)).build();
-                        this.writer = new CacheWriter(source, request, null, (length, cached, added) -> this.cacheProgress(selected, key));
-                        this.writer.cache();
-                        this.checkCancelled();
-                    }
-                    break;
-                }
-                catch (HttpDataSource.InvalidResponseCodeException expired) {
-                    // Signed stream addresses expire. A fresh address for the same format keeps the same cache key.
-                    if (attempt >= 3 || this.cancelled || this.stopping) throw expired;
-                    PlaybackDiagnostics.record("download.audio.refresh", this.processId + " HTTP " + expired.responseCode + "; resolving a fresh stream", expired);
-                    MediaCache.forget(videoId);
-                    stream = YouTubeResolver.resolve(this.context, youtube, this.processId);
-                }
-                finally { this.writer = null; }
-            }
+            Part audio = this.audioPart(videoId, youtube);
+            List<Part> parts = Collections.singletonList(audio);
+            this.startFill(videoId, parts);
+            this.fill(parts, videoId, youtube, 0);
             this.checkCancelled();
-            String key = MediaCache.key(videoId, stream);
             this.store.finishing(this.jobId);
-            File target = new File(directory, "yt_" + videoId + "." + stream.extension);
-            MediaCache.export(this.context, key, stream.length, target);
+            File target = new File(directory, "yt_" + videoId + "." + audio.stream.extension);
+            MediaCache.export(this.context, audio.key, audio.stream.length, target);
             File completed = DownloadProtocol.completedFile(directory, videoId, target.getPath());
-            if (PlaybackService.instance == null || !PlaybackService.instance.readingCache(key)) MediaCache.remove(this.context, key);
+            this.release(audio.key);
             PlaybackDiagnostics.record("download.audio.cache.done", this.processId + " bytes=" + completed.length());
             return completed;
         } finally { MediaCache.filling(videoId, false); }
     }
 
-    // A site recording is one HTTPS file, or HTTP when SiteMedia found that the site has no working HTTPS. The page is read again for a fresh media address; a partial file resumes when the site supports ranges.
+    // Video fills the playback audio stream and the Watch video-only stream of the selected quality into the shared cache. Watch playback
+    // reads both while they fill, so one network transfer serves playback and the saved file. The file is one Matroska file that ffmpeg
+    // combines from the cached tracks without re-encoding, like the yt-dlp merge.
+    private File cacheVideo(OfflineDownloads.Job job, File directory) throws Exception {
+        String videoId = job.source.key;
+        YouTubeSource youtube = YouTubeSource.parse(job.source.url);
+        File videoTrack = null, audioTrack = null;
+        MediaCache.filling(videoId, true);
+        try {
+            Part video = this.videoPart(videoId, youtube, job.quality);
+            Part audio = this.audioPart(videoId, youtube);
+            List<Part> parts = Arrays.asList(video, audio);
+            this.startFill(videoId, parts);
+            this.fill(parts, videoId, youtube, job.quality);
+            this.checkCancelled();
+            this.store.finishing(this.jobId);
+            videoTrack = new File(directory, "track-video." + video.stream.extension);
+            audioTrack = new File(directory, "track-audio." + audio.stream.extension);
+            MediaCache.export(this.context, video.key, video.stream.length, videoTrack);
+            MediaCache.export(this.context, audio.key, audio.stream.length, audioTrack);
+            // The exported tracks are complete; release cache entries that no playback reads before ffmpeg writes a third copy.
+            this.release(video.key);
+            this.release(audio.key);
+            File target = new File(directory, "yt_" + videoId + ".mkv");
+            this.mux(videoTrack, audioTrack, target);
+            File completed = DownloadProtocol.completedFile(directory, videoId, target.getPath());
+            PlaybackDiagnostics.record("download.video.cache.done", this.processId + " bytes=" + completed.length() + " format=" + video.stream.formatId + "+" + audio.stream.formatId);
+            return completed;
+        } finally {
+            MediaCache.filling(videoId, false);
+            if (videoTrack != null && videoTrack.exists() && !videoTrack.delete()) PlaybackDiagnostics.record("download.track.cleanup.failed", "Cannot remove the exported video track");
+            if (audioTrack != null && audioTrack.exists() && !audioTrack.delete()) PlaybackDiagnostics.record("download.track.cleanup.failed", "Cannot remove the exported audio track");
+        }
+    }
+
+    private Part audioPart(String videoId, YouTubeSource youtube) throws Exception {
+        YouTubeResolver.Stream stream = MediaCache.remembered(videoId);
+        if (stream == null || MediaCache.key(videoId, stream) == null || stream.extension.isEmpty()) stream = YouTubeResolver.resolve(this.context, youtube, this.processId);
+        String key = MediaCache.key(videoId, stream);
+        if (key == null || stream.extension.isEmpty()) throw new Uncacheable("The audio stream has no known length or container");
+        MediaCache.remember(videoId, stream);
+        return new Part("audio", stream, key);
+    }
+
+    private Part videoPart(String videoId, YouTubeSource youtube, int height) throws Exception {
+        YouTubeResolver.Stream stream = MediaCache.rememberedVideo(videoId, height);
+        if (stream == null || MediaCache.key(videoId, stream) == null || stream.extension.isEmpty()) stream = YouTubeResolver.resolveVideo(this.context, youtube, this.processId, height);
+        String key = MediaCache.key(videoId, stream);
+        if (key == null || stream.extension.isEmpty()) throw new Uncacheable("The video stream has no known length or container");
+        MediaCache.rememberVideo(videoId, height, stream);
+        return new Part("video", stream, key);
+    }
+
+    // Playback that writes the same keys reopens as a cache reader, so only this download writes them from now on.
+    private void startFill(String fillId, List<Part> parts) throws IOException {
+        if (PlaybackService.instance != null) PlaybackService.instance.cacheFillStarted(fillId);
+        NativeVideoActivity.cacheFillStarted(fillId);
+        this.store.title(this.jobId, parts.get(0).stream.title);
+        long reused = 0;
+        StringBuilder formats = new StringBuilder();
+        for (Part part : parts) { reused += MediaCache.cached(this.context, part.key, part.stream.length); formats.append(formats.length() == 0 ? "" : "+").append(part.stream.formatId); }
+        this.store.reused(this.jobId, reused);
+        PlaybackDiagnostics.record("download.cache.start", this.processId + " format=" + formats + " reused=" + reused);
+    }
+
+    // Fills every part in 10 MiB ranges; with two parts the one that is further behind goes first, so Watch finds both tracks early.
+    // Ranges that playback or an earlier attempt cached are skipped. Signed addresses expire; a fresh address of the same format keeps its key.
+    private void fill(List<Part> parts, String videoId, YouTubeSource youtube, int height) throws Exception {
+        for (int pass = 1; ; pass++) {
+            for (Part part : parts) part.position = 0;
+            while (true) {
+                this.checkCancelled();
+                Part next = null;
+                for (Part part : parts) if (part.position < part.stream.length && (next == null || part.done() < next.done())) next = part;
+                if (next == null) break;
+                long length = Math.min(CACHE_CHUNK_BYTES, next.stream.length - next.position);
+                try { this.fillRange(next, length, parts); next.position += length; }
+                catch (HttpDataSource.InvalidResponseCodeException expired) {
+                    if (++next.refreshes >= 3 || this.cancelled || this.stopping) throw expired;
+                    PlaybackDiagnostics.record("download.cache.refresh", this.processId + " " + next.name + " HTTP " + expired.responseCode + "; resolving a fresh stream", expired);
+                    if (next.name.equals("video")) { MediaCache.forgetVideo(videoId, height); next.stream = this.videoPart(videoId, youtube, height).stream; }
+                    else { MediaCache.forget(videoId); next.stream = this.audioPart(videoId, youtube).stream; }
+                    String key = MediaCache.key(videoId, next.stream);
+                    // Another format starts its own cache entry from the beginning.
+                    if (!next.key.equals(key)) { next.key = key; next.position = 0; }
+                }
+            }
+            boolean complete = true;
+            for (Part part : parts) complete &= MediaCache.complete(this.context, part.key, part.stream.length);
+            if (complete) return;
+            // Playback may have held a range while it reopened as a cache reader. The next pass transfers only what is still missing.
+            if (pass >= 3) throw new IOException("The cached media is incomplete");
+            PlaybackDiagnostics.record("download.cache.retry", this.processId + " pass=" + pass + " filling ranges that were busy");
+            Thread.sleep(1000);
+        }
+    }
+
+    private void fillRange(Part part, long length, List<Part> parts) throws Exception {
+        androidx.media3.datasource.cache.CacheDataSource source = MediaCache.writer(this.context, new DefaultDataSource.Factory(this.context, YouTubeHttp.factory(part.stream.headers, "download." + part.name)));
+        DataSpec request = new DataSpec.Builder().setUri(part.stream.url).setKey(part.key).setPosition(part.position).setLength(length).build();
+        this.writer = new CacheWriter(source, request, null, (requested, cached, added) -> this.cacheProgress(parts));
+        try { this.writer.cache(); }
+        finally { this.writer = null; }
+    }
+
+    /** Deletes the cache entry unless playback still reads it; a reading entry stays until the LRU limit evicts it. */
+    private void release(String key) {
+        PlaybackService playback = PlaybackService.instance;
+        if ((playback == null || !playback.readingCache(key)) && !NativeVideoActivity.readingCache(key)) MediaCache.remove(this.context, key);
+    }
+
+    // Combines the exported tracks with the packaged ffmpeg of the extractor runtime. Streams are copied, not re-encoded.
+    private void mux(File video, File audio, File target) throws Exception {
+        this.checkCancelled();
+        File part = new File(target.getPath() + ".part");
+        if (part.exists() && !part.delete()) throw new IOException("Cannot replace an incomplete video file");
+        File packages = new File(this.context.getNoBackupFilesDir(), "youtubedl-android/packages");
+        ProcessBuilder builder = new ProcessBuilder(new File(this.context.getApplicationInfo().nativeLibraryDir, "libffmpeg.so").getPath(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+            "-i", video.getPath(), "-i", audio.getPath(), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-f", "matroska", part.getPath()).redirectErrorStream(true);
+        builder.environment().put("LD_LIBRARY_PATH", new File(packages, "ffmpeg/usr/lib").getPath() + ":" + new File(packages, "python/usr/lib").getPath());
+        PlaybackDiagnostics.record("download.video.mux.start", this.processId + " video=" + video.length() + " audio=" + audio.length());
+        final Process process;
+        try { process = builder.start(); }
+        catch (IOException failure) { Uncacheable unavailable = new Uncacheable("Cannot start ffmpeg"); unavailable.initCause(failure); throw unavailable; }
+        this.muxing = process;
+        StringBuilder log = new StringBuilder();
+        Thread reader = new Thread(() -> {
+            try (java.io.InputStream output = process.getInputStream()) {
+                byte[] buffer = new byte[4096];
+                for (int read; (read = output.read(buffer)) >= 0; ) synchronized (log) { if (log.length() < 4096) log.append(new String(buffer, 0, read, java.nio.charset.StandardCharsets.UTF_8)); }
+            } catch (IOException closed) { /* The process ended or was stopped. */ }
+        }, "shravanam-mux-output");
+        reader.start();
+        try {
+            while (!process.waitFor(250, TimeUnit.MILLISECONDS)) this.checkCancelled();
+        } catch (InterruptedException stopped) {
+            process.destroy();
+            if (part.exists() && !part.delete()) PlaybackDiagnostics.record("download.video.mux.cleanup.failed", "Cannot remove an incomplete video file");
+            throw stopped;
+        } finally { this.muxing = null; }
+        reader.join(2000);
+        String output; synchronized (log) { output = log.toString(); }
+        if (process.exitValue() != 0 || !part.isFile() || part.length() == 0) {
+            PlaybackDiagnostics.record("download.video.mux.failed", this.processId + " exit=" + process.exitValue() + "\n" + output);
+            if (part.exists() && !part.delete()) PlaybackDiagnostics.record("download.video.mux.cleanup.failed", "Cannot remove an incomplete video file");
+            throw new Uncacheable("Cannot combine the video and audio tracks");
+        }
+        if (target.exists() && !target.delete()) throw new IOException("Cannot replace the previous offline video");
+        if (!part.renameTo(target)) throw new IOException("Cannot save the offline video file");
+    }
+
+    // A site recording is one HTTPS file, or HTTP when SiteMedia found that the site has no working HTTPS. The page is read again for a fresh
+    // media address. The file fills the shared cache under the site recording key, so playback of the same page reads these bytes and a
+    // stopped download resumes from the cached ranges.
     private File siteFile(OfflineDownloads.Job job, File directory) throws Exception {
         SiteMedia.Source source = SiteMedia.parse(this.context, job.source.url);
         if (source == null || !source.id.equals(job.source.id)) throw new IOException("The site parsers no longer accept this recording");
         SiteMedia.Stream stream = SiteMedia.resolve(this.context, source, () -> this.cancelled || this.stopping || Thread.currentThread().isInterrupted(), this.siteFallback);
         if (stream.title != null && !stream.title.isEmpty()) this.store.title(this.jobId, stream.title);
-        File part = new File(directory, "media.part");
-        long offset = part.isFile() ? part.length() : 0;
-        String contentType;
-        java.net.HttpURLConnection request = (java.net.HttpURLConnection) new java.net.URL(stream.url).openConnection();
-        this.connection = request;
+        String key = MediaCache.siteKey(source.id);
+        if (key == null) throw new IOException("Invalid site recording key");
+        File previousPart = new File(directory, "media.part");
+        if (previousPart.exists() && !previousPart.delete()) PlaybackDiagnostics.record("download.site.cleanup.failed", "Cannot remove the partial file of an earlier version");
+        MediaCache.filling(source.id, true);
         try {
-            request.setInstanceFollowRedirects(false); request.setUseCaches(false); request.setConnectTimeout(30000); request.setReadTimeout(30000);
-            request.setRequestProperty("User-Agent", "Mozilla/5.0 Shravanam");
-            for (java.util.Map.Entry<String, String> header : stream.headers.entrySet()) request.setRequestProperty(header.getKey(), header.getValue());
-            if (offset > 0) request.setRequestProperty("Range", "bytes=" + offset + "-");
-            int status = request.getResponseCode();
-            contentType = request.getContentType();
-            String range = request.getHeaderField("Content-Range");
-            boolean complete = status == 416 && offset > 0;
-            if (!complete && status != 200 && status != 206) throw new IOException("The site answered " + status);
-            boolean append = status == 206 && offset > 0 && range != null && range.startsWith("bytes " + offset + "-");
-            if (status == 206 && !append) throw new IOException("The site returned an unexpected part of the file");
-            if (!complete) {
-                long start = append ? offset : 0, length = request.getContentLengthLong(), total = length >= 0 ? start + length : 0, written = start, reported = 0;
-                if (total > MAX_SITE_BYTES) throw new IOException("The recording is larger than 20 GiB");
-                try (java.io.InputStream input = request.getInputStream(); java.io.FileOutputStream output = new java.io.FileOutputStream(part, append)) {
-                    byte[] buffer = new byte[65536];
-                    for (int count; (count = input.read(buffer)) >= 0; ) {
-                        this.checkCancelled();
-                        written += count;
-                        if (written > MAX_SITE_BYTES) throw new IOException("The recording is larger than 20 GiB");
-                        output.write(buffer, 0, count);
-                        long now = android.os.SystemClock.elapsedRealtime();
-                        if (now - reported >= 500) { reported = now; this.siteProgress(written, total); }
-                    }
+            if (PlaybackService.instance != null) PlaybackService.instance.cacheFillStarted(source.id);
+            long known = MediaCache.length(this.context, key);
+            this.store.reused(this.jobId, known > 0 ? MediaCache.cached(this.context, key, known) : 0);
+            String[] contentType = { null };
+            boolean[] tooLarge = { false };
+            long length;
+            for (int pass = 1; ; pass++) {
+                this.checkCancelled();
+                androidx.media3.datasource.cache.CacheDataSource media = MediaCache.writer(this.context, new DefaultDataSource.Factory(this.context, YouTubeHttp.factory(stream.headers, "download.site")));
+                DataSpec request = new DataSpec.Builder().setUri(stream.url).setKey(key).build();
+                this.writer = new CacheWriter(media, request, null, (total, cached, added) -> {
+                    if (total > MAX_SITE_BYTES) { tooLarge[0] = true; CacheWriter active = this.writer; if (active != null) active.cancel(); return; }
+                    if (contentType[0] == null) contentType[0] = header(media.getResponseHeaders(), "Content-Type");
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (now - this.progressAt >= 500) { this.progressAt = now; this.siteProgress(cached, Math.max(0, total)); }
+                });
+                try { this.writer.cache(); }
+                catch (java.io.InterruptedIOException stopped) {
+                    if (!tooLarge[0]) throw stopped;
+                    MediaCache.remove(this.context, key);
+                    throw new IOException("The recording is larger than 20 GiB");
                 }
-                if (total > 0 && written != total) throw new IOException("The site closed the connection before the end of the file");
-                this.siteProgress(written, Math.max(total, written));
+                finally { this.writer = null; }
+                length = MediaCache.length(this.context, key);
+                if (MediaCache.complete(this.context, key, length)) break;
+                if (pass >= 3) throw new IOException("The site closed the connection before the end of the file");
+                PlaybackDiagnostics.record("download.cache.retry", this.processId + " pass=" + pass + " filling site ranges that were busy");
+                Thread.sleep(1000);
             }
-        } finally { this.connection = null; request.disconnect(); }
-        this.checkCancelled();
-        String extension = stream.extension != null ? stream.extension : SiteMedia.extension(this.context, stream.url, contentType);
-        if (extension == null) throw new IOException("The site file has no known audio or video type");
-        this.store.finishing(this.jobId);
-        File target = new File(directory, "media." + extension);
-        if (target.exists()) this.store.quarantine(this.jobId, target);
-        if (!part.renameTo(target)) throw new IOException("Cannot save the downloaded file");
-        return DownloadProtocol.completedFile(directory, job.source.key, target.getPath());
+            this.siteProgress(length, length);
+            this.checkCancelled();
+            String extension = stream.extension != null ? stream.extension : SiteMedia.extension(this.context, stream.url, contentType[0]);
+            if (extension == null) throw new IOException("The site file has no known audio or video type");
+            this.store.finishing(this.jobId);
+            File target = new File(directory, "media." + extension);
+            if (target.exists()) this.store.quarantine(this.jobId, target);
+            MediaCache.export(this.context, key, length, target);
+            File completed = DownloadProtocol.completedFile(directory, job.source.key, target.getPath());
+            this.release(key);
+            return completed;
+        } finally { MediaCache.filling(source.id, false); }
+    }
+
+    private static String header(Map<String, List<String>> headers, String name) {
+        if (headers == null) return null;
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT)) && entry.getValue() != null && !entry.getValue().isEmpty()) return entry.getValue().get(0);
+        }
+        return null;
     }
 
     private void siteProgress(long written, long total) {
@@ -232,11 +393,16 @@ final class DownloadTransfer {
         } catch (Exception failure) { PlaybackDiagnostics.record("download.progress.invalid", "Ignored an invalid site progress record", failure); }
     }
 
-    private void cacheProgress(YouTubeResolver.Stream stream, String key) {
+    private void cacheProgress(List<Part> parts) {
         if (this.cancelled || this.stopping) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - this.progressAt < 250) return;
+        this.progressAt = now;
         try {
-            long cached = MediaCache.cached(this.context, key, stream.length);
-            this.store.progress(this.jobId, new DownloadProtocol.Progress("downloading|" + cached + "|" + stream.length + "|0|0|" + stream.formatId));
+            long cached = 0, total = 0;
+            StringBuilder formats = new StringBuilder();
+            for (Part part : parts) { cached += MediaCache.cached(this.context, part.key, part.stream.length); total += part.stream.length; formats.append(formats.length() == 0 ? "" : "+").append(part.stream.formatId); }
+            this.store.progress(this.jobId, new DownloadProtocol.Progress("downloading|" + cached + "|" + total + "|0|0|" + formats));
             OfflineDownloads.Job current = this.store.job(this.jobId); if (current != null) this.progress.accept(current);
         } catch (Exception failure) { PlaybackDiagnostics.record("download.progress.invalid", "Ignored an invalid cache progress record", failure); }
     }
@@ -294,8 +460,8 @@ final class DownloadTransfer {
         if (worker == null) return;
         CacheWriter cacheWriter = this.writer;
         if (cacheWriter != null) cacheWriter.cancel();
-        java.net.HttpURLConnection site = this.connection;
-        if (site != null) new Thread(site::disconnect, "shravanam-cancel-site").start();
+        Process mux = this.muxing;
+        if (mux != null) mux.destroy();
         String process = this.processId;
         new Thread(() -> {
             try { YoutubeDL.INSTANCE.destroyProcessById(process); }

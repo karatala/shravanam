@@ -34,42 +34,50 @@ final class YouTubeResolver {
     }
 
     static Stream resolve(Context context, YouTubeSource source, String processId) throws Exception {
-        return resolve(context, source, processId, false);
+        return resolve(context, source, processId, 0);
     }
 
     static Stream resolveVideo(Context context, YouTubeSource source, String processId) throws Exception {
-        return resolve(context, source, processId, true);
+        return resolve(context, source, processId, 1080);
     }
 
-    private static Stream resolve(Context context, YouTubeSource source, String processId, boolean video) throws Exception {
+    /** The video-only stream up to maxHeight (480, 720 or 1080): the same choice for Watch playback and for a video download of that quality. */
+    static Stream resolveVideo(Context context, YouTubeSource source, String processId, int maxHeight) throws Exception {
+        return resolve(context, source, processId, DownloadProtocol.quality(maxHeight));
+    }
+
+    // height 0 selects the shared audio format; otherwise the video-only stream up to that height.
+    private static Stream resolve(Context context, YouTubeSource source, String processId, int height) throws Exception {
+        boolean video = height > 0;
         PlaybackDiagnostics.initialize(context);
         String stage = video ? "youtube.video" : "youtube.audio";
         PlaybackDiagnostics.record(stage + ".init", processId);
         try { YouTubeRuntime.initialize(context); }
         catch (LinkageError failure) { throw new IOException("Cannot initialize the packaged YouTube runtime", failure); }
-        try { return extract(context, source, processId, video, YouTubeRuntime.PRIMARY_CLIENT); }
+        try { return extract(context, source, processId, height, YouTubeRuntime.PRIMARY_CLIENT); }
         catch (YoutubeDLException | UnavailableStream failure) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             PlaybackDiagnostics.record(stage + ".client.fallback", processId + " visionOS unavailable; trying web_embedded", failure);
-            return extract(context, source, processId, video, YouTubeRuntime.FALLBACK_CLIENT);
+            return extract(context, source, processId, height, YouTubeRuntime.FALLBACK_CLIENT);
         }
     }
 
-    private static Stream extract(Context context, YouTubeSource source, String processId, boolean video, String client) throws Exception {
+    private static Stream extract(Context context, YouTubeSource source, String processId, int height, String client) throws Exception {
+        boolean video = height > 0;
         String stage = video ? "youtube.video" : "youtube.audio";
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         YoutubeDLRequest request = new YoutubeDLRequest(source.url);
         YouTubeRuntime.configure(request, client);
         for (String option : new String[] { "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--dump-single-json" }) request.addOption(option);
-        request.addOption("--socket-timeout", "15").addOption("--retries", "1").addOption("--extractor-retries", "1").addOption("-f", video ? "bestvideo[protocol=https][height<=1080]/best[protocol=https][height<=1080]" : MediaCache.audioFormat(context));
-        if (video) request.addOption("-S", "res:1080,vcodec:h264");
+        request.addOption("--socket-timeout", "15").addOption("--retries", "1").addOption("--extractor-retries", "1").addOption("-f", video ? "bestvideo[protocol=https][height<=" + height + "]/best[protocol=https][height<=" + height + "]" : MediaCache.audioFormat(context));
+        if (video) request.addOption("-S", "res:" + height + ",vcodec:h264");
         if (PlaybackDiagnostics.enabled(context)) request.addOption("--verbose");
         PlaybackDiagnostics.record(stage + ".extract", processId + " client=" + client + "; network timeout 15s");
         YoutubeDLResponse response = YoutubeDL.INSTANCE.execute(request, processId);
         PlaybackDiagnostics.record(stage + ".extract.done", processId + " exit=" + response.getExitCode() + " elapsedMs=" + response.getElapsedTime() + "\n" + response.getErr());
         String output = response.getOut();
         PlaybackDiagnostics.record(stage + ".parse", processId + " metadataChars=" + output.length());
-        Stream selected = parse(output, source, video);
+        Stream selected = parse(output, source, height);
         if (available(selected, stage, processId, 1)) return selected;
         JSONObject info = new JSONObject(output);
         JSONArray formats = info.optJSONArray("formats");
@@ -82,7 +90,7 @@ final class YouTubeResolver {
             String otherCodec = candidate.optString(video ? "acodec" : "vcodec", "none");
             if (candidate.optBoolean("has_drm") || (otherCodec.equals("none") != (pass == 0))) continue;
             Stream alternative;
-            try { alternative = stream(info, candidate, video); }
+            try { alternative = stream(info, candidate, height); }
             catch (Exception failure) { continue; }
             if (!tried.add(alternative.url)) continue;
             if (tried.size() > 3) throw new UnavailableStream("No available " + (video ? "video" : "audio") + " stream after 3 probes; see HTTP probe results");
@@ -96,10 +104,15 @@ final class YouTubeResolver {
     }
 
     static Stream parse(String output, YouTubeSource source) throws Exception {
-        return parse(output, source, false);
+        return parse(output, source, 0);
     }
 
     static Stream parse(String output, YouTubeSource source, boolean video) throws Exception {
+        return parse(output, source, video ? 1080 : 0);
+    }
+
+    static Stream parse(String output, YouTubeSource source, int height) throws Exception {
+        boolean video = height > 0;
         if (output.length() > 8 * 1024 * 1024) throw new IllegalArgumentException("YouTube metadata is too large");
         JSONObject info = new JSONObject(output);
         if (!source.videoId.equals(info.optString("id")) || "playlist".equals(info.optString("_type"))) throw new IllegalArgumentException("Unexpected source");
@@ -114,12 +127,13 @@ final class YouTubeResolver {
                 if (!codec.isEmpty() && !codec.equals("none")) { format = candidate; break; }
             }
         }
-        return stream(info, format, video);
+        return stream(info, format, height);
     }
 
-    private static Stream stream(JSONObject info, JSONObject format, boolean video) throws Exception {
+    private static Stream stream(JSONObject info, JSONObject format, int height) throws Exception {
+        boolean video = height > 0;
         String codec = format == null ? "" : format.optString(video ? "vcodec" : "acodec");
-        if (format == null || codec.isEmpty() || codec.equals("none") || !"https".equals(format.optString("protocol")) || (video && format.optInt("height") > 1080)) throw new IllegalArgumentException("Missing supported stream");
+        if (format == null || codec.isEmpty() || codec.equals("none") || !"https".equals(format.optString("protocol")) || (video && format.optInt("height") > height)) throw new IllegalArgumentException("Missing supported stream");
         URI uri = new URI(format.getString("url"));
         if (!"https".equals(uri.getScheme()) || uri.getHost() == null || !uri.getHost().endsWith(".googlevideo.com") || uri.getPort() != -1 || uri.getRawUserInfo() != null || uri.getRawFragment() != null) throw new IllegalArgumentException("Unsupported stream address");
         JSONObject headerValues = format.optJSONObject("http_headers");

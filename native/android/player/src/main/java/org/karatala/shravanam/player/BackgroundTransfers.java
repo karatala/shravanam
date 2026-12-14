@@ -180,6 +180,19 @@ final class BackgroundTransfers {
     String downloadQueueId(String id) throws Exception {
         synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request"); if ("download".equals(request.optString("type"))) { OfflineDownloads.Source source = OfflineDownloads.Source.of(request.getString("url")); if (downloadId(source, request.getBoolean("audioOnly"), request.getInt("quality")).equals(id)) return job.getString("id"); } } } return null;
     }
+    /** Quality of a queued or running video download of this recording, or 0. Watch playback then reads the video stream that this download fills. */
+    int pendingVideoQuality(String sourceId) throws Exception {
+        synchronized (this.lock) {
+            JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs");
+            for (int idx = jobs.length() - 1; idx >= 0; idx--) {
+                JSONObject job = jobs.getJSONObject(idx), request = job.getJSONObject("request");
+                if (!"download".equals(request.optString("type")) || request.optBoolean("audioOnly", true) || java.util.Arrays.asList("ready", "cancelled", "failed").contains(job.optString("status"))) continue;
+                try { if (OfflineDownloads.Source.of(request.getString("url")).id.equals(sourceId)) return request.getInt("quality"); }
+                catch (IllegalArgumentException invalid) { /* Not a recording link. */ }
+            }
+        }
+        return 0;
+    }
     void downloadCommand(String id, String type) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) this.dispatch(new JSONObject().put("type", type).put("id", queueId)); this.schedule(); }
     void forgetDownload(String id) throws Exception { String queueId = this.downloadQueueId(id); if (queueId != null) { this.dispatch(new JSONObject().put("type", "cancel").put("id", queueId)); this.dispatch(new JSONObject().put("type", "remove").put("id", queueId)); } }
     JSObject downloadsSnapshot(OfflineDownloads store) throws Exception {

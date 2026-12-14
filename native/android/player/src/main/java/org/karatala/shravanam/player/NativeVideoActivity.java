@@ -72,6 +72,11 @@ public final class NativeVideoActivity extends AppCompatActivity {
     private String expectedId = "";
     private String loadedId = "";
     private String lastNoticeState = "";
+    // Shared cache state of the video-only stream that a video download of the opened recording fills.
+    private volatile String cacheKey;
+    private String cacheVideoId;
+    private YouTubeResolver.Stream cacheStream;
+    private boolean cacheWriting;
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!NativeVideoActivity.this.resumed || NativeVideoActivity.this.service == null) return;
@@ -97,6 +102,38 @@ public final class NativeVideoActivity extends AppCompatActivity {
     }
 
     private String text(String english, String russian) { return NativeControls.text(this, english, russian); }
+
+    static boolean readingCache(String key) { NativeVideoActivity current = visible.get(); return current != null && key.equals(current.cacheKey); }
+
+    /** A video download started to fill the stream of the visible video. Reopen it as a cache reader at the same position. */
+    static void cacheFillStarted(String videoId) {
+        NativeVideoActivity current = visible.get();
+        if (current != null) current.handler.post(() -> current.readCache(videoId));
+    }
+
+    private void readCache(String videoId) {
+        if (!this.resumed || this.video == null || !this.cacheWriting || this.cacheStream == null || !videoId.equals(this.cacheVideoId)) return;
+        MediaItem item = this.video.getCurrentMediaItem();
+        if (item == null) return;
+        try {
+            this.video.setMediaSource(this.videoSource(item, this.cacheStream, this.cacheKey, videoId), Math.max(0, this.video.getCurrentPosition()));
+            this.video.prepare();
+            PlaybackDiagnostics.record("cache.video.reader", "Watch reads the shared cache while the download fills it");
+        } catch (RuntimeException failure) { PlaybackDiagnostics.record("cache.video.reader.failed", "Video keeps its current source", failure); }
+    }
+
+    private androidx.media3.exoplayer.source.MediaSource videoSource(MediaItem item, YouTubeResolver.Stream stream, String key, String videoId) {
+        androidx.media3.datasource.DataSource.Factory upstream = new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "youtube.video"));
+        this.cacheStream = stream;
+        this.cacheVideoId = videoId;
+        this.cacheKey = key;
+        this.cacheWriting = false;
+        if (key != null) {
+            try { this.cacheWriting = !MediaCache.filling(videoId); upstream = MediaCache.factory(this, upstream, this.cacheWriting); }
+            catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.video.open.failed", "Video streams without the shared cache", failure); this.cacheKey = null; this.cacheWriting = false; }
+        }
+        return new DefaultMediaSourceFactory(this).setDataSourceFactory(upstream).createMediaSource(item);
+    }
     private void noticeForState(String key, String english, String russian) { if (!key.equals(this.lastNoticeState)) { this.lastNoticeState = key; NativeControls.notice(this, this.text(english, russian)); } }
 
     @Override public void onCreate(Bundle savedState) {
@@ -210,6 +247,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         if (this.picture != null) { this.picture.setPlayer(null); this.picture.setAlpha(0); }
         if (this.video != null) this.video.release();
         this.video = null;
+        this.cacheKey = null; this.cacheStream = null; this.cacheVideoId = null; this.cacheWriting = false;
         this.frame = false;
         this.failed = false;
         this.lastNoticeState = "";
@@ -241,7 +279,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
             }
         });
         this.picture.setPlayer(this.video);
-        if (!file.online()) { this.prepareVideo(file, null, null, version); return; }
+        if (!file.online()) { this.prepareVideo(file, null, null, version, null, null); return; }
         String job = "shravanam-video-" + jobs.incrementAndGet();
         String preferred = this.service.offlineDownload();
         this.extraction = this.worker.submit(() -> {
@@ -251,23 +289,36 @@ public final class NativeVideoActivity extends AppCompatActivity {
                 OfflineDownloads.Job selected = OfflineDownloads.get(this).job(preferred);
                 if (local == null && selected != null && !selected.audioOnly) throw new java.io.IOException("The downloaded video is missing. Retry its download.");
                 Uri localUri = local == null ? null : Uri.fromFile(local.file);
-                YouTubeResolver.Stream stream = localUri == null ? YouTubeResolver.resolveVideo(this, YouTubeSource.parse(file.uri.toString()), job) : null;
-                this.handler.post(() -> this.prepareVideo(file, stream, localUri, version));
+                YouTubeSource source = YouTubeSource.parse(file.uri.toString());
+                // A video download of this recording fills its video-only stream into the shared cache; Watch reads that stream instead of a second one.
+                int height = 0;
+                if (localUri == null) {
+                    try { height = BackgroundTransfers.get(this).pendingVideoQuality(file.id); }
+                    catch (Exception failure) { PlaybackDiagnostics.record("cache.video.queue.failed", "Video streams without the shared cache", failure); }
+                }
+                YouTubeResolver.Stream stream = null;
+                if (localUri == null && height > 0) {
+                    stream = MediaCache.rememberedVideo(source.videoId, height);
+                    if (stream == null) { stream = YouTubeResolver.resolveVideo(this, source, job, height); MediaCache.rememberVideo(source.videoId, height, stream); }
+                } else if (localUri == null) stream = YouTubeResolver.resolveVideo(this, source, job);
+                YouTubeResolver.Stream chosenStream = stream;
+                String key = height > 0 ? MediaCache.key(source.videoId, stream) : null;
+                this.handler.post(() -> this.prepareVideo(file, chosenStream, localUri, version, key, source.videoId));
             } catch (Exception failure) { this.handler.post(() -> { if (this.resumed && version == this.generation) { PlaybackDiagnostics.record("youtube.video.resolve.failed", job, failure); this.videoFailed(); } }); }
         });
         this.timeout = () -> { if (this.resumed && version == this.generation) { PlaybackDiagnostics.record("youtube.video.timeout", job + " resolution exceeded 60s"); if (this.extraction != null) this.extraction.cancel(true); ++this.generation; this.videoFailed(); } };
         this.handler.postDelayed(this.timeout, 60000);
     }
 
-    private void prepareVideo(MediaFile file, YouTubeResolver.Stream stream, Uri localUri, long version) {
+    private void prepareVideo(MediaFile file, YouTubeResolver.Stream stream, Uri localUri, long version, String key, String videoId) {
         if (!this.resumed || version != this.generation || this.service == null || PlaybackService.instance != this.service || this.video == null || this.service.currentMedia() == null || !file.id.equals(this.service.currentMedia().id)) return;
         if (this.timeout != null) this.handler.removeCallbacks(this.timeout);
         this.timeout = null;
         try {
-            MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(localUri != null ? localUri : stream == null ? file.uri : Uri.parse(stream.url)).build();
-            DefaultMediaSourceFactory factory = new DefaultMediaSourceFactory(this);
-            if (stream != null) factory.setDataSourceFactory(new DefaultDataSource.Factory(this, YouTubeHttp.factory(stream.headers, "youtube.video")));
-            this.video.setMediaSource(factory.createMediaSource(item), Math.max(0, this.audio.getCurrentPosition()));
+            MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(localUri != null ? localUri : stream == null ? file.uri : Uri.parse(stream.url)).setCustomCacheKey(key).build();
+            this.cacheKey = null; this.cacheStream = null; this.cacheVideoId = null; this.cacheWriting = false;
+            if (stream != null) this.video.setMediaSource(this.videoSource(item, stream, key, videoId), Math.max(0, this.audio.getCurrentPosition()));
+            else this.video.setMediaSource(new DefaultMediaSourceFactory(this).createMediaSource(item), Math.max(0, this.audio.getCurrentPosition()));
             this.video.prepare();
         } catch (RuntimeException failure) { PlaybackDiagnostics.record("video.prepare.failed", "Cannot prepare secondary renderer", failure); this.videoFailed(); }
     }
