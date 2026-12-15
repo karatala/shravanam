@@ -232,7 +232,8 @@
   .sleep-resume { display: flex; }
   .inactive { visibility: hidden; }
   .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; margin: 5px 0; }
-  .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; }
+  /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */
+  .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .selection-slot, .removal { display: flex; align-items: center; justify-content: center; }
 
   .marker-list { min-width: 0; }

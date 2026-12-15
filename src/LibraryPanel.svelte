@@ -887,7 +887,8 @@
   .inactive { visibility: hidden; }
   .section-icons { width: max-content; margin-left: auto; }
   .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
-  .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; }
+  /* The strip scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a tab that rises on hover. */
+  .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-accent); }
   .save-status { color: var(--ui-text-muted); display: flex; align-items: center; }
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
