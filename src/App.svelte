@@ -11,6 +11,7 @@
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
   import { androidPlayer } from "./android-player";
+  import { tooltipDelay } from "./tooltip-delay";
 
   provideSharedUiHost(() => $localization.language === "ru");
   const russian = $derived($localization.language === "ru");
@@ -106,7 +107,7 @@
 {/if}
 
 <AppNotice />
-<UiTooltip delayMs={500} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
+<UiTooltip delayMs={$tooltipDelay} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 
 <style>
   :global(body) { font-size: 13px; }
