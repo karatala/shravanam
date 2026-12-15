@@ -5,7 +5,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import { iconPaths } from "./icon-paths";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";

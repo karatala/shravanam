@@ -23,7 +23,7 @@
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import TextEditor from "./TextEditor.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";

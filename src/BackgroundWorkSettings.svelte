@@ -2,7 +2,7 @@
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
   import { onMount, onDestroy } from "svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";

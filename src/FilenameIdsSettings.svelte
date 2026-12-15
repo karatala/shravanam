@@ -1,7 +1,7 @@
 <script lang="ts">
   import { localization } from "./localization";
   import { onDestroy, untrack } from "svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import TextEditor from "./TextEditor.svelte";

@@ -8,7 +8,7 @@
   import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
   import { groupPlaylistRows, libraryPlaylistIndex } from "./library-playlists";
   import { iconPaths } from "./icon-paths";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import TextEditor from "./TextEditor.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -17,7 +17,7 @@
   import { exportSelected, selectionFormats, type SelectedExport, type SelectionFormat } from "./selected-export";
   import { recordingShare } from "./recording-share";
   import { copySourceLink } from "./source-clipboard";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import Icon from "./Icon.svelte";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import type { Library } from "./data/model";
@@ -203,7 +203,7 @@
   {/if}
 </section>
 {#if shareDraft}
-  <ModalDialog title={text("Share texts and links", "Поделиться текстами и ссылками")} layoutKey="share-recording" onclose={closeShare}>
+  <UiModalDialog title={text("Share texts and links", "Поделиться текстами и ссылками")} layoutKey="share-recording" onclose={closeShare}>
     <ErrorNotice message={shareFailure} />
     <TextEditor label={text("Texts and links", "Тексты и ссылки")} value={shareDraft.text} readOnly rows={16} />
     {#snippet actions()}
@@ -211,9 +211,9 @@
       <UiButton label={text("Copy all text", "Копировать весь текст")} text={text("Text", "Текст")} path={iconPaths.copy} disabled={sharing} onclick={() => copyShare(false)} />
       {#if canSystemShare}<UiButton label={text("System share", "Системное меню «Поделиться»")} path={iconPaths.share} variant="icon" disabled={sharing} onclick={systemShare} />{/if}
     {/snippet}
-  </ModalDialog>
+  </UiModalDialog>
 {/if}
-{#if exportDraft}<ModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</ModalDialog>{/if}
+{#if exportDraft}<UiModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</UiModalDialog>{/if}
 
 <style>
   .saved-items { display: grid; gap: 8px; container-type: inline-size; }

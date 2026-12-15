@@ -2,8 +2,8 @@
   import { localization } from "./localization";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
   import { Capacitor } from "@capacitor/core";
-  import Editor from "@karatala/ui-komandir/TextEditor.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import Editor from "@karatala/ui/UiTextEditor.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import { iconPaths } from "./icon-paths";
   import { markdownEdit, type MarkdownAction } from "./markdown-edit";

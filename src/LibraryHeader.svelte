@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { mdiSort, mdiViewListOutline } from "@mdi/js";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";

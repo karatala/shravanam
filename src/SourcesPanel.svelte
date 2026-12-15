@@ -11,7 +11,7 @@
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import TextEditor from "./TextEditor.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import { onMount, onDestroy } from "svelte";
   import { sourceBridge, sourceErrorText, checkedSiteConfigSource } from "./source-client";

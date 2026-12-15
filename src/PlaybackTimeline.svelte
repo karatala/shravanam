@@ -6,10 +6,10 @@
   import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
   import { onDestroy, type Snippet } from "svelte";
   import { iconPaths, type IconName } from "./icon-paths";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
@@ -173,14 +173,14 @@
     </div>
   {/if}
   {#if pendingDelete.length}
-    <ModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
+    <UiModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
       <p>{text(`Delete selected bookmarks (${pendingDelete.length})?`, `Удалить выбранные закладки (${pendingDelete.length})?`)}</p>
       {#if failure}<ErrorNotice message={failure} />{/if}
       {#snippet actions()}
         <UiButton tone="danger" label={text("Remove", "Удалить")} text={text("Remove", "Удалить")} disabled={busy} onclick={() => remove(pendingDelete)} />
         <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => pendingDelete = []} />
       {/snippet}
-    </ModalDialog>
+    </UiModalDialog>
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />

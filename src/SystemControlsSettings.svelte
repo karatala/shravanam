@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiShortcutHint from "@karatala/ui-rachana/UiShortcutHint.svelte";
+  import UiHotkeyHint from "@karatala/ui-rachana/UiHotkeyHint.svelte";
   import UiKeycap from "@karatala/ui-rachana/UiKeycap.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -79,7 +79,7 @@
     {#each systemShortcutActions as action}
       <div class="shortcut">
         <span class="shortcut-label">{labels[action]}</span>
-        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" filled={false} style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiShortcutHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
+        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" filled={false} style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiHotkeyHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
         <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; void save(); }} />
       </div>
     {/each}

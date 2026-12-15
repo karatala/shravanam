@@ -1,6 +1,6 @@
 <script lang="ts">
   import ErrorNotice from "./ErrorNotice.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import { iconPaths } from "./icon-paths";
   import { automaticSubtitlePreferences, languageOptions, saveSubtitlePreferences, subtitleLanguageCodes, subtitlePreferences } from "./subtitle-preferences";

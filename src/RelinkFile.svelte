@@ -2,7 +2,7 @@
   import {onDestroy} from "svelte";
   import {registerApplicationWriter} from "./application-writes";
   import {Capacitor} from "@capacitor/core";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import {iconPaths} from "./icon-paths";
   import {requestLibrary,libraryFailure} from "./library-client";

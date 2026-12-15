@@ -1,7 +1,7 @@
 <script lang="ts">
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import { onDestroy } from "svelte";

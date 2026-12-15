@@ -2,9 +2,9 @@
  import {onMount,onDestroy} from "svelte";
  import {registerApplicationWriter} from "./application-writes";
  import {Capacitor} from "@capacitor/core";
- import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+ import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
  import {compareContent} from "./data/content-identity";
- import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+ import UiButton from "@karatala/ui/UiButton.svelte";
  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
  import SegmentedControl from "./SegmentedControl.svelte";
  import RecordingCover from "./RecordingCover.svelte";
@@ -71,12 +71,12 @@
 </section>
 {/if}
 {#if restoreReview}
-<ModalDialog title={text("Use another media copy?","Использовать другую копию?")} layoutKey="media-folder-replace" onclose={()=>{restoreReview=null;}}>
+<UiModalDialog title={text("Use another media copy?","Использовать другую копию?")} layoutKey="media-folder-replace" onclose={()=>{restoreReview=null;}}>
  <p>{title(restoreReview.mediaId)}</p>
  <p>{restoreReview.comparison==="changed"?text("The saved copy contains different media.","Сохранённая копия отличается по содержимому."):text("The current file has not been checked against this copy.","Текущий файл ещё не сравнивался с этой копией.")} {text("Positions and notes will remain attached to this recording.","Позиции и заметки останутся у этой записи.")}</p>
  <ErrorNotice message={failure}/>
  {#snippet actions()}<UiButton label={text("Cancel","Отмена")} text={text("Cancel","Отмена")} onclick={()=>{restoreReview=null;}}/><UiButton label={text("Use copy","Использовать копию")} text={text("Use copy","Использовать копию")} onclick={confirmRestore}/>{/snippet}
-</ModalDialog>
+</UiModalDialog>
 {/if}
 <style>
 section{min-width:0;margin-top:10px;}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:5px 0;}.spacer{flex:1;}.copy-choice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;margin:5px 0;}.choice{min-width:0;}strong{font-size:13px;}article{display:flex;align-items:start;gap:6px;padding:6px;margin:5px 0;background:var(--ui-subtle-surface);border-radius:4px;}.copy{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;}.copy small{display:block;color:var(--ui-text-muted);text-align:right;font-size:10px;}

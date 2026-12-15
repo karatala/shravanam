@@ -1,5 +1,5 @@
 <script lang="ts">
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import Icon from "./Icon.svelte";
   import { iconPaths } from "./icon-paths";
   import type { RecordingCardData } from "./recording-card";

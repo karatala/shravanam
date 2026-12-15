@@ -4,12 +4,12 @@
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { onMount, onDestroy, tick } from "svelte";
   import { mdiBellOffOutline, mdiBellOutline } from "@mdi/js";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
@@ -318,7 +318,7 @@
 {/if}
 
 {#if settings}
-<ModalDialog title={text("Playlist updates", "Обновления плейлиста")} layoutKey="source-subscription" onclose={() => { if (!busy) settings = null; }}>
+<UiModalDialog title={text("Playlist updates", "Обновления плейлиста")} layoutKey="source-subscription" onclose={() => { if (!busy) settings = null; }}>
   <div class="settings">
     <p class="subscription-source">{settings.title}</p>
     <UiCheckboxButton checked={settings.subscription.enabled} label={text("Check for new videos automatically", "Искать новые видео автоматически")} disabled={busy} onchange={value => settings!.subscription.enabled = value} />
@@ -334,14 +334,14 @@
     <UiButton label={text("Remove source", "Удалить источник")} path={iconPaths.delete} variant="icon" disabled={busy} onclick={() => removing = settings!.sourceId} /><span class="spacer"></span><UiButton label={text("Save subscription", "Сохранить подписку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={async () => { const draft = settings!; await action({ type: "configure", sourceId: draft.sourceId, subscription: { ...draft.subscription, intervalHours: Number(draft.subscription.intervalHours) } }); if (!failure) settings = null; }} />
   {/snippet}
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
-</ModalDialog>
+</UiModalDialog>
 {/if}
 {#if removing}
-<ModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
+<UiModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
   <p>{text("Recordings, playlists and notes will stay in the library.", "Записи, плейлисты и заметки останутся в библиотеке.")}</p>
   <div class="toolbar"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => removing = null} /><span class="spacer"></span><UiButton label={text("Remove source", "Удалить источник")} text={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} onclick={async () => { await action({ type: "remove", sourceId: removing! }); if (!failure) { removing = null; settings = null; } }} /></div>
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
-</ModalDialog>
+</UiModalDialog>
 {/if}
 
 <style>

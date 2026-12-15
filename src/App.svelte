@@ -4,7 +4,7 @@
   import { uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
   import { provideSharedUiHost } from "./ui-host";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import { onMount } from "svelte";
   import UiTooltip from "@karatala/ui-rachana/UiTooltip.svelte";
   import { Capacitor } from "@capacitor/core";

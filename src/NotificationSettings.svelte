@@ -1,10 +1,10 @@
 <script lang="ts">
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
@@ -180,7 +180,7 @@
     </ul>
   {/if}
   <ErrorNotice message={failure} />
-  {#if patternEvent}<ModalDialog title={`${labels[patternEvent]}: ${text("sound", "звук")}`} layoutKey="notification-pattern" onclose={() => { void stopPreview(); patternEvent = null; }}>
+  {#if patternEvent}<UiModalDialog title={`${labels[patternEvent]}: ${text("sound", "звук")}`} layoutKey="notification-pattern" onclose={() => { void stopPreview(); patternEvent = null; }}>
     <div class="pattern-header"><div class="parameter-field"><span>{text("Repeats", "Повторы")}</span><UiNumberStepper label={text("Pattern repeats", "Повторы паттерна")} min={1} max={16} value={patternDraft.repeats} field={numberField(value => { patternDraft.repeats = value; patternEdited(); })} /></div><output>{Math.round(notificationPatternSeconds(patternDraft) * 100) / 100} {text("sec", "сек")}</output><span></span><UiHelp label={text("Pattern help", "Справка о паттерне")} sections={[{ title: text("Sequence", "Последовательность"), text: text("Each step has a sound, duration and following pause. Repeats play the whole sequence. Total length is at most 30 seconds. A sleep-check sound stops when the configured signal interval ends.", "У каждого шага есть звук, длительность и пауза после него. Повторы проигрывают всю последовательность. Общая длительность до 30 секунд. Звук проверки сна прекращается по окончании заданной длительности сигнала.") }]} /><UiButton label={previewing ? text("Stop preview", "Остановить пример") : text("Preview pattern", "Прослушать паттерн")} path={iconPaths[previewing ? "stop" : "play"]} variant="icon" disabled={!previewing && (testing || saving || !validNotificationPattern(patternDraft))} onclick={() => { if (previewing) void stopPreview(); else void preview(patternEvent!); }} /><UiButton label={text("Default sound", "Исходный звук")} path={iconPaths.refresh} variant="icon" onclick={resetPattern} /></div>
     <ol class="pattern-steps">{#each patternDraft.steps as step, idx}
       <li><div class="step-heading"><span>{idx + 1}</span><UiSegmentedGroup label={text(`Step ${idx + 1} sound`, `Звук шага ${idx + 1}`)} class="is-compact">{#each soundOptions as sound (sound.value)}<UiSegmentedButton label={sound.label} path={sound.path} labelMode="icons" active={step.soundId === sound.value} onclick={() => changeStep(idx, "soundId", sound.value)} />{/each}</UiSegmentedGroup><span class="step-spacer"></span><UiButton label={text(`Remove step ${idx + 1}`, `Удалить шаг ${idx + 1}`)} path={iconPaths.close} variant="icon" disabled={patternDraft.steps.length === 1} onclick={() => { patternDraft.steps = patternDraft.steps.filter((_, stepIndex) => stepIndex !== idx); patternEdited(); }} /></div>
@@ -189,7 +189,7 @@
     {/each}</ol>
     <div class="pattern-footer"><UiButton label={text("Add step", "Добавить шаг")} path={iconPaths.plus} text={text("Step", "Шаг")} disabled={patternDraft.steps.length >= notificationPatternLimits.steps} onclick={() => { patternDraft.steps = [...patternDraft.steps, { soundId: "tone", seconds: 0.2, frequency: 440, gapSeconds: 0.1 }]; patternEdited(); }} /></div>
     <ErrorNotice message={patternFailure} />
-  </ModalDialog>{/if}
+  </UiModalDialog>{/if}
 </section>
 
 <style>

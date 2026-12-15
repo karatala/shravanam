@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Capacitor } from "@capacitor/core";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import { androidPlayer } from "./android-player";

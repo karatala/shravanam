@@ -1,5 +1,5 @@
 <script lang="ts">
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import {canonical, type Library, type LibraryRecord, type Tombstone} from "./data/model";
   import {conflictGroups} from "./data/causal";

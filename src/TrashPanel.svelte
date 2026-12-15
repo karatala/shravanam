@@ -2,8 +2,8 @@
   import type { LibraryView } from "./recording-card";
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import RecordingCard from "./RecordingCard.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
@@ -69,7 +69,7 @@
 </section>
 
 {#if deletion}
-  <ModalDialog title={deletion.title} layoutKey="purge-recordings" onclose={() => { if (!deleting) deletion = null; }}>
+  <UiModalDialog title={deletion.title} layoutKey="purge-recordings" onclose={() => { if (!deleting) deletion = null; }}>
     <ErrorNotice message={deleteFailure} action={{ label: text("Retry", "Повторить"), run: () => purge(true) }} />
     <p>{deletion.recording ? text(`Permanently remove “${deletion.recording}” and its saved materials from the library?`, `Навсегда удалить «${deletion.recording}» и её сохранённые материалы из библиотеки?`) : text(`Permanently remove all ${deletion.targets.length} recordings in Trash and their saved materials from the library?`, `Навсегда удалить все записи из корзины и их сохранённые материалы? Записей: ${deletion.targets.length}.`)}</p>
     <p>{text("Audio and video files stay on the device.", "Аудио- и видеофайлы остаются на устройстве.")}</p>
@@ -77,7 +77,7 @@
       <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={deleting} onclick={() => deletion = null} />
       <UiButton label={deleteLabel} text={deleteLabel} path={iconPaths.delete} tone="danger" disabled={deleting} onclick={() => purge()} />
     {/snippet}
-  </ModalDialog>
+  </UiModalDialog>
 {/if}
 
 <style>

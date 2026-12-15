@@ -3,9 +3,9 @@
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter, flushApplicationWrites } from "./application-writes";
   import { Capacitor } from "@capacitor/core";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import { dataFolder } from "./data-folder-client";
   import { inspectFolder, publishFolder, applyFolder, type DataFolderState } from "./data/folder-sync";
   import { encodeArchive, decodeArchive, hashText } from "./data/archive";
@@ -207,20 +207,20 @@
 <div hidden={!active || !folder?.configured}><BackgroundWorkSettings {active} {russian} onreview={() => { void action(inspect); }} /></div>
 <ErrorNotice message={failure} />
 {#if setup}
-<ModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
+<UiModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
   <ErrorNotice message={failure} />
   <p>{text("Choose a library folder. Your Google Drive, Syncthing or another sync app can transfer it between devices. You can change it in Settings → Data.", "Выберите папку библиотеки. Google Drive, Syncthing или другой синхронизатор сможет переносить её между устройствами. Изменить выбор можно в Настройки → Данные.")}</p>
   {#snippet actions()}<UiButton label={text("Keep on this device", "Оставить на устройстве")} text={text("Keep on device", "Оставить на устройстве")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} /><UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} tone="primary" onclick={choose} />{/snippet}
-</ModalDialog>
+</UiModalDialog>
 {/if}
 {#if reviewOpen && preview}
-<ModalDialog layoutKey="data-folder-review" title={text("Folder changes", "Изменения из папки")} onclose={closeReview}>
+<UiModalDialog layoutKey="data-folder-review" title={text("Folder changes", "Изменения из папки")} onclose={closeReview}>
   <ErrorNotice message={failure} />
   <p>{text(`Devices: ${preview.devices}. New records: ${preview.added}. Conflicts: ${preview.conflicts}.`, `Устройств: ${preview.devices}. Новых записей: ${preview.added}. Конфликтов: ${preview.conflicts}.`)}</p>
   {#if preview.incomplete}<p role="status">{text("Some copies are incomplete. Only the last complete versions are shown.", "Часть копий ещё не загружена целиком. Показаны только последние целые версии.")}</p>{/if}
   <p>{text("Both versions of conflicting edits are kept. No media files are included in these snapshots.", "Обе версии конфликтующих правок сохранятся. Медиафайлы в эти снимки не входят.")}</p>
   {#snippet actions()}<BusyButton busy={busyAction === "apply"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge", "Объединить")} text={text("Merge", "Объединить")} path={iconPaths.check} disabled={busy || playing} onclick={() => action(apply, "apply")} /></BusyButton><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={closeReview} />{/snippet}
-</ModalDialog>
+</UiModalDialog>
 {/if}
 
 <style>

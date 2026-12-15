@@ -1,5 +1,5 @@
 <script lang="ts">
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";

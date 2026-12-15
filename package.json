@@ -25,14 +25,15 @@
     "@karatala/ui-bootstrap": "file:vendor/shared/packages/ui-bootstrap",
     "@karatala/karatala-ts": "file:vendor/shared/packages/karatala-ts",
     "@karatala/ui-rachana": "file:vendor/shared/packages/ui-rachana",
-    "@karatala/ui-komandir": "file:vendor/shared/packages/ui-komandir",
+    "@karatala/ui": "file:vendor/shared/packages/ui",
     "dompurify": "3.4.8",
     "marked": "14.0.0",
     "monaco-editor": "0.56.0",
     "@capacitor/core": "8.6.0",
     "@mdi/js": "7.4.47",
     "svelte": "5.57.1",
-    "@capgo/capacitor-updater": "8.54.0"
+    "@capgo/capacitor-updater": "8.54.0",
+    "@karatala/ui-theme": "file:vendor/shared/packages/ui-theme"
   },
   "devDependencies": {
     "@capacitor/android": "8.6.0",

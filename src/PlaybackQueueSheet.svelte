@@ -2,7 +2,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { flip } from "svelte/animate";
   import { fly } from "svelte/transition";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";

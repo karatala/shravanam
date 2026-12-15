@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { LibraryView } from "./recording-card";
   import { onDestroy } from "svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCard from "./RecordingCard.svelte";
@@ -96,7 +96,7 @@
 </section>
 
 {#if settingsOpen && limitDraft}
-<ModalDialog title={text("Transfer limits", "Ограничения передач")} layoutKey="transfer-limits" onclose={() => { settingsOpen = false; }}>
+<UiModalDialog title={text("Transfer limits", "Ограничения передач")} layoutKey="transfer-limits" onclose={() => { settingsOpen = false; }}>
   <div class="toolbar"><UiCheckboxButton label={text("Wi-Fi only", "Только Wi-Fi")} checked={limitDraft.wifiOnly} onchange={checked => configure({ ...limitDraft!, wifiOnly: checked })} /><span class="spacer"></span><small class="save-status" role="status">{saving ? text("Saving…", "Сохранение…") : ""}</small><div class="retry-slot" class:inactive={!saveFailed} aria-hidden={!saveFailed}><UiButton variant="icon" path={iconPaths.refresh} label={text("Retry saving limits", "Повторить сохранение ограничений")} disabled={!saveFailed} onclick={() => autosave.retry()} /></div><UiHelp label={text("Transfer limits help", "Справка об ограничениях")} sections={[{ title: text("Limits", "Ограничения"), text: text("Zero means unlimited. Limits pause transfers and never delete your files. Manual jobs run before automatic jobs. Android may delay background work. Permission errors require your action; temporary failures have bounded retries. Traffic counts new payload bytes; your external folder-sync app has its own limits.", "Ноль означает без ограничений. Лимиты приостанавливают передачи и не удаляют файлы. Ручные задания идут раньше автоматических. Android может отложить фоновую работу. Ошибки доступа требуют вашего действия; временные сбои повторяются ограниченное число раз. Трафик учитывает новые переданные данные; у внешнего синхронизатора свои ограничения.") }]} /></div>
   <div class="limits">
     <div class="limit-field"><span>{text("Offline storage", "Офлайн на устройстве")}</span><UiNumberStepper label={text("Offline storage limit, GiB", "Лимит офлайн-файлов, ГиБ")} min={0} max={1024} step={1} value={limitDraft.storageBytes / gib} suffix="GiB" field={numberField(value => configure({ ...limitDraft!, storageBytes: Math.round(value * gib) }))} /></div>
@@ -105,7 +105,7 @@
     <div class="limit-field"><span>{text("Retries", "Повторы")}</span><UiNumberStepper label={text("Automatic retries", "Автоматические повторы")} min={0} max={8} step={1} value={limitDraft.maxRetries} field={numberField(value => configure({ ...limitDraft!, maxRetries: value }))} /></div>
   </div>
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
-</ModalDialog>
+</UiModalDialog>
 {/if}
 
 <style>

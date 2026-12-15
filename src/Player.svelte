@@ -50,7 +50,7 @@
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";

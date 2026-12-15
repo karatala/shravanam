@@ -4,10 +4,10 @@
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter } from "./application-writes";
@@ -145,7 +145,7 @@
 </section>
 
 {#if preview}
-<ModalDialog title={preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")} layoutKey="browser-library-changes" onclose={() => { if (!busy) clearPreview(); }}>
+<UiModalDialog title={preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")} layoutKey="browser-library-changes" onclose={() => { if (!busy) clearPreview(); }}>
     <p>{text("Created", "Создано")}: {date(preview.archive?.createdAt ?? preview.recovery!.createdAt)}</p>
     {#if counts}
       <p>{text("New records", "Новых записей")}: {counts.added}. {text("Different versions", "Разных версий")}: {counts.conflicts}. {text("Already present", "Уже есть")}: {counts.duplicates}.</p>
@@ -158,7 +158,7 @@
       <UiButton label={text("Cancel", "Отмена")} disabled={busy} onclick={clearPreview} text={text("Cancel", "Отмена")} />
       <BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton label={confirmation} disabled={busy} onclick={apply} text={confirmation} tone="primary" /></BusyButton>
     {/snippet}
-</ModalDialog>
+</UiModalDialog>
 {/if}
 
 <style>

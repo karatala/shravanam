@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import type { Snippet } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";

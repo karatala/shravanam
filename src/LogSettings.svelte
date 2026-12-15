@@ -6,7 +6,7 @@
   import { Capacitor } from "@capacitor/core";
   import { backgroundWork } from "./background-client";
   import { uiScale } from "./ui-scale";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import TextEditor from "./TextEditor.svelte";

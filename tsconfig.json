@@ -9,7 +9,16 @@
     "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "svelte": [
+        "./node_modules/svelte/types/index.d.ts"
+      ],
+      "svelte/*": [
+        "./node_modules/svelte/*"
+      ]
+    },
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "capacitor.config.ts"]
 }

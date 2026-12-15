@@ -8,10 +8,10 @@
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   let pendingRemoval = $state<string>();
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import { requestLibrary } from "./library-client";
   import type { DownloadChoice } from "./download-choice";
   import { playbackCardAction } from "./playback-target";
@@ -218,14 +218,14 @@
 </section>
 
 {#if pendingRemoval}
-  <ModalDialog title={text("Delete offline file", "Удалить офлайн-файл")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = undefined; }}>
+  <UiModalDialog title={text("Delete offline file", "Удалить офлайн-файл")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = undefined; }}>
     <p>{text("Delete the offline file from this device? Positions, notes and bookmarks stay.", "Удалить офлайн-файл с устройства? Позиции, заметки и закладки останутся.")}</p>
     <ErrorNotice message={error} />
     {#snippet actions()}
       <UiButton tone="danger" label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} disabled={pending} onclick={confirmRemoval} />
       <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={pending} onclick={() => pendingRemoval = undefined} />
     {/snippet}
-  </ModalDialog>
+  </UiModalDialog>
 {/if}
 
 <style>

@@ -9,11 +9,11 @@
   import BusyButton from "./BusyButton.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";
-  import ModalDialog from "@karatala/ui-rachana/ModalDialog.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import UiButton from "@karatala/ui-rachana/UiButton.svelte";
+  import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import { Capacitor } from "@capacitor/core";
   import { canonical, DataError, MAX_BYTES } from "./data/model";
@@ -164,7 +164,7 @@
 </section>
 
 {#if preview}
-<ModalDialog title={preview.type === "import" ? text("Import archive", "Импорт архива") : preview.type === "sync" ? text("Synchronize library", "Синхронизировать библиотеку") : text("Restore a backup", "Восстановить копию")} layoutKey="native-library-changes" onclose={() => { if (!unavailable) clearPreview(); }}>
+<UiModalDialog title={preview.type === "import" ? text("Import archive", "Импорт архива") : preview.type === "sync" ? text("Synchronize library", "Синхронизировать библиотеку") : text("Restore a backup", "Восстановить копию")} layoutKey="native-library-changes" onclose={() => { if (!unavailable) clearPreview(); }}>
     {#if preview.type === "restore" || preview.type === "version"}
       <p>{text("Created", "Создано")}: {date(preview.createdAt)}</p>
       {#if preview.type === "version"}<p>{text("Library records in this copy", "Записей в выбранной копии")}: {preview.records}</p>{/if}
@@ -180,7 +180,7 @@
     <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}<UiButton label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton label={confirmation} disabled={unavailable} onclick={() => action(applyPreview, "apply")} text={confirmation} tone="primary" /></BusyButton>{/snippet}
-</ModalDialog>
+</UiModalDialog>
 {/if}
 
 <style>
