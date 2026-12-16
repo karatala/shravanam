@@ -74,12 +74,12 @@
       ...(controlState.capabilities && (!controlState.capabilities.screenLock || !controlState.capabilities.displayPower) ? [{ title: text("Sleep countdown", "Отсчёт сна"), text: text("This desktop session cannot confirm both screen lock and display power reliably. The sleep countdown waits for these states.", "Эта сессия не может надёжно подтвердить блокировку и выключение экрана. Отсчёт сна ждёт этих состояний.") }] : [])
     ]} />
   </div>
-  <div class="toolbar"><UiCheckboxButton checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
+  <div class="toolbar"><UiCheckboxButton compact checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
   <div class="shortcuts" role="group" aria-label={text("Global shortcuts", "Глобальные сочетания")}>
     {#each systemShortcutActions as action}
       <div class="shortcut">
         <span class="shortcut-label">{labels[action]}</span>
-        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" filled={false} style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiHotkeyHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
+        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiHotkeyHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
         <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; void save(); }} />
       </div>
     {/each}
@@ -92,8 +92,7 @@
   .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
   .spacer { flex: 1; }
   h3 { margin: 0; font-size: 13px; }
-  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) minmax(0, 1.4fr) 26px; align-items: center; gap: 6px; margin: 6px 0; }
-  .shortcut-label { font-size: 12px; overflow-wrap: anywhere; }
+  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) min(40%, 148px) 26px; align-items: center; gap: 6px; margin: 6px 0; }
+  .shortcut-label { overflow-wrap: anywhere; }
   .shortcut-binding { display: flex; min-width: 0; }
-  .shortcuts { max-width: 640px; }
 </style>

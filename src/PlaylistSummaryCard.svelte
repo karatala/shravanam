@@ -22,6 +22,8 @@
   const label = $derived(playing ? text("Pause", "Пауза") : playlist.last ? text("Resume playlist", "Продолжить плейлист") : text("Play playlist", "Воспроизвести плейлист"));
 </script>
 
+<!-- Two offset sheets behind the card show that it is a collection, not one recording. -->
+<div class="collection-stack">
 <RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, resources: [] }} {view} {russian}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) }]}
@@ -32,7 +34,12 @@
     {/if}
   {/snippet}
 </RecordingCard>
+</div>
 
 <style>
+  .collection-stack { position: relative; isolation: isolate; min-width: 0; padding-top: 8px; }
+  .collection-stack::before, .collection-stack::after { content: ""; position: absolute; z-index: -1; border-radius: 6px; pointer-events: none; }
+  .collection-stack::before { inset: 0 16px 8px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .collection-stack::after { inset: 4px 8px 4px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
   small { display: block; min-width: 0; color: var(--ui-text-muted); font-size: 11px; overflow-wrap: anywhere; }
 </style>

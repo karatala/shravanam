@@ -10,18 +10,18 @@
   const label = $derived((russian ? "Активность прослушивания" : "Listening activity") + (total ? ` · ${total}` : ""));
 </script>
 
-<svg class="activity-heatmap" viewBox="0 0 1000 8" preserveAspectRatio="none" role="img" aria-label={label}>
+<svg class="activity-heatmap" viewBox={`0 0 1000 ${activityKinds.length * 5}`} preserveAspectRatio="none" role="img" aria-label={label}>
   <title>{label}</title>
   {#each bins as bin (bin.start)}
     <g>
       <title>{formatTime(bin.start)}-{formatTime(bin.end)} · {activityKinds.filter(kind => bin.kinds[kind]).map(kind => `${markerName(kind, russian)}: ${bin.kinds[kind]}`).join(" · ")}{bin.labels.length ? " · " + bin.labels.join("; ") : ""}</title>
       {#each activityKinds as kind, idx (kind)}
-        {#if bin.kinds[kind]}<rect data-marker-kind={kind} x={bin.start / duration * 1000} y={idx * 2} width={Math.max(1, (bin.end - bin.start) / duration * 1000)} height="1.5" fill={timelineMarkerColors[kind]} opacity={0.2 + bin.intensity * 0.75} />{/if}
+        {#if bin.kinds[kind]}<rect data-marker-kind={kind} x={bin.start / duration * 1000} y={idx * 5} width={Math.max(8, (bin.end - bin.start) / duration * 1000)} height="4" fill={timelineMarkerColors[kind]} opacity={0.55 + bin.intensity * 0.45} />{/if}
       {/each}
     </g>
   {/each}
 </svg>
 
 <style>
-  .activity-heatmap { display: block; width: calc(100% - 14px); height: 8px; margin: 0 7px; overflow: hidden; }
+  .activity-heatmap { display: block; width: calc(100% - 14px); height: 18px; margin: 2px 7px 0; overflow: hidden; }
 </style>

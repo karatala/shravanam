@@ -5,7 +5,7 @@ const source = new Bun.Transpiler({ loader: "ts" }).transformSync((await Bun.fil
 function startupHarness() {
   const listeners = new Map<string, (event: Record<string, unknown>) => void>();
   let failures = 0, notices = 0;
-  const context = { navigator: { language: "en", clipboard: {} }, document: { documentElement: { lang: "" }, getElementById: () => null }, window: { addEventListener: (name: string, listener: (event: Record<string, unknown>) => void) => listeners.set(name, listener) }, startupMessages: { en: { labels: {}, failure: "failure" } }, connectStartup: () => ({ complete() {}, showError() { failures++; } }), console: { error() {}, warn() { notices++; } } };
+  const context = { navigator: { language: "en", clipboard: {} }, document: { documentElement: { lang: "" }, getElementById: () => null }, window: { addEventListener: (name: string, listener: (event: Record<string, unknown>) => void) => listeners.set(name, listener) }, startupMessages: { en: { labels: {}, failure: "failure" } }, connectStartup: () => ({ complete() {}, showError() { failures++; } }), readAppLanguagePreference: () => null, browserLanguages: () => ["en"], resolveAppLanguage: () => "en", console: { error() {}, warn() { notices++; } } };
   runInNewContext(source, context);
   return { dispatch: (name: string, event: Record<string, unknown>) => listeners.get(name)!(event), counts: () => ({ failures, notices }) };
 }

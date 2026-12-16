@@ -56,6 +56,7 @@
   export async function flushNames() { await autosave.finish(); if (autosaveState.error) throw autosaveState.error; }
   onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before updating.", "Дождитесь завершения действия с маркерами перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
+  let dockHeight = $state(0);
   let swipe: { id: string; x: number; y: number } | null = null;
   let swiped = false;
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
@@ -137,7 +138,7 @@
 <svelte:document onvisibilitychange={() => { if (document.hidden) void autosave.finish(); }} />
 
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} holdOnControls={false} actionsFor={markerActions}>
-<div class="player-dock" style:--player-dock-top={`${stickyTop}px`}>
+<div class="player-dock" bind:offsetHeight={dockHeight} style:--player-dock-top={`${stickyTop}px`}>
   {@render header()}
   <div data-ui-owner="PlaybackTimeline" class="timeline">
     <span class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
@@ -161,12 +162,12 @@
     </div>
     <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
   </div>
-  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools"><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+</div>
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
+  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
     <div class="marker-filter"><SegmentedFilter label={text("Timeline filter", "Фильтр шкалы")} value={filters} options={filterOptions} size={compact ? 22 : undefined} allLabel={text("All", "Все")} iconOnly onchange={value => { filters = value; checked = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
-</div>
-<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
   {#if visibleReturnPoints.length}
     <div class="return-list" role="group" aria-label={text("Return points", "Точки возврата")} style:--return-color={timelineMarkerColors.returnPoint}>
       <span class="return-label"><Icon name="history" size={16} />{text("Return", "Возврат")}</span>
@@ -246,7 +247,7 @@
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
   .pin, .cards :global(.marker-position) { --ui-control-text: var(--marker-color); }
 
-  .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; margin: 5px 0; }
+  .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; padding: 5px 0; background: var(--ui-surface); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */
   .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .selection-slot, .removal { display: flex; align-items: center; justify-content: center; }
@@ -254,7 +255,7 @@
   .marker-list { min-width: 0; }
   .cards { display: grid; gap: 4px; }
   .marker-cards { margin-top: 4px; }
-  .marker-cards article { border-inline-start: 3px solid var(--marker-color); transition: transform .15s, opacity .15s; }
+  .marker-cards article { background: linear-gradient(to right, var(--marker-color) 3px, var(--ui-subtle-surface) 3px); padding-inline-start: 6px; transition: transform .15s, opacity .15s; }
   .marker-select :global(svg) { fill: var(--marker-color); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }

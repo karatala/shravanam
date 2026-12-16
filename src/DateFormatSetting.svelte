@@ -20,6 +20,8 @@
 <small class="date-format-preview">{valid ? formatDateTime(Date.now(), $dateFormat, russian ? "ru" : "en") : text("Use a format such as DD MMM YYYY HH:ii(:ss) or MM/DD/YYYY hh:ii(:ss) A.", "Используйте формат вида DD MMM YYYY HH:ii(:ss) или MM/DD/YYYY hh:ii(:ss) A.")}</small>
 
 <style>
-  .date-format-setting :global(.ui-text-input) { width: min(52%, 180px); }
-  .date-format-preview { display: block; color: var(--ui-text-muted); }
+  .date-format-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .date-format-setting > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+  .date-format-setting :global(.ui-text-input) { flex: 0 0 min(52%, 180px); width: min(52%, 180px); }
+  .date-format-preview { display: block; margin-top: 2px; color: var(--ui-text-muted); text-align: end; }
 </style>

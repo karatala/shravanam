@@ -1163,6 +1163,7 @@
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && current}
   <div aria-hidden="true" style:height={`${miniHeight + 6}px`}></div>
+  <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${miniHeight + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
   <div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}>
     <div class="mini-artwork">
       <RecordingCover src={playerCover} video={current.kind === "video"} />
@@ -1230,7 +1231,7 @@
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
   .scale-setting { margin-bottom: 8px; }
   .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .language-setting :global(.ui-select), .tooltip-delay-setting :global(.ui-select) { width: min(52%, 180px); }
+  .setting-row > :global(:last-child) { flex: 0 0 min(52%, 180px); width: min(52%, 180px); }
   .seek-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
   .seek-settings > .control-field { flex-direction: column; align-items: stretch; gap: 3px; }
   .history-settings { display: grid; max-width: 400px; gap: 5px; }
@@ -1258,6 +1259,8 @@
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
 
   .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
+  /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
+  .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--ui-canvas); pointer-events: none; }
   .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
   .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }

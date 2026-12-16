@@ -154,7 +154,7 @@
   .selecting { cursor: pointer; outline: 1px solid transparent; transition: outline-color .12s, background-color .12s; }
   .selecting :global(button) { pointer-events: none; }
   .selected { outline-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-subtle-surface)); }
-  .selection-mark { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-start: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ui-accent); background: var(--ui-surface); }
+  .selection-mark { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-start: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-surface); box-shadow: 0 0 0 2px var(--ui-accent); }
   .selected .selection-mark { background: var(--ui-accent); }
   .selection-mark svg { width: 16px; height: 16px; fill: var(--ui-surface); }
   .card-footer { text-align: right; font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }

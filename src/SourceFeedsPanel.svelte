@@ -347,7 +347,12 @@
 <style>
   .feeds, .playlist { min-width: 0; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
-  .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 6px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
+  .playlist-header { position: relative; display: grid; gap: 6px; margin-top: 8px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 6px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 42px); }
+  /* Two offset sheets behind the header show that the playlist is a collection, not one recording. */
+  .playlist { position: relative; isolation: isolate; }
+  .playlist-header::before, .playlist-header::after { content: ""; position: absolute; z-index: -1; border-radius: 6px; pointer-events: none; }
+  .playlist-header::before { inset: -8px 16px auto; height: 24px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .playlist-header::after { inset: -4px 8px auto; height: 24px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
   .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }

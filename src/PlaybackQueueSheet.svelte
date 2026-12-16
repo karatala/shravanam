@@ -6,6 +6,7 @@
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
+  import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
@@ -68,7 +69,7 @@
   let announcement = $state("");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  onMount(() => header.querySelector("button")?.focus({ preventScroll: true }));
+  onMount(() => header.querySelector<HTMLButtonElement>(".queue-close")?.focus({ preventScroll: true }));
   onDestroy(() => cancelAnimationFrame(frame));
   $effect(() => { if (drag && (!dragMatches || disabled && drag.pointer !== null)) stopDrag(); });
 
@@ -251,6 +252,18 @@
     finally { stopDrag(); await tick(); pointerDrop = false; }
   }
 
+  let clearOpen = $state(false), clearing = $state(false);
+  /** Removes every upcoming entry, last first, so the lower indexes stay valid for the next removal. The current and earlier entries stay. */
+  async function clearUpcoming() {
+    if (!queue || !editing || disabled || clearing) return;
+    const queueId = queue.id, entries = later.map(row => ({ index: row.index, mediaId: row.mediaId })).reverse();
+    clearOpen = false; clearing = true;
+    try {
+      for (const entry of entries) if (queue?.id !== queueId || !await onedit({ queueId, ...entry })) break;
+      announcement = text("Upcoming recordings removed from the queue", "Следующие записи убраны из очереди");
+    } finally { clearing = false; }
+  }
+
   function handleKey(event: KeyboardEvent, index: number) {
     if (drag || pointerDrop) return;
     if (event.key === "Delete") {
@@ -291,8 +304,17 @@
       <UiResizeHandle label={text("Playback queue height", "Высота очереди воспроизведения")} value={handleHeight} minimum={minHeight} maximum={maxHeight}
         orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
     </div>
-    <h2>{title}</h2>
-    <UiButton label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
+    <div class="queue-heading">
+      <h2>{title}</h2>
+      {#if editing && later.length}
+        <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
+          {#snippet trigger(props)}<UiButton {...props} label={text("Clear queue", "Очистить очередь")} text={text("Clear", "Очистить")} path={iconPaths.delete} tone="danger" filled={false} disabled={disabled || clearing} />{/snippet}
+          <p class="confirm-text">{text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
+          <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
+        </UiMiniPopup>
+      {/if}
+      <UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
+    </div>
   </header>
   <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} onscroll={updateDragPosition}>
     {#if earlier.length > earlierLimit}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
@@ -347,12 +369,15 @@
 
 <style>
   .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: var(--ui-canvas); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
-  header { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0 4px; }
-  .queue-resize { position: absolute; inset: 0 32px 0 0; }
-  .queue-resize > :global(.ui-resize-handle) { width: 100%; height: 100%; border-radius: 6px; }
-  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 3px; inset-inline-start: 50%; width: 32px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
+  header { flex-shrink: 0; display: grid; }
+  .queue-resize { height: 16px; }
+  .queue-resize > :global(.ui-resize-handle) { position: relative; width: 100%; height: 100%; border-radius: 6px; }
+  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 6px; inset-inline-start: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
-  h2 { margin: 0; font: inherit; font-weight: 600; }
+  .queue-heading { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-inline-start: 4px; }
+  h2 { flex: 1; min-width: 0; margin: 0; font: inherit; font-weight: 600; }
+  .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 4px; }
   .now { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }

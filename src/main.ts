@@ -11,7 +11,9 @@ document.documentElement.dataset.karatalaTheme = "rachana";
 installHoverInput(window);
 suppressNativeContextMenu(document);
 await initializeApplicationUpdates();
-const { default: App } = await import("./App.svelte");
+// Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
+const demo = new URLSearchParams(location.search).get("demo") === "cards";
+const { default: App } = demo ? await import("./CardsDemo.svelte") : await import("./App.svelte");
 mount(App, { target: document.getElementById("app")! });
 await tick();
 await applicationUpdateReady();
