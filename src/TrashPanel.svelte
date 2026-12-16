@@ -59,7 +59,9 @@
   <div class="trash-recordings">
     {#each records as record (record.id)}
       {@const target = byId.get(record.id)}
-      <RecordingCard data={recordingCardData(cards, library, { mediaId: record.id, title: record.value.title })} view={cardView} {russian} {query} {onread}
+      <RecordingCard data={recordingCardData(cards, library, { mediaId: record.id, title: record.value.title })} view={cardView} {russian} {query} {onread} trashable={false}
+        swipeRight={[{ label: text("Restore recording", "Восстановить запись"), path: iconPaths.restore, tone: "primary", fullSwipe: true, disabled: !!busy, run: () => restore(record.id) }]}
+        swipeLeft={target ? [{ label: deleteLabel, path: iconPaths.deleteForever, tone: "danger", fullSwipe: true, disabled: !!busy || deleting || record.id === currentMediaId, run: () => review([target], deleteLabel, record.value.title) }] : []}
         primary={{ label: text("Restore recording", "Восстановить запись"), path: iconPaths.undo, disabled: !!busy, run: () => restore(record.id) }}
         menuActions={target ? [{ label: record.id === currentMediaId ? activeWarning : deleteLabel, path: iconPaths.delete, disabled: !!busy || deleting || record.id === currentMediaId, run: () => review([target], deleteLabel, record.value.title) }] : []}
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => onedit?.(record.id) } : undefined}

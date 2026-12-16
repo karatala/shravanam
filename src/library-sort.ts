@@ -10,6 +10,7 @@ const tabMetrics: Record<string, readonly LibrarySort[]> = {
   downloads: ["size-desc", "size-asc"],
   feeds: ["updated", "tracks"],
   trash: ["trashed"],
+  authors: ["tracks", "listened"],
 };
 export function librarySortOptions(tab: string): readonly LibrarySort[] {
   return [...baseModes, ...(tabMetrics[tab] ?? [])];

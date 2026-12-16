@@ -1,0 +1,51 @@
+# UI/UX rework: player, navigation, cards
+
+Source: user request of 2026-12-16 (Shravanam project thread "Переработать UI/UX плеера и навигации").
+
+Decisions taken without a question (change them here if they are wrong):
+
+- "Library" is the renamed "Materials" view. History (Recent), Downloads and Trash become top-level pages too. All of them can be shown as tabs or kept in the menu.
+- Default tabs: Library, Player, Authors, Playlists. The menu (right top corner) holds every other page: History, Downloads, Trash, Browser, Settings, and "Customize tabs".
+- The Editor has no tab. It opens for one recording: from a Player button (current recording) or from the Edit action of any card. Back returns to the page that opened it.
+- The Browser has no tab. It opens from the Player (current recording address) and from the card menu of any recording with a web address. The menu keeps one plain "Browser" entry.
+- Marker delete: unnamed markers are removed at once (button or swipe left). A named marker asks in a small popup next to the marker. Undo is not added.
+- Author is a new optional portable field of a media record (like album). It is not taken from the title automatically: the editor offers quick choices (channel name, parts of the title split at " - ", " | ", ":" and similar) and the user picks one. Bulk edit uses the existing selection mode.
+
+## Stage 1: navigation
+
+- [ ] Top row: Back, configured tabs (icons), menu button at the right.
+- [ ] Device-local tab preferences (order and visibility), with a "Customize tabs" dialog in the menu.
+- [ ] Library sub-tabs move to the top row; the Library header keeps only search, sort and layout.
+- [ ] Rename "Materials" to "Library".
+- [ ] Remove the Server button from Settings (with its call).
+- [ ] Remove the Editor tab; open Editor from Player and from card Edit actions.
+- [ ] Remove the Browser tab; open Browser from Player and from card menus.
+
+## Stage 2: player markers
+
+- [ ] Every marker kind can be removed: pause, rewind, signal, sleep, bookmark.
+- [ ] Unnamed: remove at once (button or swipe left). Named: small confirmation popup.
+- [ ] One mixed list of all markers in time order (sleep rows, return points and bookmarks together), filter still applies.
+
+## Stage 3: recording cards everywhere
+
+- [ ] Show duration on every card (from saved progress, when known).
+- [ ] Show file size in MB when a local copy exists.
+- [ ] "Delete" action with confirmation on every card (moves to Trash; Trash itself deletes permanently).
+- [ ] Long hold on a card enters selection mode (bulk actions: queue, trash, set author).
+- [ ] Swipes: Trash left = delete permanently (with confirmation), right = restore. Check swipes in History, Downloads, Playlists.
+
+## Stage 4: Browser history and not downloaded items
+
+- [ ] Browser history rows get the same actions as library recordings: download, edit, queue, delete, share.
+
+## Stage 5: Authors
+
+- [ ] Optional `author` on media records (format, validation, FORMAT.md).
+- [ ] Authors page: list authors with recording count and total duration; open an author to see their recordings.
+- [ ] Editor: author field with quick choices from channel and title parts.
+- [ ] Bulk "Set author" for selected recordings.
+
+## Stage 6: Effects look
+
+- [ ] Review the Effects panel layout at phone width and make it compact and consistent with other panels.

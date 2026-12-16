@@ -8,31 +8,64 @@
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
-  import { recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
+  import { formatMegabytes, recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
+  import { formatTime } from "./playback";
+  import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
   let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children }: {
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true }: {
     data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
     ontrash?: () => unknown; queueDisabled?: boolean; trashDisabled?: boolean;
     selection?: Snippet; details?: Snippet; subtitle?: Snippet; footer?: Snippet; children?: Snippet;
+    /** Replace the configured swipe actions, for example Restore and Delete in Trash. */
+    swipeLeft?: SwipeCardAction[]; swipeRight?: SwipeCardAction[]; trashable?: boolean;
   } = $props();
+  type SwipeCardAction = RecordingCardAction & { tone?: "default" | "primary" | "danger"; fullSwipe?: boolean };
   const text = (english: string, translation: string) => russian ? translation : english;
   const displayTitle = $derived(query.trim() ? data.title : recordingTrackTitle(data, playlistTitle));
   const originalTitle = $derived(displayTitle === data.title ? undefined : data.title);
-  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details);
+  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!data.size);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
+  const context = recordingCardContext();
+  const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
+  const facts = $derived([data.duration ? formatTime(data.duration) : "", data.size ? formatMegabytes(data.size, russian) : ""].filter(Boolean).join(" · "));
+  const selectable = $derived(!!data.mediaId);
+  const selected = $derived(!!data.mediaId && $recordingSelection.ids.includes(data.mediaId));
+  let confirmTrash = $state(false);
+  let hold: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
+  let held = false;
+  function holdStart(event: PointerEvent) {
+    held = false;
+    if (!selectable || $recordingSelection.active || event.button !== 0 || (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [role=menu]"))) return;
+    holdCancel();
+    hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { hold = null; held = true; startRecordingSelection(data.mediaId!); navigator.vibrate?.(20); }, 550) };
+  }
+  function holdMove(event: PointerEvent) { if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) holdCancel(); }
+  function holdCancel() { if (hold) clearTimeout(hold.timer); hold = null; }
+  function selectionClick(event: MouseEvent) {
+    if (held) { held = false; event.preventDefault(); event.stopPropagation(); return; }
+    if (!$recordingSelection.active || !data.mediaId) return;
+    event.preventDefault(); event.stopPropagation();
+    toggleRecordingSelection(data.mediaId);
+  }
   const menuLabel = $derived(text("Recording actions", "Действия с записью"));
   const actions = $derived({
     edit, share,
     next: onqueue && { label: text("Play next", "После текущей"), path: iconPaths.forward, disabled: queueDisabled, run: () => onqueue?.(true) },
     append: onqueue && { label: text("Add to end of queue", "В конец очереди"), path: iconPaths.playlist, tone: "primary" as const, disabled: queueDisabled, run: () => onqueue?.(false) },
-    trash: ontrash && { label: text("Move to Trash", "В корзину"), path: iconPaths.delete, tone: "danger" as const, disabled: trashDisabled, run: () => ontrash?.() },
+    trash: trashRun && { label: text("Move to Trash", "В корзину"), path: iconPaths.delete, tone: "danger" as const, disabled: trashDisabled, run: () => trashRun?.() },
   });
-  const items = $derived([actions.next, actions.append, actions.edit, actions.share, ...menuActions, actions.trash].filter((action): action is RecordingCardAction => !!action));
-  const leftActions = $derived(recordingSwipeActions($cardSwipes.left, actions));
-  const rightActions = $derived(recordingSwipeActions($cardSwipes.right, actions));
+  const browse = $derived(data.sourceUrl && context.browse ? { label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, run: () => context.browse?.(data.sourceUrl!) } : undefined);
+  const download = $derived(data.sourceUrl && !data.size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
+  const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
+  const items = $derived([actions.next, actions.append, editAction, actions.share, download, browse, ...menuActions,
+    ...(selectable && !$recordingSelection.active ? [{ label: text("Select", "Выбрать"), path: iconPaths.select, run: () => startRecordingSelection(data.mediaId!) }] : []),
+    actions.trash && { ...actions.trash, run: () => { confirmTrash = true; } }].filter((action): action is RecordingCardAction => !!action));
+  const leftActions = $derived(swipeLeft ?? recordingSwipeActions($cardSwipes.left, actions));
+  const rightActions = $derived(swipeRight ?? recordingSwipeActions($cardSwipes.right, actions));
 </script>
 
 {#snippet more()}
@@ -42,16 +75,22 @@
     </UiContextMenu>
   {/if}
 {/snippet}
+{#snippet factsLine()}{#if facts}<small class="facts">{facts}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
 
-<UiSwipeAction label={data.title || text("Recording", "Запись")} {leftActions} {rightActions}>
-<article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"}>
+<UiSwipeAction label={data.title || text("Recording", "Запись")} leftActions={$recordingSelection.active ? [] : leftActions} rightActions={$recordingSelection.active ? [] : rightActions}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"} class:selecting={$recordingSelection.active} class:selected
+  onpointerdown={holdStart} onpointermove={holdMove} onpointerup={holdCancel} onpointercancel={holdCancel} onpointerleave={holdCancel} onclickcapture={selectionClick}
+  oncontextmenu={event => { if (selectable && !$recordingSelection.active && !(event.target instanceof Element && event.target.closest("button, a, input, textarea"))) { event.preventDefault(); holdCancel(); held = false; startRecordingSelection(data.mediaId!); } }}>
+  {#if $recordingSelection.active && selectable}<span class="selection-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={selected ? iconPaths.check : ""} /></svg></span>{/if}
   {#if view === "text"}
     <div class="text-row">
       {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
+      {@render factsLine()}
       {@render selection?.()}
       {@render more()}
     </div>
@@ -62,6 +101,7 @@
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
+      {@render factsLine()}
       {#if data.listenedSeconds >= 60}<small title={`${text("Listened about", "Прослушано около")} ${Math.max(1, Math.round(data.listenedSeconds / 60))} ${text("min", "мин")}`}>~{Math.max(1, Math.round(data.listenedSeconds / 60))} {text("min", "мин")}</small>{/if}
       {@render details?.()}
     </div>{/if}
@@ -78,8 +118,18 @@
 </article>
 </UiSwipeAction>
 
+{#if confirmTrash}
+  <UiModalDialog title={text("Move to Trash", "В корзину")} layoutKey="trash-recording" onclose={() => confirmTrash = false}>
+    <p>{text(`Move “${displayTitle || data.title}” to Trash? You can restore it from Trash.`, `Переместить «${displayTitle || data.title}» в корзину? Её можно восстановить из корзины.`)}</p>
+    {#snippet actions()}
+      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => confirmTrash = false} />
+      <UiButton label={text("Move to Trash", "В корзину")} text={text("Move to Trash", "В корзину")} path={iconPaths.delete} tone="danger" disabled={trashDisabled} onclick={() => { confirmTrash = false; void trashRun?.(); }} />
+    {/snippet}
+  </UiModalDialog>
+{/if}
+
 <style>
-  .recording-card { container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px; border-radius: 6px; background: var(--ui-subtle-surface); }
+  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px; border-radius: 6px; background: var(--ui-subtle-surface); }
   .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: 3px 6px; align-items: start; }
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
@@ -100,6 +150,13 @@
   small { font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
+  .facts { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .selecting { cursor: pointer; outline: 1px solid transparent; transition: outline-color .12s, background-color .12s; }
+  .selecting :global(button) { pointer-events: none; }
+  .selected { outline-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-subtle-surface)); }
+  .selection-mark { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-start: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ui-accent); background: var(--ui-surface); }
+  .selected .selection-mark { background: var(--ui-accent); }
+  .selection-mark svg { width: 16px; height: 16px; fill: var(--ui-surface); }
   .card-footer { text-align: right; font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
 
   .covers .card-overview { grid-template-columns: minmax(0, 1fr) clamp(76px, 29%, 128px); }

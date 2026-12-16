@@ -11,7 +11,8 @@
   import type { Library } from "./data/model";
   import type { LibraryCommand } from "./library";
   import type { PlaybackCommand, PlaybackState } from "./playback";
-  import { iconPaths } from "./icon-paths";
+  import { iconPaths, type IconName } from "./icon-paths";
+  import Icon from "./Icon.svelte";
   let { library, mediaId, state: playback, oncommand, onlibrarycommand, russian, onerror = () => {} }: { library: Library; mediaId: string; state: PlaybackState; oncommand: (command: PlaybackCommand) => Promise<unknown>; onlibrarycommand: (command: LibraryCommand) => Promise<unknown>; russian: boolean; onerror?: (message: string) => void } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let owner = $state("");
@@ -60,6 +61,8 @@
     } catch { learningTarget = null; onerror(text("Cannot measure this fragment. Check access, finish saving effects and retry.", "Не удалось измерить фрагмент. Проверьте доступ, завершите сохранение эффектов и повторите.")); }
   }
   let learned = "";
+  const activeCount = $derived([draft.tapeRate !== 100, draft.equalizer.enabled, draft.compressor.enabled, draft.limiter.enabled, draft.noise.enabled].filter(Boolean).length);
+  const signed = (value: number) => value > 0 ? `+${value}` : String(value);
   $effect(() => {
     const target = learningTarget;
     if (!current || !target?.accepted || target.mediaId !== mediaId || target.id !== playback.currentId || target.start !== draft.noise.sampleStart || target.end !== draft.noise.sampleEnd || typeof playback.noiseLearnedDb !== "number" || playback.noiseLearning) return;
@@ -72,35 +75,80 @@
 
 </script>
 
+{#snippet head(icon: IconName, label: string, enabled: boolean, onchange: (enabled: boolean) => void, summary: string)}
+  <div class="effect-head">
+    <span class="effect-icon"><Icon name={icon} size={18} /></span>
+    <span class="effect-name">{label}{#if enabled && summary}<small class="effect-summary">{summary}</small>{/if}</span>
+    <UiCheckboxButton compact {label} checked={enabled} {onchange} text="" />
+  </div>
+{/snippet}
+{#snippet stepper(caption: string, label: string, value: number, min: number, max: number, step: number, suffix: string, change: (value: number) => void)}
+  <div class="control-field"><span>{caption}</span><UiNumberStepper {label} {value} {min} {max} {step} {suffix} field={numberField(change)} /></div>
+{/snippet}
+
 <section class="effects" aria-label={text("Recording effects", "Эффекты записи")}>
   <ErrorNotice message={current ? playback.audioEffectsError : ""} />
   <ErrorNotice message={failure} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
-  <div class="effect-card">
-    <div class="effect-title"><UiCheckboxButton label={text("Cassette correction", "Коррекция кассеты")} checked={draft.tapeRate !== 100} onchange={enabled => update({ ...draft, tapeRate: enabled ? 95 : 100 })} />
-      {#if draft.tapeRate !== 100}<UiNumberStepper label={text("Cassette correction", "Коррекция кассеты")} value={draft.tapeRate} min={80} max={120} step={1} suffix="%" field={numberField(value => update({ ...draft, tapeRate: value }))} />{/if}
+  <header class="effects-status">
+    <span>{activeCount ? text(`Active: ${activeCount}`, `Включено: ${activeCount}`) : text("No effects", "Эффекты выключены")}</span>
+    {#if pending}<small>{text("Saving…", "Сохранение…")}</small>{:else if !playback.audioEffectsSupported}<small>{text("Update the app to hear effects", "Обновите приложение, чтобы слышать эффекты")}</small>{:else if !current}<small>{text("Open in the player to preview", "Откройте в плеере для прослушивания")}</small>{/if}
+  </header>
+  <div class="effect-card" class:enabled={draft.tapeRate !== 100}>
+    {@render head("cassette", text("Cassette correction", "Коррекция кассеты"), draft.tapeRate !== 100, enabled => update({ ...draft, tapeRate: enabled ? 95 : 100 }), `${draft.tapeRate}%`)}
+    {#if draft.tapeRate !== 100}<div class="fields">{@render stepper(text("Speed", "Скорость"), text("Cassette correction", "Коррекция кассеты"), draft.tapeRate, 80, 120, 1, "%", value => update({ ...draft, tapeRate: value }))}</div>{/if}
+  </div>
+  <div class="effect-card" class:enabled={draft.equalizer.enabled}>
+    {@render head("equalizer", text("Equalizer", "Эквалайзер"), draft.equalizer.enabled, enabled => update({ ...draft, equalizer: { ...draft.equalizer, enabled } }), [draft.equalizer.low, draft.equalizer.mid, draft.equalizer.high].map(signed).join(" / ") + " dB")}
+    {#if draft.equalizer.enabled}<div class="fields bands">{#each [{key: "low" as const, name: "125 Hz"}, {key: "mid" as const, name: "1 kHz"}, {key: "high" as const, name: "8 kHz"}] as band}{@render stepper(band.name, band.name, draft.equalizer[band.key], -12, 12, 0.5, "dB", value => update({ ...draft, equalizer: { ...draft.equalizer, [band.key]: value } }))}{/each}</div>{/if}
+  </div>
+  <div class="effect-card" class:enabled={draft.compressor.enabled}>
+    {@render head("compressor", text("Compressor", "Компрессор"), draft.compressor.enabled, enabled => update({ ...draft, compressor: { ...draft.compressor, enabled } }), `${draft.compressor.thresholdDb} dB · ${draft.compressor.ratio}:1`)}
+    {#if draft.compressor.enabled}<div class="fields">
+      {@render stepper(text("Threshold", "Порог"), text("Compressor threshold", "Порог компрессора"), draft.compressor.thresholdDb, -60, 0, 1, "dB", value => update({ ...draft, compressor: { ...draft.compressor, thresholdDb: value } }))}
+      {@render stepper(text("Ratio", "Сжатие"), text("Compression ratio", "Степень сжатия"), draft.compressor.ratio, 1, 20, 0.5, ":1", value => update({ ...draft, compressor: { ...draft.compressor, ratio: value } }))}
+      {@render stepper(text("Attack", "Атака"), text("Compressor attack", "Атака компрессора"), draft.compressor.attackMs, 1, 100, 1, "ms", value => update({ ...draft, compressor: { ...draft.compressor, attackMs: value } }))}
+      {@render stepper(text("Release", "Спад"), text("Compressor release", "Спад компрессора"), draft.compressor.releaseMs, 20, 2000, 20, "ms", value => update({ ...draft, compressor: { ...draft.compressor, releaseMs: value } }))}
+    </div>{/if}
+  </div>
+  <div class="effect-card" class:enabled={draft.limiter.enabled}>
+    {@render head("limiter", text("Limiter", "Лимитер"), draft.limiter.enabled, enabled => update({ ...draft, limiter: { ...draft.limiter, enabled } }), `${draft.limiter.ceilingDb} dB`)}
+    {#if draft.limiter.enabled}<div class="fields">{@render stepper(text("Ceiling", "Предел"), text("Limiter ceiling", "Предел лимитера"), draft.limiter.ceilingDb, -20, 0, 0.5, "dB", value => update({ ...draft, limiter: { ...draft.limiter, ceilingDb: value } }))}</div>{/if}
+  </div>
+  <div class="effect-card" class:enabled={draft.noise.enabled}>
+    {@render head("noise", text("Noise suppression", "Подавление шума"), draft.noise.enabled, enabled => update({ ...draft, noise: { ...draft.noise, enabled } }), `−${draft.noise.reductionDb} dB`)}
+    {#if draft.noise.enabled}<div class="fields">
+      {@render stepper(text("Noise floor", "Уровень шума"), text("Noise floor", "Уровень шума"), draft.noise.floorDb, -90, -10, 0.1, "dB", value => update({ ...draft, noise: { ...draft.noise, floorDb: value } }))}
+      {@render stepper(text("Reduction", "Подавление"), text("Noise reduction", "Подавление шума"), draft.noise.reductionDb, 0, 40, 1, "dB", value => update({ ...draft, noise: { ...draft.noise, reductionDb: value } }))}
     </div>
-  </div>
-  <div class="effect-card"><UiCheckboxButton label={text("Equalizer", "Эквалайзер")} checked={draft.equalizer.enabled} onchange={enabled => update({ ...draft, equalizer: { ...draft.equalizer, enabled } })} />
-    {#if draft.equalizer.enabled}<div class="fields">{#each [{key: "low" as const, name: "125 Hz"}, {key: "mid" as const, name: "1 kHz"}, {key: "high" as const, name: "8 kHz"}] as band}<div class="control-field">{band.name}<UiNumberStepper label={band.name} value={draft.equalizer[band.key]} min={-12} max={12} step={0.5} suffix="dB" field={numberField(value => update({ ...draft, equalizer: { ...draft.equalizer, [band.key]: value } }))} /></div>{/each}</div>{/if}
-  </div>
-  <div class="effect-card"><UiCheckboxButton label={text("Compressor", "Компрессор")} checked={draft.compressor.enabled} onchange={enabled => update({ ...draft, compressor: { ...draft.compressor, enabled } })} />
-    {#if draft.compressor.enabled}<div class="fields"><div class="control-field">{text("Threshold", "Порог")}<UiNumberStepper label={text("Compressor threshold", "Порог компрессора")} value={draft.compressor.thresholdDb} min={-60} max={0} step={1} suffix="dB" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, thresholdDb: value } }))} /></div><div class="control-field">{text("Ratio", "Сжатие")}<UiNumberStepper label={text("Compression ratio", "Степень сжатия")} value={draft.compressor.ratio} min={1} max={20} step={0.5} suffix=":1" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, ratio: value } }))} /></div><div class="control-field">{text("Attack", "Атака")}<UiNumberStepper label={text("Compressor attack", "Атака компрессора")} value={draft.compressor.attackMs} min={1} max={100} step={1} suffix="ms" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, attackMs: value } }))} /></div><div class="control-field">{text("Release", "Спад")}<UiNumberStepper label={text("Compressor release", "Спад компрессора")} value={draft.compressor.releaseMs} min={20} max={2000} step={20} suffix="ms" field={numberField(value => update({ ...draft, compressor: { ...draft.compressor, releaseMs: value } }))} /></div></div>{/if}
-  </div>
-  <div class="effect-card"><div class="effect-title"><UiCheckboxButton label={text("Limiter", "Лимитер")} checked={draft.limiter.enabled} onchange={enabled => update({ ...draft, limiter: { ...draft.limiter, enabled } })} />{#if draft.limiter.enabled}<UiNumberStepper label={text("Limiter ceiling", "Предел лимитера")} value={draft.limiter.ceilingDb} min={-20} max={0} step={0.5} suffix="dB" field={numberField(value => update({ ...draft, limiter: { ...draft.limiter, ceilingDb: value } }))} />{/if}</div></div>
-  <div class="effect-card"><UiCheckboxButton label={text("Noise suppression", "Подавление шума")} checked={draft.noise.enabled} onchange={enabled => update({ ...draft, noise: { ...draft.noise, enabled } })} />
-    {#if draft.noise.enabled}<div class="fields"><div class="control-field">{text("Noise floor", "Уровень шума")}<UiNumberStepper label={text("Noise floor", "Уровень шума")} value={draft.noise.floorDb} min={-90} max={-10} step={0.1} suffix="dB" field={numberField(value => update({ ...draft, noise: { ...draft.noise, floorDb: value } }))} /></div><div class="control-field">{text("Reduction", "Подавление")}<UiNumberStepper label={text("Noise reduction", "Подавление шума")} value={draft.noise.reductionDb} min={0} max={40} step={1} suffix="dB" field={numberField(value => update({ ...draft, noise: { ...draft.noise, reductionDb: value } }))} /></div></div>
-    <div class="sample"><div class="control-field">{text("From", "От")}<UiNumberStepper label={text("Noise sample start", "Начало образца шума")} value={draft.noise.sampleStart} min={0} max={playback.duration || 10000000} step={0.1} suffix={text("sec", "сек")} field={numberField(value => update({ ...draft, noise: { ...draft.noise, sampleStart: Math.round(value * 10) / 10, sampleEnd: Math.max(Math.round(value * 10) / 10 + 0.1, Math.min(draft.noise.sampleEnd, value + 30)) } }))} /></div><div class="control-field">{text("To", "До")}<UiNumberStepper label={text("Noise sample end", "Конец образца шума")} value={draft.noise.sampleEnd} min={draft.noise.sampleStart + 0.1} max={Math.min(draft.noise.sampleStart + 30, playback.duration || 10000030)} step={0.1} suffix={text("sec", "сек")} field={numberField(value => update({ ...draft, noise: { ...draft.noise, sampleEnd: Math.round(value * 10) / 10 } }))} /></div></div>
-    <div class="sample-actions"><UiButton label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { void measureNoise(); }} /></div>
+    <div class="sample">
+      <span class="sample-caption">{text("Noise sample", "Образец шума")}</span>
+      <div class="fields">
+        {@render stepper(text("From", "От"), text("Noise sample start", "Начало образца шума"), draft.noise.sampleStart, 0, playback.duration || 10000000, 0.1, text("sec", "сек"), value => update({ ...draft, noise: { ...draft.noise, sampleStart: Math.round(value * 10) / 10, sampleEnd: Math.max(Math.round(value * 10) / 10 + 0.1, Math.min(draft.noise.sampleEnd, value + 30)) } }))}
+        {@render stepper(text("To", "До"), text("Noise sample end", "Конец образца шума"), draft.noise.sampleEnd, draft.noise.sampleStart + 0.1, Math.min(draft.noise.sampleStart + 30, playback.duration || 10000030), 0.1, text("sec", "сек"), value => update({ ...draft, noise: { ...draft.noise, sampleEnd: Math.round(value * 10) / 10 } }))}
+      </div>
+      <div class="sample-actions"><UiButton label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { void measureNoise(); }} /></div>
+    </div>
     {/if}
   </div>
-  {#if !playback.audioEffectsSupported}<small>{text("Saved for this recording. Update the app to apply these effects.", "Сохранено для этой записи. Обновите приложение, чтобы применять эффекты.")}</small>{:else if !current}<small>{text("Saved for this recording. Open it in the player to preview.", "Сохранено для этой записи. Откройте её в плеере для прослушивания.")}</small>{/if}
 </section>
 <style>
-  .effects { display: grid; gap: 8px; min-width: 0; }
-  .effect-title, .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .effect-card { padding: 6px; background: var(--ui-subtle-surface); border-radius: 4px; min-width: 0; }
-  .fields, .sample { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px; margin-top: 6px; }
+  .effects { display: grid; gap: 6px; min-width: 0; }
+  .effects-status { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 11px; color: var(--ui-text-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .effects-status small { text-transform: none; letter-spacing: 0; }
+  .effect-card { display: grid; gap: 6px; padding: 6px 8px; border-radius: 6px; border-inline-start: 3px solid transparent; background: var(--ui-subtle-surface); min-width: 0; transition: border-color .15s, background-color .15s; }
+  .effect-card.enabled { border-inline-start-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-subtle-surface)); }
+  .effect-head { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
+  .effect-icon { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 50%; color: var(--ui-text-muted); background: var(--ui-surface); }
+  .enabled .effect-icon { color: var(--ui-accent); }
+  .effect-name { flex: 1; display: grid; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .effect-card:not(.enabled) .effect-name { font-weight: 400; color: var(--ui-text-muted); }
+  .effect-summary { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 6px 10px; }
+  .bands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .control-field { display: grid; gap: 3px; font-size: 11px; color: var(--ui-text-muted); min-width: 0; }
-  .sample-actions { margin-top: 6px; justify-content: space-between; }
+  .sample { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--ui-text-muted) 20%, transparent); }
+  .sample-caption { font-size: 11px; color: var(--ui-text-muted); }
+  .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
   small { font-size: 10px; color: var(--ui-text-muted); }
+  @media (max-width: 300px) { .bands { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -313,16 +313,6 @@ public final class ShravanamPlayerPlugin extends Plugin {
         });
     }
 
-    @PluginMethod
-    public void interfaceReady(PluginCall call) {
-        this.getActivity().runOnUiThread(() -> { DevelopmentServer.interfaceReady((com.getcapacitor.BridgeActivity) this.getActivity()); call.resolve(); });
-    }
-
-    @PluginMethod
-    public void showDevelopmentServer(PluginCall call) {
-        this.getActivity().runOnUiThread(() -> { DevelopmentServer.showSettings((com.getcapacitor.BridgeActivity) this.getActivity()); call.resolve(); });
-    }
-
     private void cacheOpenedAudio(PlaybackService service, JSObject command) {
         try {
             OfflineDownloads store = OfflineDownloads.get(this.getContext());

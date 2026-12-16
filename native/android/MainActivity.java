@@ -19,7 +19,6 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(org.karatala.shravanam.player.WebUpdateInfoPlugin.class);
         this.config = DevelopmentServer.configuration(this);
         super.onCreate(savedInstanceState);
-        DevelopmentServer.installButton(this);
     }
 
     @Override

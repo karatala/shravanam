@@ -5,30 +5,23 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
-  import { iconPaths, type IconName } from "./icon-paths";
+  import { iconPaths } from "./icon-paths";
   import { librarySortOptions, type LibrarySort } from "./library-sort";
   import type { LibraryView } from "./recording-card";
 
-  let { russian, savedView, downloads, playlists, onnavigate, query = $bindable(""), searching = $bindable(false), view = "compact", onview, sort, onsort, middleAction }: {
-    russian: boolean; savedView: string; downloads: boolean; playlists: boolean; onnavigate: (tab: string) => void;
+  let { russian, savedView, query = $bindable(""), searching = $bindable(false), view = "compact", onview, sort, onsort, middleAction }: {
+    russian: boolean; savedView: string;
     query?: string; searching?: boolean; view?: LibraryView; onview: (view: LibraryView) => void; sort: LibrarySort; onsort: (sort: LibrarySort) => void;
     middleAction?: { label: string; title: string; path: string; disabled: boolean; run: () => void };
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  const tabs: { value: string; label: string; icon: IconName }[] = $derived([
-    { value: "materials", label: text("Materials", "Материалы"), icon: "library" },
-    { value: "recent", label: text("Recent", "Недавние"), icon: "history" },
-    ...(downloads ? [{ value: "downloads", label: text("Downloads", "Загрузки"), icon: "download" as const }] : []),
-    ...(playlists ? [{ value: "feeds", label: text("Playlists", "Плейлисты"), icon: "playlist" as const }] : []),
-    { value: "trash", label: text("Trash", "Корзина"), icon: "delete" },
-  ]);
+  const captions: Record<string, string> = $derived({ materials: text("Library", "Библиотека"), recent: text("History", "История"), downloads: text("Downloads", "Загрузки"), feeds: text("Playlists", "Плейлисты"), trash: text("Trash", "Корзина"), authors: text("Authors", "Авторы") });
   let width = $state(0);
   let input: HTMLInputElement | undefined = $state();
   let toolbar: HTMLDivElement;
   let sortMenu = $state<UiContextMenu>();
   const size = $derived(width > 0 && width < 220 ? 22 : 26);
-  const caption = $derived(tabs.find(tab => tab.value === savedView)?.label ?? text("Library", "Библиотека"));
+  const caption = $derived(captions[savedView] ?? text("Library", "Библиотека"));
   const searchLabel = $derived(text("Search the library", "Поиск по библиотеке"));
   const sortLabel = $derived(text("Sort library", "Сортировка библиотеки"));
   const sortLabels = $derived({
@@ -58,10 +51,6 @@
 </script>
 
 <div class="library-header" bind:this={toolbar} bind:clientWidth={width}>
-  <div class="section-row">
-    <span class="caption" title={caption}>{caption}</span>
-    <SegmentedControl label={text("Saved view", "Вид сохранённого")} value={savedView} {size} iconOnly options={tabs} onchange={onnavigate} />
-  </div>
   <div class="tools" class:with-middle={!!middleAction}>
       {#if searching}
         <form role="search" onsubmit={event => { event.preventDefault(); input?.blur(); }}>
@@ -69,7 +58,7 @@
           <UiButton label={text("Close search", "Закрыть поиск")} variant="icon" path={iconPaths.close} onclick={closeSearch} {size} />
         </form>
       {:else}
-        <div class="search-slot"><UiButton data-library-search label={searchLabel} variant="icon" path={iconPaths.search} {size} onclick={openSearch} /></div>
+        <div class="search-slot"><span class="caption" title={caption}>{caption}</span><UiButton data-library-search label={searchLabel} variant="icon" path={iconPaths.search} {size} onclick={openSearch} /></div>
       {/if}
       {#if middleAction}
         <UiButton label={middleAction.label} title={middleAction.title} path={middleAction.path} disabled={middleAction.disabled}
@@ -86,10 +75,11 @@
 
 <style>
   .library-header { display: grid; gap: 4px; min-width: 0; margin-bottom: 6px; }
-  .section-row, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
+  .search-slot, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
   .tools.with-middle { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .display-actions { justify-self: end; flex: none; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
+  .search-slot .caption { flex: 0 1 auto; }
   .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); }
   form :global(input) { flex: 1; min-width: 0; }
   .library-header :global(.ui-segmented-group) { flex-wrap: nowrap; gap: 1px; }

@@ -214,7 +214,7 @@ test("old optional screen settings cannot disable the mandatory locked-screen ru
   expect(fixture.timer.snapshot().waitingFor).toBe("lock");
 });
 
-test("batch removal includes named bookmarks and protects named activity and other recordings", () => {
+test("batch removal includes named markers of every kind and protects other recordings", () => {
   const fixture = timerFixture();
   fixture.start();
   fixture.activity("pause");
@@ -228,7 +228,8 @@ test("batch removal includes named bookmarks and protects named activity and oth
   fixture.timer.command({ type: "markers-delete", mediaId: "other", ids: [rewind.id, bookmark.id] }, fixture.context, 0, new Date());
   expect(fixture.timer.snapshot().timeline).toHaveLength(3);
   fixture.timer.command({ type: "markers-delete", mediaId: fixture.context.mediaId, ids: [pause.id, rewind.id, bookmark.id] }, fixture.context, 0, new Date());
-  expect(savedTimelineMarkers(fixture.timer.timelineMarkers)[fixture.context.mediaId]).toMatchObject([{ id: pause.id, label: "Important" }]);
+  // The interface confirms named markers before it sends them, so named and unnamed markers of every kind are removed.
+  expect(savedTimelineMarkers(fixture.timer.timelineMarkers)[fixture.context.mediaId] ?? []).toEqual([]);
   expect(validSleepCommand({ type: "marker-name", mediaId: "book", id: pause.id, label: "a".repeat(161) })).toBe(false);
   expect(validSleepCommand({ type: "markers-delete", mediaId: "book", ids: [] })).toBe(false);
 });

@@ -19,15 +19,19 @@
   import { resumeHistory, matchingFilePositions, primaryRecords } from "./library";
   import { formatTime } from "./playback";
   import { iconPaths } from "./icon-paths";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
+  import { hiddenVisits, hideVisit, visitKey } from "./hidden-visits";
   import type { Library, LibraryRecord } from "./data/model";
 
-  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", searching = false, sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, historyLoading }: {
+  let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", searching = false, sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, onvisitplay, onvisitedit, historyLoading }: {
     query?: string; searching?: boolean;
     sort?: LibrarySort;
     files: RecentFile[];
     fileCard: Snippet<[RecentFile]>;
     visits: BrowserMediaVisit[];
     onvisit?: (url: string) => unknown;
+    /** Opens a browser history address in the application player; Edit then opens the Editor for it. */
+    onvisitplay?: (url: string) => unknown; onvisitedit?: (url: string) => unknown;
     historyLoading: boolean;
     library: Library;
     currentMediaId?: string | null;
@@ -63,7 +67,9 @@
   ].sort((first, second) => second.updatedAt - first.updatedAt));
   const groups = $derived(resumeHistory(library, "", currentMediaId));
   const playlists = $derived(libraryPlaylistIndex(library));
-  const history = $derived(recentHistoryRows(groups, files, visits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists));
+  const shownVisits = $derived(visits.filter(visit => !$hiddenVisits.includes(visitKey(visit.url, visit.playedAt))));
+  let hidingVisit = $state<BrowserMediaVisit | null>(null);
+  const history = $derived(recentHistoryRows(groups, files, shownVisits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists));
   const recovery = $derived.by(() => {
     const target = failedTrashId, position = failedPosition, playbackTarget = failedPlay;
     return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playbackTarget ? { label: text("Retry", "Повторить"), run: () => play(playbackTarget.mediaId, true, playbackTarget.playlistId) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
@@ -94,6 +100,16 @@
   }
 </script>
 
+{#if hidingVisit}
+  <UiModalDialog title={text("Remove from History", "Убрать из истории")} layoutKey="hide-visit" onclose={() => hidingVisit = null}>
+    <p>{text(`Remove “${hidingVisit.title}” from History? The page stays in the browser.`, `Убрать «${hidingVisit.title}» из истории? Страница останется в браузере.`)}</p>
+    {#snippet actions()}
+      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => hidingVisit = null} />
+      <UiButton label={text("Remove", "Убрать")} text={text("Remove", "Убрать")} tone="danger" path={iconPaths.delete} onclick={() => { if (hidingVisit) hideVisit(hidingVisit.url, hidingVisit.playedAt); hidingVisit = null; }} />
+    {/snippet}
+  </UiModalDialog>
+{/if}
+
 <section data-ui-owner="ResumePositions" aria-label={text("Listening history", "История прослушивания")}>
   {#if onvisit && searching}
     <div><SegmentedControl label={text("History source", "Источник истории")} value={filter} options={filters} onchange={value => { filter = value; historyLimit = 50; }} /></div>
@@ -101,8 +117,14 @@
   <div class="history-groups">
     {#each history.slice(0, historyLimit) as row (row.key)}
       {#if row.kind === "browser"}
-        <RecordingCard data={{ title: row.title, cover: row.visit.thumbnail, video: row.visit.kind === "video", listenedSeconds: 0, resources: [] }} view={cardView} {russian} {query}
-          primary={{ label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(row.visit.url) }} />
+        {@const visit = row.visit}
+        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url }} view={cardView} {russian} {query}
+          primary={onvisitplay ? { label: text("Play in Shravanam", "Слушать в Shravanam") + " · " + row.title, path: iconPaths.play, disabled: loading, run: () => onvisitplay?.(visit.url) } : { label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(visit.url) }}
+          edit={onvisitedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: loading, run: () => onvisitedit?.(visit.url) } : undefined}
+          swipeLeft={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => { hidingVisit = visit; } }]} swipeRight={[]}
+          menuActions={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, run: () => { hidingVisit = visit; } }]}>
+          {#snippet subtitle()}<small class="visit-source">{text("Browser", "Браузер")} · {date.format(visit.playedAt)}</small>{/snippet}
+        </RecordingCard>
       {:else if row.kind === "file"}
         {@render fileCard(row.file)}
       {:else if row.kind === "playlist"}
@@ -178,4 +200,5 @@
   ul { padding: 0; margin: 2px 0; list-style: none; display: grid; gap: 2px; }
   li { min-width: 0; }
   li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 4px; white-space: normal; }
+  .visit-source { font-size: 10px; color: var(--ui-text-muted); }
 </style>

@@ -245,7 +245,8 @@ export class AdaptiveSleepTimer {
         const timeline = this.timelineMarkers[command.mediaId];
         if (!timeline) return [];
         const selected = new Set(command.ids);
-        const removed = timeline.filter(marker => selected.has(marker.id) && (marker.kind === "bookmark" || !marker.label?.trim()));
+        // The interface asks before it removes a named marker, so every selected kind and name can go.
+        const removed = timeline.filter(marker => selected.has(marker.id));
         if (!removed.length) return [];
         this.timelineMarkers[command.mediaId] = timeline.filter(marker => !removed.includes(marker));
         const sleep = this.markers[command.mediaId];

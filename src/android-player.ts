@@ -31,10 +31,8 @@ interface AndroidPlayerPlugin {
   readDiagnostics(): Promise<{ report: string }>;
   readSourceClipboard(): Promise<{ text: string }>;
   copySourceLink(options: { url: string }): Promise<void>;
-  interfaceReady(): Promise<void>;
   languagePreferences(): Promise<{ device: string[]; keyboard: string[]; preference: import("./app-language").AppLanguagePreference | null }>;
   setInterfaceLanguage(options: { preference: import("./app-language").AppLanguagePreference }): Promise<void>;
-  showDevelopmentServer(): Promise<void>;
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;

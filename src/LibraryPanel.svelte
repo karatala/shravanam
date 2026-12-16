@@ -37,6 +37,7 @@
   import { validSubtitleLanguage, savedCommentEditorText, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
   import { formatTime } from "./playback";
+  import { authorSuggestions, cleanAuthor, maxAuthorLength } from "./authors";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
@@ -144,6 +145,8 @@
   let titleDrafts = $state<Record<string, string>>({});
   let albumDrafts = $state<Record<string, string>>({});
   let albumInput = $state<HTMLInputElement>();
+  let authorDrafts = $state<Record<string, string>>({});
+  let authorInput = $state<HTMLInputElement>();
   let coverInput = $state<HTMLInputElement>();
   let descriptionDrafts: Record<string, { id?: string; targetId: string; text: string }> = {};
   let subtitleDrafts: Record<string, { targetId: string; text: string; language: string }> = {};
@@ -158,12 +161,14 @@
   const playlistTitles = $derived(playlistTitlesByMedia(records));
   const automaticAlbum = $derived(currentMedia ? inferRecordingAlbum(currentMedia.value.title, playlistTitles.get(currentMedia.id)) : "");
   const albumLabel = $derived(text("Album (playlist)", "Альбом (плейлист)"));
+  const authorLabel = $derived(text("Author", "Автор"));
+  const authorChoices = $derived(currentMedia && editing ? authorSuggestions(library, currentMedia.id).filter(name => name !== (authorDrafts[currentMedia!.id] ?? currentMedia!.value.author ?? "")) : []);
   const cover = $derived(records.find(record => record.kind === "image" && record.value.targetId === currentMediaId && record.value.role === "cover"));
   let failedCover = $state("");
   const coverImage = $derived(cover?.kind === "image" && cover.value.dataUrl !== failedCover ? cover.value.dataUrl : "");
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
-  const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl || !!currentMedia?.value.album || !!automaticAlbum));
+  const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl || !!currentMedia?.value.album || !!currentMedia?.value.author || !!automaticAlbum));
   const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
   const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
@@ -489,6 +494,30 @@
       });
     });
   }
+  function updateAuthor(value: string, finish = false) {
+    const record = currentMedia;
+    if (!record) return;
+    const key = record.id + ":author";
+    recordEdit(key, authorDrafts[record.id] ?? record.value.author ?? "", singleLineTitle(value).slice(0, maxAuthorLength), draft => {
+      authorDrafts[record.id] = draft;
+      autosave.schedule(key, async () => {
+        const current = records.find(item => item.id === record.id);
+        if (current?.kind !== "media") throw new Error(text("Open the recording again to edit its author.", "Откройте запись снова, чтобы изменить автора."));
+        const { author, ...metadata } = current.value;
+        const next = cleanAuthor(draft);
+        if (next !== (author ?? "")) await oncommand({ type: "save", kind: "media", id: record.id, value: { ...metadata, ...(next ? { author: next } : {}) } });
+        if (authorDrafts[record.id] === draft && (currentMedia?.id !== record.id || document.activeElement !== authorInput)) delete authorDrafts[record.id];
+      });
+    });
+    if (finish) void finishAuthor(record.id);
+  }
+  async function finishAuthor(mediaId: string) {
+    const draft = authorDrafts[mediaId];
+    if (draft === undefined) return;
+    await autosave.finish();
+    const current = records.find(item => item.id === mediaId);
+    if (authorDrafts[mediaId] === draft && current?.kind === "media" && (current.value.author ?? "") === cleanAuthor(draft)) delete authorDrafts[mediaId];
+  }
   async function finishAlbum(mediaId: string) {
     const draft = albumDrafts[mediaId];
     if (draft === undefined) return;
@@ -784,10 +813,18 @@
             maxlength={4096} value={albumDrafts[currentMedia.id] ?? currentMedia.value.album ?? automaticAlbum} onfocus={() => focusHistory(currentMedia!.id + ":album")}
             oninput={event => updateAlbum(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAlbum(currentMedia.id); }} />
         </div>
+        <div class="album-editor author-editor">
+          <span>{authorLabel}</span>
+          <UiTextInput bind:input={authorInput} aria-label={authorLabel} placeholder={text("Author name", "Имя автора")} maxlength={maxAuthorLength}
+            value={authorDrafts[currentMedia.id] ?? currentMedia.value.author ?? ""} onfocus={() => focusHistory(currentMedia!.id + ":author")}
+            oninput={event => updateAuthor(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAuthor(currentMedia.id); }} />
+          {#if authorChoices.length}<div class="author-choices" role="group" aria-label={text("Suggested authors", "Предложенные авторы")}>{#each authorChoices as name}<UiButton label={text("Use author", "Выбрать автора") + " · " + name} text={name} filled={false} onclick={() => updateAuthor(name, true)} />{/each}</div>{/if}
+        </div>
       </form>
       {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}
-      {:else if currentMedia.value.album || automaticAlbum}
-        <p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>
+      {:else}
+        {#if currentMedia.value.author}<p class="album-editor"><span>{authorLabel}</span><span>{currentMedia.value.author}</span></p>{/if}
+        {#if currentMedia.value.album || automaticAlbum}<p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>{/if}
       {/if}
     </div>{/if}
     {#if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
@@ -926,6 +963,8 @@
   .title-editor { display: grid; gap: 6px; margin: 0; }
   .album-editor { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .album-editor :global(.ui-text-input) { width: 100%; }
+  .author-choices { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+  .author-choices :global(.ui-button) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; text-align: start; font-size: 12px; }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }
   .source-url { min-width: 0; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }

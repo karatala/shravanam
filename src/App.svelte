@@ -10,7 +10,6 @@
   import { Capacitor } from "@capacitor/core";
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
-  import { androidPlayer } from "./android-player";
   import { tooltipDelay } from "./tooltip-delay";
 
   provideSharedUiHost(() => $localization.language === "ru");
@@ -41,7 +40,6 @@
   let online = $state(navigator.onLine);
   let sourceTouchHintActive = $state(false);
   onMount(() => {
-    if (Capacitor.getPlatform() === "android") void androidPlayer.interfaceReady().catch(() => {});
     let active = true;
     const updateConnection = () => { online = navigator.onLine; };
     const updateViewport = () => applyScale($uiScale);
