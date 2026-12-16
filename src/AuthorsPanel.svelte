@@ -83,6 +83,7 @@
           {@const target = item.cards.find(card => card.mediaId === item.playlist.last?.mediaId) ?? item.cards[0]}
           {@const operation = playbackCardAction(playback, { mediaId: target.mediaId }, library)}
           {@const toggleLabel = open ? text("Collapse recordings", "Свернуть записи") : text("Show recordings", "Показать записи")}
+          <div class="group" class:open>
           <CollectionStack count={item.cards.length} countLabel={summary(item.cards.length, 0)}>
             <RecordingCard data={{ title: item.playlist.title, cover: target.cover, video: target.video, listenedSeconds: item.cards.reduce((total, card) => total + card.listenedSeconds, 0), duration: item.cards.reduce((total, card) => total + (card.duration ?? 0), 0) || undefined, resources: [] }}
               view={cardView} {russian} trashable={false}
@@ -96,6 +97,7 @@
             </RecordingCard>
           </CollectionStack>
           {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data)}{/each}</div>{/if}
+          </div>
         {/if}
       {/each}
     </div>
@@ -130,7 +132,10 @@
   .author-title { flex: 1; display: grid; gap: 2px; min-width: 0; }
   h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
   .recordings { display: grid; gap: 6px; }
-  .group-items { display: grid; gap: 6px; padding-inline-start: 16px; }
+  .group { min-width: 0; }
+  /* An open group keeps its card and its recordings on one darker panel. */
+  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .group-items { display: grid; gap: 6px; margin-block-start: 6px; }
   .group-toggle { justify-self: start; }
   .empty, .hint { margin: 8px 0; color: var(--ui-text-muted); }
 </style>

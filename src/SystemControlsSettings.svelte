@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
-  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiSwitch from "@karatala/ui-rachana/UiSwitch.svelte";
   import UiHotkeyHint from "@karatala/ui-rachana/UiHotkeyHint.svelte";
   import UiKeycap from "@karatala/ui-rachana/UiKeycap.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -74,12 +74,12 @@
       ...(controlState.capabilities && (!controlState.capabilities.screenLock || !controlState.capabilities.displayPower) ? [{ title: text("Sleep countdown", "Отсчёт сна"), text: text("This desktop session cannot confirm both screen lock and display power reliably. The sleep countdown waits for these states.", "Эта сессия не может надёжно подтвердить блокировку и выключение экрана. Отсчёт сна ждёт этих состояний.") }] : [])
     ]} />
   </div>
-  <div class="toolbar"><UiCheckboxButton compact checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
+  <div class="setting-row natural"><span>{text("OS media keys", "Системные медиаклавиши")}</span><UiSwitch text="" checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
   <div class="shortcuts" role="group" aria-label={text("Global shortcuts", "Глобальные сочетания")}>
     {#each systemShortcutActions as action}
       <div class="shortcut">
         <span class="shortcut-label">{labels[action]}</span>
-        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" style="width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiHotkeyHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
+        <div class="shortcut-binding"><UiButton data-system-shortcut variant="text" style="width:auto;max-width:100%;height:auto;min-height:28px" label={(listening === action ? text("Press keys", "Нажмите клавиши") : text("Record shortcut", "Записать сочетание")) + ": " + labels[action]} active={listening === action} disabled={saving} onclick={() => listen(action)}>{#if listening === action}<UiKeycap text="…" tone="gray" />{:else if drafts[action]}<UiHotkeyHint value={drafts[action]} />{:else}<UiKeycap text="+" tone="gray" />{/if}</UiButton></div>
         <UiButton variant="icon" path={iconPaths.close} label={text("Clear shortcut", "Очистить сочетание") + ": " + labels[action]} disabled={saving || !drafts[action]} onclick={() => { drafts[action] = ""; listening = null; dirty = true; void save(); }} />
       </div>
     {/each}
@@ -89,10 +89,13 @@
 
 <style>
   section { min-width: 0; }
-  .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  section { display: grid; gap: 4px; }
+  .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: 14px; }
   .spacer { flex: 1; }
-  h3 { margin: 0; font-size: 13px; }
-  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) min(40%, 148px) 26px; align-items: center; gap: 6px; margin: 6px 0; }
+  h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
+  /* The key slot and the clear icon together take the width of the General settings control column. */
+  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) calc(var(--settings-control-width, 180px) - 32px) 26px; align-items: center; gap: 6px; min-height: 34px; }
+  .shortcuts { display: grid; gap: 4px; }
   .shortcut-label { overflow-wrap: anywhere; }
-  .shortcut-binding { display: flex; min-width: 0; }
+  .shortcut-binding { display: flex; justify-content: flex-end; min-width: 0; }
 </style>

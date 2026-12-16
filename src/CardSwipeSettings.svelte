@@ -2,7 +2,8 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
+  import UiSegmentedControl from "@karatala/ui-rachana/UiSegmentedControl.svelte";
+  import { iconPaths } from "./icon-paths";
   import { cardSwipes, isSwipeAction, setCardSwipe, swipeActionIds, type SwipeActionId, type SwipeDirection } from "./card-swipes";
 
   let { russian }: { russian: boolean } = $props();
@@ -27,8 +28,8 @@
 <details class="swipe-settings">
   <summary>{text("Recording card swipes", "Свайпы по карточкам")}</summary>
   <div class="swipe-options">
-    <SegmentedControl label={text("Swipe direction", "Направление свайпа")} value={direction} options={[{ value: "left", label: text("Swipe left", "Влево"), icon: "back" }, { value: "right", label: text("Swipe right", "Вправо"), icon: "browserForward" }]} onchange={value => direction = value} />
-    <div class="primary"><span>{text("Full swipe", "Полный свайп")}</span>
+    <div class="setting-row"><span>{text("Direction", "Направление")}</span><UiSegmentedControl fillWidth showLabels label={text("Swipe direction", "Направление свайпа")} value={direction} options={[{ value: "left", label: text("Left", "Влево") }, { value: "right", label: text("Right", "Вправо") }]} icons={{ left: iconPaths.back, right: iconPaths.browserForward }} onchange={value => direction = value === "left" ? "left" : "right"} /></div>
+    <div class="setting-row"><span>{text("Full swipe", "Полный свайп")}</span>
       <UiSelect label={text("Full swipe action", "Действие полного свайпа")} value={actions[0] ?? ""} onchange={event => changePrimary(event.currentTarget.value)}>
         <option value="">{text("Swipe off", "Свайп выключен")}</option>
         {#each swipeActionIds as id}<option value={id}>{labels[id]}</option>{/each}
@@ -45,9 +46,10 @@
 {#if retry}<ErrorNotice message={text("Cannot save swipe settings.", "Не удалось сохранить настройки свайпов.")} action={{label:text("Retry", "Повторить"), run:retry}} />{/if}
 
 <style>
-  .swipe-settings { margin-block: 8px; max-width: 400px; }
-  summary { cursor: pointer; font-weight: 500; }
-  .swipe-options { display: grid; justify-items: start; gap: 6px; margin-block: 6px; }
-  .primary { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; }
+  .swipe-settings { margin-block-start: 10px; }
+  summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
+  /* Rows inside use the General settings .setting-row layout. */
+  .swipe-options { display: grid; gap: 4px; margin-block: 6px; }
+  .swipe-options > span { color: var(--ui-text-muted); font-size: 12px; }
   .extras { display: flex; flex-wrap: wrap; gap: 4px; }
 </style>

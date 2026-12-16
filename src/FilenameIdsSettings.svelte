@@ -66,7 +66,7 @@
 </section>
 
 <style>
-  section { min-width: 0; margin-top: 12px; }
+  section { min-width: 0; margin-top: 14px; }
   header { display: flex; align-items: center; gap: 4px; padding-block: 2px; }
-  h3 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 500; }
+  h3 { flex: 1; min-width: 0; margin: 0; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
 </style>

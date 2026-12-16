@@ -15,8 +15,9 @@
   .collection-stack::before, .collection-stack::after { content: ""; position: absolute; z-index: -1; border-radius: 12px; pointer-events: none; }
   .collection-stack::before { inset: 6px 0 0 6px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
   .collection-stack::after { display: none; }
-  .fan { padding: 6px; }
-  .fan::before { inset: 6px; rotate: -3deg; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
-  .fan::after { display: block; inset: 6px; rotate: 2deg; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
-  .stack-count { position: absolute; z-index: 2; inset-block-start: 2px; inset-inline-start: 2px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+  /* The turn angle comes from the card width, so the sheet corners move about 5px on a narrow and on a wide card. */
+  .fan { padding: 6px; container-type: inline-size; }
+  .fan::before { inset: 6px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
+  .fan::after { display: block; inset: 6px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
+  .stack-count { position: absolute; z-index: 2; inset-block-end: 12px; inset-inline-end: 12px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
 </style>

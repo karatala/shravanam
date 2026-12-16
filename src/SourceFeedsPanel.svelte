@@ -245,7 +245,7 @@
       {@const targetId = playlistTarget(playlist.value.mediaIds)}
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
-      <article class="playlist" data-playlist-id={playlist.id}>
+      <article class="playlist" class:open={expanded === playlist.id} data-playlist-id={playlist.id}>
         <CollectionStack>
         <header class="playlist-header">
           <div class="playlist-heading">
@@ -349,6 +349,10 @@
 
 <style>
   .feeds, .playlist { min-width: 0; }
+  /* An open playlist keeps its header and its recordings on one darker panel, so they read as one block. */
+  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .playlist.open .playlist-entries { margin-block-end: 0; }
+  .playlist.open > .toolbar { margin-block-start: 6px; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
   .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }

@@ -208,9 +208,9 @@
   .stack-b .stack { padding-inline-end: 10px; }
   .stack-b .stack::before { inset: 10px 0 10px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
   .stack-b .stack::after { inset: 5px 5px 5px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
-  .stack-c .stack { padding: 6px; }
-  .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: -3deg; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
-  .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: 2deg; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
+  .stack-c .stack { padding: 6px; container-type: inline-size; }
+  .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
+  .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
   .stack-d .stack { padding: 0 6px 6px 0; }
   .stack-d .stack::before { inset: 6px 0 0 6px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
   .stack-d .stack::after { display: none; }

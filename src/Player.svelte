@@ -52,7 +52,7 @@
   import { transferQueueBounds } from "./transfer-queue";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
-  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiSwitch from "@karatala/ui-rachana/UiSwitch.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -76,7 +76,7 @@
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
   import type { LibraryCommand } from "./library";
   import type { RecentFile } from "./recent-history";
-  import SegmentedControl from "./SegmentedControl.svelte";
+  import UiSegmentedControl from "@karatala/ui-rachana/UiSegmentedControl.svelte";
   import SleepPanel from "./SleepPanel.svelte";
   import PlaybackTimeline from "./PlaybackTimeline.svelte";
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
@@ -1104,9 +1104,9 @@
     {#if languageSaveFailed}<ErrorNotice message={text("Cannot save the app language. Allow local storage and try again.", "Не удалось сохранить язык приложения. Разрешите локальное хранилище и повторите попытку.")} />{/if}
     <DateFormatSetting {russian} />
     <div class="setting-row tooltip-delay-setting"><span>{text("Tooltip delay", "Задержка подсказки")}</span><UiSelect label={text("Tooltip delay", "Задержка подсказки")} value={String($tooltipDelay)} onchange={event => setTooltipDelay(Number(event.currentTarget.value))}>{#each TOOLTIP_DELAY_OPTIONS as milliseconds}<option value={String(milliseconds)}>{milliseconds} {text("ms", "мс")}</option>{/each}</UiSelect></div>
-    <div class="scale-setting"><div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div></div>
-    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><SegmentedControl label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={setCollectionStackStyle} options={[{ value: "badge", label: text("Count", "Счётчик"), title: text("One offset sheet and a count badge", "Один сдвинутый лист и счётчик записей") }, { value: "fan", label: text("Fan", "Веер"), title: text("Two turned sheets in accent shades", "Два повёрнутых листа в оттенках акцента") }]} /></div>
-    <UiCheckboxButton compact label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} />
+    <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
+    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Count", "Счётчик") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
+    <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} />{/if}</div>{/if}
     {#if nativeDesktop}
       <h3>MPV Player</h3>
@@ -1118,15 +1118,11 @@
     {/if}
     <CardSwipeSettings {russian} />
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
-    <div class="seek-settings">
-      <div class="control-field">{text("Back", "Назад")}<UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
-      <div class="control-field">{text("Forward", "Вперёд")}<UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></div>
-    </div>
+    <div class="setting-row"><span>{text("Back", "Назад")}</span><UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
+    <div class="setting-row"><span>{text("Forward", "Вперёд")}</span><UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></div>
     <h3>{text("Listening history", "История прослушивания")}</h3>
-    <div class="history-settings">
-      <div class="history-setting"><span>{text("Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания")}</span><UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
-      <div class="history-setting"><span>{text("Group timeline activity within", "Группировать активность на шкале за")}</span><UiNumberStepper label={text("Activity grouping window", "Интервал группировки активности")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
-    </div>
+    <div class="setting-row"><span>{text("Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания")}</span><UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
+    <div class="setting-row"><span>{text("Group timeline activity within", "Группировать активность на шкале за")}</span><UiNumberStepper label={text("Activity grouping window", "Интервал группировки активности")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
     {#if playback.systemControls?.supported}
       <SystemControlsSettings state={playback.systemControls} {russian} onsave={async value => { await command({ type: "system-controls", value }); return playback.systemControls?.settings; }} />
     {/if}
@@ -1222,7 +1218,6 @@
     .with-cover .listening :global(.marker-list), .with-cover .player-status { grid-column: 1 / -1; }
   }
   @container (max-width: 540px) { .recording-art, video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
-  .control-field { display: flex; align-items: center; gap: 6px; color: var(--ui-text-muted); font-size: 12px; }
 
   .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
   .transport { display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -1234,13 +1229,13 @@
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
   .nav-mode { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-  .scale-setting { margin-bottom: 8px; }
-  .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .setting-row > :global(:last-child) { flex: 0 0 min(52%, 180px); width: min(52%, 180px); }
-  .seek-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
-  .seek-settings > .control-field { flex-direction: column; align-items: stretch; gap: 3px; }
-  .history-settings { display: grid; max-width: 400px; gap: 5px; }
-  .history-setting { display: grid; grid-template-columns: minmax(0, 1fr) min(112px, 48%); align-items: center; gap: 8px; color: var(--ui-text-muted); font-size: 12px; }
+  /* General settings: every row has the label at the left and the control in one right column of the same width. Child setting components use the same row classes. */
+  .general-settings { --settings-control-width: min(52%, 200px); display: flex; flex-direction: column; gap: 4px; }
+  .general-settings[hidden] { display: none; }
+  .general-settings :global(.setting-row) { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-control-width); align-items: center; gap: 8px; min-height: 34px; }
+  .general-settings :global(.setting-row > :last-child) { width: 100%; min-width: 0; }
+  .general-settings :global(.setting-row.natural > :last-child) { width: auto; justify-self: end; }
+  .general-settings h3 { margin: 14px 0 2px; }
   .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .path-controls .path-field { min-width: 0; }
 
@@ -1287,7 +1282,7 @@
   .library-add-space { height: 42px; }
   .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
-  h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 500; color: var(--ui-text-muted); }
+  h3 { margin: 8px 0 5px; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
   .path-field { flex: 1; min-width: 180px; }
   .hint { margin: 8px 0 0; color: #888; font-size: 11px; line-height: 1.45; }
   @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }
