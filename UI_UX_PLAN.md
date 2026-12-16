@@ -11,41 +11,54 @@ Decisions taken without a question (change them here if they are wrong):
 - Marker delete: unnamed markers are removed at once (button or swipe left). A named marker asks in a small popup next to the marker. Undo is not added.
 - Author is a new optional portable field of a media record (like album). It is not taken from the title automatically: the editor offers quick choices (channel name, parts of the title split at " - ", " | ", ":" and similar) and the user picks one. Bulk edit uses the existing selection mode.
 
-## Stage 1: navigation
+## ✅ Stage 1: navigation
 
-- [ ] Top row: Back, configured tabs (icons), menu button at the right.
-- [ ] Device-local tab preferences (order and visibility), with a "Customize tabs" dialog in the menu.
-- [ ] Library sub-tabs move to the top row; the Library header keeps only search, sort and layout.
-- [ ] Rename "Materials" to "Library".
-- [ ] Remove the Server button from Settings (with its call).
-- [ ] Remove the Editor tab; open Editor from Player and from card Edit actions.
-- [ ] Remove the Browser tab; open Browser from Player and from card menus.
+- ✅ Top row: Back, configured tabs (icons), menu button at the right.
+- ✅ Device-local tab preferences (order and visibility), with a "Customize tabs" dialog in the menu.
+- ✅ Library sub-tabs move to the top row; the Library header keeps only search, sort and layout.
+- ✅ Rename "Materials" to "Library".
+- ✅ Remove the Server button from Settings (with its call).
+- ✅ Remove the Editor tab; open Editor from Player and from card Edit actions.
+- ✅ Remove the Browser tab; open Browser from Player and from card menus.
 
-## Stage 2: player markers
+## ✅ Stage 2: player markers
 
-- [ ] Every marker kind can be removed: pause, rewind, signal, sleep, bookmark.
-- [ ] Unnamed: remove at once (button or swipe left). Named: small confirmation popup.
-- [ ] One mixed list of all markers in time order (sleep rows, return points and bookmarks together), filter still applies.
+- ✅ Every marker kind can be removed: pause, rewind, signal, sleep, bookmark.
+- ✅ Unnamed: remove at once (button or swipe left). Named: small confirmation popup.
+- ✅ One mixed list of all markers in time order (sleep rows, return points and bookmarks together), filter still applies.
 
-## Stage 3: recording cards everywhere
+## ✅ Stage 3: recording cards everywhere
 
-- [ ] Show duration on every card (from saved progress, when known).
-- [ ] Show file size in MB when a local copy exists.
-- [ ] "Delete" action with confirmation on every card (moves to Trash; Trash itself deletes permanently).
-- [ ] Long hold on a card enters selection mode (bulk actions: queue, trash, set author).
-- [ ] Swipes: Trash left = delete permanently (with confirmation), right = restore. Check swipes in History, Downloads, Playlists.
+- ✅ Show duration on every card (from saved progress, when known).
+- ✅ Show file size in MB when a local copy exists.
+- ✅ "Delete" action with confirmation on every card (moves to Trash; Trash itself deletes permanently).
+- ✅ Long hold on a card enters selection mode (bulk actions: queue, trash, set author).
+- ✅ Swipes: Trash left = delete permanently (with confirmation), right = restore. Check swipes in History, Downloads, Playlists.
 
 ## Stage 4: Browser history and not downloaded items
 
-- [ ] Browser history rows get the same actions as library recordings: download, edit, queue, delete, share.
+- [ ] Browser history rows get the same actions as library recordings: download, edit, queue, delete, share. Done now: play in the app, edit, open in Browser, remove from History. Missing in the card menu: download, queue, share.
 
-## Stage 5: Authors
+## ✅ Stage 5: Authors
 
-- [ ] Optional `author` on media records (format, validation, FORMAT.md).
-- [ ] Authors page: list authors with recording count and total duration; open an author to see their recordings.
-- [ ] Editor: author field with quick choices from channel and title parts.
-- [ ] Bulk "Set author" for selected recordings.
+- ✅ Optional `author` on media records (format, validation, FORMAT.md).
+- ✅ Authors page: list authors with recording count and total duration; open an author to see their recordings.
+- ✅ Editor: author field with quick choices from channel and title parts.
+- ✅ Bulk "Set author" for selected recordings.
 
-## Stage 6: Effects look
+## ✅ Stage 6: Effects look
 
-- [ ] Review the Effects panel layout at phone width and make it compact and consistent with other panels.
+- ✅ Review the Effects panel layout at phone width and make it compact and consistent with other panels.
+
+## ✅ Stage 7: later notes from the user (2026-12-16)
+
+- ✅ Card looks chosen from the `/?demo=cards` page: raised cards, inner selection outline, hidden swipe shelves at rest, no dark corners while swiping.
+- ✅ Collection cards: Stack (two sheets, middle lighter) or Fan, chosen in General settings; count badge at the bottom right.
+- ✅ The count badge opens and closes the group (Library, History, author groups); members follow the playlist order.
+- ✅ Author page: recordings of one playlist collapse into one group with "Set author for all".
+- ✅ Open playlist and open group sit on one darker panel.
+- ✅ Queue sheet rows and Clear with confirmation; mini player time and duration beside the progress bar.
+- ✅ History: day headings, browser visits as a globe icon with time only, playlist visits grouped, compact listening-history button at the right.
+- ✅ All settings pages use one row layout (label left, controls in one right column, same width and headings).
+- ✅ Error notices float above the mini player and do not cover the navigation or section tabs.
+- ✅ A YouTube stream that closes while paused is not an error; the next Play loads a fresh stream address at the same position.
