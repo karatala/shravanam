@@ -31,6 +31,8 @@ import { siteSource, isSiteSource, resolveSite } from "./site-media.js";
 import { importSiteMaterials } from "../src/sites/materials.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
+import { createMediaCache } from "./media-cache.js";
+import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
 export async function createMediaPlayer(profile, dependencies = {}) {
   const diagnostics = createSessionLog("host");
@@ -102,6 +104,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       attachDownloads() {}, async close() {}, terminate() {},
     };
   });
+  // One private byte store serves YouTube audio playback and audio downloads. Test hosts with a fake player pass their own store or none.
+  const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { limitBytes: mediaCachePolicy.cacheBytes }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
@@ -143,7 +147,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       loading: resolving || player.state.loading, videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state() } : {}), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
       recent: recent.filter(entry => !purged.has(entry.id)).map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().filter(entry => !purged.has(entry.id)).map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
@@ -284,8 +288,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.insecureSource = false;
     try {
       // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
-      const stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
+      let stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
       if (closing) return;
+      // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
+      if (streamCache && !source.site) stream = await streamCache.playable(source.videoId, stream, signal => resolveSource(source, true, signal ?? resolverAbort.signal)).catch(() => stream);
       await saveSettings();
       const binding = await bindLibrarySource(source, stream.title, source.site ? stream.mediaType : "video");
       const start = position ?? library.position(binding);
@@ -699,6 +705,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (!["toggle", "pause", "seek"].includes(command.type)) await sleepActivity("button");
         if (["select", "recent", "open-youtube"].includes(command.type)) activePlaylist = null;
         if (noiseLearning && ["select", "recent", "open-youtube", "seek", "toggle", "pause", "audio-loop", "speed", "tape-rate", "audio-effects"].includes(command.type)) { noiseMeasurement++; noiseLearning = false; audioLoop = null; await player.cancelNoiseMeasurement(); }
+        if (command.type === "stream-cache") {
+          if (!streamCache) throw new Error("The stream cache is not available. Restart Shravanam. / Кэш потоков недоступен. Перезапустите Shravanam.");
+          await streamCache.setLimit(command.value);
+        }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {
@@ -821,6 +831,15 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await serial;
       await saveSettings();
       await player.close();
+      await streamCache?.close();
+    },
+    /** Audio download of a YouTube video through the shared stream cache: bytes that already played are reused. Returns the saved path, or null when the stream has no stable cache key. */
+    async cacheAudio(url, destinationFor, signal, onProgress) {
+      if (!streamCache) return null;
+      const source = youtubeSource(url);
+      const stream = await resolveSource(source, true, signal);
+      const destination = destinationFor(stream.extension ?? "m4a", stream.title);
+      return await streamCache.fill(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? signal), destination, signal, onProgress) ? destination : null;
     },
     attachFeedDownloads: callback => feeds.attachDownloads(callback),
     terminate() { feeds.terminate(); transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },

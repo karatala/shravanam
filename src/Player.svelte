@@ -22,7 +22,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
+  import { formatMegabytes, recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
   import { recordingPlaylist } from "./playlist-view";
   import { primaryRecords } from "./library";
   import RecordingStatus from "./RecordingStatus.svelte";
@@ -1120,6 +1120,9 @@
         <div class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}><UiTextInput type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength={32768} placeholder={mpvExample} autocomplete="off" spellcheck="false" /></div>
         <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
       </form>
+    {/if}
+    {#if playback.streamCache}
+      <div class="setting-row"><span title={text("Streamed YouTube audio stays on disk up to this size, so replay and audio downloads do not transfer it again. 0 turns the cache off.", "Прослушанный звук YouTube хранится на диске до этого размера, поэтому повтор и загрузка аудио не скачивают его снова. 0 выключает кэш.")}>{text("Stream cache", "Кэш потоков")} · {formatMegabytes(playback.streamCache.usedBytes, russian)}</span><UiNumberStepper label={text("Stream cache size, GiB", "Размер кэша потоков, ГиБ")} value={Math.round(playback.streamCache.limitBytes / 1024 ** 3)} min={0} max={256} step={1} suffix={text("GiB", "ГиБ")} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "stream-cache", value: Number(event.currentTarget.value) * 1024 ** 3 }); } }} /></div>
     {/if}
     <CardSwipeSettings {russian} />
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>

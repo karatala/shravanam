@@ -125,6 +125,16 @@ export async function createDownloads(profile, media, idRules = () => []) {
         finalPath = await downloadSiteFile(record, job, source, directory);
         if (job.cancelled) return;
       } else {
+      // Audio fills the shared stream cache, so bytes that already played are not transferred again. Without a stable cache key, or after a cache failure, yt-dlp downloads as before.
+      if (record.audioOnly && media.cacheAudio) {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
+        finalPath = await media.cacheAudio(record.url, (extension, title) => {
+          if (title) record.name = title.slice(0, 300);
+          return join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${extension}`);
+        }, job.abort.signal, (filled, total) => { record.percent = Math.min(99, filled / total * 100); }).catch(error => { if (!job.cancelled) console.warn("Stream cache download failed; using yt-dlp", error.code ?? error.name); return null; });
+        if (job.cancelled) return;
+      }
+      if (!finalPath) {
       const executable = await findDownloader();
       const ffmpeg = record.audioOnly ? null : await findFfmpeg();
       await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -159,6 +169,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
       const code = await new Promise((resolveExit, reject) => { child.once("error", reject); child.once("close", resolveExit); });
       if (job.cancelled) return;
       if (code !== 0 || typeof finalPath !== "string") throw new Error("Download failed. Check the connection and free space, update yt-dlp, then retry. / Загрузка не завершена. Проверьте подключение и свободное место, обновите yt-dlp и повторите попытку.");
+      }
       }
       const filename = relative(root, finalPath).split(sep).join("/");
       const checked = await checkedDownloadPath(root, filename);

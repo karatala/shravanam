@@ -163,7 +163,10 @@ export async function resolveSiteFallback(url, signal, dependencies = {}) {
     return `${name}: ${value}`;
   });
   const hasVideo = Boolean(format.vcodec && format.vcodec !== "none");
-  return { url: address.href, headers, title: typeof info.title === "string" ? info.title.slice(0, 300) : "", duration: Number.isFinite(info.duration) ? info.duration : undefined, mediaType: hasVideo ? "video" : "audio", extension: typeof format.ext === "string" && /^[a-z0-9]{2,5}$/.test(format.ext) ? format.ext : null };
+  // formatId and size name the shared stream cache entry (media-cache.js); both stay absent when yt-dlp does not report them.
+  const formatId = typeof format.format_id === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(format.format_id) ? format.format_id : undefined;
+  const size = Number.isSafeInteger(format.filesize) && format.filesize > 0 ? format.filesize : undefined;
+  return { url: address.href, headers, title: typeof info.title === "string" ? info.title.slice(0, 300) : "", duration: Number.isFinite(info.duration) ? info.duration : undefined, mediaType: hasVideo ? "video" : "audio", extension: typeof format.ext === "string" && /^[a-z0-9]{2,5}$/.test(format.ext) ? format.ext : null, ...(formatId ? { formatId } : {}), ...(size ? { size } : {}) };
 }
 
 async function resolveStreams(source, mode, signal) {
