@@ -1,4 +1,4 @@
-# UI/UX rework: player, navigation, cards
+# ✅ COMPLETED: UI/UX rework: player, navigation, cards
 
 Source: user request of 2026-12-16 (Shravanam project thread "Переработать UI/UX плеера и навигации").
 
@@ -35,9 +35,9 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ Long hold on a card enters selection mode (bulk actions: queue, trash, set author).
 - ✅ Swipes: Trash left = delete permanently (with confirmation), right = restore. Check swipes in History, Downloads, Playlists.
 
-## Stage 4: Browser history and not downloaded items
+## ✅ Stage 4: Browser history and not downloaded items
 
-- [ ] Browser history rows get the same actions as library recordings: download, edit, queue, delete, share. Done now: play in the app, edit, open in Browser, remove from History. Missing in the card menu: download, queue, share.
+- ✅ Browser history rows get the same actions as library recordings: download, edit, queue, delete, share. Every visit has Play, Edit, Download, Open in Browser and Remove from History (with confirmation). A visit of a recording that is already in the library also has Play next, Add to queue (also by swipe right), Share and Select (bulk queue, author, Trash). A visit that is not in the library yet becomes a recording when it is played or edited; then it gets these actions too.
 
 ## ✅ Stage 5: Authors
 

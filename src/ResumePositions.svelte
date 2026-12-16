@@ -78,8 +78,8 @@
     for (const [mediaId, facts] of recordingFacts(library)) { const url = facts.sourceUrl && browserDownloadUrl(facts.sourceUrl); if (url && !result.has(url)) result.set(url, mediaId); }
     return result;
   });
-  const history = $derived(recentHistoryRows(groups, files, shownVisits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists,
-    url => { const canonical = browserDownloadUrl(url); return canonical ? mediaByUrl.get(canonical) : undefined; }));
+  const mediaForUrl = (url: string) => { const canonical = browserDownloadUrl(url); return canonical ? mediaByUrl.get(canonical) : undefined; };
+  const history = $derived(recentHistoryRows(groups, files, shownVisits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists, mediaForUrl));
   /** Day headers only make sense while the list is in time order. */
   const byDay = $derived(sort === "default" || sort === "played");
   const days = $derived(byDay ? historyDays(history.slice(0, historyLimit)) : [{ day: 0, rows: history.slice(0, historyLimit) }]);
@@ -152,10 +152,14 @@
 {#snippet historyRow(row: (typeof history)[number], playlistTitle?: string)}
       {#if row.kind === "browser"}
         {@const visit = row.visit}
-        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url }} view={cardView} {russian} {query} {playlistTitle}
+        <!-- A visit of a recording that is already in the library gets the same queue, share, edit and selection actions as that recording. -->
+        {@const visitMedia = mediaForUrl(visit.url)}
+        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url, mediaId: visitMedia }} view={cardView} {russian} {query} {playlistTitle} trashable={false}
           primary={onvisitplay ? { label: text("Play in Shravanam", "Слушать в Shravanam") + " · " + row.title, path: iconPaths.play, disabled: loading, run: () => onvisitplay?.(visit.url) } : { label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(visit.url) }}
-          edit={onvisitedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: loading, run: () => onvisitedit?.(visit.url) } : undefined}
-          swipeLeft={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => { hidingVisit = visit; } }]} swipeRight={[]}
+          edit={visitMedia && onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(visitMedia) } : onvisitedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: loading, run: () => onvisitedit?.(visit.url) } : undefined}
+          onqueue={visitMedia && onqueue ? (afterCurrent) => onqueue!([visitMedia], afterCurrent) : undefined} queueDisabled={busy || loading}
+          share={visitMedia && onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(visitMedia) } : undefined}
+          swipeLeft={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => { hidingVisit = visit; } }]} swipeRight={visitMedia && onqueue ? undefined : []}
           menuActions={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, run: () => { hidingVisit = visit; } }]}>
           {#snippet details()}<small class="visit-source" title={`${text("Opened in the browser", "Открыто в браузере")} · ${date.format(visit.playedAt)}`}><Icon name="globe" size={13} />{visitTime(visit.playedAt, !!playlistTitle)}</small>{/snippet}
         </RecordingCard>
