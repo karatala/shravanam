@@ -2,7 +2,7 @@ import { listedShellWorkerSource } from "@karatala/karatala-ts/offline-shell";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { compile } from "svelte/compiler";
+import { compile, compileModule } from "svelte/compiler";
 import { startupMarkup } from "@karatala/ui-bootstrap";
 import { startupBrand, startupMessages } from "../src/startup-config.ts";
 import { webUpdateMetadata } from "./web-update-metadata.ts";
@@ -29,6 +29,11 @@ export async function buildWeb(development = false, directory = development ? "t
         for (const warning of compiled.warnings) console.warn(`${path}: ${warning.message}`);
         const sourceMap = development ? `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(compiled.js.map.toString()).toString("base64")}` : "";
         return { contents: compiled.js.code + sourceMap, loader: "js" };
+      });
+      // Rune modules (.svelte.ts) from the shared UI package, for example the notification stack that the shared tooltip uses.
+      builder.onLoad({ filter: /\.svelte\.ts$/ }, async ({ path }) => {
+        const source = new Bun.Transpiler({ loader: "ts" }).transformSync(await readFile(path, "utf8"));
+        return { contents: compileModule(source, { filename: path, generate: "client", dev: development }).js.code, loader: "js" };
       });
     } }],
   });
