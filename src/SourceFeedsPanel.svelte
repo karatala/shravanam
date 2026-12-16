@@ -15,6 +15,7 @@
   import BusyButton from "./BusyButton.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCover from "./RecordingCover.svelte";
+  import CollectionStack from "./CollectionStack.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
   import { recordingCover } from "./recording-cover";
@@ -245,6 +246,7 @@
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" data-playlist-id={playlist.id}>
+        <CollectionStack>
         <header class="playlist-header">
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
@@ -262,6 +264,7 @@
             {#if oncommand || canDownload || source?.value.feed || onqueue && visibleIds.length}<UiButton label={text("Playlist actions", "Действия с плейлистом")} path={iconPaths.more} variant="icon" aria-haspopup="menu" data-playlist-actions={playlist.id} onclick={event => playlistMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />{/if}
           </div>
         </header>
+        </CollectionStack>
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul class="playlist-entries" class:card-grid={cardView !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
@@ -347,10 +350,7 @@
 <style>
   .feeds, .playlist { min-width: 0; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
-  .playlist-header { position: relative; display: grid; gap: 6px; margin: 0 6px 6px 0; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
-  /* An offset sheet behind the header shows that the playlist is a collection, not one recording. */
-  .playlist { position: relative; isolation: isolate; }
-  .playlist-header::before { content: ""; position: absolute; z-index: -1; inset: 6px -6px -6px 6px; border-radius: 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); pointer-events: none; }
+  .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
   .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }

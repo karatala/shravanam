@@ -14,6 +14,16 @@ export function toggleRecordingSelection(mediaId: string) {
 export function selectRecordings(mediaIds: string[]) { state.set({ active: true, ids: [...new Set(mediaIds)] }); }
 export function clearRecordingSelection() { if (get(state).active) state.set({ active: false, ids: [] }); }
 
+/** A request to open the bulk "Set author" dialog for these recordings, for example all recordings of one playlist. SelectionBar owns the dialog and the save. */
+const authorRequests = writable<{ ids: string[]; serial: number } | null>(null);
+export const recordingsAuthorRequest = { subscribe: authorRequests.subscribe };
+export function requestRecordingsAuthor(mediaIds: string[]) {
+  const ids = [...new Set(mediaIds)];
+  if (!ids.length) return;
+  selectRecordings(ids);
+  authorRequests.update(current => ({ ids, serial: (current?.serial ?? 0) + 1 }));
+}
+
 /** Application actions that every recording card can offer, also when its panel does not pass them. */
 export type RecordingCardContext = {
   trash?: (mediaId: string) => unknown;

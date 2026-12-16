@@ -5,7 +5,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
   import { cleanAuthor, commonAuthorSuggestions, maxAuthorLength } from "./authors";
-  import { clearRecordingSelection, recordingSelection } from "./recording-selection";
+  import { clearRecordingSelection, recordingSelection, recordingsAuthorRequest } from "./recording-selection";
   import type { Library } from "./data/model";
 
   let { russian, library, trash = false, bottomOffset = 0, onqueue, ontrash, onauthor, onrestore, onpurge }: {
@@ -21,9 +21,23 @@
   const suggestions = $derived(authorOpen ? commonAuthorSuggestions(library, ids) : []);
   async function run(action: () => Promise<unknown>) {
     busy = true; failure = "";
-    try { await action(); confirm = null; authorOpen = false; clearRecordingSelection(); }
+    try { await action(); confirm = null; authorOpen = false; authorRequested = false; clearRecordingSelection(); }
     catch (error) { const message = error instanceof Error ? error.message : String(error); failure = message.includes(" / ") ? message.split(" / ")[russian ? 1 : 0] : text("Cannot change the selected recordings. Try again.", "Не удалось изменить выбранные записи. Повторите попытку."); }
     finally { busy = false; }
+  }
+  let handledAuthorRequest = 0, authorRequested = false;
+  $effect(() => {
+    const request = $recordingsAuthorRequest;
+    if (!request || request.serial === handledAuthorRequest) return;
+    handledAuthorRequest = request.serial;
+    openAuthor();
+    authorRequested = true;
+  });
+  /** Cancel of a dialog that a group action opened also ends the selection that the action made. */
+  function closeAuthor() {
+    authorOpen = false;
+    if (authorRequested) clearRecordingSelection();
+    authorRequested = false;
   }
   function openAuthor() {
     const authors = new Set(ids.map(id => library?.records.find(record => record.kind === "media" && record.id === id)).flatMap(record => record?.kind === "media" ? [record.value.author ?? ""] : []));
@@ -59,7 +73,7 @@
 {/if}
 
 {#if authorOpen}
-  <UiModalDialog title={text("Set author", "Указать автора")} layoutKey="selection-author" onclose={() => { if (!busy) authorOpen = false; }}>
+  <UiModalDialog title={text("Set author", "Указать автора")} layoutKey="selection-author" onclose={() => { if (!busy) closeAuthor(); }}>
     <ErrorNotice message={failure} />
     <form class="author-form" onsubmit={event => { event.preventDefault(); void run(() => onauthor(ids, cleanAuthor(authorDraft))); }}>
       <UiTextInput type="text" bind:value={authorDraft} maxlength={maxAuthorLength} aria-label={text("Author", "Автор")} placeholder={text("Author name · empty to clear", "Имя автора · пусто, чтобы убрать")} />
@@ -67,7 +81,7 @@
       <p class="hint">{text(`Applies to ${ids.length} recordings.`, `Для выбранных записей: ${ids.length}.`)}</p>
     </form>
     {#snippet actions()}
-      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => authorOpen = false} />
+      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={closeAuthor} />
       <UiButton label={text("Save author", "Сохранить автора")} text={text("Save", "Сохранить")} tone="primary" path={iconPaths.save} disabled={busy} onclick={() => run(() => onauthor(ids, cleanAuthor(authorDraft)))} />
     {/snippet}
   </UiModalDialog>

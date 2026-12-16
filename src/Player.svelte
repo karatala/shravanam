@@ -31,6 +31,7 @@
   import DownloadIntake from "./DownloadIntake.svelte";
   import { mdiPlaylistPlus } from "@mdi/js";
   import { readLibraryView, readSeparateLibraryViews, saveLibraryView, saveSeparateLibraryViews } from "./library-layout";
+  import { collectionStackStyle, setCollectionStackStyle } from "./collection-stack";
   import { readLibrarySort, saveLibrarySort, type LibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
@@ -1104,6 +1105,7 @@
     <DateFormatSetting {russian} />
     <div class="setting-row tooltip-delay-setting"><span>{text("Tooltip delay", "Задержка подсказки")}</span><UiSelect label={text("Tooltip delay", "Задержка подсказки")} value={String($tooltipDelay)} onchange={event => setTooltipDelay(Number(event.currentTarget.value))}>{#each TOOLTIP_DELAY_OPTIONS as milliseconds}<option value={String(milliseconds)}>{milliseconds} {text("ms", "мс")}</option>{/each}</UiSelect></div>
     <div class="scale-setting"><div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div></div>
+    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><SegmentedControl label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={setCollectionStackStyle} options={[{ value: "badge", label: text("Count", "Счётчик"), title: text("One offset sheet and a count badge", "Один сдвинутый лист и счётчик записей") }, { value: "fan", label: text("Fan", "Веер"), title: text("Two turned sheets in accent shades", "Два повёрнутых листа в оттенках акцента") }]} /></div>
     <UiCheckboxButton compact label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} />
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} />{/if}</div>{/if}
     {#if nativeDesktop}

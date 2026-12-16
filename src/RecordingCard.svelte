@@ -135,6 +135,8 @@
   .recording-card-shell { display: contents; }
   .recording-card-shell > :global(.swipe-action) { border-radius: 12px; }
   .recording-card-shell > :global(.swipe-action > .swipe-content) { border-radius: 12px; background: transparent; }
+  /* At rest the colored action shelves stay hidden, so their edges cannot show around the rounded card corners. */
+  .recording-card-shell > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
   .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px; border-radius: 12px; background: var(--ui-subtle-surface); }
   .artwork :global(.recording-cover) { border-radius: 8px; overflow: hidden; }
   .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: 3px 6px; align-items: start; }

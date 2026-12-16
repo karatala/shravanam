@@ -102,6 +102,7 @@
 
   <section class="kind">
     <h2>{text("Playlist / album (stack)", "Плейлист / альбом (стопка)")}</h2>
+    <p class="hint">{text("A is the Count style, C is the Fan style. Choose one in Settings, General, Collection cards.", "A - вид «Счётчик», C - вид «Веер». Выбор: Настройки, Общие, Карточки коллекций.")}</p>
     <div class="variants">{@render variantHeads()}
       {#each variants as variant}<div class="variant stack-{variant.id}"><div class="stack"><RecordingCard data={playlist} {view} {russian} primary={{ label: text("Resume playlist", "Продолжить плейлист"), path: iconPaths.play, run: note("resume playlist") }} onqueue={queue("playlist")} menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: note("open playlist") }]}>{#snippet subtitle()}<small class="sub">{text("12 recordings · last played: Chapter 3", "12 записей · последняя: Глава 3")}</small>{/snippet}</RecordingCard>{#if variant.id === "d" || variant.id === "a"}<span class="stack-count">12</span>{/if}</div></div>{/each}
     </div>
@@ -208,8 +209,8 @@
   .stack-b .stack::before { inset: 10px 0 10px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
   .stack-b .stack::after { inset: 5px 5px 5px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
   .stack-c .stack { padding: 6px; }
-  .stack-c .stack::before { inset: 6px; rotate: -3deg; background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-canvas)); }
-  .stack-c .stack::after { inset: 6px; rotate: 2deg; background: color-mix(in srgb, var(--ui-subtle-surface) 70%, var(--ui-canvas)); }
+  .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: -3deg; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
+  .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: 2deg; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
   .stack-d .stack { padding: 0 6px 6px 0; }
   .stack-d .stack::before { inset: 6px 0 0 6px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
   .stack-d .stack::after { display: none; }

@@ -397,6 +397,7 @@
   /* Round the swipe area like the row, so no dark corners show while swiping. */
   .queue-item > :global(.swipe-action) { border-radius: 10px; }
   .queue-item > :global(.swipe-action > .swipe-content) { border-radius: 10px; background: transparent; }
+  .queue-item > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
   .dragging { z-index: 1; }
   .dragging .queue-item { box-shadow: 0 5px 14px rgb(0 0 0 / 48%); }
   .dragging .queue-row { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }

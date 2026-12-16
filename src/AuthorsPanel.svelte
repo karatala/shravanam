@@ -8,7 +8,10 @@
   import { playbackCardAction } from "./playback-target";
   import { recordingCardData, recordingCards, type LibraryView } from "./recording-card";
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
-  import { selectRecordings } from "./recording-selection";
+  import { requestRecordingsAuthor, selectRecordings } from "./recording-selection";
+  import CollectionStack from "./CollectionStack.svelte";
+  import { libraryPlaylistIndex } from "./library-playlists";
+  import type { RecordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
 
   let { library, russian, query = "", sort = "default", cardView = "compact", playback, onopen, onqueue, onread, onedit, onshare }: {
@@ -25,12 +28,42 @@
     group => ({ tracks: group.mediaIds.length, listened: group.mediaIds.reduce((total, id) => total + (cards.get(id)?.listenedSeconds ?? 0), 0) })));
   const shown = $derived(openAuthor === null ? undefined : authorGroups(library).find(group => group.author.toLocaleLowerCase() === openAuthor));
   const recordings = $derived(shown ? sortLibraryItems(shown.mediaIds.map(id => recordingCardData(cards, library, { mediaId: id })).filter(card => !words.length || matches(card.title)), sort === "tracks" ? "default" : sort, card => card.title, russian, card => ({ listened: card.listenedSeconds })) : []);
+  const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : new Map<string, { id: string; title: string; mediaIds: string[]; last?: { mediaId: string } }[]>());
+  type AuthorItem = { kind: "card"; data: RecordingCardData } | { kind: "group"; key: string; playlist: { id: string; title: string; last?: { mediaId: string } }; cards: RecordingCardData[] };
+  /** Recordings of one shared playlist collapse into one group card. A playlist with only one recording of this author stays a normal card. */
+  const items = $derived.by(() => {
+    const playlistOf = (card: RecordingCardData) => memberships.get(card.mediaId!)?.[0];
+    const counts = new Map<string, number>();
+    for (const card of recordings) { const playlist = playlistOf(card); if (playlist) counts.set(playlist.id, (counts.get(playlist.id) ?? 0) + 1); }
+    const groups = new Map<string, Extract<AuthorItem, { kind: "group" }>>();
+    const result: AuthorItem[] = [];
+    for (const card of recordings) {
+      const playlist = playlistOf(card);
+      if (!playlist || (counts.get(playlist.id) ?? 0) < 2) { result.push({ kind: "card", data: card }); continue; }
+      let group = groups.get(playlist.id);
+      if (!group) { group = { kind: "group", key: `${shown?.author.toLocaleLowerCase() ?? ""}\u0000${playlist.id}`, playlist, cards: [] }; groups.set(playlist.id, group); result.push(group); }
+      group.cards.push(card);
+    }
+    return result;
+  });
+  /** Open groups stay open while the app runs; groups start collapsed. */
+  let openGroups = $state<string[]>([]);
+  const toggleGroup = (key: string) => openGroups = openGroups.includes(key) ? openGroups.filter(entry => entry !== key) : [...openGroups, key];
   const authorName = (author: string) => author || text("Without author", "Без автора");
   const summary = (count: number, duration: number) => `${count} ${text(count === 1 ? "recording" : "recordings", russianCount(count))}${duration > 0 ? " · " + formatTime(duration) : ""}`;
   /** Up to two first letters of the author name words, for the avatar. */
   const initials = (author: string) => author.split(/\s+/).filter(Boolean).slice(0, 2).map(word => [...word][0]).join("").toLocaleUpperCase();
   function russianCount(count: number) { const tail = count % 100, last = count % 10; return tail >= 11 && tail <= 14 ? "записей" : last === 1 ? "запись" : last >= 2 && last <= 4 ? "записи" : "записей"; }
 </script>
+
+{#snippet recordingCard(data: RecordingCardData)}
+  {@const operation = playbackCardAction(playback, { mediaId: data.mediaId }, library)}
+  <RecordingCard {data} view={cardView} {russian} {query} {onread}
+    primary={{ label: operation === "pause" ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(data.mediaId!) }}
+    edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => onedit?.(data.mediaId!) } : undefined}
+    share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, run: () => onshare?.(data.mediaId!) } : undefined}
+    onqueue={onqueue ? afterCurrent => onqueue?.([data.mediaId!], afterCurrent) : undefined} />
+{/snippet}
 
 <section class="authors" aria-label={text("Authors", "Авторы")}>
   {#if shown}
@@ -41,13 +74,29 @@
       <UiButton label={text("Select all", "Выбрать все")} variant="icon" path={iconPaths.select} onclick={() => selectRecordings(shown.mediaIds)} />
     </header>
     <div class="recordings">
-      {#each recordings as data (data.mediaId)}
-        {@const operation = playbackCardAction(playback, { mediaId: data.mediaId }, library)}
-        <RecordingCard {data} view={cardView} {russian} {query} {onread}
-          primary={{ label: operation === "pause" ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(data.mediaId!) }}
-          edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => onedit?.(data.mediaId!) } : undefined}
-          share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, run: () => onshare?.(data.mediaId!) } : undefined}
-          onqueue={onqueue ? afterCurrent => onqueue?.([data.mediaId!], afterCurrent) : undefined} />
+      {#each items as item (item.kind === "card" ? item.data.mediaId : item.key)}
+        {#if item.kind === "card"}
+          {@render recordingCard(item.data)}
+        {:else}
+          {@const open = openGroups.includes(item.key)}
+          {@const ids = item.cards.map(card => card.mediaId!)}
+          {@const target = item.cards.find(card => card.mediaId === item.playlist.last?.mediaId) ?? item.cards[0]}
+          {@const operation = playbackCardAction(playback, { mediaId: target.mediaId }, library)}
+          {@const toggleLabel = open ? text("Collapse recordings", "Свернуть записи") : text("Show recordings", "Показать записи")}
+          <CollectionStack count={item.cards.length} countLabel={summary(item.cards.length, 0)}>
+            <RecordingCard data={{ title: item.playlist.title, cover: target.cover, video: target.video, listenedSeconds: item.cards.reduce((total, card) => total + card.listenedSeconds, 0), duration: item.cards.reduce((total, card) => total + (card.duration ?? 0), 0) || undefined, resources: [] }}
+              view={cardView} {russian} trashable={false}
+              primary={{ label: operation === "pause" ? text("Pause", "Пауза") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(target.mediaId!) }}
+              menuActions={[{ label: toggleLabel, path: open ? iconPaths.arrowUp : iconPaths.arrowDown, run: () => toggleGroup(item.key) },
+                { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(ids) }]}
+              onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined}>
+              {#snippet subtitle()}
+                <span class="group-toggle"><UiButton label={toggleLabel} text={summary(item.cards.length, 0)} path={open ? iconPaths.arrowUp : iconPaths.arrowDown} filled={false} aria-expanded={open} onclick={() => toggleGroup(item.key)} /></span>
+              {/snippet}
+            </RecordingCard>
+          </CollectionStack>
+          {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data)}{/each}</div>{/if}
+        {/if}
       {/each}
     </div>
   {:else}
@@ -81,5 +130,7 @@
   .author-title { flex: 1; display: grid; gap: 2px; min-width: 0; }
   h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
   .recordings { display: grid; gap: 6px; }
+  .group-items { display: grid; gap: 6px; padding-inline-start: 16px; }
+  .group-toggle { justify-self: start; }
   .empty, .hint { margin: 8px 0; color: var(--ui-text-muted); }
 </style>
