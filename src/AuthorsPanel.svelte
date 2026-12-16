@@ -27,6 +27,8 @@
   const recordings = $derived(shown ? sortLibraryItems(shown.mediaIds.map(id => recordingCardData(cards, library, { mediaId: id })).filter(card => !words.length || matches(card.title)), sort === "tracks" ? "default" : sort, card => card.title, russian, card => ({ listened: card.listenedSeconds })) : []);
   const authorName = (author: string) => author || text("Without author", "Без автора");
   const summary = (count: number, duration: number) => `${count} ${text(count === 1 ? "recording" : "recordings", russianCount(count))}${duration > 0 ? " · " + formatTime(duration) : ""}`;
+  /** Up to two first letters of the author name words, for the avatar. */
+  const initials = (author: string) => author.split(/\s+/).filter(Boolean).slice(0, 2).map(word => [...word][0]).join("").toLocaleUpperCase();
   function russianCount(count: number) { const tail = count % 100, last = count % 10; return tail >= 11 && tail <= 14 ? "записей" : last === 1 ? "запись" : last >= 2 && last <= 4 ? "записи" : "записей"; }
 </script>
 
@@ -54,8 +56,9 @@
     <ul class="author-list">
       {#each groups as group (group.author.toLocaleLowerCase())}
         <li><button type="button" class="author-row" class:unknown={!group.author} onclick={() => openAuthor = group.author.toLocaleLowerCase()}>
-          <span class="avatar"><Icon name="account" size={20} /></span>
-          <span class="author-copy"><span class="name">{authorName(group.author)}</span><small>{summary(group.mediaIds.length, group.duration)}</small></span>
+          <span class="avatar">{#if group.author}{initials(group.author)}{:else}<Icon name="account" size={20} />{/if}</span>
+          <span class="author-copy"><span class="name">{authorName(group.author)}</span>{#if group.duration > 0}<small>{formatTime(group.duration)}</small>{/if}</span>
+          <span class="author-count" role="img" aria-label={summary(group.mediaIds.length, 0)}>{group.mediaIds.length}</span>
         </button></li>
       {/each}
     </ul>
@@ -65,11 +68,13 @@
 <style>
   .authors { display: grid; gap: 6px; min-width: 0; }
   .author-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .author-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--ui-subtle-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .author-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border: 0; border-radius: 12px; background: var(--ui-subtle-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
   .author-row:hover { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
   .author-row.unknown .name { color: var(--ui-text-muted); font-style: italic; }
-  .avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
-  .author-copy { display: grid; gap: 2px; min-width: 0; }
+  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--ui-canvas); background: var(--ui-accent); font-size: 12px; font-weight: 700; }
+  .unknown .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
+  .author-copy { flex: 1; display: grid; gap: 2px; min-width: 0; }
+  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--ui-accent) 24%, transparent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
   small { font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
   .author-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }

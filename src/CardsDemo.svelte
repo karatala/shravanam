@@ -26,7 +26,7 @@
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   }
   const variants = [
-    { id: "a", name: "A", title: ["Current", "Сейчас"] },
+    { id: "a", name: "A", title: ["Chosen (in the app)", "Выбрано (в приложении)"] },
     { id: "b", name: "B", title: ["Flat", "Плоская"] },
     { id: "c", name: "C", title: ["Raised", "Приподнятая"] },
     { id: "d", name: "D", title: ["Accent strip", "Цветная полоса"] },
@@ -103,7 +103,7 @@
   <section class="kind">
     <h2>{text("Playlist / album (stack)", "Плейлист / альбом (стопка)")}</h2>
     <div class="variants">{@render variantHeads()}
-      {#each variants as variant}<div class="variant stack-{variant.id}"><div class="stack"><RecordingCard data={playlist} {view} {russian} primary={{ label: text("Resume playlist", "Продолжить плейлист"), path: iconPaths.play, run: note("resume playlist") }} onqueue={queue("playlist")} menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: note("open playlist") }]}>{#snippet subtitle()}<small class="sub">{text("12 recordings · last played: Chapter 3", "12 записей · последняя: Глава 3")}</small>{/snippet}</RecordingCard>{#if variant.id === "d"}<span class="stack-count">12</span>{/if}</div></div>{/each}
+      {#each variants as variant}<div class="variant stack-{variant.id}"><div class="stack"><RecordingCard data={playlist} {view} {russian} primary={{ label: text("Resume playlist", "Продолжить плейлист"), path: iconPaths.play, run: note("resume playlist") }} onqueue={queue("playlist")} menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: note("open playlist") }]}>{#snippet subtitle()}<small class="sub">{text("12 recordings · last played: Chapter 3", "12 записей · последняя: Глава 3")}</small>{/snippet}</RecordingCard>{#if variant.id === "d" || variant.id === "a"}<span class="stack-count">12</span>{/if}</div></div>{/each}
     </div>
   </section>
 
@@ -114,9 +114,9 @@
         <ul class="variant authors author-{variant.id}">
           {#each authors as author}
             <li><button type="button" class="author-row" class:unknown={!author.name} onclick={note(`open author ${author.name || "-"}`)}>
-              <span class="avatar">{#if variant.id === "c" && author.name}{author.name.split(" ").map(part => part[0]).slice(0, 2).join("")}{:else}<Icon name="account" size={20} />{/if}</span>
-              <span class="author-copy"><span class="name">{author.name || text("Without author", "Без автора")}</span><small>{author.count} {text("recordings", "записей")} · {author.duration}</small></span>
-              {#if variant.id === "d"}<span class="author-count">{author.count}</span>{/if}
+              <span class="avatar">{#if (variant.id === "c" || variant.id === "a") && author.name}{author.name.split(" ").map(part => part[0]).slice(0, 2).join("")}{:else}<Icon name="account" size={20} />{/if}</span>
+              <span class="author-copy"><span class="name">{author.name || text("Without author", "Без автора")}</span><small>{variant.id === "a" ? "" : `${author.count} ${text("recordings", "записей")} · `}{author.duration}</small></span>
+              {#if variant.id === "d" || variant.id === "a"}<span class="author-count">{author.count}</span>{/if}
             </button></li>
           {/each}
         </ul>
@@ -201,9 +201,9 @@
   /* Playlist stacks. */
   .stack { position: relative; isolation: isolate; }
   .stack::before, .stack::after { content: ""; position: absolute; z-index: -1; border-radius: 6px; pointer-events: none; }
-  .stack-a .stack { padding-top: 8px; }
-  .stack-a .stack::before { inset: 0 16px 8px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
-  .stack-a .stack::after { inset: 4px 8px 4px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
+  .stack-a .stack { padding: 0 6px 6px 0; }
+  .stack-a .stack::before { inset: 6px 0 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
+  .stack-a .stack::after { display: none; }
   .stack-b .stack { padding-inline-end: 10px; }
   .stack-b .stack::before { inset: 10px 0 10px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
   .stack-b .stack::after { inset: 5px 5px 5px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
@@ -223,6 +223,9 @@
   .author-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
   .authors small { font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+  .author-a .author-row { min-height: 54px; padding: 8px 10px; border-radius: 12px; }
+  .author-a .avatar { flex-basis: 38px; height: 38px; color: var(--ui-canvas); background: var(--ui-accent); }
+  .author-a .unknown .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
   .author-b .author-row { background: transparent; padding-inline: 2px; }
   .author-b .avatar { border-radius: 8px; }
   .author-c .author-row { padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--ui-text) 7%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #0009; }
@@ -238,6 +241,9 @@
   .queue-title { flex: 1; min-width: 0; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
   .queue-position { flex: 0 0 44px; text-align: center; color: var(--ui-text-muted); font-size: 11px; }
   .queue-row.now .queue-position { color: var(--ui-text); font-weight: 600; }
+  .queue-a .queue-row { padding: 6px; border-radius: 10px; }
+  .queue-a .queue-row.now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #000a; }
+  .queue-a .queue-cover { border-radius: 6px; }
   .queue-b .queue-row { background: transparent; }
   .queue-b .queue-row.now { background: transparent; color: var(--ui-accent); }
   .queue-b .queue-cover { width: 40px; aspect-ratio: 1; border-radius: 6px; }

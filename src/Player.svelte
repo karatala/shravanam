@@ -1175,13 +1175,16 @@
     <div class="mini-info">
       <UiButton label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={() => navigate("player")}>
         <span class="mini-title" title={currentTitle}>{currentTrackTitle ?? current.name}</span>
-        <small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}{#if playback.duration > 0}<span class="mini-duration"> / {formatTime(playback.duration)}</span>{/if}</small>
       </UiButton>
     </div>
     {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} /></div>{/if}
-    {#if playback.duration > 0}
-      <progress class="mini-progress" aria-label={text("Playback progress", "Прогресс воспроизведения")} aria-valuetext={`${formatTime(displayedTime)} / ${formatTime(playback.duration)}`} max={playback.duration} value={Math.max(0, Math.min(displayedTime, playback.duration))}></progress>
-    {/if}
+    <div class="mini-timeline">
+      <small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}</small>
+      {#if playback.duration > 0}
+        <progress class="mini-progress" aria-label={text("Playback progress", "Прогресс воспроизведения")} aria-valuetext={`${formatTime(displayedTime)} / ${formatTime(playback.duration)}`} max={playback.duration} value={Math.max(0, Math.min(displayedTime, playback.duration))}></progress>
+        <small class="mini-duration">{formatTime(playback.duration)}</small>
+      {/if}
+    </div>
   </div>
 {/if}
 <style>
@@ -1269,9 +1272,10 @@
   .mini-queue { display: flex; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
   .mini-position.seek-preview { color: var(--ui-accent); }
-  .mini-position { justify-self: end; color: var(--ui-text); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mini-timeline { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mini-position, .mini-duration { flex: none; color: var(--ui-text); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mini-duration { color: var(--ui-text-muted); }
-  .mini-progress { grid-column: 1 / -1; display: block; width: 100%; height: 2px; appearance: none; border: 0; border-radius: 2px; overflow: hidden; background: var(--ui-control-surface); accent-color: var(--ui-accent-fill); }
+  .mini-progress { flex: 1; display: block; min-width: 0; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--ui-control-surface); accent-color: var(--ui-accent-fill); }
   .mini-progress::-webkit-progress-bar { background: var(--ui-control-surface); }
   .mini-progress::-webkit-progress-value { background: var(--ui-accent-fill); }
   .mini-progress::-moz-progress-bar { background: var(--ui-accent-fill); }

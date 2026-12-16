@@ -22,8 +22,9 @@
   const label = $derived(playing ? text("Pause", "Пауза") : playlist.last ? text("Resume playlist", "Продолжить плейлист") : text("Play playlist", "Воспроизвести плейлист"));
 </script>
 
-<!-- Two offset sheets behind the card show that it is a collection, not one recording. -->
+<!-- An offset sheet behind the card and a count badge show that it is a collection, not one recording. -->
 <div class="collection-stack">
+<span class="stack-count" role="img" aria-label={text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>{playlist.mediaIds.length}</span>
 <RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, resources: [] }} {view} {russian}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) }]}
@@ -37,9 +38,8 @@
 </div>
 
 <style>
-  .collection-stack { position: relative; isolation: isolate; min-width: 0; padding-top: 8px; }
-  .collection-stack::before, .collection-stack::after { content: ""; position: absolute; z-index: -1; border-radius: 6px; pointer-events: none; }
-  .collection-stack::before { inset: 0 16px 8px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
-  .collection-stack::after { inset: 4px 8px 4px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
+  .collection-stack { position: relative; isolation: isolate; min-width: 0; padding: 0 6px 6px 0; }
+  .collection-stack::before { content: ""; position: absolute; z-index: -1; inset: 6px 0 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); pointer-events: none; }
+  .stack-count { position: absolute; z-index: 2; inset-block-start: 2px; inset-inline-start: 2px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
   small { display: block; min-width: 0; color: var(--ui-text-muted); font-size: 11px; overflow-wrap: anywhere; }
 </style>

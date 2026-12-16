@@ -379,8 +379,9 @@
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; background: var(--ui-subtle-surface); border-radius: 4px; }
-  .now { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }
+  .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px; background: var(--ui-subtle-surface); border-radius: 10px; }
+  .now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #000a; }
+  .artwork :global(.recording-cover) { border-radius: 6px; overflow: hidden; }
   .previous .title { color: var(--ui-text-muted); }
   .row-position { display: grid; place-items: center; flex: 0 0 44px; color: var(--ui-text-muted); font-size: 11px; }
   .now .row-position { color: var(--ui-text); font-weight: 600; }
@@ -392,7 +393,10 @@
   p { margin: 5px 4px; }
   .queue-row :global(.queue-handle) { flex-shrink: 0; touch-action: none; cursor: grab; }
   .queue-slot { position: relative; }
-  .queue-item { border-radius: var(--karatala-radius-control, 5px); transition: translate 150ms ease-out; }
+  .queue-item { border-radius: 10px; transition: translate 150ms ease-out; }
+  /* Round the swipe area like the row, so no dark corners show while swiping. */
+  .queue-item > :global(.swipe-action) { border-radius: 10px; }
+  .queue-item > :global(.swipe-action > .swipe-content) { border-radius: 10px; background: transparent; }
   .dragging { z-index: 1; }
   .dragging .queue-item { box-shadow: 0 5px 14px rgb(0 0 0 / 48%); }
   .dragging .queue-row { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }

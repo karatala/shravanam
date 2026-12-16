@@ -80,6 +80,8 @@
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
 
+<!-- The shell rounds the swipe area like the card, so no dark corners show while swiping. -->
+<div class="recording-card-shell">
 <UiSwipeAction label={data.title || text("Recording", "Запись")} leftActions={$recordingSelection.active ? [] : leftActions} rightActions={$recordingSelection.active ? [] : rightActions}>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"} class:selecting={$recordingSelection.active} class:selected
@@ -117,6 +119,7 @@
   {#if children}<div class="card-content">{@render children()}</div>{/if}
 </article>
 </UiSwipeAction>
+</div>
 
 {#if confirmTrash}
   <UiModalDialog title={text("Move to Trash", "В корзину")} layoutKey="trash-recording" onclose={() => confirmTrash = false}>
@@ -129,7 +132,11 @@
 {/if}
 
 <style>
-  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 6px; border-radius: 6px; background: var(--ui-subtle-surface); }
+  .recording-card-shell { display: contents; }
+  .recording-card-shell > :global(.swipe-action) { border-radius: 12px; }
+  .recording-card-shell > :global(.swipe-action > .swipe-content) { border-radius: 12px; background: transparent; }
+  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px; border-radius: 12px; background: var(--ui-subtle-surface); }
+  .artwork :global(.recording-cover) { border-radius: 8px; overflow: hidden; }
   .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: 3px 6px; align-items: start; }
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
@@ -146,15 +153,18 @@
   .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
   .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
   .recording-info:empty, .card-footer:empty, .card-content:empty { display: none; }
-  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.35; font-weight: 600; }
+  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.35; font-weight: 600; }
   small { font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .selecting { cursor: pointer; outline: 1px solid transparent; transition: outline-color .12s, background-color .12s; }
+  .facts { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .covers .facts { justify-self: end; }
+  /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
+  .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }
+  .selecting:not(.selected) { opacity: .45; }
   .selecting :global(button) { pointer-events: none; }
   .selected { outline-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, var(--ui-subtle-surface)); }
-  .selection-mark { position: absolute; z-index: 1; inset-block-start: 4px; inset-inline-start: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-surface); box-shadow: 0 0 0 2px var(--ui-accent); }
+  .selection-mark { position: absolute; z-index: 1; inset-block-start: 6px; inset-inline-start: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-surface); box-shadow: 0 0 0 2px var(--ui-accent); }
   .selected .selection-mark { background: var(--ui-accent); }
   .selection-mark svg { width: 16px; height: 16px; fill: var(--ui-surface); }
   .card-footer { text-align: right; font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
