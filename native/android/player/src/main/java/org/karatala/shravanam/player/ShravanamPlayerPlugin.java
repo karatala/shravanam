@@ -346,6 +346,35 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void youtubeLinks(PluginCall call) { call.resolve(YouTubeLinks.state(this.getContext())); }
+
+    @PluginMethod
+    public void setYoutubeLinks(PluginCall call) {
+        Boolean enabled = call.getBoolean("enabled");
+        if (enabled == null) { call.reject("Choose on or off for YouTube links. / Выберите, открывать ли ссылки YouTube."); return; }
+        try { YouTubeLinks.setEnabled(this.getContext(), enabled); call.resolve(YouTubeLinks.state(this.getContext())); }
+        catch (RuntimeException failure) { call.reject("Cannot change how YouTube links open. Try again, or change it in the system app settings. / Не удалось изменить открытие ссылок YouTube. Повторите или измените это в системных настройках приложения.", failure); }
+    }
+
+    @PluginMethod
+    public void openLinkSettings(PluginCall call) {
+        this.getActivity().runOnUiThread(() -> {
+            try { this.getActivity().startActivity(YouTubeLinks.settings(this.getContext())); call.resolve(); }
+            catch (RuntimeException failure) { call.reject("Cannot open the system settings. Open Settings, Apps, Shravanam, Open by default. / Не удалось открыть системные настройки. Откройте Настройки, Приложения, Shravanam, Открывать по умолчанию.", failure); }
+        });
+    }
+
+    @PluginMethod
+    public void openInYoutubeApp(PluginCall call) {
+        String url = call.getString("url", "");
+        this.getActivity().runOnUiThread(() -> {
+            try { YouTubeLinks.openElsewhere(this.getActivity(), url); call.resolve(); }
+            catch (IllegalArgumentException invalid) { call.reject("This recording has no YouTube video link. / У этой записи нет ссылки на видео YouTube."); }
+            catch (RuntimeException failure) { call.reject("No other app can open this YouTube link. Install the YouTube app or a web browser. / Нет другого приложения для этой ссылки YouTube. Установите приложение YouTube или браузер.", failure); }
+        });
+    }
+
+    @PluginMethod
     public void sourcePlaybackHistory(PluginCall call) {
         call.resolve(new JSObject().put("items", SourceBrowserActivity.playbackHistory(this.getContext())));
     }

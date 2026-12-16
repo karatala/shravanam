@@ -5,6 +5,7 @@
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import { cardSwipes, recordingSwipeActions } from "./card-swipes";
   import { iconPaths } from "./icon-paths";
+  import { browserDownloadUrl } from "./download-choice";
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
@@ -60,8 +61,9 @@
   });
   const browse = $derived(data.sourceUrl && context.browse ? { label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, run: () => context.browse?.(data.sourceUrl!) } : undefined);
   const download = $derived(data.sourceUrl && !data.size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
+  const external = $derived(data.sourceUrl && context.external && browserDownloadUrl(data.sourceUrl) ? { label: text("Open in YouTube app", "Открыть в приложении YouTube"), path: iconPaths.youtube, run: () => context.external?.(data.sourceUrl!) } : undefined);
   const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
-  const items = $derived([actions.next, actions.append, editAction, actions.share, download, browse, ...menuActions,
+  const items = $derived([actions.next, actions.append, editAction, actions.share, download, browse, external, ...menuActions,
     ...(selectable && !$recordingSelection.active ? [{ label: text("Select", "Выбрать"), path: iconPaths.select, run: () => startRecordingSelection(data.mediaId!) }] : []),
     actions.trash && { ...actions.trash, run: () => { confirmTrash = true; } }].filter((action): action is RecordingCardAction => !!action));
   const leftActions = $derived(swipeLeft ?? recordingSwipeActions($cardSwipes.left, actions));

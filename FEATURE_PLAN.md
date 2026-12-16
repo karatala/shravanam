@@ -114,10 +114,12 @@ Verification: drag a file from the OS file manager into the native window and th
 
 ### [ ] Optional persistent link opening
 
-- [ ] Provide an optional, short setup flow to open selected websites, for example YouTube, in Shravanam persistently. Show actual enabled state and a matching disable/restore action. Keep ordinary file associations independent of website rules.
+- ✅ Android source: an `activity-alias` (`org.karatala.shravanam.YouTubeLinks`) receives YouTube video links (youtube.com, www, m and music hosts with /watch, /shorts/, /live/, /embed/, and youtu.be). Settings General has "Open YouTube links in Shravanam" (on by default; off disables the alias, so the links go back to other apps), the actual "selected in Open by default" state on Android 12+, and a button to the system "Open by default" page. Android cannot verify youtube.com for this app, so the user adds the links there. Every YouTube recording menu has "Open in YouTube app", which opens the YouTube app (or another app, never Shravanam). Shared links and the ReVanced external downloader (package org.karatala.shravanam, ACTION_SEND text/plain) use the existing share intake and play the video.
+- [ ] Device checks: a YouTube link from a messenger before and after selecting Shravanam in Open by default; turn the setting off and on; Open in YouTube app with and without the YouTube app; the ReVanced download button; a link while the app runs and at cold start.
+- [ ] Provide the same optional setup on desktop targets.
 - ✅ Android receives explicit YouTube Share/Open with links independently of automatic website routing.
 - [ ] Add external link intake on the remaining targets.
-- [ ] Select a supported per-platform routing method. Evaluate Android user-approved domain handling and desktop browser integration or a link-routing helper. A custom application URL scheme alone does not reroute ordinary HTTPS links.
+- ✅ Android routing method: user-approved domain handling through the system "Open by default" page. Desktop browser integration or a link-routing helper is still open. A custom application URL scheme alone does not reroute ordinary HTTPS links.
 - [ ] Require the platform's user choice where needed and lead directly to the relevant settings. Do not claim automatic domain verification for YouTube or change the default handler for all web links merely to enable one site.
 - [ ] Record prior routing settings where they can be read, and track only changes made by Shravanam. On disable, remove its routing rules and restore the recorded choice where supported. Do not overwrite a newer choice made by the user in another application.
 - [ ] Where the OS prevents reading or restoring another handler directly, guide the user to the exact settings needed and verify the resulting state. Do not label restoration complete merely because an app-local switch was cleared.

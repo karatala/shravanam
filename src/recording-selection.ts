@@ -30,6 +30,8 @@ export type RecordingCardContext = {
   browse?: (url: string) => unknown;
   download?: (url: string) => unknown;
   edit?: (mediaId: string) => unknown;
+  /** Android: opens a YouTube video in the YouTube app, also when YouTube links open in Shravanam. */
+  external?: (url: string) => unknown;
 };
 const key = Symbol("recording-card-context");
 export function setRecordingCardContext(context: RecordingCardContext) { setContext(key, context); }

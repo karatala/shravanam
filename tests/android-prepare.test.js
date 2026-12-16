@@ -150,6 +150,12 @@ test("standard Android preparation includes runtime server settings and the debu
   // Site pages, media and downloads may fall back to plain HTTP after HTTPS failed.
   expect(mainManifest).toContain('android:usesCleartextTraffic="true"');
   expect(mainManifest).toContain('android:mimeType="text/plain"');
+  // YouTube video links go to an alias that Settings can turn off; youtu.be and the video paths of youtube.com only.
+  expect(mainManifest).toContain('android:name="org.karatala.shravanam.YouTubeLinks" android:targetActivity="org.karatala.shravanam.MainActivity"');
+  for (const host of ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]) expect(mainManifest).toContain(`android:host="${host}"`);
+  expect(mainManifest).toContain('android:scheme="https" android:host="youtu.be"');
+  expect(mainManifest).toContain('android:path="/watch"');
+  expect(mainManifest.indexOf("org.karatala.shravanam.YouTubeLinks")).toBeGreaterThan(mainManifest.indexOf('android:name="org.karatala.shravanam.MainActivity"'));
   expect(await Bun.file(join(modulePath, "src/test/java/org/karatala/shravanam/player/SharedYouTubeIntentTest.java")).exists()).toBe(true);
   expect(mainManifest).toContain('android:extractNativeLibs="true"');
   expect(mainManifest).toContain('android:name="org.karatala.shravanam.player.NativeVideoActivity" android:exported="false"');

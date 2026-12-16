@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <!-- Open in YouTube app finds the other apps that open YouTube links. -->
+        <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" android:host="www.youtube.com" /></intent>
     </queries>
     <!-- Plain HTTP is allowed only as a fallback after HTTPS failed: Browser pages, site pages, site media and site downloads. -->
     <application android:extractNativeLibs="true" android:usesCleartextTraffic="true">
@@ -50,5 +52,28 @@
                 <data android:mimeType="application/ogg" />
             </intent-filter>
         </activity>
+        <!-- YouTube video links. Settings can turn this alias off (YouTubeLinks.java). Android cannot verify youtube.com for this app, so the user selects Shravanam in "Open by default". -->
+        <activity-alias android:name="org.karatala.shravanam.YouTubeLinks" android:targetActivity="org.karatala.shravanam.MainActivity" android:exported="true" android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="youtube.com" />
+                <data android:host="www.youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="music.youtube.com" />
+                <data android:path="/watch" />
+                <data android:pathPrefix="/shorts/" />
+                <data android:pathPrefix="/live/" />
+                <data android:pathPrefix="/embed/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="youtu.be" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>

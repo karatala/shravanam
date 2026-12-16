@@ -1,6 +1,7 @@
 <script lang="ts">
   import { localization, setAppLanguage } from "./localization";
   import DateFormatSetting from "./DateFormatSetting.svelte";
+  import YouTubeLinkSettings from "./YouTubeLinkSettings.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import FilenameIdsSettings from "./FilenameIdsSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
@@ -602,6 +603,7 @@
     browse: url => browserAvailable ? browseAddress(url) : undefined,
     download: url => (nativeDesktop || android && playback.downloadsSupported) ? downloadAddress(url).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
     edit: mediaId => openEditor(mediaId),
+    external: android ? url => androidPlayer.openInYoutubeApp({ url }).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
   });
   $effect(() => { void panel; void savedView; untrack(() => clearRecordingSelection()); });
   async function setAuthors(mediaIds: string[], author: string) {
@@ -1110,6 +1112,7 @@
     <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
     <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} />{/if}</div>{/if}
+    {#if android}<YouTubeLinkSettings {russian} />{/if}
     {#if nativeDesktop}
       <h3>MPV Player</h3>
       <form class="path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>

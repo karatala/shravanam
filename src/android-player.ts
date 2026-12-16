@@ -37,6 +37,13 @@ interface AndroidPlayerPlugin {
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
   openDownload(options: { id: string; audioOnly: boolean }): Promise<PlaybackState>;
+  /** Older APKs reject these four methods. */
+  youtubeLinks(): Promise<YouTubeLinksState>;
+  setYoutubeLinks(options: { enabled: boolean }): Promise<YouTubeLinksState>;
+  openLinkSettings(): Promise<void>;
+  openInYoutubeApp(options: { url: string }): Promise<void>;
 }
+/** enabled: Shravanam offers itself for YouTube links. selected: the user chose Shravanam in the system "Open by default" page; absent when Android cannot tell. */
+export type YouTubeLinksState = { supported: boolean; enabled: boolean; selected?: boolean | null };
 
 export const androidPlayer = registerPlugin<AndroidPlayerPlugin>("ShravanamPlayer");
