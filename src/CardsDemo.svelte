@@ -211,9 +211,9 @@
   .stack-c .stack { padding: 6px; container-type: inline-size; }
   .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
   .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
-  .stack-d .stack { padding: 0 6px 6px 0; }
-  .stack-d .stack::before { inset: 6px 0 0 6px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
-  .stack-d .stack::after { display: none; }
+  .stack-d .stack { padding: 0 12px 12px 0; }
+  .stack-d .stack::before { inset: 12px 0 0 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
+  .stack-d .stack::after { inset: 6px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
   .stack-count { position: absolute; inset-block-start: -6px; inset-inline-start: -6px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font-size: 11px; font-weight: 700; }
 
   /* Authors. */
