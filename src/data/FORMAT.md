@@ -30,7 +30,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `source` | `title`, `url`, `sourceType` (video/channel/playlist/site) | None; HTTP(S) URLs without embedded username/password |
 | `progress` | `mediaId`, `position`, `duration`, `completed` | Media |
 | `history` | `mediaId`, `startedAt`, `endedAt`, `from`, `to` | Media |
-| `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment` | Media or source; a fragment references a text record |
+| `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment` | Media, source or playlist (a note about a whole playlist or channel list); a fragment references a text record |
 | `bookmark` | `mediaId`, `time`, `label` | Media |
 | `text` | `targetId`, `role` (description/comment/subtitle/transcript), `language`, `original`, `edited` (text or null), `cues` | Media or source; each cue has start/end/text |
 | `image` | `targetId`, `role` (`cover`), `dataUrl` | Media or source; bounded inline JPEG/PNG/WebP |

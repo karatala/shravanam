@@ -128,7 +128,7 @@ export function validateLibrary(input: unknown): Library {
         assert(number(value.startedAt) && Number.isSafeInteger(value.startedAt) && number(value.endedAt) && Number.isSafeInteger(value.endedAt) && value.endedAt >= value.startedAt && number(value.from) && number(value.to));
         break;
       case "note":
-        object(value, "targetId text time", "fragment"); reference(value.targetId, ["media", "source"]);
+        object(value, "targetId text time", "fragment"); reference(value.targetId, ["media", "source", "playlist"]);
         assert(string(value.text) && (value.time === null || number(value.time)));
         if (value.fragment !== undefined) {
           object(value.fragment, "textId start end quote"); reference(value.fragment.textId, ["text"]);

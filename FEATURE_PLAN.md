@@ -320,7 +320,7 @@ Verification: find a video through the embedded browser, download the selected f
 - [ ] Verify real transcription and timing with an installed executable/model; neither is available in this workspace. Android transcription and additional engines remain pending.
 - ✅ Search desktop personal notes on saved media, including opened online YouTube videos. Timed results open the correct logical item before seeking.
 - ✅ Add full subtitle/transcript search and the local desktop transcription adapter separately from source text imports.
-- [ ] Add channel/source-playlist note creation.
+- ✅ Add channel/source-playlist note creation: the playlist menu in Playlists has Add note / Edit note, the note is one untimed `note` record whose target is the playlist record (imported channels and playlists have a managed playlist), and its text shows under the playlist header. Notes may target media, source or playlist records. The packaged Android runtime includes the changed model, so Android needs a new APK for background sync of such notes.
 - [ ] Connect editing tools on standalone PWA and add native subtitle overlays where supported.
 
 Stage verification: import a timed note, edit it locally, reload metadata, and confirm the edit remains intact. Selecting a timed result must seek to its saved position.

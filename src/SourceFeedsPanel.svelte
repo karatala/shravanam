@@ -16,6 +16,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import CollectionStack from "./CollectionStack.svelte";
+  import TextEditor from "./TextEditor.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
   import { recordingCover } from "./recording-cover";
@@ -57,6 +58,18 @@
   let editingPlaylist = $state<string | null>(null);
   let limits = $state<Record<string, number>>({});
   let settings = $state<{ sourceId: string; title: string; subscription: FeedSubscription } | null>(null);
+  /** The note of a whole playlist or channel list: one untimed note record whose target is the playlist record. */
+  let noteDraft = $state<{ playlistId: string; title: string; id?: string; text: string } | null>(null);
+  const collectionNote = (playlistId: string) => records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && record.value.targetId === playlistId && record.value.time === null);
+  function openNote(playlistId: string, title: string) { const note = collectionNote(playlistId); failure = ""; noteDraft = { playlistId, title, id: note?.id, text: note?.value.text ?? "" }; }
+  async function saveNote() {
+    const draft = noteDraft;
+    if (!oncommand || !draft || busy) return;
+    busy = true; failure = "";
+    try { await oncommand({ type: "save", kind: "note", ...(draft.id ? { id: draft.id } : {}), value: { targetId: draft.playlistId, text: draft.text, time: null } }); await onrefresh(); noteDraft = null; }
+    catch { failure = text("Cannot save the note. Check free space, then retry. The text stays here.", "Не удалось сохранить заметку. Проверьте свободное место и повторите. Текст остаётся здесь."); failureRetry = saveNote; }
+    finally { busy = false; }
+  }
   let removing = $state<string | null>(null);
   let creating = $state(false);
   let playlistTitle = $state("");
@@ -203,6 +216,7 @@
     return [
       ...queueActions(mediaIds),
       ...(oncommand ? [{ label: editingPlaylist === playlist.id ? text("Finish editing", "Завершить правку") : text("Edit tracks", "Править список"), path: iconPaths.edit, disabled: busy, run: () => { editingPlaylist = editingPlaylist === playlist.id ? null : playlist.id; expanded = playlist.id; } }] : []),
+      ...(oncommand ? [{ label: collectionNote(playlist.id) ? text("Edit note", "Изменить заметку") : text("Add note", "Добавить заметку"), path: iconPaths.note, disabled: busy, run: () => openNote(playlist.id, playlist.value.title) }] : []),
       ...(canDownload ? [{ label: text("Download playlist", "Скачать плейлист"), path: iconPaths.download, disabled: busy || !mediaIds.length, run: () => downloadPlaylist(playlist.id) }] : []),
       ...(source && subscription ? [
         { label: text("Refresh list", "Обновить список"), path: iconPaths.refresh, disabled: busy || importing || !supported, run: () => action({ type: "refresh", sourceId: source.id }) },
@@ -265,6 +279,7 @@
           </div>
         </header>
         </CollectionStack>
+        {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul class="playlist-entries" class:card-grid={cardView !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
@@ -339,6 +354,16 @@
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </UiModalDialog>
 {/if}
+{#if noteDraft}
+<UiModalDialog title={text("Playlist note", "Заметка плейлиста")} layoutKey="collection-note" onclose={() => { if (!busy) noteDraft = null; }}>
+  <p class="subscription-source">{noteDraft.title}</p>
+  <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note about this playlist or channel", "Заметка о плейлисте или канале")} maxLength={1000000} rows={8} bind:value={noteDraft.text} />
+  {#snippet actions()}
+    <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => noteDraft = null} /><span class="spacer"></span><BusyButton busy={busy} label={text("Saving note…", "Сохранение заметки…")}><UiButton label={text("Save note", "Сохранить заметку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={saveNote} /></BusyButton>
+  {/snippet}
+  <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
+</UiModalDialog>
+{/if}
 {#if removing}
 <UiModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
   <p>{text("Recordings, playlists and notes will stay in the library.", "Записи, плейлисты и заметки останутся в библиотеке.")}</p>
@@ -354,6 +379,9 @@
   .playlist.open .playlist-entries { margin-block-end: 0; }
   .playlist.open > .toolbar { margin-block-start: 6px; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
+  /* The playlist note: a short muted preview under the header that opens the note editor. */
+  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--ui-text-muted); font: inherit; font-size: 13px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+  .collection-note:disabled { cursor: default; }
   .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
