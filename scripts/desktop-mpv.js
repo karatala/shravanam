@@ -34,6 +34,13 @@ async function defaultExtract(archive, directory) {
   if (await child.exited !== 0) throw new Error(`Cannot unpack ${archive}. Delete this file and run bun run build:desktop again.`);
 }
 
+/** The shinchiro archive also has its own updater. It would replace the pinned build without the hash check, so the package leaves it out. */
+export const mpvUpdaterFiles = ["updater.bat", "installer"];
+
+export async function removeMpvUpdater(directory) {
+  for (const name of mpvUpdaterFiles) await rm(join(directory, name), { recursive: true, force: true });
+}
+
 /** Puts the pinned mpv build in `<output>/mpv`, where desktop/mpv.js looks first. The archive is cached in tmp/mpv-download and checked by size and SHA-256 before use. */
 export async function bundleMpv(output, { arch = process.arch, cacheDirectory = resolve("tmp/mpv-download"), fetch = globalThis.fetch, extract = defaultExtract } = {}) {
   const file = mpvRelease.files[arch];
@@ -55,6 +62,7 @@ export async function bundleMpv(output, { arch = process.arch, cacheDirectory = 
   await rm(target, { recursive: true, force: true });
   await mkdir(target, { recursive: true });
   await extract(archive, target);
+  await removeMpvUpdater(target);
   if (!existsSync(join(target, "mpv.exe"))) throw new Error(`The mpv archive ${file.name} has no mpv.exe at its top level. Check mpvRelease in scripts/desktop-mpv.js.`);
   await copyFile(resolve("LICENSE"), join(target, "LICENSE.txt"));
   await writeFile(join(target, "NOTICE.txt"), mpvNotice(file));

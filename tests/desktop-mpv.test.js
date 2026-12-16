@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bundleMpv, mpvRelease } from "../scripts/desktop-mpv.js";
+import { bundleMpv, mpvRelease, removeMpvUpdater } from "../scripts/desktop-mpv.js";
 
 const pinned = mpvRelease.files.x64;
 
@@ -36,4 +36,15 @@ test("a cached archive with a wrong hash is downloaded again", async () => {
   const fetch = async () => { requests++; return new Response("bad", { status: 503 }); };
   await expect(bundleMpv(join(root, "out"), { arch: "x64", cacheDirectory: join(root, "cache"), fetch })).rejects.toThrow("HTTP 503");
   expect(requests).toBe(1);
+});
+
+test("the mpv updater and installer are left out of the package", async () => {
+  const root = await mkdtemp(join(tmpdir(), "shravanam-mpv-"));
+  await Bun.write(join(root, "mpv.exe"), "exe");
+  await Bun.write(join(root, "updater.bat"), "update");
+  await Bun.write(join(root, "installer", "mpv-install.bat"), "install");
+  await removeMpvUpdater(root);
+  expect(await Bun.file(join(root, "mpv.exe")).exists()).toBe(true);
+  expect(await Bun.file(join(root, "updater.bat")).exists()).toBe(false);
+  expect(await Bun.file(join(root, "installer", "mpv-install.bat")).exists()).toBe(false);
 });
