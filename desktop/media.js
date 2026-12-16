@@ -118,8 +118,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let sleepSample = null;
   const player = new (dependencies.Player ?? MpvPlayer)(profile, code => {
     rememberPosition();
-    if (code && code !== "player-stopped") state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
-    if (code === "player-closed" || code === "player-stopped") {
+    if (code && code !== "player-stopped" && code !== "stream-closed") state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
+    if (code === "player-closed" || code === "player-stopped" || code === "stream-closed") {
       cancelVideo();
       void queue(saveSettings);
     }

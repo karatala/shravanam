@@ -153,6 +153,8 @@
   let mpvPath = $state("");
   let savingMpvPath = $state(false);
   let miniHeight = $state(0);
+  // Floating notices sit above the mini player, so they never cover the page header or its section tabs.
+  $effect(() => { document.documentElement.style.setProperty("--app-mini-height", `${current ? miniHeight : 0}px`); });
   let controlsWidth = $state(0);
   const narrowTransport = $derived(controlsWidth > 0 && controlsWidth < 236);
   let navigationWidth = $state(0), navigationHeight = $state(0);

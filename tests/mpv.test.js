@@ -49,6 +49,20 @@ test("an unexpected IPC disconnection still reports a playback error", () => {
   expect(changes).toEqual([undefined, "player-closed"]);
 });
 
+test("a stream error while paused is a closed stream, not a playback error", () => {
+  for (const paused of [true, false]) {
+    const changes = [];
+    const player = new MpvPlayer("unused", code => changes.push(code));
+    player.loaded = true;
+    player.state.paused = paused;
+    player.state.time = 12;
+    player.receive({ event: "end-file", reason: "error" });
+    expect(changes).toEqual([paused ? "stream-closed" : "play"]);
+    expect(player.loaded).toBe(false);
+    expect(player.state.time).toBe(12);
+  }
+});
+
 function loadPlayer() {
   const player = new MpvPlayer("unused", () => {});
   const commands = [];

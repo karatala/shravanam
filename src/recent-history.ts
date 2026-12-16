@@ -59,7 +59,6 @@ export function recentHistoryRows(
   });
   const grouped = playlists && !query.trim() ? groupPlaylistRows(matching, playlists.memberships,
     row => row.kind === "group" ? row.group.mediaId : row.kind === "file" ? row.file.mediaId : visitMediaId?.(row.visit.url)) : matching;
-  for (const row of grouped) if (row.kind === "playlist") row.members.sort((first, second) => second.playedAt - first.playedAt);
   grouped.sort((first, second) => second.playedAt - first.playedAt);
   return sortLibraryItems(grouped, sort, row => row.title, russian, row => ({ played: row.playedAt || undefined, listened: row.listenedSeconds }));
 }

@@ -37,7 +37,7 @@ export function libraryPlaylistIndex(library: Library) {
 }
 
 type PlaylistRowFacts = { updatedAt?: number; playedAt?: number; listenedSeconds?: number; materialCount?: number };
-/** One card for a playlist; members keeps the grouped rows in their input order so the card can show them again. */
+/** One card for a playlist; members keeps the grouped rows in the playlist order so the card can show them again. */
 export type PlaylistRow<Member = unknown> = Required<PlaylistRowFacts> & { kind: "playlist"; key: string; title: string; playlist: PlaylistSummary; members: Member[] };
 
 export function groupPlaylistRows<Row extends PlaylistRowFacts>(rows: Row[], memberships: ReadonlyMap<string, PlaylistSummary[]>, mediaIdFor: (row: Row) => string | undefined) {
@@ -61,6 +61,11 @@ export function groupPlaylistRows<Row extends PlaylistRowFacts>(rows: Row[], mem
       row.listenedSeconds += entry.listenedSeconds ?? 0;
       row.materialCount += entry.materialCount ?? 0;
     }
+  }
+  // Members follow the playlist order, not the order of the list they came from.
+  for (const row of grouped.values()) {
+    const order = new Map(row.playlist.mediaIds.map((mediaId, idx) => [mediaId, idx]));
+    row.members.sort((first, second) => (order.get(mediaIdFor(first) ?? "") ?? Infinity) - (order.get(mediaIdFor(second) ?? "") ?? Infinity));
   }
   return result;
 }

@@ -44,6 +44,11 @@
       if (!group) { group = { kind: "group", key: `${shown?.author.toLocaleLowerCase() ?? ""}\u0000${playlist.id}`, playlist, cards: [] }; groups.set(playlist.id, group); result.push(group); }
       group.cards.push(card);
     }
+    // Group members follow the playlist order.
+    for (const group of groups.values()) {
+      const order = new Map(memberships.get(group.cards[0].mediaId!)?.[0]?.mediaIds.map((mediaId, idx) => [mediaId, idx]) ?? []);
+      group.cards.sort((first, second) => (order.get(first.mediaId!) ?? 0) - (order.get(second.mediaId!) ?? 0));
+    }
     return result;
   });
   /** Open groups stay open while the app runs; groups start collapsed. */

@@ -220,12 +220,14 @@ export class MpvPlayer {
       this.unload("player-stopped");
     }
     if (message.event === "end-file" && message.reason === "error") {
+      // A paused stream can lose its connection (an online stream address expires after some hours). This is not a playback failure: Play loads the recording again with a fresh address at the same position.
+      const idle = this.loaded && this.state.paused && !this.waitForLoad;
       this.videoWindowOpen = false;
       this.loaded = false;
       this.state.loading = false;
       this.state.paused = true;
       this.waitForLoad?.reject(new Error(message.file_error ?? "Cannot open media"));
-      this.onChange("play");
+      this.onChange(idle ? "stream-closed" : "play");
     }
   }
 

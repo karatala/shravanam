@@ -104,7 +104,7 @@
 </main>
 {/if}
 
-<AppNotice />
+<AppNotice top={Boolean(window.shravanamSourceTools)} />
 <UiTooltip delayMs={$tooltipDelay} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 
 <style>

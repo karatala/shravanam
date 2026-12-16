@@ -10,7 +10,8 @@
   import TextEditor from "./TextEditor.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { onDestroy } from "svelte";
-  let { ownerId }: { ownerId?: number } = $props();
+  /** `top` keeps the notice under the source browser toolbar, whose overlay bounds expect it there. */
+  let { ownerId, top = false }: { ownerId?: number; top?: boolean } = $props();
   const notice = $derived(ownerId ? $noticeQueue.find(item => item.ownerId === ownerId) : $noticeQueue[0]);
   const russian = $derived($localization.language === "ru");
   let copying = $state(false), copiedId = $state<number | null>(null), reportDraft = $state<string | null>(null);
@@ -28,7 +29,7 @@
 </script>
 
 {#if notice}
-  <aside class="app-notice ui-notice ui-toast is-error" class:dialog-notice={!!ownerId} role="alert">
+  <aside class="app-notice ui-notice ui-toast is-error" class:dialog-notice={!!ownerId} class:top role="alert">
     <p>{notice.message}{#if $noticeQueue.length > 1}<small> · +{$noticeQueue.length - 1}</small>{/if}</p>
     <div class="notice-actions">
       {#if notice.action}<BusyButton busy={!!notice.busy} label={notice.action.label}><UiButton label={notice.action.label} text={notice.action.label} path={iconPaths.refresh} disabled={notice.busy} onclick={() => { const target = notice; void runNoticeAction(target).catch(problem => { recordException("notice.action", problem); notifyError(russian ? "Не удалось выполнить действие." : "Cannot complete this action.", target.ownerId, target.action); }); }} /></BusyButton>{/if}
@@ -59,7 +60,8 @@
 {#if reportDraft !== null}<UiModalDialog title={russian ? "Диагностический отчёт" : "Diagnostic report"} layoutKey="notice-report" onclose={() => reportDraft = null}><TextEditor readOnly value={reportDraft} label={russian ? "Выделите и скопируйте отчёт" : "Select and copy the report"} rows={16} />{#snippet actions()}<UiButton label={russian ? "Копировать отчёт" : "Copy report"} text={russian ? "Копировать" : "Copy"} path={iconPaths.copy} onclick={() => { void navigator.clipboard.writeText(reportDraft!).then(() => reportDraft = null).catch(() => {}); }} />{/snippet}</UiModalDialog>{/if}
 
 <style>
-  .app-notice { position: fixed; z-index: 200; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px; container-type: inline-size; }
+  .app-notice { position: fixed; z-index: 200; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--app-mini-height, 0px) + 8px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px; container-type: inline-size; }
+  .app-notice.top { bottom: auto; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); }
   .notice-actions { display: flex; align-items: center; gap: 3px; }
   .notice-actions :global(.ui-button) { justify-content: center; }
   .notice-actions :global(.ui-button.is-control) { height: 24px; min-height: 24px; padding: 0 6px; }
