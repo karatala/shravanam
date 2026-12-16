@@ -132,7 +132,7 @@ Verification: check a selected-site link before enable, after enable, after rest
 - ✅ Reject inaccessible YouTube stream formats during yt-dlp resolution with `--check-formats`, before loading them in mpv. A Windows failure reproduced HTTP 403 for the same extracted URL in the host, a fresh mpv process, and a bounded HTTP probe.
 - ✅ Check the ordinary Windows `bun run dev` browser flow after format validation: the same recorded video opened twice, playback advanced, and pause at 10.9 seconds remained after a page reload. Watch mode and other backends remain separate checks.
 
-mpv is the first desktop playback engine, running as a separate process controlled through private JSON IPC. The source finds an installed or adjacent binary; packaging does not yet bundle it. Explicit background mode now disposes the app WebView while retaining the engine.
+mpv is the first desktop playback engine, running as a separate process controlled through private JSON IPC. The source finds an installed or adjacent binary; the Windows package bundles a pinned mpv build in its `mpv` folder. Explicit background mode now disposes the app WebView while retaining the engine.
 
 - ✅ Add a local Player settings field for the mpv executable path in native desktop and Bun browser control mode. Expand it when player discovery fails, validate the executable file, preserve the setting outside shared library data, and allow an empty reset to automatic search. Do not add package-manager-specific discovery.
 - ✅ Add Browse to the mpv path field in both desktop modes. Select one file through the OS dialog, preserve the draft on Cancel, and keep Apply explicit.
@@ -155,7 +155,9 @@ mpv is the first desktop playback engine, running as a separate process controll
 
 - ✅ Add application-owned `--config-dir`, `mpv.conf`, and editable `input.conf`, created only when absent. Bindings cover the mpv video window; global shortcuts remain future work.
 - ✅ Default standalone mpv buffering to `cache=yes`, `cache-on-disk=no`, 128 MiB forward and 32 MiB backward, configurable in `mpv.conf`. IINA uses the mode-specific properties above. This controls media buffering, not OS swap or settings writes. mpv keeps RAM-only buffering for online input; the host-owned stream cache (`desktop/media-cache.js`) is the disk store of streamed YouTube audio, and explicit offline downloads have their own folders.
-- [ ] Bundle mpv and its dependent libraries with the required licenses for each supported desktop architecture.
+- ✅ Windows: `bun run build:desktop` downloads the pinned shinchiro mpv build (x64 or arm64, the build linked from mpv.io) to ignored `tmp/mpv-download`, checks its size and SHA-256, unpacks it with 7-Zip into `release/.../mpv` and adds the GPL text and a source notice. The archive is never stored in Git. Shravanam is GPL-3.0-or-later, which is compatible with mpv GPL-2.0-or-later.
+- [ ] Run the first Windows package build with the download and check that the packaged app plays through the bundled mpv without an installed mpv.
+- [ ] Linux uses the system mpv and macOS an installed mpv or IINA; bundling for these platforms is not selected.
 - ✅ Resolve recorded YouTube links in the Bun host with installed yt-dlp, then pass validated HTTPS streams to mpv/IINA. Do not depend on the player’s bundled extraction hook.
 - ✅ Wait for IINA's silent launch file before opening media and match load completion to the requested path. Prefer IINA's bundled yt-dlp on macOS. A source-level check confirmed that a recorded YouTube audio stream loaded with the correct duration and playback advanced.
 - [ ] Verify YouTube extraction with the installed downloader/runtime, separate audio/video synchronization, seeking, and mode changes on other target systems. Check expired-address retry and shutdown cancellation on every supported target.
