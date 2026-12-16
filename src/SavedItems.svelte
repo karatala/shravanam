@@ -162,8 +162,15 @@
       {#each rows.slice(0, groupLimit) as row (row.key)}
         {#if row.kind === "playlist"}
           <PlaylistSummaryCard {row} {cards} {library} {view} {russian} {playback} disabled={!!busy} onopen={onopenplaylist}
-            onplay={(playlistId, mediaId) => action(mediaId, () => onplayplaylist(playlistId, mediaId))} {onqueue} />
-        {:else}
+            onplay={(playlistId, mediaId) => action(mediaId, () => onplayplaylist(playlistId, mediaId))} {onqueue}>
+            {#snippet members()}{#each row.members as member (member.key)}{@render savedCard(member)}{/each}{/snippet}
+          </PlaylistSummaryCard>
+        {:else}{@render savedCard(row)}{/if}
+      {/each}
+    </div>
+    {#if rows.length > groupLimit}{#key groupLimit}<div aria-hidden="true" use:loadMoreOnView={() => { groupLimit += 40; }}></div>{/key}{/if}
+  {/if}
+{#snippet savedCard(row: (typeof groups)[number])}
         {@const group = row.group}
         {@const matches = matchedItems(group)}
         {@const playing = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
@@ -196,11 +203,7 @@
           {#if matches.length > visibleItems(group.mediaId)}<UiButton label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
           {/if}
         </RecordingCard>
-        {/if}
-      {/each}
-    </div>
-    {#if rows.length > groupLimit}{#key groupLimit}<div aria-hidden="true" use:loadMoreOnView={() => { groupLimit += 40; }}></div>{/key}{/if}
-  {/if}
+{/snippet}
 </section>
 {#if shareDraft}
   <UiModalDialog title={text("Share texts and links", "Поделиться текстами и ссылками")} layoutKey="share-recording" onclose={closeShare}>

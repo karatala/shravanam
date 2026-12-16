@@ -120,21 +120,22 @@
 
 <section class="library-tools" aria-label={text("Data and synchronization", "Данные и синхронизация")}>
   <div class="view-nav">
-    <SegmentedControl label={text("Data tools", "Работа с данными")} value={view} options={[{value:"backup", label:text("Backups", "Резервные копии")}, {value:"sync", label:"WebDAV"}]} onchange={value => { view = value; }} />
+    <h3>{text("Archive and backups", "Архив и копии")}</h3>
+    <span class="view-switch"><SegmentedControl label={text("Data tools", "Работа с данными")} value={view} options={[{value:"backup", label:text("Backups", "Резервные копии")}, {value:"sync", label:"WebDAV"}]} onchange={value => { view = value; }} />
     <UiHelp label={text("Data tools help", "Справка о работе с данными")} sections={[
       {title:text("Portable archive", "Переносимый архив"), text:text("The archive contains library data and playback positions. Audio and video files stay on this device.", "Архив содержит данные библиотеки и позиции. Аудио и видео остаются на этом устройстве.")},
       {title:text("Local backups", "Локальные копии"), text:text("Schedule copies on this device or create one now. Automatic backups run with the app open and use up to 48 MiB. A separate recovery copy is saved before importing or replacing the library.", "Настройте создание копий на этом устройстве или создайте копию сейчас. Автокопии создаются при открытом приложении и занимают до 48 МиБ. Перед импортом или заменой библиотеки сохраняется отдельная копия для восстановления.")},
       {title:"WebDAV", text:text("Use a shared WebDAV folder for several devices. The password lasts for this session. Archives are not encrypted. Automatic synchronization runs with the app open, playback paused and WebDAV connected.", "Используйте общую папку WebDAV для нескольких устройств. Пароль действует до конца сеанса. Архивы хранятся без шифрования. Автоматическая синхронизация работает при открытом приложении, на паузе и при подключённом WebDAV.")},
-    ]} />
+    ]} /></span>
   </div>
-  <div hidden={view !== "backup"}>
-    <h3>{text("Portable archive", "Переносимый архив")}</h3>
+  <div class="setting-row wide" hidden={view !== "backup"}>
+    <span>{text("Portable archive", "Переносимый архив")}</span>
     <div class="actions">
       <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
       <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
     </div>
-    <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
   </div>
+  <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
 
   <div hidden={view !== "sync"}>
     <div class="heading">
@@ -184,9 +185,12 @@
 {/if}
 
 <style>
-  .library-tools { min-width: 0; border-top: 1px solid var(--ui-control-surface); padding-top: 10px; }
+  .library-tools { min-width: 0; padding-top: 10px; }
+  .view-switch { display: flex; align-items: center; gap: 6px; }
+  .setting-row[hidden] { display: none; }
+  .setting-row .actions { justify-content: flex-end; }
   .view-nav, .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
-  h3 { margin: 0 0 4px; font-size: 13px; font-weight: 500; }
+  h3 { margin: 0 0 4px; }
   .heading h3 { margin: 0; }
 
   p, label { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }

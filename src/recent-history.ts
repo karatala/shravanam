@@ -11,9 +11,27 @@ type RecentRow = { key: string; title: string; playedAt: number; listenedSeconds
   { kind: "group"; group: Group } | { kind: "file"; file: RecentFile } | { kind: "browser"; visit: BrowserMediaVisit }
 );
 
+/** A browser page title without the site name that the website adds at the end, for example "Chapter 1 - YouTube". */
+export function visitTitle(title: string) {
+  return title.replace(/\s+[-–|]\s+YouTube\s*$/i, "").trim();
+}
+
+/** History day groups: rows keep their order, and a new group starts when the local calendar day of playedAt changes. Rows without a time join the last group. */
+export function historyDays<Row extends { playedAt: number }>(rows: Row[]) {
+  const days: { day: number; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const day = row.playedAt ? new Date(row.playedAt).setHours(0, 0, 0, 0) : days.at(-1)?.day ?? 0;
+    if (days.at(-1)?.day === day) days.at(-1)!.rows.push(row);
+    else days.push({ day, rows: [row] });
+  }
+  return days;
+}
+
 export function recentHistoryRows(
   groups: Group[], files: RecentFile[], visits: BrowserMediaVisit[], currentId: string | null, positionUpdated: number,
-  filter: HistoryFilter, query: string, sort: LibrarySort, russian: boolean, playlists?: ReturnType<typeof libraryPlaylistIndex>
+  filter: HistoryFilter, query: string, sort: LibrarySort, russian: boolean, playlists?: ReturnType<typeof libraryPlaylistIndex>,
+  /** The library recording of a browser address, so a browser visit joins the playlist card of that recording. */
+  visitMediaId?: (url: string) => string | undefined
 ) {
   const rows: RecentRow[] = [];
   if (filter !== "browser") {
@@ -32,7 +50,7 @@ export function recentHistoryRows(
     }
   }
   if (filter !== "player") {
-    for (const visit of visits) rows.push({ kind: "browser", visit, key: `browser:${visit.kind}:${visit.url}`, title: visit.title || visit.url, playedAt: visit.playedAt });
+    for (const visit of visits) rows.push({ kind: "browser", visit, key: `browser:${visit.kind}:${visit.url}`, title: visitTitle(visit.title) || visit.url, playedAt: visit.playedAt });
   }
   const terms = query.toLocaleLowerCase().trim().split(/\s+/);
   const matching = rows.filter(row => {
@@ -40,7 +58,8 @@ export function recentHistoryRows(
     return terms.every(term => searchable.includes(term));
   });
   const grouped = playlists && !query.trim() ? groupPlaylistRows(matching, playlists.memberships,
-    row => row.kind === "group" ? row.group.mediaId : row.kind === "file" ? row.file.mediaId : undefined) : matching;
+    row => row.kind === "group" ? row.group.mediaId : row.kind === "file" ? row.file.mediaId : visitMediaId?.(row.visit.url)) : matching;
+  for (const row of grouped) if (row.kind === "playlist") row.members.sort((first, second) => second.playedAt - first.playedAt);
   grouped.sort((first, second) => second.playedAt - first.playedAt);
   return sortLibraryItems(grouped, sort, row => row.title, russian, row => ({ played: row.playedAt || undefined, listened: row.listenedSeconds }));
 }

@@ -113,9 +113,9 @@
         <BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>
       </div>
       <div class="settings">
-        <div class="setting"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
-        <div class="setting"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
-        <div class="setting"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
+        <div class="setting-row wide"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
+        <div class="setting-row wide"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
+        <div class="setting-row wide"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
       </div>
     {#if stored.backups.length}
       <div class="versions">
@@ -125,19 +125,18 @@
     {/if}
     </section>
   {:else}
-    <div class="schedule setting"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
+    <div class="schedule setting-row wide"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
   {/if}
   <ErrorNotice message={view === "sync" && needsReview && webdav.preview?.autoConflicts ? text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».") : ""} />
 {/if}
 <ErrorNotice message={failure} action={!stored ? {label: text("Reload settings", "Повторить загрузку"), run: () => run(() => update({ type: "state" })).then(tick)} : undefined} />
 
 <style>
-  .schedule { min-width: 0; margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--ui-control-surface); }
-  .schedule > .heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 5px; }
-  h3 { margin: 0; font-size: 13px; font-weight: 500; }
-  .settings { display: flex; flex-wrap: wrap; gap: 6px 12px; }
-  .setting { display: flex; flex-direction: column; align-items: start; gap: 3px; min-width: 0; }
-  .setting > span { font-size: 11px; color: var(--ui-text, #bbb); }
-  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 6px; max-width: 500px; }
+  /* Rows use the shared settings row layout ("wide" keeps long choice lists at their natural width at the right). */
+  .schedule { min-width: 0; margin-top: 10px; }
+  .schedule > .heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 2px; }
+  h3 { margin: 0; }
+  .settings { display: grid; gap: 4px; }
+  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 6px; }
 
 </style>

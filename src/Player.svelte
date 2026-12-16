@@ -1230,12 +1230,18 @@
   .nav-mode { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
   /* General settings: every row has the label at the left and the control in one right column of the same width. Child setting components use the same row classes. */
-  .general-settings { --settings-control-width: min(52%, 200px); display: flex; flex-direction: column; gap: 4px; }
+  .general-settings { display: flex; flex-direction: column; gap: 4px; }
   .general-settings[hidden] { display: none; }
-  .general-settings :global(.setting-row) { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-control-width); align-items: center; gap: 8px; min-height: 34px; }
-  .general-settings :global(.setting-row > :last-child) { width: 100%; min-width: 0; }
-  .general-settings :global(.setting-row.natural > :last-child) { width: auto; justify-self: end; }
   .general-settings h3 { margin: 14px 0 2px; }
+  /* Every settings page (also Site scripts, which lives in its own panel) shares the width, the row layout and the section heading style. */
+  .workspace-panel.settings, .source-panel { --settings-control-width: min(52%, 200px); }
+  .source-panel { max-width: 760px; }
+  .workspace-panel.settings :global(.setting-row), .source-panel :global(.setting-row) { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-control-width); align-items: center; gap: 8px; min-height: 34px; }
+  .workspace-panel.settings :global(.setting-row > :last-child), .source-panel :global(.setting-row > :last-child) { width: 100%; min-width: 0; }
+  .workspace-panel.settings :global(.setting-row.natural > :last-child), .source-panel :global(.setting-row.natural > :last-child) { width: auto; justify-self: end; }
+  .workspace-panel.settings :global(.setting-row.wide), .source-panel :global(.setting-row.wide) { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+  .workspace-panel.settings :global(.setting-row.wide > :last-child), .source-panel :global(.setting-row.wide > :last-child) { width: auto; max-width: 100%; justify-self: end; }
+  .workspace-panel.settings :global(h3), .source-panel :global(h3) { font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
   .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .path-controls .path-field { min-width: 0; }
 

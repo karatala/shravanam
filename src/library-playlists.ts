@@ -37,11 +37,12 @@ export function libraryPlaylistIndex(library: Library) {
 }
 
 type PlaylistRowFacts = { updatedAt?: number; playedAt?: number; listenedSeconds?: number; materialCount?: number };
-export type PlaylistRow = Required<PlaylistRowFacts> & { kind: "playlist"; key: string; title: string; playlist: PlaylistSummary };
+/** One card for a playlist; members keeps the grouped rows in their input order so the card can show them again. */
+export type PlaylistRow<Member = unknown> = Required<PlaylistRowFacts> & { kind: "playlist"; key: string; title: string; playlist: PlaylistSummary; members: Member[] };
 
 export function groupPlaylistRows<Row extends PlaylistRowFacts>(rows: Row[], memberships: ReadonlyMap<string, PlaylistSummary[]>, mediaIdFor: (row: Row) => string | undefined) {
-  const grouped = new Map<string, PlaylistRow>();
-  const result: (Row | PlaylistRow)[] = [];
+  const grouped = new Map<string, PlaylistRow<Row>>();
+  const result: (Row | PlaylistRow<Row>)[] = [];
   for (const entry of rows) {
     const mediaId = mediaIdFor(entry);
     const playlists = mediaId ? memberships.get(mediaId) : undefined;
@@ -50,10 +51,12 @@ export function groupPlaylistRows<Row extends PlaylistRowFacts>(rows: Row[], mem
       let row = grouped.get(playlist.id);
       if (!row) {
         row = { kind: "playlist", key: `playlist:${playlist.id}`, title: playlist.title, playlist, updatedAt: playlist.updatedAt,
-          playedAt: playlist.last?.playedAt ?? 0, listenedSeconds: 0, materialCount: 0 };
+          playedAt: playlist.last?.playedAt ?? 0, listenedSeconds: 0, materialCount: 0, members: [] };
         grouped.set(playlist.id, row);
         result.push(row);
       }
+      row.members.push(entry);
+      row.playedAt = Math.max(row.playedAt, entry.playedAt ?? 0);
       row.updatedAt = Math.max(row.updatedAt, entry.updatedAt ?? 0);
       row.listenedSeconds += entry.listenedSeconds ?? 0;
       row.materialCount += entry.materialCount ?? 0;

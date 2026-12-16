@@ -188,15 +188,13 @@
     {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />{/if}
   </div>
   {#if folder?.configured}
-    <h4>{text("Library synchronization", "Синхронизация библиотеки")}</h4>
-    <div class="folder-actions">
+    <div class="setting-row wide"><span>{text("Library synchronization", "Синхронизация библиотеки")}</span><div class="folder-actions">
       <BusyButton busy={busyAction === "publish"} label={text("Saving to folder…", "Сохранение в папку…")}><UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish, "publish")} /></BusyButton>
       <BusyButton busy={busyAction === "inspect"} label={text("Reading folder changes…", "Чтение изменений из папки…")}><UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect, "inspect")} /></BusyButton>
-    </div>
-    <h4>{text("Folder copies", "Копии в папке")}</h4>
-    <div class="folder-actions">
+    </div></div>
+    <div class="setting-row wide"><span>{text("Folder copies", "Копии в папке")}</span><div class="folder-actions">
       <BusyButton busy={busyAction === "backup"} label={text("Backing up…", "Копирование…")}><UiButton label={text("Back up library and files", "Копия библиотеки и файлов")} text={text("Back up library and files", "Копия библиотеки и файлов")} path={iconPaths.download} tone="primary" disabled={busy || !folder.available} onclick={backupToFolder} /></BusyButton>
-    </div>
+    </div></div>
     <ErrorNotice message={!folder.available ? text("Select the folder again to restore access.", "Выберите папку снова, чтобы восстановить доступ.") : ""} />
     <FolderCleanup {russian} disabled={busy || !folder.available} />
     <small class="folder-feedback" role="status" title={message}>{message}</small>
@@ -231,8 +229,8 @@
   .folder-actions :global(.ui-button), .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   p { margin: 6px 0; font-size: 12px; line-height: 1.5; }
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  h3, h4 { font-size: 13px; font-weight: 500; margin: 0; }
-  h4 { margin-top: 6px; }
+  h3 { margin: 0; }
+  .folder-actions { justify-content: flex-end; }
   small { color: var(--ui-text-muted); }
   .folder-choice > small { font-size: 11px; }
   .folder-feedback { display: block; min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -84,17 +84,13 @@
           {@const operation = playbackCardAction(playback, { mediaId: target.mediaId }, library)}
           {@const toggleLabel = open ? text("Collapse recordings", "Свернуть записи") : text("Show recordings", "Показать записи")}
           <div class="group" class:open>
-          <CollectionStack count={item.cards.length} countLabel={summary(item.cards.length, 0)}>
+          <CollectionStack count={item.cards.length} {open} ontoggle={() => toggleGroup(item.key)} countLabel={`${toggleLabel} · ${summary(item.cards.length, 0)}`}>
             <RecordingCard data={{ title: item.playlist.title, cover: target.cover, video: target.video, listenedSeconds: item.cards.reduce((total, card) => total + card.listenedSeconds, 0), duration: item.cards.reduce((total, card) => total + (card.duration ?? 0), 0) || undefined, resources: [] }}
               view={cardView} {russian} trashable={false}
               primary={{ label: operation === "pause" ? text("Pause", "Пауза") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(target.mediaId!) }}
               menuActions={[{ label: toggleLabel, path: open ? iconPaths.arrowUp : iconPaths.arrowDown, run: () => toggleGroup(item.key) },
                 { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(ids) }]}
-              onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined}>
-              {#snippet subtitle()}
-                <span class="group-toggle"><UiButton label={toggleLabel} text={summary(item.cards.length, 0)} path={open ? iconPaths.arrowUp : iconPaths.arrowDown} filled={false} aria-expanded={open} onclick={() => toggleGroup(item.key)} /></span>
-              {/snippet}
-            </RecordingCard>
+              onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined} />
           </CollectionStack>
           {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data)}{/each}</div>{/if}
           </div>
@@ -136,6 +132,5 @@
   /* An open group keeps its card and its recordings on one darker panel. */
   .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
   .group-items { display: grid; gap: 6px; margin-block-start: 6px; }
-  .group-toggle { justify-self: start; }
   .empty, .hint { margin: 8px 0; color: var(--ui-text-muted); }
 </style>

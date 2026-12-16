@@ -1,12 +1,15 @@
 <script lang="ts">
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
-  import { dateFormat } from "./date-format";
+  import { dateFormat, formatDatePart, formatTimePart } from "./date-format";
+  import Icon from "./Icon.svelte";
+  import { browserDownloadUrl } from "./download-choice";
+  import { recordingFacts } from "./recording-card";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import type { Snippet } from "svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { loadMoreOnView } from "./load-more-on-view";
-  import { recentHistoryRows, type RecentFile, type HistoryFilter } from "./recent-history";
+  import { historyDays, recentHistoryRows, type RecentFile, type HistoryFilter } from "./recent-history";
   import type { LibrarySort } from "./library-sort";
   import type { BrowserMediaVisit } from "./sources";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -69,7 +72,26 @@
   const playlists = $derived(libraryPlaylistIndex(library));
   const shownVisits = $derived(visits.filter(visit => !$hiddenVisits.includes(visitKey(visit.url, visit.playedAt))));
   let hidingVisit = $state<BrowserMediaVisit | null>(null);
-  const history = $derived(recentHistoryRows(groups, files, shownVisits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists));
+  /** Canonical web address to library recording, so a browser visit of a saved recording joins its playlist card. */
+  const mediaByUrl = $derived.by(() => {
+    const result = new Map<string, string>();
+    for (const [mediaId, facts] of recordingFacts(library)) { const url = facts.sourceUrl && browserDownloadUrl(facts.sourceUrl); if (url && !result.has(url)) result.set(url, mediaId); }
+    return result;
+  });
+  const history = $derived(recentHistoryRows(groups, files, shownVisits, currentMediaId, positions[0]?.updatedAt ?? 0, onvisit ? filter : "player", query, sort, russian, playlists,
+    url => { const canonical = browserDownloadUrl(url); return canonical ? mediaByUrl.get(canonical) : undefined; }));
+  /** Day headers only make sense while the list is in time order. */
+  const byDay = $derived(sort === "default" || sort === "played");
+  const days = $derived(byDay ? historyDays(history.slice(0, historyLimit)) : [{ day: 0, rows: history.slice(0, historyLimit) }]);
+  let openHistory = $state<string[]>([]);
+  const toggleHistory = (mediaId: string) => openHistory = openHistory.includes(mediaId) ? openHistory.filter(entry => entry !== mediaId) : [...openHistory, mediaId];
+  function dayLabel(day: number) {
+    const today = new Date().setHours(0, 0, 0, 0);
+    if (day === today) return text("Today", "Сегодня");
+    if (day === new Date(today - 86400000).setHours(0, 0, 0, 0)) return text("Yesterday", "Вчера");
+    return formatDatePart(day, $dateFormat, russian ? "ru" : "en");
+  }
+  const visitTime = (time: number, withDate = false) => [byDay && !withDate ? "" : formatDatePart(time, $dateFormat, russian ? "ru" : "en"), formatTimePart(time, $dateFormat, russian ? "ru" : "en")].filter(Boolean).join(" ");
   const recovery = $derived.by(() => {
     const target = failedTrashId, position = failedPosition, playbackTarget = failedPlay;
     return target ? { label: text("Retry", "Повторить"), run: () => trash(target, true) } : playbackTarget ? { label: text("Retry", "Повторить"), run: () => play(playbackTarget.mediaId, true, playbackTarget.playlistId) } : position ? { label: text("Retry", "Повторить"), run: () => open(position.mediaId, position.time) } : undefined;
@@ -115,34 +137,45 @@
     <div><SegmentedControl label={text("History source", "Источник истории")} value={filter} options={filters} onchange={value => { filter = value; historyLimit = 50; }} /></div>
   {/if}
   <div class="history-groups">
-    {#each history.slice(0, historyLimit) as row (row.key)}
+    {#each days as day (day.day)}
+      {#if byDay && day.day}<h3 class="history-day">{dayLabel(day.day)}</h3>{/if}
+      {#each day.rows as row (row.key)}
+        {#if row.kind === "playlist"}
+          <PlaylistSummaryCard {row} {cards} {library} view={cardView} {russian} {playback} disabled={busy || loading} onopen={onopenplaylist}
+            onplay={(playlistId, mediaId) => play(mediaId, false, playlistId)} {onqueue}>
+            {#snippet members()}{#each row.members as member (member.key)}{@render historyRow(member, row.title)}{/each}{/snippet}
+          </PlaylistSummaryCard>
+        {:else}{@render historyRow(row)}{/if}
+      {/each}
+    {/each}
+  </div>
+{#snippet historyRow(row: (typeof history)[number], playlistTitle?: string)}
       {#if row.kind === "browser"}
         {@const visit = row.visit}
-        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url }} view={cardView} {russian} {query}
+        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url }} view={cardView} {russian} {query} {playlistTitle}
           primary={onvisitplay ? { label: text("Play in Shravanam", "Слушать в Shravanam") + " · " + row.title, path: iconPaths.play, disabled: loading, run: () => onvisitplay?.(visit.url) } : { label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(visit.url) }}
           edit={onvisitedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: loading, run: () => onvisitedit?.(visit.url) } : undefined}
           swipeLeft={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => { hidingVisit = visit; } }]} swipeRight={[]}
           menuActions={[{ label: text("Remove from History", "Убрать из истории"), path: iconPaths.delete, run: () => { hidingVisit = visit; } }]}>
-          {#snippet subtitle()}<small class="visit-source">{text("Browser", "Браузер")} · {date.format(visit.playedAt)}</small>{/snippet}
+          {#snippet details()}<small class="visit-source" title={`${text("Opened in the browser", "Открыто в браузере")} · ${date.format(visit.playedAt)}`}><Icon name="globe" size={13} />{visitTime(visit.playedAt, !!playlistTitle)}</small>{/snippet}
         </RecordingCard>
       {:else if row.kind === "file"}
         {@render fileCard(row.file)}
-      {:else if row.kind === "playlist"}
-        <PlaylistSummaryCard {row} {cards} {library} view={cardView} {russian} {playback} disabled={busy || loading} onopen={onopenplaylist}
-          onplay={(playlistId, mediaId) => play(mediaId, false, playlistId)} {onqueue} />
-      {:else}
+      {:else if row.kind === "group"}
       {@const group = row.group}
       {@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
       {@const saved = group.mediaId === currentMediaId ? positions : []}
-      <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={cardView} {russian} {query} {onread}
+      <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={cardView} {russian} {query} {onread} {playlistTitle}
         primary={{ label: paused ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: paused ? iconPaths.pause : iconPaths.play, disabled: busy || loading, run: () => play(group.mediaId) }}
         onqueue={onqueue ? (afterCurrent) => onqueue!([group.mediaId], afterCurrent) : undefined} queueDisabled={busy || loading}
         ontrash={ontrash ? () => trash(group.mediaId) : undefined} trashDisabled={busy || loading}
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(group.mediaId) } : undefined}
         share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}>
         {#if saved.length || group.sessions.length}
-          <details>
-            <summary>{text("History", "История")} · {saved.length + group.sessions.length}</summary>
+          {@const historyOpen = openHistory.includes(group.mediaId)}
+          <div class="history-toggle"><UiButton label={`${historyOpen ? text("Hide listening history", "Скрыть историю прослушивания") : text("Show listening history", "Показать историю прослушивания")} · ${saved.length + group.sessions.length}`}
+            text={String(saved.length + group.sessions.length)} path={iconPaths.history} iconSize={14} size={22} width={44} filled={false} active={historyOpen} aria-expanded={historyOpen} onclick={() => toggleHistory(group.mediaId)} /></div>
+          {#if historyOpen}
             <div class="history-columns">
               {#if saved.length}
                 <div>
@@ -177,12 +210,11 @@
                 </div>
               {/if}
             </div>
-          </details>
+          {/if}
         {/if}
       </RecordingCard>
       {/if}
-    {/each}
-  </div>
+{/snippet}
     {#if history.length > historyLimit}{#key historyLimit}<div aria-hidden="true" use:loadMoreOnView={() => { historyLimit += 50; }}></div>{/key}{/if}
     {#if !history.length && historyLoading}<UiLoading label={text("Loading history…", "Загрузка истории…")} />{/if}
     {#if !history.length && !historyLoading}<p>{query.trim() ? text("No matching recordings.", "Записи не найдены.") : text("No playback history yet.", "История воспроизведения пока пуста.")}</p>{/if}
@@ -191,8 +223,12 @@
 
 <style>
   section { min-width: 0; display: grid; gap: 6px; }
-  details { min-width: 0; }
-  summary { padding: 4px 0; cursor: pointer; font-size: 12px; overflow-wrap: anywhere; }
+  /* Day captions take the whole row of the card grid. */
+  .history-day { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
+  .history-day:first-child { margin-block-start: 0; }
+  /* The listening history toggle is a small icon and count at the right end of the card. */
+  .history-toggle { display: flex; justify-content: flex-end; margin-block-start: -2px; }
+  .history-columns { margin-block-start: 4px; }
   .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   small, p { color: var(--ui-text-muted); font-size: 10px; }
   .history-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px 8px; }
@@ -200,5 +236,5 @@
   ul { padding: 0; margin: 2px 0; list-style: none; display: grid; gap: 2px; }
   li { min-width: 0; }
   li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 4px; white-space: normal; }
-  .visit-source { font-size: 10px; color: var(--ui-text-muted); }
+  .visit-source { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
 </style>

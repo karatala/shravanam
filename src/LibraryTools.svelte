@@ -126,10 +126,10 @@
     <UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Portable archive", "Переносимый архив"), text:text("Save browser library data and playback positions as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера и позиции в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}, {title: text("Recovery", "Восстановление"), text: text("The browser keeps a recovery copy before a library import or replacement.", "Перед импортом или заменой библиотеки браузер сохраняет копию для восстановления.")}]} />
   </div>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
-  <div class="actions">
+  <div class="setting-row wide"><span>{text("Archive file", "Файл архива")}</span><div class="actions">
     <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} /></BusyButton>
     <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
-  </div>
+  </div></div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
   {#if previousDate !== null}
     <div class="recovery">
@@ -162,11 +162,11 @@
 {/if}
 
 <style>
-  .library-tools { min-width: 0; border-top: 1px solid var(--ui-control-surface); padding-top: 6px; }
+  .library-tools { min-width: 0; padding-top: 6px; }
   .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
-  h3 { margin: 0; font-size: 13px; font-weight: 500; }
+  h3 { margin: 0; }
   p { font-size: 13px; line-height: 1.5; color: #bbb; }
-  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .recovery { margin-top: 10px; }
   .recovery h3 { margin-bottom: 4px; }

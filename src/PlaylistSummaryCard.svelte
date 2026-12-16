@@ -6,15 +6,20 @@
   import type { PlaylistRow } from "./library-playlists";
   import { playbackCardAction } from "./playback-target";
   import type { PlaybackState } from "./playback";
+  import type { Snippet } from "svelte";
   import type { Library } from "./data/model";
   import { recordingTrackTitle, type LibraryView, type RecordingCardData } from "./recording-card";
 
-  let { row, cards, library, russian, view, playback, disabled = false, onopen, onplay, onqueue }: {
+  let { row, cards, library, russian, view, playback, disabled = false, onopen, onplay, onqueue, members }: {
     row: PlaylistRow; cards: ReadonlyMap<string, RecordingCardData>; library: Library; russian: boolean; view: LibraryView;
     playback?: PlaybackState; disabled?: boolean; onopen: (id: string) => unknown;
     onplay: (playlistId: string, mediaId: string) => unknown;
     onqueue?: (mediaIds: string[], afterCurrent: boolean) => unknown;
+    /** The grouped cards of this list. With it the count badge shows or hides them below the card. */
+    members?: Snippet;
   } = $props();
+  /** Open groups stay open while the view is mounted; groups start collapsed. */
+  let open = $state(false);
 
   const text = (english: string, translation: string) => russian ? translation : english;
   const playlist = $derived(row.playlist);
@@ -24,7 +29,9 @@
   const label = $derived(playing ? text("Pause", "Пауза") : playlist.last ? text("Resume playlist", "Продолжить плейлист") : text("Play playlist", "Воспроизвести плейлист"));
 </script>
 
-<CollectionStack count={playlist.mediaIds.length} countLabel={text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>
+<div class="playlist-group" class:open>
+<CollectionStack count={playlist.mediaIds.length} {open} ontoggle={members ? () => open = !open : undefined}
+  countLabel={members ? `${open ? text("Collapse", "Свернуть") : text("Show", "Показать")} · ${text(`${row.members.length} of ${playlist.mediaIds.length} recordings`, `${row.members.length} из ${playlist.mediaIds.length} записей`)}` : text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>
 <RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, resources: [] }} {view} {russian}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) },
@@ -37,7 +44,13 @@
   {/snippet}
 </RecordingCard>
 </CollectionStack>
+{#if open && members}<div class="members">{@render members()}</div>{/if}
+</div>
 
 <style>
   small { display: block; min-width: 0; color: var(--ui-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+  .playlist-group { min-width: 0; }
+  /* An open group takes the whole row of the card grid and keeps the card and its recordings on one darker panel. */
+  .playlist-group.open { grid-column: 1 / -1; padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; margin-block-start: 6px; }
 </style>
