@@ -228,17 +228,17 @@
 <style>
   section { min-width: 0; display: grid; gap: 6px; }
   /* Day captions take the whole row of the card grid. */
-  .history-day { grid-column: 1 / -1; margin: 6px 0 0; font-size: 12px; font-weight: 600; color: var(--ui-text-muted); }
+  .history-day { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
   .history-day:first-child { margin-block-start: 0; }
   /* The listening history toggle is a small icon and count at the right end of the card. */
   .history-toggle { display: flex; justify-content: flex-end; margin-block-start: -2px; }
   .history-columns { margin-block-start: 4px; }
   .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  small, p { color: var(--ui-text-muted); font-size: 10px; }
+  small, p { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .history-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px 8px; }
   h4 { margin: 2px 0; font: inherit; color: var(--ui-text-muted); }
   ul { padding: 0; margin: 2px 0; list-style: none; display: grid; gap: 2px; }
   li { min-width: 0; }
   li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 4px; white-space: normal; }
-  .visit-source { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+  .visit-source { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ui-font-small); color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
 </style>

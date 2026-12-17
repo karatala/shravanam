@@ -227,11 +227,11 @@
   .folder-heading, .folder-choice { justify-content: space-between; }
   .folder-choice > small { flex: 1 1 90px; min-width: 0; }
   .folder-actions :global(.ui-button), .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  p { margin: 6px 0; font-size: 12px; line-height: 1.5; }
+  p { margin: 6px 0; font-size: var(--ui-font-normal); line-height: 1.5; }
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h3 { margin: 0; }
   .folder-actions { justify-content: flex-end; }
   small { color: var(--ui-text-muted); }
-  .folder-choice > small { font-size: 11px; }
-  .folder-feedback { display: block; min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .folder-choice > small { font-size: var(--ui-font-small); }
+  .folder-feedback { display: block; min-height: 16px; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

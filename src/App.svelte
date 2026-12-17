@@ -108,7 +108,7 @@
 <UiTooltip delayMs={$tooltipDelay} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 
 <style>
-  :global(body) { font-size: 13px; }
+  :global(body) { font-size: var(--ui-font-normal); }
   main { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: max(6px, var(--app-safe-top)) max(var(--app-page-inset), var(--app-safe-right)) calc(var(--app-safe-bottom) + 12px) max(var(--app-page-inset), var(--app-safe-left)); }
   .window-drag-space { flex: 1; }
 </style>

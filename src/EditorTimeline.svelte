@@ -24,7 +24,7 @@
 
 <style>
   .editor-timeline { margin: 0; }
-  .position { display: flex; gap: 6px; align-items: start; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
+  .position { display: flex; gap: 6px; align-items: start; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
   .position > span { padding-top: 5px; }
   .position > span.seek-preview { color: var(--ui-accent); }
   .track { flex: 1; min-width: 0; }

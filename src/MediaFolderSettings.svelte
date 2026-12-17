@@ -79,5 +79,5 @@
 </UiModalDialog>
 {/if}
 <style>
-section{min-width:0;margin-top:10px;}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:5px 0;}.spacer{flex:1;}.copy-choice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;margin:5px 0;}.choice{min-width:0;}strong{font-size:13px;}article{display:flex;align-items:start;gap:6px;padding:6px;margin:5px 0;background:var(--ui-subtle-surface);border-radius:4px;}.copy{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;}.copy small{display:block;color:var(--ui-text-muted);text-align:right;font-size:10px;}
+section{min-width:0;margin-top:10px;}.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:5px 0;}.spacer{flex:1;}.copy-choice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;margin:5px 0;}.choice{min-width:0;}strong{font-size:var(--ui-font-normal);}article{display:flex;align-items:start;gap:6px;padding:6px;margin:5px 0;background:var(--ui-subtle-surface);border-radius:4px;}.copy{flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--ui-font-normal);}.copy small{display:block;color:var(--ui-text-muted);text-align:right;font-size:var(--ui-font-small);}
 </style>

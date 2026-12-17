@@ -228,7 +228,7 @@
 
 <style>
   .player-dock { position: sticky; top: calc(var(--app-safe-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--ui-surface); padding-top: 2px; }
-  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--ui-surface); }
+  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--ui-surface); }
   .timeline > span { padding-top: 4px; }
   .timeline > span.seek-preview { color: var(--ui-accent); }
   .return-lane { position: relative; height: 7px; margin-inline: 7px; }
@@ -236,7 +236,7 @@
   .return-pin.latest { height: 7px; opacity: 1; }
   .timeline:has(.has-return) > span { padding-top: 11px; }
   .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --ui-control-text: var(--return-color); }
-  .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: 11px; margin-inline-end: 4px; }
+  .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
   .chapter-list { display: grid; gap: 4px; margin-block: 4px; }
   .chapter-list :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
@@ -261,7 +261,7 @@
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
   .card-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
-  .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+  .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); }
   .name-field { flex: 1; min-width: 0; }
   .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
   .marker-select { color: var(--marker-color); display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }

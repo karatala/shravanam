@@ -80,7 +80,7 @@
   .display-actions { justify-self: end; flex: none; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
   .search-slot .caption { flex: 0 1 auto; }
-  .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; color: var(--ui-accent); }
+  .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--ui-accent); }
   form :global(input) { flex: 1; min-width: 0; }
   .library-header :global(.ui-segmented-group) { flex-wrap: nowrap; gap: 1px; }
 </style>

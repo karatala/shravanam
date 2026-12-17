@@ -133,7 +133,7 @@
 </section>
 <style>
   .effects { display: grid; gap: 6px; min-width: 0; }
-  .effects-status { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 11px; color: var(--ui-text-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .effects-status { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: var(--ui-font-small); color: var(--ui-text-muted); text-transform: uppercase; letter-spacing: .04em; }
   .effects-status small { text-transform: none; letter-spacing: 0; }
   .effect-card { display: grid; gap: 6px; padding: 6px 8px; border-radius: 6px; border-inline-start: 3px solid transparent; background: var(--ui-subtle-surface); min-width: 0; transition: border-color .15s, background-color .15s; }
   .effect-card.enabled { border-inline-start-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-subtle-surface)); }
@@ -145,10 +145,10 @@
   .effect-summary { font-weight: 400; font-variant-numeric: tabular-nums; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 6px 10px; }
   .bands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .control-field { display: grid; gap: 3px; font-size: 11px; color: var(--ui-text-muted); min-width: 0; }
+  .control-field { display: grid; gap: 3px; font-size: var(--ui-font-small); color: var(--ui-text-muted); min-width: 0; }
   .sample { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--ui-text-muted) 20%, transparent); }
-  .sample-caption { font-size: 11px; color: var(--ui-text-muted); }
+  .sample-caption { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
   .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-  small { font-size: 10px; color: var(--ui-text-muted); }
+  small { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
   @media (max-width: 300px) { .bands { grid-template-columns: minmax(0, 1fr); } }
 </style>

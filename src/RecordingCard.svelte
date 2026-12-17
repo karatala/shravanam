@@ -157,11 +157,11 @@
   .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
   .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
   .recording-info:empty, .card-footer:empty, .card-content:empty { display: none; }
-  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.35; font-weight: 600; }
-  small { font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-heading); line-height: 1.35; font-weight: 600; }
+  small { font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }
@@ -171,7 +171,7 @@
   .selection-mark { position: absolute; z-index: 1; inset-block-start: 6px; inset-inline-start: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ui-surface); box-shadow: 0 0 0 2px var(--ui-accent); }
   .selected .selection-mark { background: var(--ui-accent); }
   .selection-mark svg { width: 16px; height: 16px; fill: var(--ui-surface); }
-  .card-footer { text-align: right; font-size: 10px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .card-footer { text-align: right; font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow-wrap: anywhere; }
 
   .covers .card-overview { grid-template-columns: minmax(0, 1fr) clamp(76px, 29%, 128px); }
   .covers .artwork { grid-column: 1; grid-row: 1 / 3; }

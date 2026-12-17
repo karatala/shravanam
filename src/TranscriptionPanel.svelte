@@ -70,7 +70,7 @@
   .tools, .job { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .tools > :global(.ui-text-input) { max-width: 100px; }
   .spacer { flex: 1; }
-  .hint, summary { color: var(--ui-text-muted); font-size: 11px; margin: 0; }
+  .hint, summary { color: var(--ui-text-muted); font-size: var(--ui-font-small); margin: 0; }
   summary { cursor: pointer; padding: 4px 0; }
-  .job { font-size: 12px; justify-content: space-between; }
+  .job { font-size: var(--ui-font-normal); justify-content: space-between; }
 </style>

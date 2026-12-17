@@ -107,11 +107,11 @@
     {#if groups.length === 1 && !groups[0].author}<p class="hint">{text("Set authors in the Editor, or hold a card to select several recordings and set one author for all.", "Укажите авторов в редакторе или удерживайте карточку, чтобы выбрать несколько записей и задать им автора сразу.")}</p>{/if}
     <ul class="author-list">
       {#each groups as group (group.author.toLocaleLowerCase())}
-        <li><button type="button" class="author-row" class:unknown={!group.author} onclick={() => openAuthor = group.author.toLocaleLowerCase()}>
+        <li><UiButton variant="row" class={group.author ? "author-row" : "author-row unknown"} onclick={() => openAuthor = group.author.toLocaleLowerCase()}>
           <span class="avatar">{#if group.author}{initials(group.author)}{:else}<Icon name="account" size={20} />{/if}</span>
           <span class="author-copy"><span class="name">{authorName(group.author)}</span>{#if group.duration > 0}<small>{formatTime(group.duration)}</small>{/if}</span>
           <span class="author-count" role="img" aria-label={summary(group.mediaIds.length, 0)}>{group.mediaIds.length}</span>
-        </button></li>
+        </UiButton></li>
       {/each}
     </ul>
   {/if}
@@ -120,18 +120,18 @@
 <style>
   .authors { display: grid; gap: 6px; min-width: 0; }
   .author-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .author-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border: 0; border-radius: 12px; background: var(--ui-subtle-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
-  .author-row:hover { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
-  .author-row.unknown .name { color: var(--ui-text-muted); font-style: italic; }
-  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--ui-canvas); background: var(--ui-accent); font-size: 12px; font-weight: 700; }
-  .unknown .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
+  .author-list :global(.author-row) { gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: var(--ui-subtle-surface); text-align: start; }
+  .author-list :global(.author-row:hover) { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
+  :global(.author-row.unknown) .name { color: var(--ui-text-muted); font-style: italic; }
+  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--ui-canvas); background: var(--ui-accent); font-size: var(--ui-font-normal); font-weight: 700; }
+  :global(.unknown) .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
   .author-copy { flex: 1; display: grid; gap: 2px; min-width: 0; }
-  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--ui-accent) 24%, transparent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--ui-accent) 24%, transparent); font-size: var(--ui-font-normal); font-weight: 700; font-variant-numeric: tabular-nums; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
-  small { font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+  small { font-size: var(--ui-font-small); color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
   .author-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .author-title { flex: 1; display: grid; gap: 2px; min-width: 0; }
-  h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+  h2 { margin: 0; font-size: var(--ui-font-heading); overflow-wrap: anywhere; }
   .recordings { display: grid; gap: 6px; }
   .group { min-width: 0; }
   /* An open group keeps its card and its recordings on one darker panel. */

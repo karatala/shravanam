@@ -69,11 +69,11 @@
   .app-undo { position: fixed; z-index: 180; left: 50%; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--undo-bottom-offset) + 2px); transform: translateX(-50%); width: min(640px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr); gap: 6px; padding: 4px 6px; --recording-cover-width: 100%; }
   .undo-copy { display: grid; min-width: 0; gap: 3px; }
   .undo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
-  .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 11px; line-height: 1.3; }
+  .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
   .undo-actions { display: flex; justify-content: flex-end; }
   .undo-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-undo { display: none; }
-  p { margin: 0; font-size: 12px; line-height: 1.45; }
+  p { margin: 0; font-size: var(--ui-font-normal); line-height: 1.45; }
   small { opacity: .7; }
 </style>

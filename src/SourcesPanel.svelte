@@ -166,14 +166,14 @@
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   form, .actions { margin-top: 4px; }
 
-  label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-text-muted, #aaa); min-width: 0; }
-  p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
+  label { display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-normal); color: var(--ui-text-muted, #aaa); min-width: 0; }
+  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
   .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; margin: 0; }
   .download-cards > li { display: block; padding: 0; margin: 0; background: transparent; }
-  h3 { margin: 16px 0 0; font-size: 12px; text-transform: uppercase; color: var(--ui-text-muted, #aaa); }
+  h3 { margin: 16px 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--ui-text-muted, #aaa); }
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .empty, .capabilities { color: var(--ui-text-muted); }

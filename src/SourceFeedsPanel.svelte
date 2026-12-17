@@ -380,19 +380,19 @@
   .playlist.open > .toolbar { margin-block-start: 6px; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
   /* The playlist note: a short muted preview under the header that opens the note editor. */
-  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--ui-text-muted); font: inherit; font-size: 13px; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--ui-text-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
   .collection-note:disabled { cursor: default; }
   .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
   .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }
-  h3 { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-  .empty { color: var(--ui-text-muted); font-size: 12px; }
+  h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; overflow-wrap: anywhere; }
+  .empty { color: var(--ui-text-muted); font-size: var(--ui-font-normal); }
   .toolbar, .feed-meta { display: flex; align-items: center; gap: 4px; }
   .feed-tools { min-height: var(--ui-tab-button-height); }
   .toolbar { flex-wrap: wrap; }
-  .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: 11px; }
-  .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: 11px; color: var(--ui-text-muted); overflow: hidden; }
+  .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow: hidden; }
   .spacer { flex: 1; }
   ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }
   .playlist-entries { gap: 4px; margin-block-start: 6px; }
@@ -402,7 +402,7 @@
   .create-page::backdrop { background: var(--ui-canvas); }
   .create-form { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; height: 100%; width: min(100%, 720px); margin-inline: auto; padding: max(6px, var(--app-safe-top)) max(8px, var(--app-safe-right)) max(8px, var(--app-safe-bottom)) max(8px, var(--app-safe-left)); box-sizing: border-box; }
   .create-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
-  .create-header h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .create-header h2 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; }
   .create-fields { display: grid; gap: 6px; min-width: 0; }
   .create-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   li { min-width: 0; }

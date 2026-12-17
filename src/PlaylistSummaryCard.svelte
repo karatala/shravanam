@@ -48,7 +48,7 @@
 </div>
 
 <style>
-  small { display: block; min-width: 0; color: var(--ui-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+  small { display: block; min-width: 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
   .playlist-group { min-width: 0; }
   /* An open group takes the whole row of the card grid and keeps the card and its recordings on one darker panel. */
   .playlist-group.open { grid-column: 1 / -1; padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }

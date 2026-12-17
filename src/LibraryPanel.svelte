@@ -926,7 +926,7 @@
   .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
   /* The strip scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a tab that rises on hover. */
   .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
-  .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-accent); }
+  .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); text-transform: uppercase; letter-spacing: .04em; color: var(--ui-accent); }
   .save-status { color: var(--ui-text-muted); display: flex; align-items: center; }
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
   .view-tools > form { width: 100%; margin-top: 0; }
@@ -938,12 +938,12 @@
   .compact .view-caption { flex: none; width: 100%; min-height: 16px; line-height: 16px; }
   .compact .tab-strip { flex: none; align-self: flex-end; max-width: 100%; }
   .track-choice { min-width: 70px; max-width: 260px; flex: 1 1 96px; margin-inline-end: auto; }
-  .material-status { font-size: 10px; color: var(--ui-text-muted); margin: 2px 0 6px; }
+  .material-status { font-size: var(--ui-font-small); color: var(--ui-text-muted); margin: 2px 0 6px; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
 
   .wide { flex: 1; min-width: 180px; }
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
-  p, li { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
+  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 8px 0; }
   ul, ol { padding: 0; margin: 8px 0 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
@@ -958,13 +958,13 @@
   .cover-preview, .cover-editor :global(.cover-button) { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border-radius: 4px; }
   .metadata-layout img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 2px #000); }
-  .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: 10px; }
+  .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
   .title-editor { display: grid; gap: 6px; margin: 0; }
   .album-editor { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .album-editor :global(.ui-text-input) { width: 100%; }
   .author-choices { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
-  .author-choices :global(.ui-button) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; text-align: start; font-size: 12px; }
+  .author-choices :global(.ui-button) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; text-align: start; font-size: var(--ui-font-normal); }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }
   .source-url { min-width: 0; margin: 0; color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }
@@ -972,7 +972,7 @@
   .copy-announcement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .recording-text { font-size: 13px; line-height: 1.55; }
+  .recording-text { font-size: var(--ui-font-normal); line-height: 1.55; }
   .cards { display: grid; gap: 4px; }
   .cards li, .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--ui-subtle-surface); }
   .bookmark-cards > li.bookmark-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 4px; }
@@ -984,7 +984,7 @@
   .note-row :global(.note-position) { flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .note-copy { flex: 1; min-width: 0; padding-inline: 4px; --reader-max-height: none; }
   .note-copy blockquote { margin-bottom: 0; }
-  small { color: var(--ui-text-muted); font-size: 10px; font-weight: normal; }
+  small { color: var(--ui-text-muted); font-size: var(--ui-font-small); font-weight: normal; }
   .comment-cards { display: grid; gap: 6px; margin-top: 6px; }
   .comment-cards article { min-width: 0; padding: 4px; }
   .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -993,7 +993,7 @@
   .comment-card-toolbar :global(.ui-checkbox-button > span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .comment-card-actions { justify-content: flex-end; flex-shrink: 0; }
   .comment-cards .recording-text { margin: 4px 0 0; font-size: inherit; line-height: 1.5; }
-  blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: 12px; }
+  blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: var(--ui-font-normal); }
   .cues { margin-top: 0; }
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }

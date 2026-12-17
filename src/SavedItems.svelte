@@ -221,18 +221,18 @@
 <style>
   .saved-items { display: grid; gap: 8px; container-type: inline-size; }
   .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 4px; padding-block-end: 4px; background: var(--ui-canvas); }
-  .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--ui-text-muted); }
+  .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); color: var(--ui-text-muted); }
   .selection-actions { display: flex; align-items: center; }
   .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   .material-list { display: grid; gap: 6px; }
   .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--ui-text-muted); }
   .material-copy { flex: 1; min-width: 0; text-align: left; }
   .match { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-  .match > :global(.preview-time) { flex: none; width: auto; height: auto; min-height: 0; padding: 0; gap: 3px; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .match > :global(.preview-time) { flex: none; width: auto; height: auto; min-height: 0; padding: 0; gap: 3px; white-space: nowrap; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
   .match > :global(.preview-action) { display: block; flex: 1; min-width: 0; height: auto; min-height: 0; padding: 0; text-align: start; white-space: normal; }
   .match + .match { margin-top: 4px; }
-  .kind { color: var(--ui-text-muted); font-size: 10px; }
-  .preview { overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; }
+  .kind { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .preview { overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.45; }
   .browsing .preview { display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }

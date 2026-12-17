@@ -383,11 +383,11 @@
   .now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #000a; }
   .artwork :global(.recording-cover) { border-radius: 6px; overflow: hidden; }
   .previous .title { color: var(--ui-text-muted); }
-  .row-position { display: grid; place-items: center; flex: 0 0 44px; color: var(--ui-text-muted); font-size: 11px; }
+  .row-position { display: grid; place-items: center; flex: 0 0 44px; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .now .row-position { color: var(--ui-text); font-weight: 600; }
   .artwork { position: relative; flex: none; --recording-cover-width: 56px; }
   .artwork :global(button.ui-button) { position: absolute; inset: 0; width: 100%; height: 100%; background: linear-gradient(transparent, #0009); color: #fff; filter: drop-shadow(0 1px 2px #000); }
-  .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.3; }
+  .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); line-height: 1.3; }
   .track-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   p { color: var(--ui-text-muted); }
   p { margin: 5px 4px; }

@@ -93,5 +93,5 @@
   .author-form { display: grid; gap: 8px; }
   .suggestions { display: flex; flex-wrap: wrap; gap: 4px; }
   .suggestions :global(.ui-button) { max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: start; }
-  .hint { margin: 0; color: var(--ui-text-muted); font-size: 11px; }
+  .hint { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
 </style>

@@ -57,5 +57,5 @@
 </section>
 {/if}
 <style>
-section{min-width:0;margin-top:6px;}p{margin:4px 0;font-size:12px;overflow-wrap:anywhere;}.preview{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}.preview p{flex-basis:100%;}
+section{min-width:0;margin-top:6px;}p{margin:4px 0;font-size:var(--ui-font-normal);overflow-wrap:anywhere;}.preview{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}.preview p{flex-basis:100%;}
 </style>

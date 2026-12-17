@@ -336,12 +336,12 @@
   .source-tab-link:hover, .source-tab-link:focus-visible { color: var(--ui-text-bright); }
   .source-tab-preview { display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
   .download-options { min-width: 0; gap: 6px; }
-  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: 12px; color: var(--ui-text-muted); }
+  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: var(--ui-font-normal); color: var(--ui-text-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .site-note { font-size: 12px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .site-note { font-size: var(--ui-font-normal); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
   .page-options { display: grid; gap: 6px; min-width: 0; }
-  .page-host { font-size: 12px; color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .page-host { font-size: var(--ui-font-normal); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .history-list { display: grid; gap: 6px; max-height: min(45vh, 360px); overflow: auto; }
   .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
   .history-item :global(.ui-button) { justify-content: flex-start; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }

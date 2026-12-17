@@ -193,16 +193,16 @@
   h3 { margin: 0 0 4px; }
   .heading h3 { margin: 0; }
 
-  p, label { font-size: 12px; line-height: 1.45; color: var(--ui-text, #bbb); }
+  p, label { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
   p { margin: 5px 0; }
-  .sync-status, .recovery small { font-size: 11px; color: var(--ui-text-muted); }
+  .sync-status, .recovery small { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
   label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .full { grid-column: 1 / -1; }
   .actions, .recovery { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
   .recovery { margin-top: 6px; }
   .actions :global(.ui-button), .recovery :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  .feedback { min-height: 16px; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .feedback { min-height: 16px; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   @media (max-width: 540px) { .sync-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

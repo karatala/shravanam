@@ -165,12 +165,12 @@
   .library-tools { min-width: 0; padding-top: 6px; }
   .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
   h3 { margin: 0; }
-  p { font-size: 13px; line-height: 1.5; color: #bbb; }
+  p { font-size: var(--ui-font-normal); line-height: 1.5; color: #bbb; }
   .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .recovery { margin-top: 10px; }
   .recovery h3 { margin-bottom: 4px; }
-  small { font-size: 11px; color: var(--ui-text-muted); }
-  .feedback { min-height: 16px; margin: 4px 0; font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  small { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
+  .feedback { min-height: 16px; margin: 4px 0; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 </style>

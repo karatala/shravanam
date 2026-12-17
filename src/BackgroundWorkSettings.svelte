@@ -43,6 +43,6 @@
 {/if}
 
 <style>
-  section{min-width:0;margin:8px 0}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0}.spacer{flex:1}.control-field {display:flex;align-items:center;gap:6px;font-size:12px}small{font-size:11px;color:var(--ui-text-muted)}
+  section{min-width:0;margin:8px 0}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0}.spacer{flex:1}.control-field {display:flex;align-items:center;gap:6px;font-size:var(--ui-font-normal)}small{font-size:var(--ui-font-small);color:var(--ui-text-muted)}
   .retry-slot{display:flex;width:26px;height:26px}.inactive{visibility:hidden}
 </style>

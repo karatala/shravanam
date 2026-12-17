@@ -46,10 +46,10 @@
 <style>
   section { min-width: 0; }
   .language-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; max-width: 440px; margin-bottom: 6px; }
-  h3 { font-size: 12px; font-weight: 500; margin: 0; }
+  h3 { font-size: var(--ui-font-normal); font-weight: 500; margin: 0; }
   .languages { display: grid; gap: 4px; }
   .language-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; max-width: 440px; }
-  .priority { color: var(--ui-text-muted); font-size: 10px; }
+  .priority { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .add-language { margin-top: 4px; }
   @media (max-width: 540px) { .language-row { grid-template-columns: 12px minmax(0, 1fr) auto auto auto; gap: 3px; } }
 </style>
