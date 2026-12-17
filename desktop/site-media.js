@@ -20,6 +20,14 @@ export function siteSource(input) {
 }
 export function isSiteSource(input) { try { siteSource(input); return true; } catch { return false; } }
 
+/** First byte and full file size of a partial answer, or null when the header is absent or damaged. The size can stay unknown (*). */
+export function contentRange(value) {
+  const match = /^\s*bytes\s+(\d{1,15})-(\d{1,15})\/(\d{1,15}|\*)\s*$/i.exec(value ?? "");
+  if (!match) return null;
+  const start = Number(match[1]), end = Number(match[2]), total = match[3] === "*" ? undefined : Number(match[3]);
+  return end >= start && (total === undefined || end < total) ? { start, total } : null;
+}
+
 /** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
 async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure, guard) {
   // An address that came over the HTTP fallback is tried over HTTPS first again.
@@ -43,7 +51,7 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsec
     }
     if (response.status === 401 || response.status === 403) throw failure(auth === "site-session" ? "auth" : "network", url);
     if (!response.ok) throw failure("network", url);
-    return current;
+    return { url: current, size: contentRange(response.headers.get("content-range"))?.total };
   }
 }
 
@@ -75,10 +83,10 @@ export async function resolveSite(source, signal, dependencies = {}) {
       }
       else media = { url: page.media, auth: source.auth };
     }
-    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure, guard);
+    const { url, size } = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure, guard);
     const cookie = siteSessionAllowed(url, media.auth) ? await cookieHeader(url) : null;
     const title = found?.title ?? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || hostName(url)).slice(0, 4096);
-    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:") };
+    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:"), ...(size ? { size } : {}) };
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SiteMediaError) throw failure(error.code, source.url);

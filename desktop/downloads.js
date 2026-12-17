@@ -1,7 +1,7 @@
 import { sourceFileId } from "../src/source-file-id.ts";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { access, mkdir, open, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { downloaderArguments, findDownloader, resolveSiteFallback, youtubeSource } from "./youtube.js";
@@ -10,7 +10,7 @@ import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
-import { isSiteSource, resolveSite, siteSource } from "./site-media.js";
+import { contentRange, isSiteSource, resolveSite, siteSource } from "./site-media.js";
 import { siteMediaExtension } from "../src/sites/resolve.ts";
 
 /** A download link is a YouTube video or a recording of another site. */
@@ -257,7 +257,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     return next.finally(() => { queueWrites--; pump(); });
   }
   /**
-   * Downloads one site recording over HTTPS (or HTTP when the site has no working HTTPS) into its private folder. A .part file keeps finished bytes for Retry; the
+   * Downloads one site recording over HTTPS (or HTTP when the site has no working HTTPS) into its private folder. A .part file keeps finished bytes for Retry and
+   * media.part.json keeps the size and version of that file, so Retry never joins parts of two different files. The
    * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
    */
   async function downloadSiteFile(record, job, source, directory) {
@@ -265,22 +266,37 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     if (stream.title) record.name = stream.title.slice(0, 300);
     // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
     if (stream.insecure) record.insecure = true; else delete record.insecure;
-    const partPath = join(directory, "media.part");
-    let offset = 0;
+    const partPath = join(directory, "media.part"), partFactsPath = join(directory, "media.part.json");
+    let offset = 0, saved = {};
     try { offset = (await stat(partPath)).size; } catch { /* A new download starts at zero. */ }
-    const headers = { "user-agent": "Mozilla/5.0 Shravanam" };
+    try { saved = JSON.parse(await readFile(partFactsPath, "utf8")) ?? {}; } catch { /* An older part has no saved facts. */ }
+    const headers = { "user-agent": "Mozilla/5.0 Shravanam", "accept-encoding": "identity" };
     for (const line of stream.headers) { const split = line.indexOf(":"); headers[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim(); }
-    if (offset > 0) headers.range = `bytes=${offset}-`;
     // The resolver already followed redirects; a new one could carry the cookie to another host, so it fails here.
-    const response = await fetch(stream.url, { signal: job.abort.signal, headers, redirect: "manual" });
+    const request = extra => fetch(stream.url, { signal: job.abort.signal, headers: { ...headers, ...extra }, redirect: "manual" });
+    const versionOf = answer => { const etag = answer.headers.get("etag"); return etag && !etag.startsWith("W/") ? etag : answer.headers.get("last-modified"); };
+    let response = await request(offset > 0 ? { range: `bytes=${offset}-`, ...(typeof saved.version === "string" ? { "if-range": saved.version } : {}) } : {});
+    let range = response.status === 206 ? contentRange(response.headers.get("content-range")) : null;
+    // Continue only when the site sends exactly the next bytes of the same file. Otherwise download it again from the start.
+    if (offset > 0 && (response.status === 416 || response.status === 206 && (range?.start !== offset || saved.total && range.total && saved.total !== range.total || saved.version && versionOf(response) && saved.version !== versionOf(response)))) {
+      await response.body?.cancel().catch(() => {});
+      offset = 0;
+      response = await request({});
+      range = response.status === 206 ? contentRange(response.headers.get("content-range")) : null;
+    }
     if (response.status === 200) offset = 0;
-    else if (response.status !== 206) { await response.body?.cancel().catch(() => {}); throw new Error(`Download failed: the site answered ${response.status}. Open the page in Browser, sign in if needed, then retry. / Загрузка не удалась: сайт ответил ${response.status}. Откройте страницу в Browser, при необходимости войдите и повторите.`); }
+    else if (response.status !== 206 || range?.start !== offset) { await response.body?.cancel().catch(() => {}); throw new Error(`Download failed: the site answered ${response.status}. Open the page in Browser, sign in if needed, then retry. / Загрузка не удалась: сайт ответил ${response.status}. Откройте страницу в Browser, при необходимости войдите и повторите.`); }
     const extension = stream.extension ?? siteMediaExtension(stream.url, response.headers.get("content-type")) ?? (stream.mediaType === "video" ? "mp4" : "mp3");
-    const total = offset + Number(response.headers.get("content-length") || 0);
+    // The length of a packed answer is not the length of the file.
+    const length = response.headers.get("content-encoding") ? 0 : Number(response.headers.get("content-length") || 0);
+    // Without a length in this answer, the size that the resolver saw still shows whether the file is complete.
+    const total = range?.total ?? (length ? offset + length : stream.size ?? 0);
     if (total > maxSiteDownloadBytes) { await response.body?.cancel().catch(() => {}); throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ."); }
+    const version = versionOf(response);
     const output = await open(partPath, offset > 0 ? "a" : "w", 0o600);
     let written = offset;
     try {
+      await writeFile(partFactsPath, JSON.stringify({ ...(total ? { total } : {}), ...(version ? { version } : {}) }), { mode: 0o600 });
       for await (const chunk of response.body) {
         if (job.cancelled) break;
         written += chunk.byteLength;
@@ -290,9 +306,10 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       }
     } finally { await output.close(); }
     if (job.cancelled) return null;
-    if (total > offset && written !== total) throw new Error("Download stopped before the end. Check the connection, then retry; finished bytes are kept. / Загрузка прервалась. Проверьте подключение и повторите; скачанная часть сохранена.");
+    if (total && written !== total) throw new Error("Download stopped before the end. Check the connection, then retry; finished bytes are kept. / Загрузка прервалась. Проверьте подключение и повторите; скачанная часть сохранена.");
     const finalPath = join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${extension}`);
     await rename(partPath, finalPath);
+    await rm(partFactsPath, { force: true });
     return finalPath;
   }
   pump();
