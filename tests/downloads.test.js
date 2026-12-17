@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { checkedDownloadPath, createDownloads, downloadFormat } from "../desktop/downloads.js";
+import { resolveSite } from "../desktop/site-media.js";
 import { youtubeSource } from "../desktop/youtube.js";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
@@ -49,7 +50,7 @@ test("site recordings download over HTTPS into their private folder", async () =
     if (options.headers.range === "bytes=0-0") return new Response("I", { status: 206, headers: { "content-type": "audio/mpeg" } });
     return new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
   };
-  const downloads = await createDownloads(profile, { registerDownloaded: async (path, url) => registered.push(url) });
+  const downloads = await createDownloads(profile, { registerDownloaded: async (path, url) => registered.push(url) }, undefined, { resolveSite: (source, signal, options) => resolveSite(source, signal, { ...options, lookup: async () => [] }) });
   try {
     await downloads.download("https://example.org/show/episode-1.mp3", true, 720);
     for (let attempt = 0; attempt < 100 && downloads.snapshot()[0]?.status !== "ready"; attempt++) await Bun.sleep(20);

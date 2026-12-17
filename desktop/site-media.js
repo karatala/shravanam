@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { siteSource as sharedSiteSource, siteMediaFromPage, SiteMediaError } from "../src/sites/resolve.ts";
 import { mediaRedirect, siteFetchPolicy, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
-import { fetchSitePage, fetchWithHttpFallback } from "./site-fetch.js";
+import { fetchSitePage, fetchWithHttpFallback, localAddressGuard } from "./site-fetch.js";
 import { httpsUpgrade } from "../src/sites/https.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 
@@ -21,7 +21,7 @@ export function siteSource(input) {
 export function isSiteSource(input) { try { siteSource(input); return true; } catch { return false; } }
 
 /** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
-async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure) {
+async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure, guard) {
   // An address that came over the HTTP fallback is tried over HTTPS first again.
   let current = httpsUpgrade(url);
   const headersFor = async address => {
@@ -31,6 +31,7 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsec
     return headers;
   };
   for (let redirects = 0; ; redirects++) {
+    await guard(current);
     const attempt = await fetchWithHttpFallback(fetchPage, current, { signal, redirect: "manual" }, headersFor, onInsecure);
     const response = attempt.response;
     current = attempt.url;
@@ -50,15 +51,17 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsec
  * Reads the recording page and returns a stream for mpv, with the parsed page facts for library materials.
  * dependencies.fallback is given only for a link that the person pasted or chose to download: when the generic
  * provider finds no media on an unknown site, it asks installed yt-dlp once. Subscriptions never pass it.
+ * dependencies.typed is false for a link that came from a feed: then also the link itself must not be a local address.
  */
 export async function resolveSite(source, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
   let media = { url: source.url, auth: source.auth }, found = null, insecure = false;
+  const guard = localAddressGuard(dependencies.typed !== false, dependencies.lookup);
   const onInsecure = () => { insecure = true; };
   try {
     if (!source.direct) {
-      const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true, onInsecure });
+      const page = await fetchSitePage(source.url, source.auth, abort, { fetch: fetchPage, cookieHeader, allowMedia: true, onInsecure, guard });
       if (typeof page === "string") {
         try { found = siteMediaFromPage(source, page); media = found.media; }
         catch (error) {
@@ -66,12 +69,13 @@ export async function resolveSite(source, signal, dependencies = {}) {
           let stream;
           try { stream = await dependencies.fallback(source.url, signal); }
           catch (problem) { if (signal?.aborted) throw problem; throw failure("missing", source.url); }
+          await guard(stream.url);
           return { url: stream.url, title: stream.title || hostName(source.url), headers: stream.headers, duration: stream.duration, mediaType: stream.mediaType ?? "audio", extension: stream.extension, site: null };
         }
       }
       else media = { url: page.media, auth: source.auth };
     }
-    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure);
+    const url = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure, guard);
     const cookie = siteSessionAllowed(url, media.auth) ? await cookieHeader(url) : null;
     const title = found?.title ?? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || hostName(url)).slice(0, 4096);
     return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:") };

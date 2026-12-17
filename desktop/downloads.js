@@ -66,7 +66,7 @@ async function findFfmpeg() {
   throw new Error("Video download needs ffmpeg to join audio and video. Install ffmpeg and add it to PATH, then retry, or choose audio. / Для объединения видео и звука нужен ffmpeg. Установите ffmpeg и добавьте его в PATH, затем повторите попытку или выберите аудио.");
 }
 
-export async function createDownloads(profile, media, idRules = () => []) {
+export async function createDownloads(profile, media, idRules = () => [], dependencies = {}) {
   const root = join(profile, "downloads");
   const indexPath = join(profile, "downloads.json");
   let records = [];
@@ -261,7 +261,7 @@ export async function createDownloads(profile, media, idRules = () => []) {
    * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
    */
   async function downloadSiteFile(record, job, source, directory) {
-    const stream = await resolveSite(source, job.abort.signal, { fallback: record.explicit ? resolveSiteFallback : undefined });
+    const stream = await (dependencies.resolveSite ?? resolveSite)(source, job.abort.signal, { typed: media.typedRecordingUrl?.(source.url) ?? true, fallback: record.explicit ? resolveSiteFallback : undefined });
     if (stream.title) record.name = stream.title.slice(0, 300);
     // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
     if (stream.insecure) record.insecure = true; else delete record.insecure;

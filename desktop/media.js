@@ -29,6 +29,7 @@ import { createRelinker } from "./relink.js";
 import { createSourceFeeds } from "./source-feeds.js";
 import { siteSource, isSiteSource, resolveSite } from "./site-media.js";
 import { importSiteMaterials } from "../src/sites/materials.ts";
+import { typedRecordingUrl } from "../src/source-feeds.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
@@ -227,7 +228,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   function queue(action) {
     const next = serial.then(async () => { if (!closing) await action(); }).catch(error => {
       console.error("Desktop media action failed", error);
-      state.error = { code: ["player-settings", "missing-player", "player-path", "iina-player", "open", "changed-file", "youtube-link", "missing-downloader", "youtube", "youtube-live", "site-auth", "site-missing", "site-network", "site-format"].includes(error.code) ? error.code : "player", name: error.mediaName ?? state.items.find(item => item.id === currentId)?.name };
+      state.error = { code: ["player-settings", "missing-player", "player-path", "iina-player", "open", "changed-file", "youtube-link", "missing-downloader", "youtube", "youtube-live", "site-auth", "site-missing", "site-network", "site-format", "site-local"].includes(error.code) ? error.code : "player", name: error.mediaName ?? state.items.find(item => item.id === currentId)?.name };
     });
     serial = next;
     return next.then(snapshot);
@@ -288,7 +289,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.insecureSource = false;
     try {
       // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
-      let stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
+      let stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
       if (closing) return;
       // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
       if (streamCache && !source.site) stream = await streamCache.playable(source.videoId, stream, signal => resolveSource(source, true, signal ?? resolverAbort.signal)).catch(() => stream);
@@ -449,6 +450,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   return {
     snapshot,
     setSourceIdRules(rules) { sourceIdRules = rules; },
+    typedRecordingUrl: url => typedRecordingUrl(library.snapshot(), url),
     registerDownloaded(path, url, title) {
       return queue(async () => {
         const source = linkSource(url);

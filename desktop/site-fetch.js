@@ -1,7 +1,29 @@
+import { lookup as systemLookup } from "node:dns/promises";
 import { siteCharset, siteFetchPolicy, siteRedirect, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 import { mediaContentType } from "../src/sites/resolve.ts";
 import { httpFallback } from "../src/sites/https.ts";
+import { localHost, localIp } from "../src/sites/local-address.ts";
+
+/**
+ * A check to run before each request of one operation. It refuses an address of this device or the local network, also when a
+ * public name resolves to one. typed means that the person entered the first address: that host may be local, and then only
+ * that host stays allowed for the next requests. The name is resolved again for the request itself, so a name server that
+ * changes its answer between the two is not covered.
+ */
+export function localAddressGuard(typed, lookup = host => systemLookup(host, { all: true })) {
+  let first = true, trusted = null;
+  return async url => {
+    const host = new URL(url).hostname, opening = first;
+    first = false;
+    if (host === trusted) return;
+    // A name that does not resolve fails in the request with its own network error.
+    const local = localHost(host) || (await lookup(host).catch(() => [])).some(entry => localIp(entry.address));
+    if (!local) return;
+    if (typed && opening) { trusted = host; return; }
+    throw Object.assign(new Error("The address belongs to the local network"), { code: "site-local", mediaName: host });
+  };
+}
 
 /**
  * One request that tries the https:// address first. Only when it cannot connect at all (refused, TLS error) and the
@@ -26,6 +48,7 @@ export async function fetchWithHttpFallback(fetchPage, url, options, headersFor,
 export async function fetchSitePage(url, auth, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
+  const guard = dependencies.guard ?? localAddressGuard(true, dependencies.lookup);
   let current = url;
   const headersFor = async address => {
     const headers = { accept: siteFetchPolicy.accept, "user-agent": "Mozilla/5.0 Shravanam" };
@@ -34,6 +57,7 @@ export async function fetchSitePage(url, auth, signal, dependencies = {}) {
     return headers;
   };
   for (let redirects = 0; ; redirects++) {
+    await guard(current);
     const attempt = await fetchWithHttpFallback(fetchPage, current, { signal: abort, redirect: "manual" }, headersFor, dependencies.onInsecure);
     const response = attempt.response;
     current = attempt.url;

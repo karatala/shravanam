@@ -2,7 +2,8 @@ import { ContentHash } from "./data/content-identity";
 import { utf8Bytes } from "./data/utf8";
 import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedPageSize, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription, type FeedSubscription, type SourceFeed } from "./source-feed-types";
-import { providerForFeed, providerForItem, siteProviders, type FeedAddress, type FeedPage, type FeedRequest } from "./sites/index";
+import { hostOf, providerForFeed, providerForItem, siteProviders, type FeedAddress, type FeedPage, type FeedRequest } from "./sites/index";
+import { localHost } from "./sites/local-address";
 import { youtubeContentLanguages, youtubeFeedArguments, youtubeTitleLanguage } from "./sites/youtube";
 
 export type { FeedAddress, FeedPage, FeedRequest };
@@ -68,6 +69,13 @@ function primary(records: LibraryRecord[]) { const seen = new Set<string>(); ret
 export function sourceFeeds(library: Library) { return primary(library.records).filter((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && !!record.value.feed); }
 export function feedRecordingIds(library: Library) {
   return new Set(sourceFeeds(library).flatMap(source => source.value.feed!.items.map(item => item.mediaId)));
+}
+/** False when a recording address came from a feed of another host. Such an address must not lead to the local network; an address that the person entered may. */
+export function typedRecordingUrl(library: Library, url: string): boolean {
+  const source = library.records.find(record => record.kind === "source" && record.value.url === url);
+  const media = new Set(source ? library.records.filter(record => record.kind === "media" && record.value.sourceId === source.id).map(record => record.id) : []);
+  const host = hostOf(url);
+  return sourceFeeds(library).every(feed => !feed.value.feed!.items.some(item => media.has(item.mediaId)) || !!host && localHost(host) && hostOf(feed.value.url) === host);
 }
 export function applyFeedPage(library: Library, page: FeedPage, subscription: FeedSubscription | null, expected: string | null, now: number) {
   const checked = checkedFeedPage(page, page.offset), provider = providerForFeed(checked.url).provider;

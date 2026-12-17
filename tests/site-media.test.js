@@ -17,7 +17,7 @@ function network(routes) {
     if (!route) return new Response("missing", { status: 404 });
     return new Response(route.body ?? "", { status: route.status ?? 200, headers: route.headers ?? { "content-type": "text/html; charset=utf-8" } });
   };
-  return { fetch, cookies, cookieHeader: async () => "_session=abc" };
+  return { fetch, cookies, cookieHeader: async () => "_session=abc", lookup: async () => [] };
 }
 
 test("site links get stable private keys and YouTube stays separate", () => {
