@@ -69,7 +69,7 @@
 
     "@karatala/karatala-ts": ["@karatala/karatala-ts@file:vendor/shared/packages/karatala-ts", { "devDependencies": { "happy-dom": "20.14.5" }, "peerDependencies": { "@capacitor/core": "^8.0.0", "@capgo/capacitor-updater": "8.54.0" }, "optionalPeers": ["@capacitor/core", "@capgo/capacitor-updater"] }],
 
-    "@karatala/ui": ["@karatala/ui@file:vendor/shared/packages/ui", { "peerDependencies": { "monaco-editor": "^0.56.0", "svelte": "^5.46.4" }, "optionalPeers": ["monaco-editor"] }],
+    "@karatala/ui": ["@karatala/ui@file:vendor/shared/packages/ui", { "peerDependencies": { "@karatala/karatala-ts": "*", "monaco-editor": "^0.56.0", "svelte": "^5.46.4" }, "optionalPeers": ["monaco-editor"] }],
 
     "@karatala/ui-bootstrap": ["@karatala/ui-bootstrap@file:vendor/shared/packages/ui-bootstrap", { "dependencies": { "@karatala/karatala-ts": "file:../karatala-ts" }, "devDependencies": { "happy-dom": "20.14.5" } }],
 
@@ -341,7 +341,7 @@
 
     "@karatala/ui-rachana/@karatala/karatala-ts": ["@karatala/karatala-ts@file:vendor/shared/packages/karatala-ts", { "devDependencies": { "happy-dom": "20.14.5" }, "peerDependencies": { "@capacitor/core": "^8.0.0", "@capgo/capacitor-updater": "8.54.0" }, "optionalPeers": ["@capacitor/core", "@capgo/capacitor-updater"] }],
 
-    "@karatala/ui-rachana/@karatala/ui": ["@karatala/ui@file:vendor/shared/packages/ui", { "peerDependencies": { "monaco-editor": "^0.56.0", "svelte": "^5.46.4" }, "optionalPeers": ["monaco-editor"] }],
+    "@karatala/ui-rachana/@karatala/ui": ["@karatala/ui@file:vendor/shared/packages/ui", { "peerDependencies": { "@karatala/karatala-ts": "*", "monaco-editor": "^0.56.0", "svelte": "^5.46.4" }, "optionalPeers": ["monaco-editor"] }],
 
     "elementtree/sax": ["sax@1.1.4", "", {}, "sha512-5f3k2PbGGp+YtKJjOItpg3P99IMD84E4HOvcfleTb5joCHNXYLsR9yWFPOYGgaeMPDubQILTCMdsFb2OMeOjtg=="],
 
