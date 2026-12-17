@@ -8,12 +8,15 @@
   import { androidPlayer } from "./android-player";
   import { sourceBridge } from "./source-client";
   import { canonicalTransferUrl } from "./transfer-queue";
+  import { formatMegabytes } from "./recording-card";
   import { downloadAvailabilityFor, type DownloadAvailability, type DownloadStatus } from "./offline-downloads";
   import { untrack } from "svelte";
   import { readCachedAvailability, writeCachedAvailability } from "./player-startup-cache";
 
-  let { library, mediaId, resources, playback, active, platform, russian, onread, onavailability }: {
+  let { library, mediaId, resources, playback, active, platform, russian, size, onread, onavailability }: {
     library: Library | null; mediaId: string | null; resources: RecordingCardData["resources"]; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean;
+    /** File size in bytes. A stored file shows its size in place of the offline icon. */
+    size?: number;
     onread: (mediaId: string, recordId: string) => void; onavailability?: (state: DownloadAvailability, url: string, matches: readonly DownloadStatus[]) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -75,6 +78,7 @@
 
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
   {#if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
+  {:else if size && (local || playback.offline || shown === "ready")}<span class="file-size" data-ui-tooltip={storage.label} aria-label={storage.label + " · " + formatMegabytes(size, russian)}>{formatMegabytes(size, russian)}</span>
   {:else}<span data-ui-tooltip={storage.label}><Icon name={storage.icon} label={storage.label} size={16} /></span>{/if}
   <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
 </div>
@@ -82,4 +86,5 @@
 <style>
   .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 22px; color: var(--ui-text-muted); }
   .recording-status > span { display: inline-flex; }
+  .file-size { padding-inline: 4px; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 </style>

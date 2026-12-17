@@ -4,6 +4,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import RecordingCard from "./RecordingCard.svelte";
+  import { groupCovers, memberView } from "./group-covers";
   import PlaylistSummaryCard from "./PlaylistSummaryCard.svelte";
   import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
   import { groupPlaylistRows, libraryPlaylistIndex } from "./library-playlists";
@@ -163,18 +164,18 @@
         {#if row.kind === "playlist"}
           <PlaylistSummaryCard {row} {cards} {library} {view} {russian} {playback} disabled={!!busy} onopen={onopenplaylist}
             onplay={(playlistId, mediaId) => action(mediaId, () => onplayplaylist(playlistId, mediaId))} {onqueue}>
-            {#snippet members()}{#each row.members as member (member.key)}{@render savedCard(member)}{/each}{/snippet}
+            {#snippet members()}{#each row.members as member (member.key)}{@render savedCard(member, true)}{/each}{/snippet}
           </PlaylistSummaryCard>
         {:else}{@render savedCard(row)}{/if}
       {/each}
     </div>
     {#if rows.length > groupLimit}{#key groupLimit}<div aria-hidden="true" use:loadMoreOnView={() => { groupLimit += 40; }}></div>{/key}{/if}
   {/if}
-{#snippet savedCard(row: (typeof groups)[number])}
+{#snippet savedCard(row: (typeof groups)[number], member = false)}
         {@const group = row.group}
         {@const matches = matchedItems(group)}
         {@const playing = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
-        <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} {view} {russian} {query}
+        <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={member ? memberView(view, $groupCovers) : view} {russian} {query}
           primary={{ label: playing ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: playing ? iconPaths.pause : iconPaths.play, disabled: !!busy, run: () => action(group.mediaId, () => onopen(group.mediaId)) }}
           edit={{ label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: !!busy, run: () => action(group.mediaId, () => onedit ? onedit(group.mediaId) : read(group.mediaId)) }}
           share={{ label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: !!busy, run: () => action(group.mediaId, () => share(group.mediaId)) }}

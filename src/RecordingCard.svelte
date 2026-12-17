@@ -27,12 +27,14 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const displayTitle = $derived(query.trim() ? data.title : recordingTrackTitle(data, playlistTitle));
   const originalTitle = $derived(displayTitle === data.title ? undefined : data.title);
-  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!data.size);
+  const context = recordingCardContext();
+  /** A downloaded file whose library record has no size takes the size of its completed download. */
+  const size = $derived(data.size ?? (data.sourceUrl ? context.downloadedBytes?.(data.sourceUrl) : undefined));
+  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!size);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
-  const context = recordingCardContext();
   const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
-  const facts = $derived([data.duration ? formatTime(data.duration) : "", data.size ? formatMegabytes(data.size, russian) : ""].filter(Boolean).join(" · "));
+  const facts = $derived([data.duration ? formatTime(data.duration) : "", size ? formatMegabytes(size, russian) : ""].filter(Boolean));
   const selectable = $derived(!!data.mediaId);
   const selected = $derived(!!data.mediaId && $recordingSelection.ids.includes(data.mediaId));
   let confirmTrash = $state(false);
@@ -60,7 +62,7 @@
     trash: trashRun && { label: text("Move to Trash", "В корзину"), path: iconPaths.delete, tone: "danger" as const, disabled: trashDisabled, run: () => trashRun?.() },
   });
   const browse = $derived(data.sourceUrl && context.browse ? { label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, run: () => context.browse?.(data.sourceUrl!) } : undefined);
-  const download = $derived(data.sourceUrl && !data.size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
+  const download = $derived(data.sourceUrl && !size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
   const external = $derived(data.sourceUrl && context.external && browserDownloadUrl(data.sourceUrl) ? { label: text("Open in YouTube app", "Открыть в приложении YouTube"), path: iconPaths.youtube, run: () => context.external?.(data.sourceUrl!) } : undefined);
   const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
   const items = $derived([actions.next, actions.append, editAction, actions.share, download, browse, external, ...menuActions,
@@ -77,7 +79,7 @@
     </UiContextMenu>
   {/if}
 {/snippet}
-{#snippet factsLine()}{#if facts}<small class="facts">{facts}</small>{/if}{/snippet}
+{#snippet factsLine()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
@@ -161,7 +163,7 @@
   small { font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }

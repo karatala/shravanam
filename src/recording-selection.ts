@@ -29,6 +29,8 @@ export type RecordingCardContext = {
   trash?: (mediaId: string) => unknown;
   browse?: (url: string) => unknown;
   download?: (url: string) => unknown;
+  /** Byte size of a completed download of this web address, when the library record has none. */
+  downloadedBytes?: (url: string) => number | undefined;
   edit?: (mediaId: string) => unknown;
   /** Android: opens a YouTube video in the YouTube app, also when YouTube links open in Shravanam. */
   external?: (url: string) => unknown;

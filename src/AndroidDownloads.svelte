@@ -13,7 +13,7 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { requestLibrary } from "./library-client";
-  import type { DownloadChoice } from "./download-choice";
+  import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
   import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
@@ -31,7 +31,7 @@
   let registeredIds = "";
   let registering = $state(false);
   $effect(() => {
-    if (!active || !onlibraryrefresh || registering) return;
+    if (!onlibraryrefresh || registering) return;
     const readyIds = downloads.items.filter(item => item.status === "ready").map(item => item.id).join(",");
     if (!readyIds || readyIds === registeredIds) return;
     registering = true;
@@ -91,7 +91,7 @@
   }
   const failure = (problem: unknown) => downloadFailureText(problem, russian);
   async function refresh(initial = false) {
-    if (disposed || refreshing || pending || (!initial && (!active || document.visibilityState === "hidden"))) return;
+    if (disposed || refreshing || pending || (!initial && (!active && !unfinished.length || document.visibilityState === "hidden"))) return;
     refreshing = true;
     const currentVersion = version;
     try {
@@ -127,6 +127,18 @@
     try { await queueAction({ type: "retry", id }); } catch { /* The download actions present the failed request. */ }
   }
   export function canDownload() { return loaded && !pending && (!!background || downloads.activeId === null); }
+  /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
+  const unfinished = $derived(downloads.items.filter(item => !["ready", "failed", "cancelled", "interrupted"].includes(item.status)));
+  export function downloadProgress() {
+    const item = unfinished.find(entry => entry.id === downloads.activeId) ?? unfinished[0];
+    return item ? { count: unfinished.length, percent: Math.max(0, Math.min(100, Math.floor(item.percent))), title: recordingCardData(cards, library, { url: item.url, title: item.title }).title } : undefined;
+  }
+  /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
+  export function readyBytes(url: string) {
+    const key = browserDownloadUrl(url) ?? url;
+    const item = downloads.items.find(entry => entry.status === "ready" && (browserDownloadUrl(entry.url) ?? entry.url) === key);
+    return item ? item.bytes ?? (item.downloaded || undefined) : undefined;
+  }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
     await action({ type: "start", url, ...choice });

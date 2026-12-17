@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { mdiSort, mdiViewListOutline } from "@mdi/js";
+  import { mdiImageMultipleOutline, mdiSort, mdiViewListOutline } from "@mdi/js";
+  import { groupCovers, setGroupCovers } from "./group-covers";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
@@ -68,6 +69,7 @@
         <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
           <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
         </UiContextMenu>
+        <UiButton label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} />
         <UiWheelButton cycleOnClick {size} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
       </div>
   </div>

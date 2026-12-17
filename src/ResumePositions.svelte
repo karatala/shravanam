@@ -14,6 +14,7 @@
   import type { BrowserMediaVisit } from "./sources";
   import ErrorNotice from "./ErrorNotice.svelte";
   import RecordingCard from "./RecordingCard.svelte";
+  import { groupCovers, memberView } from "./group-covers";
   import PlaylistSummaryCard from "./PlaylistSummaryCard.svelte";
   import { recordingCards, recordingCardData, type LibraryView } from "./recording-card";
   import { libraryPlaylistIndex } from "./library-playlists";
@@ -154,7 +155,7 @@
         {@const visit = row.visit}
         <!-- A visit of a recording that is already in the library gets the same queue, share, edit and selection actions as that recording. -->
         {@const visitMedia = mediaForUrl(visit.url)}
-        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url, mediaId: visitMedia }} view={cardView} {russian} {query} {playlistTitle} trashable={false}
+        <RecordingCard data={{ title: row.title, cover: visit.thumbnail, video: visit.kind === "video", listenedSeconds: 0, resources: [], sourceUrl: visit.url, mediaId: visitMedia }} view={playlistTitle === undefined ? cardView : memberView(cardView, $groupCovers)} {russian} {query} {playlistTitle} trashable={false}
           primary={onvisitplay ? { label: text("Play in Shravanam", "Слушать в Shravanam") + " · " + row.title, path: iconPaths.play, disabled: loading, run: () => onvisitplay?.(visit.url) } : { label: text("Open in browser", "Открыть в браузере") + " · " + row.title, path: iconPaths.globe, run: () => onvisit?.(visit.url) }}
           edit={visitMedia && onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(visitMedia) } : onvisitedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: loading, run: () => onvisitedit?.(visit.url) } : undefined}
           onqueue={visitMedia && onqueue ? (afterCurrent) => onqueue!([visitMedia], afterCurrent) : undefined} queueDisabled={busy || loading}
@@ -169,7 +170,7 @@
       {@const group = row.group}
       {@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
       {@const saved = group.mediaId === currentMediaId ? positions : []}
-      <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={cardView} {russian} {query} {onread} {playlistTitle}
+      <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={playlistTitle === undefined ? cardView : memberView(cardView, $groupCovers)} {russian} {query} {onread} {playlistTitle}
         primary={{ label: paused ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: paused ? iconPaths.pause : iconPaths.play, disabled: busy || loading, run: () => play(group.mediaId) }}
         onqueue={onqueue ? (afterCurrent) => onqueue!([group.mediaId], afterCurrent) : undefined} queueDisabled={busy || loading}
         ontrash={ontrash ? () => trash(group.mediaId) : undefined} trashDisabled={busy || loading}

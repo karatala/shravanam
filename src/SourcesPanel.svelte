@@ -19,7 +19,7 @@
   import type { SourceCommand, SourceState } from "./sources";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
-  import type { DownloadChoice } from "./download-choice";
+  import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = $derived($localization.language === "ru");
@@ -35,7 +35,7 @@
   let ready = $state(false);
   let registeredDownloads = "";
   $effect(() => {
-    if (!active || !onlibraryrefresh) return;
+    if (!onlibraryrefresh) return;
     const readyIds = sources.downloads.filter(item => item.status === "ready").map(item => item.id).join(",");
     if (readyIds && readyIds !== registeredDownloads) void onlibraryrefresh();
     registeredDownloads = readyIds;
@@ -73,7 +73,7 @@
   let polling = false;
   async function refresh(force = false) {
     const bridge = sourceBridge();
-    if (!mounted || !force && !active || !bridge || polling || document.hidden) return;
+    if (!mounted || !force && !active && !unfinished.length || !bridge || polling || document.hidden) return;
     polling = true;
     try { const next = await bridge.getState(); if (mounted) { sources = next; ready = true; } }
     catch (error) { if (mounted) { failure = sourceErrorText(error); failureRetry = retryRefresh; } }
@@ -81,6 +81,17 @@
   }
   async function retryRefresh() { failure = ""; await refresh(true); }
   export function canDownload() { return ready && !busy; }
+  /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
+  const unfinished = $derived(sources.downloads.filter(item => item.status === "queued" || item.status === "downloading"));
+  export function downloadProgress() {
+    const item = unfinished.find(entry => entry.status === "downloading") ?? unfinished[0];
+    return item ? { count: unfinished.length, percent: item.status === "downloading" ? Math.min(100, Math.floor(item.percent)) : 0, title: recordingCardData(cards, library, { url: item.url, title: item.name }).title } : undefined;
+  }
+  /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
+  export function readyBytes(url: string) {
+    const key = browserDownloadUrl(url) ?? url;
+    return sources.downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key)?.bytes;
+  }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
     await action({ type: "download", url, ...choice });
@@ -113,7 +124,7 @@
   }
   onMount(() => {
     mounted = true;
-    void refresh();
+    void refresh(true);
     const timer = setInterval(() => void refresh(), 1000);
     return () => { mounted = false; clearInterval(timer); };
   });

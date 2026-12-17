@@ -42,6 +42,10 @@
   let downloadOpen = $state(false);
   let historyOpen = $state(false);
   let pageOpen = $state(false);
+  // Narrow toolbar: navigation, history and page settings sit in one popup left of Close.
+  let moreOpen = $state(false);
+  let moreAnchor = $state<HTMLElement>();
+  let moreKeyboard = $state(false);
   // Reading mode of the current site, as the host reports it.
   let readerOn = $state(false);
   let history = $state.raw<BrowserMediaVisit[]>([]);
@@ -94,7 +98,7 @@
   });
   $effect(() => {
     if (tabMode || !window.shravanamSources) return;
-    const value = downloadOpen || historyOpen || pageOpen || touchHintActive || $noticeQueue.length > 0;
+    const value = downloadOpen || historyOpen || pageOpen || moreOpen || touchHintActive || $noticeQueue.length > 0;
     if (value === overlayRequested) return;
     overlayRequested = value;
     void window.shravanamSources.command({ type: "toolbar-overlay", value }).catch(console.error);
@@ -111,9 +115,11 @@
     if (changed) { previewGeneration++; preview = undefined; previewBusy = false; if (downloadOpen) void requestPreview(); }
   }
   function closeAddress() { addressExpanded = false; addressInput?.blur(); }
-  async function openAddress() { downloadOpen = false; historyOpen = false; pageOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
-  async function togglePopup(event: MouseEvent, type: "download" | "history" | "page") {
-    const opener = event.currentTarget as HTMLElement, keyboard = event.detail === 0;
+  async function openAddress() { downloadOpen = false; historyOpen = false; pageOpen = false; moreOpen = false; addressExpanded = true; await tick(); addressInput?.focus(); addressInput?.select(); }
+  async function togglePopup(event: MouseEvent, type: "download" | "history" | "page") { await showPopup(type, event.currentTarget as HTMLElement, event.detail === 0); }
+  /** Opens History or Page settings from the narrow toolbar popup, anchored to its button. */
+  function openFromMore(type: "history" | "page") { moreOpen = false; if (moreAnchor) void showPopup(type, moreAnchor, moreKeyboard); }
+  async function showPopup(type: "download" | "history" | "page", opener: HTMLElement, keyboard: boolean) {
     if (type === "download" ? downloadOpen : type === "history" ? historyOpen : pageOpen) {
       downloadOpen = false;
       historyOpen = false;
@@ -233,6 +239,17 @@
   <UiTextInput bind:input={addressInput} aria-label={text("HTTPS address or YouTube search", "HTTPS-адрес или поиск YouTube")} value={address} oninput={event => { address = event.currentTarget.value; addressDirty = true; }} required maxlength={2048} placeholder={text("Search YouTube or HTTPS address", "Поиск YouTube или HTTPS-адрес")} />
 {/snippet}
 
+{#snippet closeBrowser()}
+  <UiButton label={text("Close browser", "Закрыть браузер")} data-webview-drag-region="false" variant="icon" path={iconPaths.close} {size} {iconSize} onclick={() => action({ type: "close-browser" })} />
+{/snippet}
+
+{#snippet downloadGroup()}
+  <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
+    <UiSegmentedButton class="download-main" label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth - 12} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl && !siteUrl} onclick={playlistOnly ? importPlaylist : download} />
+    <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={control.action} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
+  </UiSegmentedGroup>
+{/snippet}
+
 {#snippet openWebsite(compact: boolean)}
   <a class="source-tab-link" class:compact href={pageUrl} target="_blank" rel="noopener noreferrer" aria-label={text("Open website in a new tab", "Открыть сайт в новой вкладке")} title={text("Open website in a new tab", "Открыть сайт в новой вкладке")}>
     <UiIcon path={iconPaths.external} size={compact ? actionIcon : 16} />
@@ -243,11 +260,22 @@
 <div class="source-toolbar" bind:clientWidth={width} style:--source-spacer={`${iconSize}px`} data-webview-drag-region="deep">
   {#if !inlineAddress && addressExpanded}
   <form class="address-row" data-webview-drag-region="false" onsubmit={event => { event.preventDefault(); void action({ type: "navigate", address }); }}>
+    <UiButton label={text("Hide address", "Скрыть адрес")} variant="icon" path={iconPaths.arrowUp} {size} {iconSize} onclick={closeAddress} />
     {@render addressField()}
     <UiButton label={text("Search or open address", "Найти или открыть адрес")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={busy || !address.trim()} type="submit" />
     {#if tabEmbedUrl}{@render openWebsite(true)}{/if}
-    <UiButton label={text("Close address", "Закрыть адрес")} variant="icon" path={iconPaths.close} {size} {iconSize} onclick={closeAddress} />
+    {@render closeBrowser()}
   </form>
+  {:else if !inlineAddress}
+  <!-- Narrow row: Search on the left, Download in the middle, the navigation popup and Close on the right. -->
+  <div class="narrow-row">
+    <div class="side start" data-webview-drag-region="false"><UiButton label={text("Address or search", "Адрес или поиск")} variant="icon" path={iconPaths.search} {size} {iconSize} disabled={!ready || busy} onclick={openAddress} /></div>
+    <div class="controls download-actions" data-webview-drag-region="false">{@render downloadGroup()}</div>
+    <div class="side end" data-webview-drag-region="false">
+      <UiButton label={text("Navigation, history and page settings", "Навигация, история и настройки страницы")} variant="icon" path={iconPaths.more} {size} {iconSize} disabled={!ready} aria-expanded={moreOpen} aria-haspopup="dialog" onclick={event => { const opener = event.currentTarget as HTMLElement; if (moreOpen) { moreOpen = false; return; } downloadOpen = false; historyOpen = false; pageOpen = false; moreAnchor = opener; moreKeyboard = event.detail === 0; moreOpen = true; }} />
+      {@render closeBrowser()}
+    </div>
+  </div>
   {:else}
   <div class="controls navigation" class:wide={inlineAddress} data-webview-drag-region="false">
     <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} appearance="plain">
@@ -262,13 +290,10 @@
   <div class="controls download-actions" data-webview-drag-region="false">
     <UiButton label={historyLabel} variant="icon" path={iconPaths.history} {size} {iconSize} disabled={!ready || busy} aria-expanded={historyOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "history")} />
     <UiButton label={pageLabel} variant="icon" path={iconPaths.effects} {size} {iconSize} disabled={!ready || busy} aria-expanded={pageOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "page")} />
-    <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
-      <UiSegmentedButton label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl && !siteUrl} onclick={playlistOnly ? importPlaylist : download} />
-      <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={size} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
-    </UiSegmentedGroup>
+    {@render downloadGroup()}
   </div>
   <span class="spacer"></span>
-  <UiButton label={text("Close browser", "Закрыть браузер")} data-webview-drag-region="false" variant="icon" path={iconPaths.close} {size} {iconSize} onclick={() => action({ type: "close-browser" })} />
+  {@render closeBrowser()}
   {/if}
   <span class="announcement" role="status" aria-live="polite">{announcement}</span>
 </div>
@@ -303,6 +328,18 @@
   </div>
 </UiMiniPopup>
 
+<UiMiniPopup bind:open={moreOpen} anchorElement={moreAnchor} label={text("Navigation, history and page settings", "Навигация, история и настройки страницы")} width={220} align="end" initialFocus="button:not(:disabled)" restoreFocus={moreKeyboard}>
+  <div class="more-options">
+    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")}>
+      <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" disabled={!ready || busy || tabMode && tabIndex === 0} onclick={() => action({ type: "back" })} />
+      <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" disabled={!ready || busy || tabMode && tabIndex + 1 >= tabAddresses.length} onclick={() => action({ type: "forward" })} />
+      <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
+    </UiSegmentedGroup>
+    <UiButton variant="row" label={historyLabel} text={text("Playback history", "История воспроизведения")} path={iconPaths.history} disabled={!ready || busy} onclick={() => openFromMore("history")} />
+    <UiButton variant="row" label={pageLabel} text={pageLabel} path={iconPaths.effects} disabled={!ready || busy} onclick={() => openFromMore("page")} />
+  </div>
+</UiMiniPopup>
+
 <UiMiniPopup bind:open={historyOpen} anchorElement={historyAnchor} label={historyLabel} width={320} align="end" initialFocus="button:not(:disabled)" restoreFocus={historyKeyboard}>
   <div class="history-list">
     {#each history as visit (visit.kind + visit.url)}
@@ -325,6 +362,14 @@
   .spacer { flex: 1 1 4px; min-width: 4px; max-width: var(--source-spacer); height: 40px; }
   .address-row, .inline-address { display: flex; align-items: center; gap: 0; min-width: 0; margin: 0; }
   .address-row { width: 100%; }
+  /* Equal side columns keep the Download group in the middle of the toolbar. */
+  .narrow-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; width: 100%; }
+  .side { display: flex; align-items: center; min-width: 0; }
+  .side.end { justify-content: flex-end; }
+  .download-actions :global(.download-main) { gap: 4px; padding-inline: 10px 8px; }
+  .more-options { display: grid; gap: 4px; min-width: 0; }
+  .more-options :global(.ui-segmented-group) { justify-self: start; }
+  .more-options :global(.ui-row-button) { justify-content: flex-start; gap: 8px; }
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
   :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--ui-surface); }

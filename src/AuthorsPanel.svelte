@@ -2,6 +2,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import Icon from "./Icon.svelte";
   import RecordingCard from "./RecordingCard.svelte";
+  import { groupCovers, memberView } from "./group-covers";
   import { iconPaths } from "./icon-paths";
   import { authorGroups } from "./authors";
   import { formatTime, type PlaybackState } from "./playback";
@@ -61,9 +62,9 @@
   function russianCount(count: number) { const tail = count % 100, last = count % 10; return tail >= 11 && tail <= 14 ? "записей" : last === 1 ? "запись" : last >= 2 && last <= 4 ? "записи" : "записей"; }
 </script>
 
-{#snippet recordingCard(data: RecordingCardData)}
+{#snippet recordingCard(data: RecordingCardData, member = false)}
   {@const operation = playbackCardAction(playback, { mediaId: data.mediaId }, library)}
-  <RecordingCard {data} view={cardView} {russian} {query} {onread}
+  <RecordingCard {data} view={member ? memberView(cardView, $groupCovers) : cardView} {russian} {query} {onread}
     primary={{ label: operation === "pause" ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(data.mediaId!) }}
     edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => onedit?.(data.mediaId!) } : undefined}
     share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, run: () => onshare?.(data.mediaId!) } : undefined}
@@ -97,7 +98,7 @@
                 { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(ids) }]}
               onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined} />
           </CollectionStack>
-          {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data)}{/each}</div>{/if}
+          {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data, true)}{/each}</div>{/if}
           </div>
         {/if}
       {/each}
@@ -135,7 +136,7 @@
   .recordings { display: grid; gap: 6px; }
   .group { min-width: 0; }
   /* An open group keeps its card and its recordings on one darker panel. */
-  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
   .group-items { display: grid; gap: 6px; margin-block-start: 6px; }
   .empty, .hint { margin: 8px 0; color: var(--ui-text-muted); }
 </style>

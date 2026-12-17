@@ -3,9 +3,9 @@ export const timelineMarkerColors = {
   bookmark: "#ef7a82",
   note: "#81d2a8",
   subtitle: "#80ade0",
-  pause: "#c4abe8",
-  rewind: "#ffab69",
-  signal: "#63ccc5",
+  pause: "#a3d97c",
+  rewind: "#5fcfa0",
+  signal: "#c3a2f0",
   sleep: "#9ba3f2",
   returnPoint: "#b3dc85",
 } as const;

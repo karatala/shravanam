@@ -12,6 +12,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
+  import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime, formatPreciseTime } from "./playback";
@@ -37,10 +38,11 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
   let filters = $state<MarkerFilter[]>([...markerKinds, "chapter"]);
-  const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string }[] = [
-    {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter},
-    ...markerKinds.map(kind => ({value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]})),
-  ];
+  /** Filter order: bookmark and chapter first, then the neighbour colours sleep and noise, then pause and rewind. */
+  const filterOrder: MarkerFilter[] = ["bookmark", "chapter", "sleep", "signal", "pause", "rewind"];
+  const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string }[] = filterOrder.map(kind => kind === "chapter"
+    ? {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter}
+    : {value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]});
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
   const chapterTicks = $derived(visibleChapters.map(chapter => ({id:chapter.id, time:chapter.time, kind:"chapter" as const})));
@@ -57,11 +59,11 @@
   onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before updating.", "Дождитесь завершения действия с маркерами перед обновлением.")); }));
   onDestroy(() => { void autosave.finish(); });
   let dockHeight = $state(0);
-  let swipe: { id: string; x: number; y: number } | null = null;
-  let swiped = false;
   const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(marks, $activityMergeSeconds));
+  /** Bookmark pins under the timeline. Without bookmarks the lane takes no space. */
+  const pinGroups = $derived(groups.filter(group => group.marker.kind === "bookmark" && duration > 0 && group.marker.time <= duration));
   /** All markers in one list in time order; sleep rows use the time where the countdown started. */
   const sleepStarts = $derived(new Map(sleepPositions(timeline, sleepMarker).map(position => [position.id, position])));
   const listTime = (marker: SleepTimelineMarker) => marker.kind === "sleep" ? sleepStarts.get(marker.id)?.time ?? marker.time : marker.time;
@@ -120,22 +122,51 @@
       { label: text("Delete", "Удалить"), path: iconPaths.delete, disabled: busy || !ondelete || !toDelete.length, run: () => pendingDelete = toDelete },
     ];
   }
-  function swipeStart(event: PointerEvent, marker: SleepTimelineMarker) {
-    swiped = false; swipe = null;
-    const control = event.target instanceof Element ? event.target.closest("input, label, button") : null;
-    if (!ondelete || selecting || busy || control && !control.classList.contains("marker-position")) return;
-    swipe = { id: marker.id, x: event.clientX, y: event.clientY };
+  type MarkerGroup = (typeof groups)[number];
+  let editing = $state<string | null>(null);
+  let nameInput = $state<HTMLInputElement>();
+  $effect(() => { if (editing && nameInput) { nameInput.focus(); nameInput.select(); } });
+  function startEditing(markerId: string) { editing = markerId; }
+  const isChecked = (group: MarkerGroup) => group.entries.every(entry => checked.includes(entry.id));
+  function setChecked(targets: MarkerGroup[], value: boolean, base = checked) {
+    const ids = targets.filter(group => !hasNameDraft(group.marker)).flatMap(group => group.entries.map(entry => entry.id));
+    checked = value ? [...new Set([...base, ...ids])] : base.filter(id => !ids.includes(id));
   }
-  function swipeEnd(event: PointerEvent, entries: SleepTimelineMarker[]) {
-    if (swipe?.id === entries[0].id && event.clientX - swipe.x < -70 && Math.abs(event.clientY - swipe.y) < 35) { swiped = true; requestRemove(entries); }
-    swipe = null;
+  /** In selection mode a hold on a marker starts a stroke: moving over other markers sets them all to the new state of the first one, as in KoMandir. A mouse stroke starts at once. */
+  let stroke: { pointerId: number; from: number; value: boolean; base: string[]; active: boolean; x: number; y: number; timer?: ReturnType<typeof setTimeout> } | null = null;
+  let strokeClick = false;
+  function strokeDown(event: PointerEvent, group: MarkerGroup) {
+    if (!selecting || busy || event.button !== 0 || (event.target instanceof Element && event.target.closest("input"))) return;
+    const from = timeOrder.indexOf(group);
+    stroke = { pointerId: event.pointerId, from, value: !isChecked(group), base: checked.slice(), active: false, x: event.clientX, y: event.clientY };
+    if (event.pointerType === "mouse") activateStroke();
+    else stroke.timer = setTimeout(activateStroke, 250);
   }
-  function swipeMove(event: PointerEvent) {
-    if (swipe && event.clientX - swipe.x < -12 && Math.abs(event.clientY - swipe.y) < 35 && event.currentTarget instanceof HTMLElement) event.currentTarget.setPointerCapture(event.pointerId);
+  function activateStroke() {
+    if (!stroke) return;
+    stroke.active = true; strokeClick = true;
+    navigator.vibrate?.(15);
+    setChecked([timeOrder[stroke.from]], stroke.value, stroke.base);
   }
+  function strokeMove(event: PointerEvent) {
+    if (!stroke || event.pointerId !== stroke.pointerId) return;
+    if (!stroke.active) { if (Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) > 8) endStroke(); return; }
+    const id = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-marker-id]")?.dataset.markerId;
+    const to = timeOrder.findIndex(group => group.marker.id === id);
+    if (to < 0) return;
+    setChecked(timeOrder.slice(Math.min(stroke.from, to), Math.max(stroke.from, to) + 1), stroke.value, stroke.base);
+  }
+  function endStroke() { if (stroke?.timer) clearTimeout(stroke.timer); stroke = null; }
+  /** A touch stroke must not scroll the list. */
+  function strokeTouchMove(event: TouchEvent) { if (stroke?.active) event.preventDefault(); }
+  $effect(() => {
+    addEventListener("touchmove", strokeTouchMove, { passive: false });
+    return () => removeEventListener("touchmove", strokeTouchMove);
+  });
 </script>
 
 <svelte:document onvisibilitychange={() => { if (document.hidden) void autosave.finish(); }} />
+<svelte:window onpointermove={strokeMove} onpointerup={endStroke} onpointercancel={endStroke} />
 
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} holdOnControls={false} actionsFor={markerActions}>
 <div class="player-dock" bind:offsetHeight={dockHeight} style:--player-dock-top={`${stickyTop}px`}>
@@ -153,8 +184,8 @@
         oncommit={value => onseek(value)} />
       <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
       <TimelineTicks {duration} points={chapterTicks} />
-        <div class="pins" aria-label={text("Recording markers", "Маркеры записи")}>
-          {#each groups.filter(group => group.marker.kind === "bookmark" && duration > 0 && group.marker.time <= duration) as group (group.marker.id)}
+        <div class="pins" class:empty={!pinGroups.length} aria-label={text("Recording markers", "Маркеры записи")}>
+          {#each pinGroups as group (group.marker.id)}
             {@const mark = group.marker}
             <span class="pin" style:--marker-color={timelineMarkerColors[mark.kind]} style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={navigationDisabled} onclick={() => onseek(mark.time)} /></span>
           {/each}
@@ -200,27 +231,34 @@
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
   <div class="cards marker-cards">
     {#each timeOrder as group (group.marker.id)}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
-      <article data-marker-id={marker.id} style:--marker-color={timelineMarkerColors[marker.kind]} onpointerdown={event => swipeStart(event, marker)} onpointermove={swipeMove} onpointerup={event => swipeEnd(event, group.entries)} onpointercancel={() => swipe = null} onclickcapture={event => { if (swiped) { event.preventDefault(); event.stopPropagation(); swiped = false; } }}>
-        <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-          <span class="marker-select" title={markerName(marker.kind, russian)}>{#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={group.entries.every(entry => checked.includes(entry.id))} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => checked = nextChecked ? [...new Set([...checked, ...group.entries.map(entry => entry.id)])] : checked.filter(id => !group.entries.some(entry => entry.id === id))} text="" />{:else}<Icon name={markerIcons[marker.kind]} size={16} />{/if}</span>
-          <UiButton label={title(marker)} type="button" class="marker-position" disabled={navigationDisabled} onclick={() => onseek(listTime(marker))} text={formatTime(listTime(marker)) + (group.entries.length > 1 ? ` ×${group.entries.length}` : "")} />
-          {#if onname}
-            <div class="name-field"><UiTextInput type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={markerName(marker.kind, russian)} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onblur={() => { void autosave.finish(); }} disabled={busy} /></div>
+      <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
+        <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); editing = null; }}>
+          <span class="marker-select" title={markerName(marker.kind, russian)}>{#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={isChecked(group)} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => setChecked([group], nextChecked)} text="" />{:else}<Icon name={markerIcons[marker.kind]} size={16} />{/if}</span>
+          <UiButton label={title(marker)} type="button" class="marker-position" disabled={navigationDisabled} onclick={() => onseek(listTime(marker))} text={formatTime(listTime(marker))} />
+          {#if onname && editing === marker.id}
+            <div class="name-field"><UiTextInput bind:input={nameInput} type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={markerName(marker.kind, russian)} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); editing = null; } }} onblur={() => { void autosave.finish(); editing = null; }} disabled={busy} /></div>
+          {:else if onname}
+            <!-- The name is plain text, so a swipe over it works. A click on it opens the name field. -->
+            <!-- Not a button: the shared swipe does not start on buttons. -->
+            <span class="marker-name-zone" class:placeholder={!named(marker)} role="button" tabindex="0" aria-label={text("Rename marker", "Переименовать маркер") + " · " + title(marker)} onclick={() => { if (!busy && !selecting) startEditing(marker.id); }} onkeydown={event => { if ((event.key === "Enter" || event.key === " ") && !busy && !selecting) { event.preventDefault(); startEditing(marker.id); } }}>{(drafts[marker.id] ?? marker.label ?? "").trim() || markerName(marker.kind, russian)}</span>
           {:else}<span class="marker-name">{marker.label || markerName(marker.kind, russian)}</span>{/if}
           <div class="marker-actions">
             {#if start && start.time !== start.pausedAt}<UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(start.time)} variant="icon" path={iconPaths.play} disabled={navigationDisabled || !paused} onclick={() => onresume(start.time)} />{/if}
             {#if ondelete}
               {#if named(marker)}
                 <UiMiniPopup bind:open={confirmOpen[marker.id]} label={text("Delete marker", "Удалить маркер")} width={220} align="end">
-                  {#snippet trigger(props)}<UiButton {...props} label={text("Delete marker", "Удалить маркер")} title={text("Swipe left to delete", "Смахните влево для удаления")} type="button" disabled={busy} variant="icon" path={iconPaths.delete} />{/snippet}
+                  {#snippet trigger(props)}<span {...props} class="confirm-anchor" aria-hidden="true"></span>{/snippet}
                   <p class="confirm-text">{text(`Delete “${(drafts[marker.id] ?? marker.label ?? "").trim()}”?`, `Удалить «${(drafts[marker.id] ?? marker.label ?? "").trim()}»?`)}</p>
                   <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => confirmOpen[marker.id] = false} /><UiButton label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} tone="danger" disabled={busy} onclick={() => remove(group.entries)} /></div>
                 </UiMiniPopup>
-              {:else}<UiButton label={text("Delete marker", "Удалить маркер")} title={text("Swipe left to delete", "Смахните влево для удаления")} type="button" disabled={busy} onclick={() => remove(group.entries)} variant="icon" path={iconPaths.close} />{/if}
+              {/if}
             {/if}
           </div>
         </form>
       </article>
+      </UiSwipeAction>
     {/each}
   </div>
 </section>
@@ -244,6 +282,7 @@
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
+  .pins.empty { height: 0; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
   .pin, .cards :global(.marker-position) { --ui-control-text: var(--marker-color); }
 
@@ -258,11 +297,17 @@
   .marker-cards article { background: linear-gradient(to right, var(--marker-color) 3px, var(--ui-subtle-surface) 3px); padding-inline-start: 6px; transition: transform .15s, opacity .15s; }
   .marker-select :global(svg) { fill: var(--marker-color); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
+  /* Swipe or the context menu deletes a marker. This empty anchor only places the confirmation popup of a named marker. */
+  .confirm-anchor { display: block; width: 0; height: 28px; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
   .card-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); }
+  .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: 6px; overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
+  .marker-name-zone.placeholder { color: var(--ui-text-muted); }
+  /* In selection mode a held stroke selects markers; the page does not take the gesture. */
+  article.selecting { user-select: none; -webkit-user-select: none; }
   .name-field { flex: 1; min-width: 0; }
-  .marker-actions { min-width: 28px; display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  .marker-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
   .marker-select { color: var(--marker-color); display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
 </style>

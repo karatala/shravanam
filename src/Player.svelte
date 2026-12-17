@@ -56,6 +56,7 @@
   import UiSwitch from "@karatala/ui-rachana/UiSwitch.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiWheelButton from "@karatala/ui-rachana/UiWheelButton.svelte";
+  import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
@@ -83,6 +84,8 @@
   import type { SleepCommand, SleepTimelineMarker } from "./sleep";
   import SourcesPanel from "./SourcesPanel.svelte";
   import AndroidDownloads from "./AndroidDownloads.svelte";
+  import DownloadBanner from "./DownloadBanner.svelte";
+  import { readRememberedView, restoreScroll, saveRememberedView } from "./view-memory";
   import { previewDownloadUrl } from "./downloads-preview";
   import SourceFeedsPanel from "./SourceFeedsPanel.svelte";
   import { sourceFeedsAvailable } from "./source-feed-client";
@@ -109,7 +112,9 @@
   const russian = $derived($localization.language === "ru");
   let languageSaveFailed = $state(false);
   const text = (english: string, translation: string) => russian ? translation : english;
-  const speedOptions = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(speed => ({ value: String(speed), label: `${speed}×` }));
+  const speedSteps = [0.25, 0.5, 0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.5, 1.75, 2, 2.5, 3];
+  let customSpeedOpen = $state(false);
+  let customSpeedAnchor = $state<HTMLElement>();
   const desktop = Boolean(window.shravanamDesktopHost);
   const bunPlayer = window.shravanamBunHost ? createBunPlayer(window.shravanamBunHost.token) : null;
   const nativeDesktop = desktop || Boolean(bunPlayer);
@@ -163,7 +168,9 @@
   let settingsWidth = $state(0);
   let readerHeadingHeight = $state(0);
   let markerEditor = $state<{ flushNames: () => Promise<void> }>();
-  let panel = $state(androidDownloadsPreview ? "saved" : "player");
+  const viewStorage = (() => { try { return localStorage; } catch { return null; } })();
+  const rememberedView = androidDownloadsPreview ? null : readRememberedView(viewStorage);
+  let panel = $state(androidDownloadsPreview ? "saved" : rememberedView && ["player", "saved", "settings", "editor"].includes(rememberedView.panel) ? rememberedView.panel : "player");
   let browserHistory = $state.raw<BrowserMediaVisit[]>([]);
   let historyLoading = $state(false);
   let browserHistoryError = $state("");
@@ -261,13 +268,13 @@
   type NavigationEntry = { panel: string; savedView: string; settingsPage: string; scroll: number };
   let navigationHistory = $state.raw<NavigationEntry[]>([]);
   let navigationRevision = 0;
-  let settingsPage = $state("player");
+  let settingsPage = $state(rememberedView?.settingsPage || "player");
   const settingsSections = $derived([{ value: "player", label: text("General", "Общие"), icon: "settings" as const }, { value: "notifications", label: text("Alerts", "Оповещения"), icon: "volume" as const }, { value: "sleep", label: text("Sleep", "Сон"), icon: "moon" as const }, { value: "speech", label: text("Voice and time", "Голос и время"), icon: "clock" as const }, { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const }, { value: "data", label: text("Data", "Данные"), icon: "library" as const }, { value: "logs", label: text("Log", "Журнал"), icon: "description" as const }, ...((nativeDesktop || android && playback.sourceScriptsSupported) ? [{ value: "scripts", label: text("Site scripts", "Скрипты сайтов"), icon: "code" as const }] : [])]);
   let addingBookmark = $state(false);
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
-  let savedView = $state(androidDownloadsPreview ? "downloads" : "materials");
-  let libraryQuery = $state(""), librarySearching = $state(false), libraryAdding = $state(false);
+  let savedView = $state(androidDownloadsPreview ? "downloads" : rememberedView?.savedView || "materials");
+  let libraryQuery = $state(rememberedView?.query ?? ""), librarySearching = $state(!!rememberedView?.query), libraryAdding = $state(false);
   let separateLibraryViews = $state(readSeparateLibraryViews());
   let commonLibraryView = $state(readLibraryView()), tabLibraryViews = $state<Record<string, LibraryView>>({});
   const libraryView = $derived(separateLibraryViews ? tabLibraryViews[savedView] ?? readLibraryView(savedView) : commonLibraryView);
@@ -344,6 +351,8 @@
   const readerTargetId = $derived(readerMediaId ?? currentLibraryId);
   const readerTitle = $derived(savedLibrary?.records.find(record => record.kind === "media" && record.id === readerTargetId));
   const sourcesVisible = $derived((nativeDesktop && !androidDownloadsPreview && panel === "saved" && savedView === "downloads") || ((nativeDesktop || android && playback.sourceScriptsSupported) && panel === "settings" && settingsPage === "scripts"));
+  /** Fixed speeds, the current own speed when it is not one of them, and "Custom" at the end, which opens a number field. */
+  const speedOptions = $derived([...new Set([...speedSteps, playback.speed])].sort((first, second) => first - second).map(speed => ({ value: String(speed), label: `${speed}×` })).concat({ value: "custom", label: "…" }));
   const playerCard = $derived(currentLibraryId ? libraryCards.get(currentLibraryId) : undefined);
   const queuePlaylist = $derived(playlistQueue ? savedLibrary?.records.find(record => record.kind === "playlist" && record.id === playlistQueue.id) : undefined);
   const queueMembership = $derived(queuePlaylist?.kind === "playlist" ? new Set(queuePlaylist.value.mediaIds) : undefined);
@@ -365,6 +374,8 @@
   $effect(() => { if (android && current && !libraryPending) writeCachedCover(localStorage, playback.currentId, resolvedCover); });
   const inlineVideo = $derived(!nativePlayer && current?.kind === "video");
   let failedCover = $state<string>();
+  /** With a cover, the editor button moves onto its corner. */
+  const coverShown = $derived(!coverPending && !!playerCover && playerCover !== failedCover && !inlineVideo);
   const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
   const nameCurrentMarkers = $derived.by(() => {
     const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
@@ -559,6 +570,17 @@
     settingsPage = view?.settingsPage ?? settingsPage;
     showPanel(next, 0);
   }
+  /** Saves the page, search text and scroll position, so a reload or restart opens the same view. */
+  function rememberView() { if (!androidDownloadsPreview) saveRememberedView({ panel, savedView, settingsPage, query: libraryQuery, scroll: window.scrollY }, viewStorage); }
+  $effect(() => { void panel; void savedView; void settingsPage; void libraryQuery; untrack(rememberView); });
+  onMount(() => {
+    const stopRestore = rememberedView ? restoreScroll(rememberedView.scroll) : () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scrolled = () => { clearTimeout(timer); timer = setTimeout(rememberView, 250); };
+    addEventListener("scroll", scrolled, { passive: true });
+    addEventListener("pagehide", rememberView);
+    return () => { stopRestore(); clearTimeout(timer); removeEventListener("scroll", scrolled); removeEventListener("pagehide", rememberView); };
+  });
   const pageAvailable = (page: AppPageId) => page === "downloads" ? !!(nativeDesktop || androidDownloadsPreview || android && playback.downloadsSupported) : page === "playlists" ? !!(feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")) : true;
   const pageSplit = $derived(splitPages($tabPreferences, pageAvailable));
   const currentPage = $derived(appPageOf(panel, savedView));
@@ -592,9 +614,8 @@
   /** Opens the Editor for one recording, or for the current Player recording without an id. */
   function openEditor(mediaId?: string | null) { readerMediaId = mediaId ?? null; focusedRecordId = null; readerRequest++; navigate("editor"); }
   function recordingSourceUrl(mediaId: string | null | undefined) { return mediaId ? libraryCards.get(mediaId)?.sourceUrl ?? recordingCardData(libraryCards, savedLibrary, { mediaId }).sourceUrl : undefined; }
+  /** Starts a download from a recording menu without leaving the page. The download banner shows the queue progress. */
   async function downloadAddress(url: string) {
-    navigate("saved", { savedView: "downloads" });
-    await tick();
     if (!downloadPanel?.canDownload()) throw new Error("Downloads are busy. Wait for the current download and try again. / Загрузки заняты. Дождитесь текущей загрузки и повторите.");
     await downloadPanel.download(url, readDownloadChoice(localStorage));
   }
@@ -602,6 +623,7 @@
     trash: mediaId => trashLibraryItem(mediaId),
     browse: url => browserAvailable ? browseAddress(url) : undefined,
     download: url => (nativeDesktop || android && playback.downloadsSupported) ? downloadAddress(url).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
+    downloadedBytes: url => downloadPanel?.readyBytes(url),
     edit: mediaId => openEditor(mediaId),
     external: android ? url => androidPlayer.openInYoutubeApp({ url }).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
   });
@@ -977,7 +999,8 @@
     {#if coverPending && !inlineVideo}
       <div class="recording-art is-pending"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></div>
     {:else if playerCover && playerCover !== failedCover && !inlineVideo}
-      <div class="recording-art"><img src={playerCover} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} /></div>
+      <div class="recording-art"><img src={playerCover} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} />
+        {#if current}<span class="cover-editor"><UiButton class="cover-editor-button" label={text("Editor: texts, markers and effects", "Редактор: тексты, маркеры и эффекты")} variant="icon" size={32} iconSize={20} path={iconPaths.edit} disabled={!currentLibraryId} onclick={() => openEditor()} /></span>{/if}</div>
     {/if}
     {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={!inlineVideo} playsinline preload="metadata"><track kind="captions" /></video>{/if}
     <div class="listening">
@@ -999,25 +1022,28 @@
           {:else if current && playerAlbum && playerAlbum !== currentTrackTitle}<small class="player-album">{playerAlbum}</small>{/if}
         </h2>
         <div class="source-actions">
-          <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
-          {#if current}<UiButton label={text("Editor: texts, markers and effects", "Редактор: тексты, маркеры и эффекты")} variant="icon" path={iconPaths.edit} disabled={!currentLibraryId} onclick={() => openEditor()} />{/if}
-          {#if current && browserAvailable && currentSourceUrl}<UiButton label={text("Open in Browser", "Открыть в браузере")} variant="icon" path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
+          <UiContextMenu bind:this={intakeMenu} label={text("Open recording", "Открыть запись")} holdOnControls={false} actionsFor={intakeActions}><UiButton label={text("Open recording", "Открыть запись")} variant="icon" filled path={iconPaths.folderOpen} onclick={event => intakeMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>
+          {#if current && !coverShown}<UiButton label={text("Editor: texts, markers and effects", "Редактор: тексты, маркеры и эффекты")} variant="icon" filled path={iconPaths.edit} disabled={!currentLibraryId} onclick={() => openEditor()} />{/if}
+          {#if current && browserAvailable && currentSourceUrl}<UiButton label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
         </div>
         <div class="resources">
-          {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
+          {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyBytes(currentSourceUrl) : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
         </div>
         <div class="mode">
           {#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); }} />{/if}
           {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
         </div>
         <div class="playback-group">
-          <div class="bookmark-control"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
+          <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
           </div><div class="transport">
-            <div class="seek-step"><UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size={32} width={narrowTransport ? 24 : 36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} /><span aria-hidden="true">{playback.backward}</span></div>
-            <UiButton tone="primary" shape="circle" size={narrowTransport ? 42 : 48} iconSize={30} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-            <div class="seek-step"><UiButton label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size={32} width={narrowTransport ? 24 : 36} iconSize={24} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} /><span aria-hidden="true">{playback.forward}</span></div>
+            <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} text={String(playback.backward)} />
+            <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+            <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} text={String(playback.forward)} />
           </div>
-          <div class="transport-side"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /> {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" size={26} iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
+          <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
+            <UiMiniPopup bind:open={customSpeedOpen} anchorElement={customSpeedAnchor} label={text("Custom speed", "Своя скорость")} width={200} align="end" initialFocus="input">
+              <UiNumberStepper label={text("Speed", "Скорость")} value={playback.speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
+            </UiMiniPopup> {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled size={32} iconSize={20} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
         </div>
       </div>
     {/snippet}
@@ -1164,6 +1190,7 @@
 {#if tabsDialogOpen}<PageTabsDialog {russian} available={pageAvailable} onclose={() => tabsDialogOpen = false} />{/if}
 <SelectionBar {russian} library={savedLibrary} trash={panel === "saved" && savedView === "trash"} bottomOffset={panel !== "player" && current ? miniHeight + 4 : 0}
   onqueue={queueSupported ? mediaIds => enqueue(mediaIds, false) : undefined} ontrash={trashSelected} onauthor={setAuthors} onrestore={restoreSelected} onpurge={purgeSelected} />
+<DownloadBanner progress={panel === "saved" && savedView === "downloads" ? undefined : downloadPanel?.downloadProgress()} bottomOffset={panel !== "player" && current ? miniHeight + 4 : 0} {russian} onopen={() => navigate("saved", { savedView: "downloads" })} />
 <TrashUndo recording={lastTrashed} bottomOffset={panel !== "player" && current ? miniHeight + 4 : 0} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />
 
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
@@ -1204,19 +1231,25 @@
   .player { container-type: inline-size; }
   .player-layout { display: grid; align-items: start; gap: 6px; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ui-canvas); }
+  .recording-art { position: relative; }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  /* The editor button sits on the cover corner. A dark diagonal gradient keeps the white pencil visible on any picture. */
+  .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 96px; height: 72px; padding: 6px; box-sizing: border-box; background: linear-gradient(to bottom right, transparent 45%, rgb(0 0 0 / .8)); pointer-events: none; }
+  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --ui-control-text: #fff; color: #fff; }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--ui-surface); }
   .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--ui-text-muted); }
   .listening { min-width: 0; }
   .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
-  .player-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; }
+  .player-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 3px 6px; }
   .player-header h2 { grid-column: 1 / -1; margin: 0; font-size: var(--ui-font-heading); line-height: 1.3; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
   .player-header h2.empty { color: var(--ui-text-muted); font-size: var(--ui-font-normal); font-weight: 500; }
   .player-album { display: block; margin-block-start: 2px; color: var(--ui-text-muted); font-size: var(--ui-font-small); font-weight: 400; }
   .player-album :global(.player-album-link) { display: inline-flex; max-width: 100%; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; }
   .player-album :global(.player-album-link:is(:hover, :focus-visible)) { color: var(--ui-text); text-decoration-style: solid; }
-  .source-actions, .mode { display: flex; align-items: center; gap: 2px; }
-  .resources { min-width: 0; }
+  .source-actions, .mode { display: flex; align-items: center; gap: 4px; }
+  /* The side columns have equal width, so the status icons stay in the middle of the screen. */
+  .resources { min-width: 0; justify-self: center; }
+  .mode { justify-content: flex-end; }
   video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--ui-canvas); }
   video.audio-only { display: none; }
   @container (min-width: 680px) {
@@ -1227,12 +1260,17 @@
   }
   @container (max-width: 540px) { .recording-art, video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
 
-  .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
-  .transport { display: flex; align-items: center; justify-content: center; gap: 4px; }
-  .seek-step { display: grid; justify-items: center; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; color: var(--ui-text-muted); }
-  .seek-step > span { line-height: 10px; margin-top: -5px; pointer-events: none; }
-  .bookmark-control { justify-self: end; }
-  .transport-side { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
+  .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-block-start: 4px; }
+  .transport { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  /* A seek button shows its step in seconds under the arrow, inside the button. */
+  .transport :global(.seek-button) { flex-direction: column; justify-content: center; gap: 0; padding: 0; line-height: 1; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+  .transport :global(.seek-button > svg) { display: block; }
+  .transport :global(.seek-button > span) { display: block; line-height: 10px; margin-top: -3px; }
+  /* The two seek buttons frame the play button: the outer side of each one is fully round. */
+  .transport :global(.seek-button.back) { border-start-start-radius: 19px; border-end-start-radius: 19px; }
+  .transport :global(.seek-button.forward) { border-start-end-radius: 19px; border-end-end-radius: 19px; }
+  .transport-side { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .transport-side.end { justify-content: flex-end; }
   @container (max-width: 210px) { .player-header, .playback-group, .transport { gap: 2px; } }
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
   .nav-mode { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }

@@ -16,6 +16,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import CollectionStack from "./CollectionStack.svelte";
+  import { groupCovers, memberView } from "./group-covers";
   import TextEditor from "./TextEditor.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
@@ -260,7 +261,7 @@
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" class:open={expanded === playlist.id} data-playlist-id={playlist.id}>
-        <CollectionStack>
+        <CollectionStack open={expanded === playlist.id}>
         <header class="playlist-header">
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
@@ -282,10 +283,10 @@
         {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul class="playlist-entries" class:card-grid={cardView !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
+          <ul class="playlist-entries" class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
             {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
-            <li class="playlist-recording"><RecordingCard {data} view={cardView} playlistTitle={playlist.value.title}
+            <li class="playlist-recording"><RecordingCard {data} view={memberView(cardView, $groupCovers)} playlistTitle={playlist.value.title}
               onqueue={onqueue ? afterCurrent => queueTracks([mediaId], afterCurrent) : undefined} queueDisabled={busy}
               ontrash={ontrash ? () => recordingAction(() => ontrash!(mediaId)) : undefined} trashDisabled={busy}
               menuActions={oncommand && editingPlaylist === playlist.id ? [
@@ -375,7 +376,7 @@
 <style>
   .feeds, .playlist { min-width: 0; }
   /* An open playlist keeps its header and its recordings on one darker panel, so they read as one block. */
-  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
+  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
   .playlist.open .playlist-entries { margin-block-end: 0; }
   .playlist.open > .toolbar { margin-block-start: 6px; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }

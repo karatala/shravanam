@@ -7,6 +7,7 @@
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
+  import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
@@ -253,6 +254,7 @@
   }
 
   let clearOpen = $state(false), clearing = $state(false);
+  let queueMenu = $state<UiContextMenu>();
   /** Removes every upcoming entry, last first, so the lower indexes stay valid for the next removal. The current and earlier entries stay. */
   async function clearUpcoming() {
     if (!queue || !editing || disabled || clearing) return;
@@ -308,11 +310,12 @@
       <h2>{title}</h2>
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
-          {#snippet trigger(props)}<UiButton {...props} label={text("Clear queue", "Очистить очередь")} text={text("Clear", "Очистить")} path={iconPaths.delete} tone="danger" filled={false} disabled={disabled || clearing} />{/snippet}
+          {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
           <p class="confirm-text">{text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
           <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
         </UiMiniPopup>
       {/if}
+      {#if editing && later.length}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
       <UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
     </div>
   </header>
@@ -368,11 +371,15 @@
 </aside>
 
 <style>
-  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: var(--ui-canvas); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
-  header { flex-shrink: 0; display: grid; }
-  .queue-resize { height: 16px; }
+  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
+  /* The confirmation popup of Clear queue opens at the right end of the heading. */
+  .clear-anchor { display: block; width: 0; height: 28px; margin-inline-start: auto; }
+  /* The resize grabber shares the heading row: it sits in the middle, between the title and the buttons. */
+  header { flex-shrink: 0; display: grid; grid-template-areas: "row"; }
+  header > * { grid-area: row; }
+  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: 32px; }
   .queue-resize > :global(.ui-resize-handle) { position: relative; width: 100%; height: 100%; border-radius: 6px; }
-  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 6px; inset-inline-start: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
+  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 14px; inset-inline-start: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 4px; background: var(--ui-text-muted); pointer-events: none; }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   .queue-heading { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-inline-start: 4px; }
   h2 { flex: 1; min-width: 0; margin: 0; font: inherit; font-weight: 600; }
