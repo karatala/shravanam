@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import { siteSource } from "../desktop/site-media.js";
 import { createSourceBrowser } from "../desktop/source-browser.js";
 import { sourceAddress, validSourceCommand } from "../src/sources.ts";
 import { readerModeScript } from "../src/source-page-modes.ts";
@@ -14,6 +16,30 @@ test("source address and command validation rejects privileged or oversized inpu
   expect(validSourceCommand({ type: "open-download", id: "../../private" })).toBe(false);
   expect(validSourceCommand({ type: "open-files", paths: ["C:/private"] })).toBe(false);
   expect(validSourceCommand({ type: "toolbar-overlay", value: "true" })).toBe(false);
+});
+
+test("downloads use the saved filename rules at startup and new rules later, and old files stay ready", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "source-rules-"));
+  const queued = "https://talks.example.org/recordings/one.mp3", later = "https://talks.example.org/recordings/two.mp3", old = "https://example.org/old.mp3";
+  const idOf = url => createHash("sha256").update([siteSource(url).id, true, 720].join("\0")).digest("hex");
+  await mkdir(join(profile, "downloads", idOf(old)), { recursive: true });
+  await writeFile(join(profile, "downloads", idOf(old), "media.mp3"), "old fixture");
+  await writeFile(join(profile, "downloads.json"), JSON.stringify([{ id: idOf(old), url: old, name: "Old", audioOnly: true, quality: 720, status: "ready", filename: `${idOf(old)}/media.mp3` }, { id: idOf(queued), url: queued, name: "Queued", audioOnly: true, quality: 720, status: "queued" }]));
+  await writeFile(join(profile, "source-preferences.json"), JSON.stringify({ idRules: [{ host: "talks.example.org", prefix: "talk", segment: 0 }] }));
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
+  const opened = [];
+  const sources = await createSourceBrowser({ profile, origin: "http://127.0.0.1:47870", media: { async openDownloaded(path) { opened.push(path); } }, getApplication: async () => null });
+  const ready = async count => { for (let attempt = 0; attempt < 300; attempt++) { const { downloads } = await sources.bridge.getState(); if (downloads.filter(item => item.status === "ready").length === count) return; await Bun.sleep(20); } throw new Error("The downloads did not finish"); };
+  try {
+    await ready(2);
+    await sources.bridge.command({ type: "source-id-rules", rules: [{ host: "talks.example.org", prefix: "lecture", segment: 0 }] });
+    await sources.bridge.command({ type: "download", url: later, audioOnly: true, quality: 720 });
+    await ready(3);
+    for (const url of [old, queued, later]) await sources.bridge.command({ type: "open-download", id: idOf(url) });
+    expect(opened.map(path => basename(path))).toEqual(["media.mp3", "talk_recordings.mp3", "lecture_recordings.mp3"]);
+  } finally { globalThis.fetch = original; await sources.close(); }
 });
 
 test("source pages use a separate context and receive no application bridge", async () => {

@@ -25,7 +25,13 @@ async function httpsReachable(url) {
 export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded, reachable = httpsReachable }) {
   const scripts = await createSourceScripts(profile);
   const siteConfigs = await siteConfigStore(profile), sessions = await siteSessionStore(profile);
-  const downloads = await createDownloads(profile, media);
+  const preferencesPath = join(profile, "source-preferences.json");
+  let stored = {};
+  try { stored = JSON.parse(await readFile(preferencesPath, "utf8")) ?? {}; }
+  catch (error) { if (error.code !== "ENOENT") console.error(error); }
+  // The download owner continues saved queued jobs at once, so it needs the filename rules from the start.
+  let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
+  const downloads = await createDownloads(profile, media, () => idRules);
   media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
   let browser = null;
   let sourceWindow = null;
@@ -36,11 +42,6 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let picker = null;
   let preview = null;
   let profileWrites = Promise.resolve();
-  const preferencesPath = join(profile, "source-preferences.json");
-  let stored = {};
-  try { stored = JSON.parse(await readFile(preferencesPath, "utf8")) ?? {}; }
-  catch (error) { if (error.code !== "ENOENT") console.error(error); }
-  let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
   let browserHistory = Array.isArray(stored.browserHistory) ? stored.browserHistory.slice(0, 200) : [];
   // Sites where the person turned on reading mode in the Browser page settings.
   let readerHosts = validPageModeHosts(stored.readerHosts) ? stored.readerHosts : [];
