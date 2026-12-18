@@ -7,7 +7,6 @@
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import CardSwipeSettings from "./CardSwipeSettings.svelte";
-  import UpdateSettings from "./UpdateSettings.svelte";
   import { createPlaybackReturn } from "./playback-return";
   import { siteMediaErrorText } from "./sites/resolve";
   import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
@@ -1136,7 +1135,6 @@
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
-      <UpdateSettings playing={!playback.paused || playback.loading} {russian} beforeActivate={async () => { await playbackCommands; if (!playback.paused || playback.loading) throw new Error("Pause playback before applying an update. / Поставьте воспроизведение на паузу перед обновлением."); await browserPlayer?.flush(); if (nativePlayer) await requestLibrary({ type: "export" }); }} />
     <div class="setting-row language-setting"><span>{text("App language", "Язык приложения")}</span><UiSelect label={text("App language", "Язык приложения")} value={$localization.preference} onchange={event => { languageSaveFailed = !setAppLanguage(event.currentTarget.value); if (languageSaveFailed) event.currentTarget.value = $localization.preference; }}><option value="auto">{text("Automatic", "Автоматически")}</option><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></UiSelect></div>
     {#if languageSaveFailed}<ErrorNotice message={text("Cannot save the app language. Allow local storage and try again.", "Не удалось сохранить язык приложения. Разрешите локальное хранилище и повторите попытку.")} />{/if}
     <DateFormatSetting {russian} />

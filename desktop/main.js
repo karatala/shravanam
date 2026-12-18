@@ -1,5 +1,3 @@
-import { createDesktopWebUpdates } from "./web-updates.js";
-import { WEB_UPDATES_ENABLED } from "../src/web-updates-switch.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -31,8 +29,6 @@ export async function runDesktop(assets, { development = false } = {}) {
   let acceptPaths = paths => { pendingBatches.push(paths); };
   let focusWindow = () => {};
   let server;
-  let updates;
-  let updateWatchdog;
   try {
     server = Bun.serve({ hostname: "127.0.0.1", port: 47870, maxRequestBodySize: 65536, async fetch(request) {
       const url = new URL(request.url);
@@ -48,7 +44,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       }
       if (url.origin !== origin || !["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 403 });
       const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
-      const asset = (updates?.files() ?? assets)[pathname];
+      const asset = assets[pathname];
       if (!asset) return new Response("Not found", { status: 404 });
       const file = Bun.file(asset);
       if (pathname === "/index.html") {
@@ -81,15 +77,6 @@ export async function runDesktop(assets, { development = false } = {}) {
     let systemControls;
     let stopFolderPublishing = async () => {};
     const mediaReady = createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() });
-    // While web updates are shelved this stays null: the host serves only its embedded files and ignores a saved update in the profile.
-    updates = await createDesktopWebUpdates(join(profile, "web-updates"), await Bun.file(assets["/app-build.json"]).json(), WEB_UPDATES_ENABLED && !development, async () => {
-      const media = await mediaReady;
-      if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Pause playback before applying the update. / Перед обновлением поставьте воспроизведение на паузу.");
-      await media.libraryRequest({type:"export"});
-      const sources = await sourcesReady.catch(() => null);
-      if (sources) await sources.bridge.command({type:"close-browser"});
-      if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Playback resumed. Pause it and retry the update. / Воспроизведение продолжилось. Поставьте его на паузу и повторите обновление.");
-    });
     void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
     let closing = false;
     let content = null;
@@ -166,18 +153,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         try { return await media.libraryRequest(request); } catch (error) { media.recordLibraryFailure?.(request, error); throw new Error(libraryFailure(error)); }
       },
       async dataFolderRequest(request) { return folder.request(request); },
-      async webUpdateRequest(action) {
-        if (!updates || !["ready","prepare","apply"].includes(action)) return {kind:"current"};
-        const result = await updates.request(action);
-        if (action === "ready") clearTimeout(updateWatchdog);
-        if (action === "apply" && result.kind === "available") armUpdateWatchdog();
-        return result;
-      },
     };
-    function armUpdateWatchdog() {
-      clearTimeout(updateWatchdog);
-      updateWatchdog = setTimeout(() => { void updates?.rollback().then(rolledBack => { if (rolledBack && content && !closing) content.webview.evaluateScript("location.reload()"); }).catch(error => console.error("Cannot roll back the interface update", error)); }, 60000);
-    }
     function createContent() {
       if (content || closing) return;
       const context = app.createWebContext({ dataDirectory: join(profile, "webview") });
@@ -194,7 +170,6 @@ export async function runDesktop(assets, { development = false } = {}) {
         webview.expose("shravanamDesktop", desktopBridge);
         webview.expose("shravanamSources", { async getState() { return (await sourcesReady).bridge.getState(); }, async command(command) { return (await sourcesReady).bridge.command(command); } });
         if (development) webview.openDevtools();
-        if (updates) armUpdateWatchdog();
       } catch (error) {
         content = null;
         try { webview?.dispose(); } finally { context.dispose(); }
