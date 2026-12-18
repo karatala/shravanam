@@ -91,6 +91,15 @@
       "problemMatcher": []
     },
     {
+      "label": "Shravanam: Run (EXE)",
+      "group": "build",
+      "type": "process",
+      "command": "${workspaceFolder}/release/desktop-linux-x64/shravanam",
+      "windows": { "command": "${workspaceFolder}\\release\\desktop-win32-x64\\Shravanam.exe" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent", "panel": "shared" }
+    },
+    {
       "label": "Shravanam: Build (desktop)",
       "type": "process",
       "command": "bun",
