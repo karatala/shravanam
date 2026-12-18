@@ -44,7 +44,7 @@
     held = false;
     if (!selectable || $recordingSelection.active || event.button !== 0 || (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [role=menu]"))) return;
     holdCancel();
-    hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { hold = null; held = true; startRecordingSelection(data.mediaId!); navigator.vibrate?.(20); }, 550) };
+    hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => { hold = null; held = true; startRecordingSelection(data.mediaId!); navigator.vibrate?.(20); }, 500) };
   }
   function holdMove(event: PointerEvent) { if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) holdCancel(); }
   function holdCancel() { if (hold) clearTimeout(hold.timer); hold = null; }
