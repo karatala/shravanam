@@ -9,32 +9,13 @@ import { validImageDataUrl } from "../src/data/model.ts";
 import { feedArguments } from "../src/source-feeds.ts";
 import { redactLog } from "../src/local-log.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
+import { youtubeAddress } from "../src/youtube-address.ts";
 
+/** One YouTube video with its private playback key. The shared parser in src/youtube-address.ts owns the accepted link forms. */
 export function youtubeSource(input) {
-  try {
-    const url = new URL(input.trim());
-    if (url.protocol !== "https:" || url.username || url.password || url.port) throw new Error();
-    const parts = url.pathname.split("/").filter(Boolean);
-    let videoId;
-    if (url.hostname === "youtu.be" && parts.length === 1) videoId = parts[0];
-    if (["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(url.hostname)) {
-      if (url.pathname === "/watch") videoId = url.searchParams.get("v");
-      else if (parts.length === 2 && ["shorts", "live", "embed"].includes(parts[0])) videoId = parts[1];
-    }
-    if (!/^[\w-]{11}$/.test(videoId ?? "")) throw new Error();
-    const time = url.searchParams.get("t") ?? url.searchParams.get("start") ?? new URLSearchParams(url.hash.slice(1)).get("t");
-    let start;
-    if (time !== null) {
-      if (/^\d+$/.test(time)) start = Number(time);
-      else {
-        const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(time);
-        if (!match || !time) throw new Error();
-        start = Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
-      }
-      if (!Number.isSafeInteger(start) || start < 0) throw new Error();
-    }
-    return { id: createHash("sha256").update(`youtube\0${videoId}`).digest("hex"), videoId, url: `https://www.youtube.com/watch?v=${videoId}`, start };
-  } catch { throw Object.assign(new Error("Invalid YouTube link"), { code: "youtube-link", mediaName: String(input).slice(0, 200) }); }
+  const address = youtubeAddress(input);
+  if (!address) throw Object.assign(new Error("Invalid YouTube link"), { code: "youtube-link", mediaName: String(input).slice(0, 200) });
+  return { id: createHash("sha256").update(`youtube\0${address.videoId}`).digest("hex"), videoId: address.videoId, url: address.url, start: address.start };
 }
 
 export async function findDownloader() {

@@ -1,3 +1,4 @@
+import { youtubeAddress } from "./youtube-address";
 export type TransferStatus = "queued" | "running" | "waiting" | "paused" | "ready" | "cancelled" | "failed" | "interrupted";
 export type TransferReason = "network" | "wifi" | "storage" | "job-limit" | "metered-budget" | "retry" | "permission" | "validation" | "permanent" | "transient" | "interrupted";
 export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number; explicit?: true } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
@@ -29,25 +30,11 @@ const exact = (value: Record<string, unknown>, required: string[], optional: str
 const jobId = (value: unknown): value is string => typeof value === "string" && /^t[1-9][0-9]{0,14}$/.test(value);
 const fail = () => new Error("Cannot read the transfer queue. Keep the existing data and retry, or restore a saved copy. / Не удалось прочитать очередь передач. Сохраните текущие данные и повторите попытку либо восстановите сохранённую копию.");
 
-// This parser uses no URL, DOM, crypto or filesystem API, including in packaged Rhino.
+/** The canonical address of one YouTube video. The shared parser in youtube-address.ts owns the accepted link forms. */
 export function canonicalTransferUrl(value: string): string {
-  if (typeof value !== "string" || value.length > 2048) throw fail();
-  const address = /^https:\/\/(youtu\.be|(?:www\.|m\.|music\.)?youtube\.com)(\/[^?#]*)?(?:\?([^#]*))?(?:#.*)?$/i.exec(value.trim());
+  const address = youtubeAddress(value);
   if (!address) throw fail();
-  const host = address[1].toLowerCase(), path = address[2] || "/";
-  let video = "";
-  if (host === "youtu.be") video = path.slice(1);
-  else if (path === "/watch") {
-    for (const part of (address[3] || "").split("&")) {
-      const equals = part.indexOf("=");
-      if (equals < 0) continue;
-      let name: string, text: string;
-      try { name = decodeURIComponent(part.slice(0, equals)); text = decodeURIComponent(part.slice(equals + 1)); } catch { throw fail(); }
-      if (name === "v") { if (video) throw fail(); video = text; }
-    }
-  } else video = /^\/(?:shorts|embed|live)\/([\w-]{11})\/?$/.exec(path)?.[1] || "";
-  if (!/^[\w-]{11}$/.test(video)) throw fail();
-  return `https://www.youtube.com/watch?v=${video}`;
+  return address.url;
 }
 
 function normalizeRequest(value: unknown): TransferRequest {

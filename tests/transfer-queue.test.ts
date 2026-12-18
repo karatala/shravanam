@@ -244,8 +244,12 @@ test("clear-completed removes only ready/cancelled queue metadata and retains al
 });
 
 test("the actual shared source dispatch runs without DOM, URL, filesystem or crypto", async () => {
+  // The queue imports only the shared YouTube link parser, so both files run together as one plain script.
+  const plain = async (path: string) => new Bun.Transpiler({ loader: "ts", target: "browser" }).transformSync(await Bun.file(path).text()).replace(/^import .*$/gm, "").replace(/^export /gm, "");
   const source = await Bun.file("src/transfer-queue.ts").text();
-  const emitted = new Bun.Transpiler({ loader: "ts", target: "browser" }).transformSync(source).replace(/^export /gm, "");
+  expect(source.match(/^import .*$/gm)).toEqual(['import { youtubeAddress } from "./youtube-address";']);
+  expect(await Bun.file("src/youtube-address.ts").text()).not.toMatch(/^import /m);
+  const emitted = await plain("src/youtube-address.ts") + "\n" + await plain("src/transfer-queue.ts");
   const sandbox = { input: JSON.stringify({ state: null, command: { type: "enqueue", request: audio, origin: "manual" }, context }), result: "" };
   runInNewContext(`${emitted}\nresult = transferQueueDispatch(input);`, sandbox);
   const result = JSON.parse(sandbox.result);
