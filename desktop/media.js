@@ -1,5 +1,5 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
-import { defaultAudioEffects, recordingAudioEffects } from "../src/audio-effects.ts";
+import { defaultAudioEffects } from "../src/audio-effects.ts";
 import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
@@ -135,17 +135,23 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   player.executablePath = mpvPath;
   let audioLoop = null, noiseLearning = false, noiseLearnedDb, noiseLearnedProfile, noiseMeasurement = 0;
   let audioEffectsError = "";
-  const recordingEffects = () => recordingAudioEffects(library.snapshot().records, library.binding(currentId)?.mediaId ?? null);
+  // The saved effects of the current recording stay ready until the library or the recording changes: the state is built several times a second.
+  let readyEffects = null;
+  function recordingEffects() {
+    const revision = library.revision();
+    if (readyEffects?.revision !== revision || readyEffects.id !== currentId) readyEffects = { revision, id: currentId, settings: library.audioEffects(library.binding(currentId)?.mediaId ?? null) };
+    return readyEffects.settings ? structuredClone(readyEffects.settings) : undefined;
+  }
   const effects = () => recordingEffects() ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRates[currentId] ?? tapeCorrection.neutral };
   const tapeRate = () => effects().tapeRate;
   const snapshot = () => {
-    const correction = tapeRate();
+    const audioEffects = effects(), correction = audioEffects.tapeRate;
     const purged = library.purgedBindingKeys();
     return {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
-      audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
+      audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects, audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
@@ -231,7 +237,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.error = { code: code ?? (["player-settings", "missing-player", "player-path", "iina-player", "open", "changed-file", "youtube-link", "missing-downloader", "youtube", "youtube-live", "site-auth", "site-missing", "site-network", "site-format", "site-local"].includes(error.code) ? error.code : "player"), name: error.mediaName ?? state.items.find(item => item.id === currentId)?.name };
   }
   /** Runs actions one after another. The returned state also waits for a link that the action started to open; the queue itself does not. */
-  function queue(action) {
+  function queue(action, report = true) {
     let started = null;
     const next = serial.then(async () => {
       if (closing) return;
@@ -240,7 +246,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (opening && opening !== before) { started = opening; started.fail = error => reportFailure(error, started.automatic ? "play" : undefined); }
     }).catch(error => reportFailure(error));
     serial = next;
-    return next.then(() => started ? started.done.then(snapshot) : snapshot());
+    return report ? next.then(() => started ? started.done.then(snapshot) : snapshot()) : next;
   }
   function cancelOpening() {
     opening?.abort.abort();
@@ -465,7 +471,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     saving = true;
     void queue(async () => {
       await saveSettings();
-    }).finally(() => { saving = false; });
+    }, false).finally(() => { saving = false; });
   }, 5000);
   let advancing = false;
   async function advancePlayback() {
@@ -490,7 +496,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (closing || advancing) return;
     advancing = true;
     // The next tick does not wait for a link to open, only for this action.
-    void queue(() => advancePlayback().finally(() => { advancing = false; })).catch(console.error);
+    void queue(() => advancePlayback().finally(() => { advancing = false; }), false).catch(console.error);
   }, 250);
   /** One library request inside the queue. */
   async function runLibraryRequest(request) {

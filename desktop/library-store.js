@@ -9,6 +9,7 @@ import { removeBookmarksById } from "../src/library.ts";
 import { purgeRecordingData, tombstonedRecordings, verifyTrashTargets } from "../src/recording-trash.ts";
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 import { feedRecordingIds } from "../src/source-feeds.ts";
+import { recordingAudioEffects } from "../src/audio-effects.ts";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -160,6 +161,8 @@ export async function createLibraryStore(profile) {
       return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now, Intl.DateTimeFormat().resolvedOptions().locale); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
     },
     snapshot: () => clone(store.library),
+    /** Saved audio settings of one recording, read without a copy of the whole library. */
+    audioEffects(mediaId) { const settings = recordingAudioEffects(store.library.records, mediaId); return settings ? clone(settings) : undefined; },
     pendingChanges: () => store.sync.pending.length,
     bindMediaAsset(mediaId,entry,expected) {
       return transaction(draft=>{
