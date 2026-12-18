@@ -2,7 +2,16 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Dev Desktop",
+      "label": "Shravanam: Setup",
+      "type": "process",
+      "command": "bun",
+      "args": ["run", "setup"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
+      "label": "Shravanam: Dev (desktop)",
       "type": "process",
       "command": "bun",
       "args": ["run", "dev:desktop"],
@@ -11,7 +20,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Dev",
+      "label": "Shravanam: Dev",
       "type": "process",
       "command": "bun",
       "args": ["run", "dev"],
@@ -20,7 +29,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Dev Web (PWA)",
+      "label": "Shravanam: Dev (web PWA)",
       "type": "process",
       "command": "bun",
       "args": ["run", "dev:web"],
@@ -29,7 +38,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Dev Android LAN",
+      "label": "Shravanam: Dev (Android LAN)",
       "type": "process",
       "command": "bun",
       "args": ["run", "dev:android"],
@@ -38,7 +47,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Check",
+      "label": "Shravanam: Check",
       "type": "process",
       "command": "bun",
       "args": ["run", "check"],
@@ -46,7 +55,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Build",
+      "label": "Shravanam: Build",
       "type": "process",
       "command": "bun",
       "args": ["run", "build"],
@@ -55,35 +64,26 @@
       "group": { "kind": "build" }
     },
     {
-      "label": "Deploy to Android via USB",
-      "type": "process",
-      "command": "bun",
-      "args": ["run", "android:deploy", "--alongside"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "problemMatcher": [],
-      "group": { "kind": "build" }
-    },
-    {
-      "label": "Preview",
+      "label": "Shravanam: Preview",
       "type": "process",
       "command": "bun",
       "args": ["run", "preview"],
       "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Build",
+      "dependsOn": "Shravanam: Build",
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Run Desktop",
+      "label": "Shravanam: Run (desktop)",
       "type": "process",
       "command": "bun",
       "args": ["run", "desktop"],
       "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Build",
+      "dependsOn": "Shravanam: Build",
       "problemMatcher": []
     },
     {
-      "label": "Build Desktop",
+      "label": "Shravanam: Build (desktop)",
       "type": "process",
       "command": "bun",
       "args": ["run", "build:desktop"],
@@ -92,7 +92,7 @@
       "group": "build"
     },
     {
-      "label": "Prepare Android",
+      "label": "Shravanam: Prepare (Android)",
       "type": "process",
       "command": "bun",
       "args": ["run", "prepare:android"],
@@ -101,7 +101,7 @@
       "group": "build"
     },
     {
-      "label": "Deploy Android Dev",
+      "label": "Shravanam: Deploy (Android, alongside)",
       "type": "process",
       "command": "bun",
       "args": ["run", "android:deploy", "--alongside"],
@@ -110,7 +110,7 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
-      "label": "Open Android",
+      "label": "Shravanam: Open (Android)",
       "type": "process",
       "command": "bun",
       "args": ["run", "open:android"],

@@ -22,6 +22,7 @@ Run these commands when you want to install, check, or build the base:
 | Command | Purpose |
 | --- | --- |
 | `bun install --frozen-lockfile` | Install the locked dependencies |
+| `bun run setup` | Download the submodules at the commits that the project records, then install the locked dependencies again. It keeps a submodule that has local commits or changed files and reports it. VS Code task: `Shravanam: Setup` |
 | `bun run dev` | Build UI in `tmp/web`; serve browser controls on `http://127.0.0.1:3000` with Bun-owned files and mpv playback |
 | `bun run dev:web` | Use the same development URL with standalone browser/PWA playback and browser data tools |
 | `bun run dev:desktop` | Build development UI with source maps, then open the native desktop window with DevTools and tray |
@@ -156,7 +157,7 @@ For a custom Android SDK location set `ANDROID_HOME` to the SDK folder. Restart 
 Connect the phone with USB debugging, or pair it once through **Wireless debugging** in Android Studio. Keep the phone and computer on the same network for Wi-Fi. Check that the phone is listed as `device` by `adb devices`. If several devices are ready, set `ANDROID_SERIAL` to the phone's listed serial. [Android device setup](https://developer.android.com/studio/run/device)
 
 - `bun run android:deploy` bundles the current interface, applies the native source overlay, builds the debug APK and installs it on the phone. Gradle reuses its local build cache. Repeat the command after native changes. Local edits are included directly.
-- `bun run android:deploy --alongside`, or **Deploy Android Dev** in VS Code, installs **Shravanam Dev** beside a GitHub APK. The first run creates a separate app with its own positions, downloads and server setting. Later runs update that copy in place.
+- `bun run android:deploy --alongside`, or **Shravanam: Deploy (Android, alongside)** in VS Code, installs **Shravanam Dev** beside a GitHub APK. The first run creates a separate app with its own positions, downloads and server setting. Later runs update that copy in place.
 
 Android preserves app data on updates with the same app ID and signing key. GitHub artifacts use the runner's debug key, which normally differs from the key on your computer. If the keys differ, the deploy command reports the failure and keeps the installed APK. Use the alongside option to retain the old app and data. Keep the local debug keystore between builds. [Android app signing](https://developer.android.com/studio/publish/app-signing)
 
@@ -166,7 +167,7 @@ Android debug APKs include **Playback diagnostics** in Settings and a **Diagnost
 
 Install a debug APK locally or from GitHub once. The working interface exposes **Settings → Server**. A native recovery button appears during navigation or when the page fails; it disappears after a successful mount. The phone and computer need reachable Wi-Fi and Bun access on private-network port 3001. Use LAN mode only for development on a trusted network.
 
-1. Run `bun run dev:android` and keep its terminal open. It prints the available LAN URLs and preparation commands. In VS Code, `Debug Android LAN` or `Dev Android LAN` starts the same server.
+1. Run `bun run dev:android` and keep its terminal open. It prints the available LAN URLs and preparation commands. In VS Code, `Debug Android LAN` or `Shravanam: Dev (Android LAN)` starts the same server.
 2. In the debug app, open **Settings → Server**, enter the printed Wi-Fi address, for example `http://192.168.1.10:3001`, and tap **Connect**. The address stays on this device across restarts. Use the computer's LAN address; `127.0.0.1` refers to the phone.
 3. To change computers or IP addresses, open **Server** and enter the new address. Tap **Built-in interface** to return to the files included in the APK. Both actions work without rebuilding or reinstalling. The native button stays available if the server is down or its JavaScript fails.
 4. Edit the interface source. After a successful rebuild, connected interfaces reload automatically. Development source maps are included. Failed builds keep the current interface open and report the error in the server terminal.
@@ -181,7 +182,7 @@ For local native development, `bun run prepare:android:dev --url http://192.168.
 
 Desktop and Android are the first native targets. Develop and debug the shared interface in a desktop browser.
 
-For the native desktop, select `Debug Desktop` in Run and Debug and press F5, or run the `Dev Desktop` task. This runs `bun run dev:desktop`, builds development output in `tmp/web`, and opens the system WebView with DevTools and source maps. Use those DevTools for frontend breakpoints. The same Bun host creates the tray and supports **Continue in background**. Browser launches (`Debug app` and `Debug Web (PWA)`) do not create a tray. On Windows, also check the tray's hidden-icons menu.
+For the native desktop, select `Debug Desktop` in Run and Debug and press F5, or run the `Shravanam: Dev (desktop)` task. This runs `bun run dev:desktop`, builds development output in `tmp/web`, and opens the system WebView with DevTools and source maps. Use those DevTools for frontend breakpoints. The same Bun host creates the tray and supports **Continue in background**. Browser launches (`Debug app` and `Debug Web (PWA)`) do not create a tray. On Windows, also check the tray's hidden-icons menu.
 
 Close any existing desktop instance before native debugging; otherwise the new process forwards to that instance and exits. Native development uses port 47870 and the normal `Shravanam` profile, including saved positions and window state. Restart the native development terminal after source changes. This terminal launch does not attach a VS Code debugger to Bun or the frontend. Close the player or choose tray **Quit** to stop it; the player window's close button still exits instead of entering background mode.
 
@@ -189,7 +190,7 @@ After installing dependencies, select `Debug app` in Run and Debug, then press F
 
 Use either F5 or the `Dev` task to start the server, not both. Stop the server with Ctrl+C in its terminal. For a server started through `Dev`, you can also use `Tasks: Terminate Task`. Stop any other server on port 3000 before starting a new one. The Bun server does not accept Rachana's Vite `--host` argument.
 
-Shared tasks: `Dev Desktop`, `Dev`, `Dev Web (PWA)`, `Dev Android LAN`, `Check`, `Build`, `Preview`, `Run Desktop`, `Build Desktop`, `Prepare Android`, `Deploy Android Dev`, and `Open Android`. `Debug Web (PWA)` is the matching terminal launch for `dev:web`. `Preview` and `Run Desktop` first run `Build`. `Prepare Android` builds web output and syncs the native project; use `Open Android` afterward. Personal VS Code settings remain ignored.
+Shared tasks: `Shravanam: Dev (desktop)`, `Shravanam: Dev`, `Shravanam: Dev (web PWA)`, `Shravanam: Dev (Android LAN)`, `Shravanam: Check`, `Shravanam: Build`, `Shravanam: Preview`, `Shravanam: Run (desktop)`, `Shravanam: Build (desktop)`, `Shravanam: Prepare (Android)`, `Shravanam: Deploy (Android, alongside)`, and `Shravanam: Open (Android)`. `Debug Web (PWA)` is the matching terminal launch for `dev:web`. `Shravanam: Preview` and `Shravanam: Run (desktop)` first run `Shravanam: Build`. `Shravanam: Prepare (Android)` builds web output and syncs the native project; use `Shravanam: Open (Android)` afterward. Personal VS Code settings remain ignored.
 
 Default browser debugging controls actual mpv playback through Bun. Native window behavior, tray controls, global shortcuts, and Android background behavior need their own platform checks.
 
