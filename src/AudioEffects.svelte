@@ -23,7 +23,7 @@
   let failure = $state("");
   let learningTarget = $state<{ mediaId: string; id: string; start: number; end: number; accepted: boolean } | null>(null);
   const autosave = new EditorAutosave(status => { pending = !!status.pending; if (status.error) failure = text("Cannot save effects. Retry.", "Не удалось сохранить эффекты. Повторите."); else if (!status.pending) failure = ""; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (pending || drafts.size) throw new Error(text("Save effects before updating.", "Сохраните эффекты перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (pending || drafts.size) throw new Error(text("Save effects before continuing.", "Сохраните эффекты перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   const current = $derived((playback.libraryMediaId ?? playback.currentId) === mediaId && !!playback.currentId);
   const looping = $derived(current && !!playback.audioLoop);

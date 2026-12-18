@@ -18,7 +18,7 @@
   let preview=$state.raw<RelinkPreview|null>(null), browserPicked:BrowserMediaFile|undefined, generation=0, expected="";
   let target=$state("");
   let busy=$state(false), failure=$state(""), confirmed=$state(false), message=$state("");
-  onDestroy(registerApplicationWriter(async()=>{if(busy||preview)throw new Error(text("Finish choosing the replacement file before updating.","Завершите выбор файла для замены перед обновлением."));}));
+  onDestroy(registerApplicationWriter(async()=>{if(busy||preview)throw new Error(text("Finish choosing the replacement file before continuing.","Завершите выбор файла для замены перед продолжением."));}));
   $effect(()=>{if(target&&media.id!==target){preview=null;browserPicked=undefined;target="";}});
   async function choose(){
     const mediaId=media.id, before=canonical(media);busy=true;failure="";preview=null;confirmed=false;message="";

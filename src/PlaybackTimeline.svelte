@@ -56,7 +56,7 @@
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
   export async function flushNames() { await autosave.finish(); if (autosaveState.error) throw autosaveState.error; }
-  onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before updating.", "Дождитесь завершения действия с маркерами перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before continuing.", "Дождитесь завершения действия с маркерами перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   let dockHeight = $state(0);
   const allMarks = $derived(combineTimeline(timeline, bookmarks));

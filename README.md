@@ -250,7 +250,7 @@ Library search covers saved text bodies and subtitle/transcript lines, groups ma
 
 On desktop, Editor's transcription view can run an explicitly configured local whisper.cpp executable and model. Choose their paths and the spoken language, then start or cancel transcription. Valid timed output becomes a linked subtitle/transcript record. No model or executable is bundled or downloaded, and no media is sent to a remote service. The process integration has fixture tests; actual whisper inference has not been checked because no binary/model is installed. Android transcription remains pending.
 
-## Website scripts and interface updates
+## Website scripts
 
 Settings → Site scripts supports explicit local import, editing and enabling on desktop and supported new Android APKs. Scripts use a limited userscript metadata subset with HTTPS match/exclude rules and document timing. Code stays private and outside library archives. It runs only in the separate muted website view, which has no app bridge. There is no automatic code download. Android requires a compatible System WebView; script timing/navigation still needs phone verification. Standalone PWA script acquisition remains pending.
 

@@ -69,7 +69,7 @@ async function deploy({ args = [], devices = "phone\tdevice", serial = "", failu
 
 const gradleJava = result => process.platform === "win32" ? result.calls[2].gradleOptions : result.calls[2].args.join(" ");
 
-test("local deployment prepares and builds the current tree before updating the selected phone", async () => {
+test("local deployment prepares and builds the current tree before continuing the selected phone", async () => {
   const result = await deploy({ args: ["--alongside"], devices: "emulator-5554\tdevice\nphone\tdevice\nother\tunauthorized", serial: "phone" });
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("Shravanam Dev is ready on phone.");

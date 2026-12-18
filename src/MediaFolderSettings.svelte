@@ -27,7 +27,7 @@
  let cancelling=false;
  let backgroundOwned=$state(false),ownerReady=false;
  let polling=false,lastList=0,lastFinished="",attempted=new Set<string>();
- onDestroy(registerApplicationWriter(async()=>{let current=transferState;if(folderAvailable){try{current=await mediaFolderRequest({type:"state"});}catch(error){if(current?.supported)throw error;}}if(busy||restoreReview||current?.job?.status==="copying")throw new Error(text("Wait for the media copy or cancel it before updating.","Дождитесь копирования медиа или отмените его перед обновлением."));}));
+ onDestroy(registerApplicationWriter(async()=>{let current=transferState;if(folderAvailable){try{current=await mediaFolderRequest({type:"state"});}catch(error){if(current?.supported)throw error;}}if(busy||restoreReview||current?.job?.status==="copying")throw new Error(text("Wait for the media copy or cancel it before continuing.","Дождитесь копирования медиа или отмените его перед продолжением."));}));
  const available=$derived(transferState?.availableIds.filter(id=>library?.records.some(record=>record.id===id&&record.kind==="media"))??[]);
  function title(id:string){const media=library?.records.find(record=>record.id===id&&record.kind==="media");return media?.kind==="media"?media.value.title:id;}
  async function load(){library=native?(await requestLibrary({type:"state"})).library:await (await browserLibrary()).snapshot();}

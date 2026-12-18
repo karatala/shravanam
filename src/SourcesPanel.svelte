@@ -46,7 +46,7 @@
   let scriptName = $state("cleanup.user.js");
   let scriptSource = $state(template);
   let scriptBaseline = $state(template), scriptFilenameBaseline = $state("cleanup.user.js");
-  onDestroy(registerApplicationWriter(async () => { if (busy || scriptSource !== scriptBaseline || scriptName !== scriptFilenameBaseline || configSource !== configBaseline) throw new Error(text("Save the site script or site parser before updating.", "Сохраните скрипт или парсер сайта перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { if (busy || scriptSource !== scriptBaseline || scriptName !== scriptFilenameBaseline || configSource !== configBaseline) throw new Error(text("Save the site script or site parser before continuing.", "Сохраните скрипт или парсер сайта перед продолжением.")); }));
   const configTemplate = JSON.stringify({ format: 1, id: "example", name: "Example site", hosts: ["example.org"], auth: "none", item: { path: "^/audio/(\\d+)$", title: "jsonld:name", media: "jsonld:contentUrl" } }, null, 2);
   let configSource = $state(configTemplate), configBaseline = $state(configTemplate);
   let configInput: HTMLInputElement;

@@ -19,7 +19,7 @@
   const example = '[{"host":"example.org","prefix":"ex","segment":1}]';
   const dirty = $derived(draft !== baseline);
   onDestroy(registerApplicationWriter(async () => {
-    if (busy || dirty) throw new Error(text("Save the filename rules before updating.", "Сохраните правила имён файлов перед обновлением."));
+    if (busy || dirty) throw new Error(text("Save the filename rules before continuing.", "Сохраните правила имён файлов перед продолжением."));
   }));
   $effect(() => { if (active && !loaded) untrack(() => { void refresh(); }); });
   async function refresh() {

@@ -19,7 +19,7 @@
   let polling = false;
   let saveFailed = $state(false);
   const autosave = new EditorAutosave(status => { saving = status.pending > 0; saveFailed = !!status.error; if (status.error) failure = backgroundFailure(status.error, russian); else if (!status.pending) failure = ""; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (busy || saving) throw new Error(text("Finish background settings before updating.", "Завершите изменение фоновых настроек перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (busy || saving) throw new Error(text("Finish background settings before continuing.", "Завершите изменение фоновых настроек перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   async function refresh() { if (polling || busy || !supported || document.hidden) return; polling = true; try { workState = await backgroundWork.state(); if (!saving) interval = workState.intervalMinutes; } catch (error) { failure = backgroundFailure(error, russian); } finally { polling = false; } }
   async function action(command: BackgroundWorkCommand) { if (busy) return; busy = true; failure = ""; try { workState = await backgroundWork.command(command); } catch (error) { failure = backgroundFailure(error, russian); throw error; } finally { busy = false; } }

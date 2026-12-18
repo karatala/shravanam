@@ -26,7 +26,7 @@
       for (const action of systemShortcutActions) drafts[action] = controlState.settings.shortcuts.find(shortcut => shortcut.action === action)?.key ?? "";
     }
   });
-  onDestroy(registerApplicationWriter(async () => { await pending; if (dirty) throw new Error(text("Resolve the system control settings error before updating.", "Исправьте ошибку в настройках системного управления перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await pending; if (dirty) throw new Error(text("Resolve the system control settings error before continuing.", "Исправьте ошибку в настройках системного управления перед продолжением.")); }));
   async function focusShortcut() { host?.dispatchEvent(new CustomEvent("notice-source", { bubbles: true })); await tick(); host?.querySelector<HTMLButtonElement>("[data-system-shortcut]")?.focus(); }
   function save(mediaEnabled = controlState.settings.mediaEnabled, includeDrafts = true): Promise<void> {
     if (pending) return pending;

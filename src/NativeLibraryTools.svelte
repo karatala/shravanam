@@ -41,7 +41,7 @@
   let archiveInput: HTMLInputElement;
   const unavailable = $derived(busy || scheduleBusy || libraryState.webdav.busy);
   const confirmation = $derived(preview?.type === "import" ? text("Import", "Импортировать") : preview?.type === "sync" ? text("Synchronize", "Синхронизировать") : text("Restore copy", "Восстановить копию"));
-  onDestroy(registerApplicationWriter(async()=>{if(unavailable||dialogOpen)throw new Error(text("Finish the data operation before updating.","Завершите действие с данными перед обновлением."));}));
+  onDestroy(registerApplicationWriter(async()=>{if(unavailable||dialogOpen)throw new Error(text("Finish the data operation before continuing.","Завершите действие с данными перед продолжением."));}));
   $effect(() => { if (!settingsDirty) { webdavUrl = libraryState.webdav.url; username = libraryState.webdav.username; } });
 
   function report(error: unknown) {

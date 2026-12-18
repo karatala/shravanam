@@ -72,7 +72,7 @@
   let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before updating.", "Завершите или сохраните правки редактора перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before continuing.", "Завершите или сохраните правки редактора перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);

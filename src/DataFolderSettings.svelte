@@ -40,7 +40,7 @@
   let folderEpoch = $state(0);
   let importDeferred = false;
   let backgroundOwned = $state(false);
-  onDestroy(registerApplicationWriter(async () => { if (busy || reviewOpen || setup) throw new Error(text("Finish the folder operation before updating.", "Завершите действие с папкой перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { if (busy || reviewOpen || setup) throw new Error(text("Finish the folder operation before continuing.", "Завершите действие с папкой перед продолжением.")); }));
   function closeReview() { if (busy) return; importDeferred = true; reviewOpen = false; preview = null; }
 
   async function local() {

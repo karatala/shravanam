@@ -25,7 +25,7 @@
   let dialogOpen = $state(false);
   let message = $state("");
   let failure = $state("");
-  onDestroy(registerApplicationWriter(async()=>{if(busy||dialogOpen)throw new Error(text("Finish the data operation before updating.","Завершите действие с данными перед обновлением."));}));
+  onDestroy(registerApplicationWriter(async()=>{if(busy||dialogOpen)throw new Error(text("Finish the data operation before continuing.","Завершите действие с данными перед продолжением."));}));
   let warnings = $state(0);
   let previousDate = $state<number | null>(null);
   let preferIncoming = $state(false);

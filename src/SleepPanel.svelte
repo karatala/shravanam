@@ -47,7 +47,7 @@
       language = nextSpeech.language ?? "";
     }
   });
-  onDestroy(registerApplicationWriter(async () => { if (dirty) await save(); await commands; if (dirty || busy) throw new Error(text("Save timer settings before updating.", "Сохраните настройки таймера перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { if (dirty) await save(); await commands; if (dirty || busy) throw new Error(text("Save timer settings before continuing.", "Сохраните настройки таймера перед продолжением.")); }));
   onDestroy(() => clearTimeout(saveTimer));
   function send(command: SleepCommand) {
     const result = commands.then(() => oncommand(command));

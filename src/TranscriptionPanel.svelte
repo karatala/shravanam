@@ -19,9 +19,9 @@
   let popupOpen = $state(false);
   let polling = false, stopped = false, completed = "";
   onDestroy(registerApplicationWriter(async () => {
-    if (busy) throw new Error(text("Wait for the transcription action before updating.", "Дождитесь завершения действия с распознаванием перед обновлением."));
+    if (busy) throw new Error(text("Wait for the transcription action before continuing.", "Дождитесь завершения действия с распознаванием перед продолжением."));
     if (!dirty) return;
-    if (!validTranscriptionConfig(draft)) throw new Error(text("Enter valid transcription settings before updating.", "Исправьте настройки распознавания перед обновлением."));
+    if (!validTranscriptionConfig(draft)) throw new Error(text("Enter valid transcription settings before continuing.", "Исправьте настройки распознавания перед продолжением."));
     apply(await requestLibrary({ type: "transcription", command: { type: "configure", config: $state.snapshot(draft) } }));
     dirty = false;
   }));

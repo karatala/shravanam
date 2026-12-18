@@ -25,7 +25,7 @@
   let busy = $state(false), failure = $state(""), settingsOpen = $state(false), limitDraft = $state<TransferLimits | null>(null), saving = $state(false), saveFailed = $state(false), shown = $state(20);
   const pendingJobs = $derived(queue.jobs.filter(job => job.status !== "ready" && (!query.trim() || title(job).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))).sort((first, second) => Number(second.status === "running") - Number(first.status === "running") || Number(first.origin === "auto") - Number(second.origin === "auto")));
   const autosave = new EditorAutosave(state => { saving = state.pending > 0; saveFailed = !!state.error; if (state.error) { failure = backgroundFailure(state.error, russian); failureRetry = () => autosave.retry(); } else if (!state.pending) failure = ""; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (saving || busy) throw new Error(text("Finish the queue change before updating.", "Завершите изменение очереди перед обновлением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (saving || busy) throw new Error(text("Finish the queue change before continuing.", "Завершите изменение очереди перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   function title(job: TransferJob) {
     if (job.request.type === "folder-sync") return text("Library sync", "Синхронизация библиотеки");
