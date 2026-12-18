@@ -126,8 +126,9 @@ jobs:
       - name: Check notification placement
         run: bun test tests/notice-boundary.test.ts tests/notices.test.ts
       - run: bun run prepare:android
-      - name: Prepare compatible interface update files
-        run: bun run prepare:web-update
+      # Web updates are shelved (src/web-updates-switch.ts). Restore this step and the upload below together with that switch.
+      # - name: Prepare compatible interface update files
+      #   run: bun run prepare:web-update
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -139,9 +140,9 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v6
-        with:
-          name: shravanam-web-update
-          path: release/web-update/*
-          if-no-files-found: error
-          retention-days: 14
+      # - uses: actions/upload-artifact@v6
+      #   with:
+      #     name: shravanam-web-update
+      #     path: release/web-update/*
+      #     if-no-files-found: error
+      #     retention-days: 14

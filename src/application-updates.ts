@@ -2,12 +2,15 @@ import { Capacitor } from "@capacitor/core";
 import { readWebBuild, type UpdateCheck } from "@karatala/karatala-ts/web-updater";
 import configuration from "../application-updates.json";
 import { flushApplicationWrites } from "./application-writes";
+import { WEB_UPDATES_ENABLED } from "./web-updates-switch";
 
 export type UpdateAction = "ready" | "prepare" | "apply";
 export type ApplicationUpdates = { ready(): Promise<void>; prepare(): Promise<UpdateCheck>; apply(beforeActivate: () => Promise<void>): Promise<UpdateCheck> };
 let updates: ApplicationUpdates | undefined;
 export function applicationUpdatesSupported() { return Boolean(updates); }
 export async function initializeApplicationUpdates() {
+  // Shelved: without an update host there is no check, no download, no apply and no settings section on any platform.
+  if (!WEB_UPDATES_ENABLED) return;
   if (!window.shravanamOfflineEnabled || window.shravanamSourceTools || window.shravanamBunHost) return;
   if (window.shravanamDesktopHost) {
     let bridge = window.shravanamDesktop;

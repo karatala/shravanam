@@ -1,4 +1,5 @@
 import { createDesktopWebUpdates } from "./web-updates.js";
+import { WEB_UPDATES_ENABLED } from "../src/web-updates-switch.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -80,7 +81,8 @@ export async function runDesktop(assets, { development = false } = {}) {
     let systemControls;
     let stopFolderPublishing = async () => {};
     const mediaReady = createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() });
-    updates = await createDesktopWebUpdates(join(profile, "web-updates"), await Bun.file(assets["/app-build.json"]).json(), !development, async () => {
+    // While web updates are shelved this stays null: the host serves only its embedded files and ignores a saved update in the profile.
+    updates = await createDesktopWebUpdates(join(profile, "web-updates"), await Bun.file(assets["/app-build.json"]).json(), WEB_UPDATES_ENABLED && !development, async () => {
       const media = await mediaReady;
       if (!media.snapshot().paused || media.snapshot().loading) throw new Error("Pause playback before applying the update. / Перед обновлением поставьте воспроизведение на паузу.");
       await media.libraryRequest({type:"export"});
