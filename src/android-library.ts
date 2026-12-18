@@ -5,7 +5,8 @@ import { androidPlayer } from "./android-player";
 import { androidData, androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
-import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, readAndroidRecords, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
+import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
+import { currentAndroidRecords } from "./data/android-records-read";
 import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
@@ -105,8 +106,9 @@ async function projectPlayback() {
 async function load(skipCollection = false) {
   const doc = await readAndroidData("library");
   version = doc.version;
+  // The text of the previous read or save passed validation; persisted changes only after a successful read or save.
+  store = doc.data === null ? newAndroidRecords() : currentAndroidRecords(doc.data, persisted);
   persisted = doc.data ?? "";
-  store = doc.data === null ? newAndroidRecords() : readAndroidRecords(doc.data);
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
   reconcilePending(store, facts);
