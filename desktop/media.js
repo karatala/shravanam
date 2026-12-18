@@ -1,6 +1,6 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/promises";
+import { access, realpath, stat, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
@@ -97,6 +97,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
   const library = await createLibraryStore(profile);
+  // While a recording plays, the position and the listening span go to this small file; the library gets them on pause, stop, change or once a minute.
+  const progressPath = join(profile, "progress.json");
+  const autosave = { interval: 5000, libraryInterval: 60000, ...dependencies.autosave };
+  let savedPlayback = "", savedJournal = "", librarySavedAt = 0;
+  await restoreProgressJournal();
   // User site configs and saved site sign-in must be in place before subscription checks read pages.
   await siteConfigStore(profile); await siteSessionStore(profile);
   const feeds = await createSourceFeeds({ library, ...dependencies.sourceFeeds }).catch(error => {
@@ -446,19 +451,54 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
   const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
-  async function saveSettings() {
+  /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
+  async function restoreProgressJournal() {
+    let journal;
+    try { journal = JSON.parse(await readFile(progressPath, "utf8")); }
+    catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved playback position", error.code ?? error.name); return; }
+    try {
+      const records = library.snapshot().records, savedAt = journal?.savedAt;
+      if (!Number.isSafeInteger(savedAt)) return;
+      const { progress, history: span } = journal;
+      const record = progress && records.find(saved => saved.id === progress.binding?.progressId && saved.kind === "progress");
+      if (record && record.updatedAt <= savedAt && progress.binding.generation === library.generation()) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
+      const previous = span && records.find(saved => saved.id === span.id);
+      if (span && typeof span.id === "string" && /^h-/.test(span.id) && records.some(saved => saved.id === span.value?.mediaId && saved.kind === "media") && (!previous || previous.kind === "history" && previous.value.endedAt < span.value.endedAt)) await library.put("history", span.value, span.id);
+    } catch (error) { console.warn("Cannot restore the saved playback position", error.code ?? error.name); }
+    finally { await rm(progressPath, { force: true }).catch(() => {}); }
+  }
+  /** Saves playback settings and progress. A deferred save, used by the timer, keeps the library file untouched while the recording plays. */
+  async function saveSettings(deferred = false) {
     rememberPosition();
     const binding = library.binding(currentId);
     const heard = history.sample(binding && player.loaded && !player.state.loading ? { mediaId: binding.mediaId, position: player.state.time, playing: !player.state.paused, now: Date.now() } : null);
+    // An earlier listening span that is not in the library yet must get there before a new one replaces it.
+    const earlier = heard && pendingHistory && pendingHistory.id !== heard.id ? pendingHistory : null;
     if (heard) pendingHistory = heard;
     const temporary = `${settingsPath}.pending`;
     try {
-      await writeFile(temporary, JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] }), { mode: 0o600 });
-      await rename(temporary, settingsPath);
-      if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
-      if (pendingHistory) {
-        await library.put("history", pendingHistory.value, pendingHistory.id);
-        pendingHistory = null;
+      const playback = JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] });
+      if (playback !== savedPlayback) {
+        await writeFile(temporary, playback, { mode: 0o600 });
+        await rename(temporary, settingsPath);
+        savedPlayback = playback;
+      }
+      if (earlier) await library.put("history", earlier.value, earlier.id);
+      if (deferred && player.loaded && !player.state.paused && !player.state.loading && Date.now() - librarySavedAt < autosave.libraryInterval) {
+        const journal = JSON.stringify({ progress: rememberedProgress, history: pendingHistory });
+        if ((rememberedProgress || pendingHistory) && journal !== savedJournal) {
+          await writeFile(`${progressPath}.pending`, JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory }), { mode: 0o600 });
+          await rename(`${progressPath}.pending`, progressPath);
+          savedJournal = journal;
+        }
+      } else {
+        if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
+        if (pendingHistory) {
+          await library.put("history", pendingHistory.value, pendingHistory.id);
+          pendingHistory = null;
+        }
+        librarySavedAt = Date.now();
+        if (savedJournal) { await rm(progressPath, { force: true }); savedJournal = ""; }
       }
       await library.put("settings", { speed: state.speed, backward: state.backward, forward: state.forward });
       if (state.error?.code === "storage") state.error = null;
@@ -470,9 +510,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (saving || closing || !player.loaded) return;
     saving = true;
     void queue(async () => {
-      await saveSettings();
+      await saveSettings(true);
     }, false).finally(() => { saving = false; });
-  }, 5000);
+  }, autosave.interval);
   let advancing = false;
   async function advancePlayback() {
     // Nothing plays while the next recording opens, so the sleep timer waits like it does during a load.

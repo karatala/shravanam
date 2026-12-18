@@ -136,8 +136,11 @@ export async function createLibraryStore(profile) {
     await rename(`${filename}.pending`, filename);
   }
   let serial = Promise.resolve();
-  function transaction(action, local = true) {
+  /** With unchanged, a save that would change nothing returns the saved record without a copy of the whole store. */
+  function transaction(action, local = true, unchanged) {
     const result = serial.then(async () => {
+      const saved = unchanged?.(store);
+      if (saved) return clone(saved);
       const draft = clone(store);
       const value = await action(draft);
       if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
@@ -217,7 +220,11 @@ export async function createLibraryStore(profile) {
       if (expectedGeneration !== undefined && draft.identity.generation !== expectedGeneration) throw new DataError("changed");
       if(expectedSource){const media=draft.library.records.find(record=>record.id===expectedSource.mediaId&&record.kind==="media");if(!media||canonical(media.value.file)!==canonical(expectedSource.file)||!Object.values(draft.bindings).some(binding=>binding.mediaId===expectedSource.mediaId&&binding.path===expectedSource.path))throw new DataError("changed");}
       return putRecord(draft, kind, value, id);
-    }),
+    }, true, expectedGeneration === undefined && !expectedSource ? current => {
+      const target = id ?? (kind === "settings" ? "playback-settings" : undefined);
+      const record = target ? current.library.records.find(saved => saved.id === target) : undefined;
+      return record?.kind === kind && canonical(record.value) === canonical(value) ? record : undefined;
+    } : undefined),
     removeBookmarks(ids) {
       return transaction(draft => {
         const next = removeBookmarksById(draft.library, ids);
@@ -258,6 +265,10 @@ export async function createLibraryStore(profile) {
         const progress = draft.library.records.find(record => record.id === binding.progressId && record.kind === "progress" && record.value.mediaId === binding.mediaId);
         if (!progress) throw new DataError("changed");
         return putRecord(draft, "progress", { mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }, binding.progressId);
+      }, true, current => {
+        if (binding.generation !== current.identity.generation) return undefined;
+        const progress = current.library.records.find(record => record.id === binding.progressId && record.kind === "progress" && record.value.mediaId === binding.mediaId);
+        return progress && canonical(progress.value) === canonical({ mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }) ? progress : undefined;
       });
     },
     importLibrary(incoming, preferIncoming = false, exact = false) {
