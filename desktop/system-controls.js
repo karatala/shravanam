@@ -76,7 +76,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     try {
       const state = await getPlaybackState();
       if (disposed) return;
-      send({ type: "state", available: Boolean(state.currentId) && !state.loading, id: state.currentId ?? "", title: (state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam").slice(0, 4096), paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed, volume: state.volume ?? 100, volumeSupported: typeof onVolume === "function", backward: state.backward, forward: state.forward });
+      send({ type: "state", available: Boolean(state.currentId) && (!state.loading || Boolean(state.opening)), id: state.currentId ?? "", title: (state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam").slice(0, 4096), paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed, volume: state.volume ?? 100, volumeSupported: typeof onVolume === "function", backward: state.backward, forward: state.forward });
     } catch (failure) { fail(failure); }
     finally { updating = false; }
   }

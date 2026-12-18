@@ -50,7 +50,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let videoAbort = null;
   let videoLoading = false;
   let videoError = null;
-  let resolving = false;
+  /** The link that is being opened: its address is read outside the queue, so commands for the current recording do not wait for it. */
+  let opening = null;
   const settingsPath = join(profile, "playback.json");
   const playerSettingsPath = join(profile, "player.json");
   let currentId = null;
@@ -145,7 +146,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
       audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects: effects(), audioLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
-      loading: resolving || player.state.loading, videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
+      loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
       audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state() } : {}), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
@@ -175,7 +176,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!closing && generation === videoGeneration && currentId === mediaId && !player.audioOnly) { console.error("Could not enable video", error.code ?? error.name); videoError = { code: "video" }; }
     }).finally(() => { if (generation === videoGeneration) { videoLoading = false; videoAbort = null; } });
   }
-  const sleepContext = () => ({ mediaId: library.binding(currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(currentId && player.loaded && !player.state.loading && !resolving), playing: Boolean(currentId && player.loaded && !player.state.paused && !player.state.loading && !resolving), volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, screenLocked: dependencies.screenLocked?.() });
+  const sleepContext = () => ({ mediaId: library.binding(currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(currentId && player.loaded && !player.state.loading), playing: Boolean(currentId && player.loaded && !player.state.paused && !player.state.loading), volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, screenLocked: dependencies.screenLocked?.() });
   function rememberSleepSample() {
     const context = sleepContext();
     sleepSample = context.available && !player.ended ? { ...context, now: performance.now(), speed: player.state.speed } : null;
@@ -217,7 +218,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       } else if (effect.type === "signal-stop") { notificationAudio.stop(); if (player.loaded) { try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* The labelled filter may already be absent. */ } } }
       else if (effect.type === "volume" && player.loaded) { await player.request(["set_property", "volume", effect.value]); player.state.volume = effect.value; }
       else if (effect.type === "seek" && player.loaded) { history.reset(); await player.request(["seek", effect.time, "absolute+exact"]); player.state.time = effect.time; }
-      else if ((effect.type === "pause" || effect.type === "resume") && player.loaded) { await player.request(["set_property", "pause", effect.type === "pause"]); player.state.paused = effect.type === "pause"; await saveSettings(); }
+      else if ((effect.type === "pause" || effect.type === "resume") && player.loaded) { if (opening) opening.autoplay = effect.type === "resume"; await player.request(["set_property", "pause", effect.type === "pause"]); player.state.paused = effect.type === "pause"; await saveSettings(); }
     }
     if (sleepSample) for (const effect of effects) {
       if (effect.type === "seek") sleepSample.time = effect.time;
@@ -225,13 +226,25 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (effect.type === "pause" || effect.type === "resume") sleepSample.playing = effect.type === "resume";
     }
   }
+  function reportFailure(error, code) {
+    console.error("Desktop media action failed", error);
+    state.error = { code: code ?? (["player-settings", "missing-player", "player-path", "iina-player", "open", "changed-file", "youtube-link", "missing-downloader", "youtube", "youtube-live", "site-auth", "site-missing", "site-network", "site-format", "site-local"].includes(error.code) ? error.code : "player"), name: error.mediaName ?? state.items.find(item => item.id === currentId)?.name };
+  }
+  /** Runs actions one after another. The returned state also waits for a link that the action started to open; the queue itself does not. */
   function queue(action) {
-    const next = serial.then(async () => { if (!closing) await action(); }).catch(error => {
-      console.error("Desktop media action failed", error);
-      state.error = { code: ["player-settings", "missing-player", "player-path", "iina-player", "open", "changed-file", "youtube-link", "missing-downloader", "youtube", "youtube-live", "site-auth", "site-missing", "site-network", "site-format", "site-local"].includes(error.code) ? error.code : "player", name: error.mediaName ?? state.items.find(item => item.id === currentId)?.name };
-    });
+    let started = null;
+    const next = serial.then(async () => {
+      if (closing) return;
+      const before = opening;
+      await action();
+      if (opening && opening !== before) { started = opening; started.fail = error => reportFailure(error, started.automatic ? "play" : undefined); }
+    }).catch(error => reportFailure(error));
     serial = next;
-    return next.then(snapshot);
+    return next.then(() => started ? started.done.then(snapshot) : snapshot());
+  }
+  function cancelOpening() {
+    opening?.abort.abort();
+    opening = null;
   }
   async function inspectPath(candidate) {
     const path = await realpath(candidate);
@@ -261,6 +274,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (links.has(id)) return selectLink(links.get(id), autoplay, position, undefined, explicit);
     const path = paths.get(id);
     if (!path) return;
+    cancelOpening();
     let entry;
     try { entry = await inspectPath(path); }
     catch (error) { throw Object.assign(error, { code: "open", mediaName: basename(path) }); }
@@ -281,47 +295,70 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     await saveSettings();
     rememberSleepSample();
   }
-  async function selectLink(source, autoplay = true, position, audioOnly = player.audioOnly, explicit = false) {
+  /**
+   * Starts to open a link and returns at once; call it only from the queue. Reading the stream address can take a minute, so it runs
+   * outside the queue. The result goes back through the queue and is dropped when a newer selection replaced this one. Until then
+   * commands change the current recording, and Pause, Play, Seek and Listen/Watch also change how the new recording starts.
+   */
+  function selectLink(source, autoplay = true, position, audioOnly, explicit = false) {
     speech.stop();
+    cancelOpening();
     cancelVideo();
-    resolving = true;
     state.error = null;
     state.insecureSource = false;
-    try {
-      // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
-      let stream = source.site ? await resolveSiteStream(source, resolverAbort.signal, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, resolverAbort.signal);
-      if (closing) return;
-      // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
-      if (streamCache && !source.site) stream = await streamCache.playable(source.videoId, stream, signal => resolveSource(source, true, signal ?? resolverAbort.signal)).catch(() => stream);
-      await saveSettings();
-      const binding = await bindLibrarySource(source, stream.title, source.site ? stream.mediaType : "video");
-      const start = position ?? library.position(binding);
-      if (player.loaded) { await player.request(["set_property", "pause", true]); player.state.paused = true; }
-      await player.setAudioOnly(audioOnly);
-      const kind = source.site ? stream.mediaType : "video";
-      const entry = { ...source, start: undefined, name: stream.title, kind };
-      links.delete(source.id);
-      links.set(source.id, entry);
-      if (links.size > 20) {
-        const oldestId = links.keys().next().value;
-        links.delete(oldestId);
-        state.items = state.items.filter(item => item.id !== oldestId);
-      }
-      state.items = [...state.items.filter(item => item.id !== source.id), { id: source.id, name: stream.title, kind }];
-      await saveSettings();
-      currentId = source.id;
-      endedHandled = false;
-      audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
-      await player.load(stream.url, state.speed, start, autoplay, stream, tapeRate(), effects());
-      lastId = source.id;
-      // A site that answers only over plain HTTP plays, and the interface shows a short warning.
-      state.insecureSource = Boolean(stream.insecure);
-      if (!audioOnly && !source.site && player.audioMaster !== false) startVideo(source);
-      if (stream.site) await saveSiteMaterials(binding.mediaId, stream.site);
-      await readChapters(binding.mediaId, stream.chapters);
-      if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
-      await saveSettings();
-    } finally { resolving = false; rememberSleepSample(); }
+    const request = { source, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: null, restoreQueue: null, done: null };
+    opening = request;
+    const signal = AbortSignal.any([resolverAbort.signal, request.abort.signal]);
+    const stopped = new Promise(resolve => signal.addEventListener("abort", () => resolve(null), { once: true }));
+    const finish = (stream, problem) => {
+      const next = serial.then(async () => {
+        if (closing || opening !== request) return;
+        try { if (problem) throw problem; if (stream) await loadLink(request, stream); }
+        catch (error) { if (!request.automatic) request.restoreQueue?.(); request.fail?.(error); }
+        finally { if (opening === request) opening = null; rememberSleepSample(); }
+      });
+      serial = next;
+      return next;
+    };
+    request.done = Promise.race([resolveLink(request, signal), stopped]).then(stream => finish(stream), problem => finish(null, problem));
+  }
+  async function resolveLink({ source, explicit }, signal) {
+    // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
+    const stream = source.site ? await resolveSiteStream(source, signal, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, signal);
+    // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
+    return streamCache && !source.site && !signal.aborted ? streamCache.playable(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? resolverAbort.signal)).catch(() => stream) : stream;
+  }
+  async function loadLink(request, stream) {
+    const { source } = request;
+    cancelVideo();
+    await saveSettings();
+    const binding = await bindLibrarySource(source, stream.title, source.site ? stream.mediaType : "video");
+    const start = request.position ?? library.position(binding), audioOnly = request.audioOnly ?? player.audioOnly;
+    if (player.loaded) { await player.request(["set_property", "pause", true]); player.state.paused = true; }
+    await player.setAudioOnly(audioOnly);
+    const kind = source.site ? stream.mediaType : "video";
+    const entry = { ...source, start: undefined, name: stream.title, kind };
+    links.delete(source.id);
+    links.set(source.id, entry);
+    if (links.size > 20) {
+      const oldestId = links.keys().next().value;
+      links.delete(oldestId);
+      state.items = state.items.filter(item => item.id !== oldestId);
+    }
+    state.items = [...state.items.filter(item => item.id !== source.id), { id: source.id, name: stream.title, kind }];
+    await saveSettings();
+    currentId = source.id;
+    endedHandled = false;
+    audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
+    await player.load(stream.url, state.speed, start, request.autoplay, stream, tapeRate(), effects());
+    lastId = source.id;
+    // A site that answers only over plain HTTP plays, and the interface shows a short warning.
+    state.insecureSource = Boolean(stream.insecure);
+    if (!audioOnly && !source.site && player.audioMaster !== false) startVideo(source);
+    if (stream.site) await saveSiteMaterials(binding.mediaId, stream.site);
+    await readChapters(binding.mediaId, stream.chapters);
+    if (stream.description && !primaryRecords(library.snapshot()).some(record => record.kind === "text" && record.value.targetId === binding.mediaId && record.value.role === "description")) await library.put("text", { targetId: binding.mediaId, role: "description", language: "", original: stream.description, edited: null, cues: [] });
+    await saveSettings();
   }
   async function openRecent(id, autoplay) {
     const entry = recent.find(item => item.id === id);
@@ -362,6 +399,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     catch (error) { diagnostics.add("error", "site.materials", diagnosticErrorLines(error)[0] ?? "failed"); }
   }
   async function pauseForDataChange() {
+    cancelOpening();
     await applySleepEffects(await sleep.command({ type: "stop" }, sleepContext()));
     if (player.loaded) { await player.request(["set_property", "pause", true]); player.state.paused = true; }
     activePlaylist = null;
@@ -430,23 +468,141 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }).finally(() => { saving = false; });
   }, 5000);
   let advancing = false;
+  async function advancePlayback() {
+    // Nothing plays while the next recording opens, so the sleep timer waits like it does during a load.
+    if (opening && (!player.loaded || player.ended)) return;
+    await observeSleepActivity();
+    await applySleepEffects(await sleep.tick(sleepContext()));
+    if (opening || !activePlaylist || !player.ended || endedHandled) return;
+    endedHandled = true;
+    const candidates = queueCandidates();
+    const idx = activePlaylist.mediaIds.findIndex((mediaId, index) => index > activePlaylist.idx && candidates.has(mediaId));
+    if (idx < 0) { activePlaylist = null; return; }
+    await saveSettings();
+    const previous = activePlaylist, next = { ...activePlaylist, idx };
+    activePlaylist = next;
+    try {
+      await playLibraryMedia(next.mediaIds[idx], 0);
+      if (opening) Object.assign(opening, { automatic: true, restoreQueue() { if (activePlaylist === next) activePlaylist = previous; } });
+    } catch (error) { console.error(error); state.error = { code: "play" }; }
+  }
   const queueInterval = setInterval(() => {
     if (closing || advancing) return;
     advancing = true;
-    void queue(async () => {
-      await observeSleepActivity();
-      await applySleepEffects(await sleep.tick(sleepContext()));
-      if (!activePlaylist || !player.ended || endedHandled) return;
-      endedHandled = true;
-      const candidates = queueCandidates();
-      const idx = activePlaylist.mediaIds.findIndex((mediaId, index) => index > activePlaylist.idx && candidates.has(mediaId));
-      if (idx < 0) { activePlaylist = null; return; }
-      await saveSettings();
-      activePlaylist = { ...activePlaylist, idx };
-      try { await playLibraryMedia(activePlaylist.mediaIds[idx], 0); }
-      catch (error) { console.error(error); state.error = { code: "play" }; }
-    }).catch(console.error).finally(() => { advancing = false; });
+    // The next tick does not wait for a link to open, only for this action.
+    void queue(() => advancePlayback().finally(() => { advancing = false; })).catch(console.error);
   }, 250);
+  /** One library request inside the queue. */
+  async function runLibraryRequest(request) {
+    if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
+    if (request.type === "state") return libraryState();
+    if (request.type === "media-bind") { await bindRestoredMedia(library, request); return libraryState(); }
+    if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
+    if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
+    if (request.type === "folder-merge") {
+      if (opening || player.state.loading || currentId && !player.state.paused) throw new DataError("changed");
+      if (!await saveSettings()) throw new DataError("storage");
+      const local = library.snapshot();
+      if (request.expected !== createHash("sha256").update(canonical(local)).digest("hex")) throw new DataError("changed");
+      const incoming = (await decodeArchive(request.archive)).payload;
+      if (mergeLibraries(local, incoming).conflicts) throw new DataError("changed");
+      await library.importLibrary(incoming, false);
+      rememberedProgress = null; rememberPosition();
+      await applyLibrarySettings();
+      return libraryState();
+    }
+    if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile), request.command, async () => {
+      if (!await saveSettings()) throw new DataError("storage");
+      return library.exportArchive();
+    });
+    if (request.type === "sync-apply-idle") {
+      const preview = webdav.state().preview;
+      if (!preview || request.token !== preview.token || preview.autoConflicts || opening || player.state.loading || currentId && !player.state.paused) return { applied: false };
+      await webdav.apply(false, true);
+      await applyLibrarySettings();
+      return { applied: true };
+    }
+    if (request.type === "export") { if (!await saveSettings()) throw new DataError("storage"); return { archive: await library.exportArchive() }; }
+    if (request.type === "preview-import") {
+      const archive = await decodeArchive(request.archive);
+      importPreview = { ...archive, token: createHash("sha256").update(request.archive).digest("hex") };
+      const { added, conflicts, duplicates } = mergeLibraries(library.snapshot(), archive.payload);
+      return { added, conflicts, duplicates, createdAt: archive.createdAt, token: importPreview.token };
+    }
+    if (request.type === "import" || request.type === "restore-archive") {
+      if (!importPreview || request.token !== importPreview.token) throw new DataError("changed");
+      await pauseForDataChange();
+      if (request.type === "restore-archive") await library.replaceLibrary(importPreview.payload);
+      else await library.importLibrary(importPreview.payload, request.preferIncoming === true);
+      await applyLibrarySettings();
+      importPreview = null;
+    } else if (request.type === "restore") {
+      await pauseForDataChange();
+      await library.restorePrevious(request.expected);
+      await applyLibrarySettings();
+    } else if (request.type === "sync-configure") await webdav.configure(request);
+    else if (request.type === "sync-preview") { if (!await saveSettings()) throw new DataError("storage"); await webdav.inspect(); }
+    else if (request.type === "sync-apply") { if (!webdav.state().preview || request.token !== webdav.state().preview.token) throw new DataError("changed"); await pauseForDataChange(); await webdav.apply(request.preferIncoming === true); await applyLibrarySettings(); }
+    else if (request.type === "sync-disconnect") webdav.disconnect();
+    else if (request.type === "command" && validLibraryCommand(request.command)) {
+      const command = request.command;
+      if (command.type === "save") {
+        if (!validLibrarySave(library.snapshot(), command)) throw new DataError("changed");
+        const existingBookmark = command.kind === "bookmark" && command.id && library.snapshot().records.some(record => record.id === command.id && record.kind === "bookmark");
+        await library.put(command.kind, command.value, command.id);
+        if (command.kind === "audio-effects" && command.value.mediaId === library.binding(currentId)?.mediaId && player.loaded) { await player.setAudioEffects(effects()); await player.setAudioRate(state.speed, tapeRate()); }
+        if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
+        else await sleepActivity("button");
+      }
+      else if (command.type === "purge-recordings") {
+        const purgedKeys = new Set(await library.purgeRecordings(command.targets, library.binding(currentId)?.mediaId));
+        const ids = new Set(command.targets.map(target => target.mediaId));
+        if (opening && purgedKeys.has(opening.source.id)) cancelOpening();
+        if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
+        if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
+        if (purgedKeys.has(lastId)) lastId = null;
+        for (const key of purgedKeys) {
+          paths.delete(key); links.delete(key);
+          delete positions[key]; delete tapeRates[key]; delete sourceBindings[key];
+        }
+        recent = recent.filter(entry => !purgedKeys.has(entry.id));
+        state.items = state.items.filter(item => !purgedKeys.has(item.id));
+        if (activePlaylist) {
+          const { mediaIds, idx } = activePlaylist;
+          const nextIds = mediaIds.filter(id => !ids.has(id));
+          activePlaylist = nextIds.length ? { ...activePlaylist, mediaIds: nextIds, idx: mediaIds.slice(0, idx + 1).filter(id => !ids.has(id)).length - 1 } : null;
+        }
+      }
+      else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
+      else if (command.type === "queue") {
+        const candidates = queueCandidates();
+        const mediaIds = command.mediaIds.filter(id => candidates.has(id));
+        if (!mediaIds.length) throw new Error(noPlayableQueueEntries);
+        if (!activePlaylist && player.ended) endedHandled = true;
+        activePlaylist = enqueuePlayback(activePlaylist, mediaIds, command.afterCurrent).queue;
+        await saveSettings();
+      } else if (command.type === "queue-edit") {
+        activePlaylist = editPlaybackQueue(activePlaylist, command);
+        await saveSettings();
+      } else if (command.type === "queue-play") {
+        const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
+        if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);
+        await playLibraryMedia(mediaId, 0, true);
+        const previous = activePlaylist, next = { ...activePlaylist, idx: command.index };
+        activePlaylist = next;
+        if (opening) opening.restoreQueue = () => { if (activePlaylist === next) activePlaylist = previous; };
+      } else {
+        const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
+        if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
+        const trashed = trashedRecordingIds(library.snapshot());
+        const mediaIds = playlist?.value.mediaIds.filter(id => !trashed.has(id)) ?? [];
+        if (playlist && !mediaIds.includes(command.mediaId)) throw new Error("Restore this recording to play it. / Восстановите запись, чтобы воспроизвести её.");
+        activePlaylist = playlist ? { id: playlist.id, mediaIds, idx: mediaIds.indexOf(command.mediaId) } : null;
+        await playLibraryMedia(command.mediaId, command.time, true);
+      }
+    } else throw new Error("Cannot use this library action. Reload and retry. / Не удалось выполнить действие с библиотекой. Обновите страницу и повторите попытку.");
+    return libraryState();
+  }
   return {
     snapshot,
     setSourceIdRules(rules) { sourceIdRules = rules; },
@@ -506,115 +662,20 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         serial = prepared.catch(() => {});
         return prepared.then(() => webdav.inspect()).then(libraryState);
       }
+      let started = null, failure = null;
       const result = serial.then(async () => {
-        if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
-        if (request.type === "state") return libraryState();
-        if (request.type === "media-bind") { await bindRestoredMedia(library, request); return libraryState(); }
-        if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
-        if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
-        if (request.type === "folder-merge") {
-          if (resolving || player.state.loading || currentId && !player.state.paused) throw new DataError("changed");
-          if (!await saveSettings()) throw new DataError("storage");
-          const local = library.snapshot();
-          if (request.expected !== createHash("sha256").update(canonical(local)).digest("hex")) throw new DataError("changed");
-          const incoming = (await decodeArchive(request.archive)).payload;
-          if (mergeLibraries(local, incoming).conflicts) throw new DataError("changed");
-          await library.importLibrary(incoming, false);
-          rememberedProgress = null; rememberPosition();
-          await applyLibrarySettings();
-          return libraryState();
-        }
-        if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile), request.command, async () => {
-          if (!await saveSettings()) throw new DataError("storage");
-          return library.exportArchive();
-        });
-        if (request.type === "sync-apply-idle") {
-          const preview = webdav.state().preview;
-          if (!preview || request.token !== preview.token || preview.autoConflicts || resolving || player.state.loading || currentId && !player.state.paused) return { applied: false };
-          await webdav.apply(false, true);
-          await applyLibrarySettings();
-          return { applied: true };
-        }
-        if (request.type === "export") { if (!await saveSettings()) throw new DataError("storage"); return { archive: await library.exportArchive() }; }
-        if (request.type === "preview-import") {
-          const archive = await decodeArchive(request.archive);
-          importPreview = { ...archive, token: createHash("sha256").update(request.archive).digest("hex") };
-          const { added, conflicts, duplicates } = mergeLibraries(library.snapshot(), archive.payload);
-          return { added, conflicts, duplicates, createdAt: archive.createdAt, token: importPreview.token };
-        }
-        if (request.type === "import" || request.type === "restore-archive") {
-          if (!importPreview || request.token !== importPreview.token) throw new DataError("changed");
-          await pauseForDataChange();
-          if (request.type === "restore-archive") await library.replaceLibrary(importPreview.payload);
-          else await library.importLibrary(importPreview.payload, request.preferIncoming === true);
-          await applyLibrarySettings();
-          importPreview = null;
-        } else if (request.type === "restore") {
-          await pauseForDataChange();
-          await library.restorePrevious(request.expected);
-          await applyLibrarySettings();
-        } else if (request.type === "sync-configure") await webdav.configure(request);
-        else if (request.type === "sync-preview") { if (!await saveSettings()) throw new DataError("storage"); await webdav.inspect(); }
-        else if (request.type === "sync-apply") { if (!webdav.state().preview || request.token !== webdav.state().preview.token) throw new DataError("changed"); await pauseForDataChange(); await webdav.apply(request.preferIncoming === true); await applyLibrarySettings(); }
-        else if (request.type === "sync-disconnect") webdav.disconnect();
-        else if (request.type === "command" && validLibraryCommand(request.command)) {
-          const command = request.command;
-          if (command.type === "save") {
-            if (!validLibrarySave(library.snapshot(), command)) throw new DataError("changed");
-            const existingBookmark = command.kind === "bookmark" && command.id && library.snapshot().records.some(record => record.id === command.id && record.kind === "bookmark");
-            await library.put(command.kind, command.value, command.id);
-            if (command.kind === "audio-effects" && command.value.mediaId === library.binding(currentId)?.mediaId && player.loaded) { await player.setAudioEffects(effects()); await player.setAudioRate(state.speed, tapeRate()); }
-            if (command.kind === "bookmark" && !existingBookmark && command.value.mediaId === library.binding(currentId)?.mediaId) await sleepActivity("bookmark", command.value.time);
-            else await sleepActivity("button");
-          }
-          else if (command.type === "purge-recordings") {
-            const purgedKeys = new Set(await library.purgeRecordings(command.targets, library.binding(currentId)?.mediaId));
-            const ids = new Set(command.targets.map(target => target.mediaId));
-            if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
-            if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
-            if (purgedKeys.has(lastId)) lastId = null;
-            for (const key of purgedKeys) {
-              paths.delete(key); links.delete(key);
-              delete positions[key]; delete tapeRates[key]; delete sourceBindings[key];
-            }
-            recent = recent.filter(entry => !purgedKeys.has(entry.id));
-            state.items = state.items.filter(item => !purgedKeys.has(item.id));
-            if (activePlaylist) {
-              const { mediaIds, idx } = activePlaylist;
-              const nextIds = mediaIds.filter(id => !ids.has(id));
-              activePlaylist = nextIds.length ? { ...activePlaylist, mediaIds: nextIds, idx: mediaIds.slice(0, idx + 1).filter(id => !ids.has(id)).length - 1 } : null;
-            }
-          }
-          else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
-          else if (command.type === "queue") {
-            const candidates = queueCandidates();
-            const mediaIds = command.mediaIds.filter(id => candidates.has(id));
-            if (!mediaIds.length) throw new Error(noPlayableQueueEntries);
-            if (!activePlaylist && player.ended) endedHandled = true;
-            activePlaylist = enqueuePlayback(activePlaylist, mediaIds, command.afterCurrent).queue;
-            await saveSettings();
-          } else if (command.type === "queue-edit") {
-            activePlaylist = editPlaybackQueue(activePlaylist, command);
-            await saveSettings();
-          } else if (command.type === "queue-play") {
-            const mediaId = queuedRecording(activePlaylist, command.index, command.mediaId);
-            if (!queueCandidates().has(mediaId)) throw new Error(noPlayableQueueEntries);
-            await playLibraryMedia(mediaId, 0, true);
-            activePlaylist = { ...activePlaylist, idx: command.index };
-          } else {
-            const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
-            if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
-            const trashed = trashedRecordingIds(library.snapshot());
-            const mediaIds = playlist?.value.mediaIds.filter(id => !trashed.has(id)) ?? [];
-            if (playlist && !mediaIds.includes(command.mediaId)) throw new Error("Restore this recording to play it. / Восстановите запись, чтобы воспроизвести её.");
-            activePlaylist = playlist ? { id: playlist.id, mediaIds, idx: mediaIds.indexOf(command.mediaId) } : null;
-            await playLibraryMedia(command.mediaId, command.time, true);
-          }
-        } else throw new Error("Cannot use this library action. Reload and retry. / Не удалось выполнить действие с библиотекой. Обновите страницу и повторите попытку.");
-        return libraryState();
+        const before = opening;
+        const value = await runLibraryRequest(request);
+        if (opening && opening !== before) { started = opening; started.fail = error => { failure = error; }; }
+        return value;
       });
       serial = result.catch(() => {});
-      return result;
+      return result.then(async value => {
+        if (!started) return value;
+        await started.done;
+        if (failure) throw failure;
+        return libraryState();
+      });
     },
     openDownloaded(path, url, audioOnly, title) {
       openedExplicitly = true;
@@ -730,12 +791,16 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "open-youtube") {
           const source = linkSource(command.url);
-          await selectLink(source, true, source.start, command.audioOnly ?? player.audioOnly, true);
+          await selectLink(source, true, source.start, command.audioOnly, true);
         }
         if (command.type === "recent") await openRecent(command.id, true);
         if (command.type === "select") await select(command.id, true, undefined, true);
-        if ((command.type === "toggle" || command.type === "pause") && currentId) {
+        if ((command.type === "toggle" || command.type === "pause") && (currentId || opening)) {
           const paused = command.type === "pause" ? command.value : !player.state.paused;
+          if (opening) {
+            opening.autoplay = !paused;
+            if (!player.loaded || player.ended) return;
+          }
           const resumePosition = !paused && player.state.paused ? await sleep.resumePosition(sleepContext()) : null;
           if (!player.loaded && !paused) await select(currentId, true, resumePosition ?? undefined, true);
           else if (player.loaded) {
@@ -752,6 +817,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             player.state.paused = paused;
             await saveSettings();
           }
+        }
+        if (command.type === "seek" && opening) {
+          if (opening.source.id === currentId) opening.position = command.time;
+          // A step back in the finished recording means that the person wants to hear it again, not the next one.
+          else if (opening.automatic && player.loaded && command.time < player.state.duration) { opening.restoreQueue(); cancelOpening(); }
         }
         if (command.type === "seek" && player.loaded) {
           await saveSettings();
@@ -806,12 +876,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }
         if (command.type === "audio-only") {
+          if (opening) opening.audioOnly = command.value;
           if (command.value) {
             cancelVideo();
             await player.setAudioOnly(true);
           } else if (!videoLoading) {
             await player.setAudioOnly(false);
-            if (!player.loaded && state.items.some(item => item.id === currentId && item.kind === "video")) await select(currentId, false, player.state.time);
+            if (!player.loaded && !opening && state.items.some(item => item.id === currentId && item.kind === "video")) await select(currentId, false, player.state.time);
             else if (player.loaded && links.has(currentId) && player.audioMaster !== false && player.videoTrackId == null && !links.get(currentId).site) startVideo(links.get(currentId));
           }
           await saveSettings();

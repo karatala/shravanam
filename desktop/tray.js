@@ -21,9 +21,9 @@ export function createDesktopTray({ app, icon, getPlaybackState, command, openWi
       if (!tray || disposed) return;
       if (tray.isDisposed()) throw new Error("The desktop tray was closed");
       const name = state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam";
-      const key = JSON.stringify([language, state.currentId, name, state.paused, state.loading, state.backward, state.forward]);
+      const key = JSON.stringify([language, state.currentId, name, state.paused, state.loading && !state.opening, state.backward, state.forward]);
       if (key === lastKey) return;
-      const enabled = Boolean(state.currentId) && !state.loading;
+      const enabled = Boolean(state.currentId) && (!state.loading || Boolean(state.opening));
       tray.setTooltip(`Shravanam\n${name}`);
       tray.setMenu({ items: [
         { id: "shravanam-open", label: text("Open Shravanam", "Открыть Shravanam") },
@@ -50,7 +50,7 @@ export function createDesktopTray({ app, icon, getPlaybackState, command, openWi
       else if (id === "shravanam-quit") await quit();
       else {
         const state = await getPlaybackState();
-        if (!state.currentId || state.loading) return;
+        if (!state.currentId || state.loading && !state.opening) return;
         let result;
         if (id === "shravanam-toggle") result = await command({ type: "toggle" });
         else if (id === "shravanam-back") result = await command({ type: "seek", time: Math.max(0, state.time - state.backward) });

@@ -479,8 +479,15 @@
     void browserPlayer.addFiles(files).catch(browserFailure).finally(finish);
   }
 
-  async function updatePlayback(operation: () => Promise<PlaybackState>, accepts = () => true) {
+  /** With opens, later commands do not wait for this one: the desktop host opens links outside its queue, so Pause must reach it at once. */
+  async function updatePlayback(operation: () => Promise<PlaybackState>, accepts = () => true, opens = false) {
     playbackRevision++;
+    if (opens) {
+      const next = await playbackCommands.then(operation);
+      playbackRevision++;
+      if (accepts()) playback = next;
+      return;
+    }
     playbackPending++;
     const pending = playbackCommands.then(operation);
     playbackCommands = pending.catch(() => {});
@@ -522,7 +529,7 @@
         await updatePlayback(() => {
           if (!prepare()) return Promise.resolve(playback);
           return android ? androidPlayer.playbackCommand({ command: action }) : desktopPlayer()!.playbackCommand(action);
-        }, applies);
+        }, applies, nativeDesktop && ["select", "recent", "open-youtube"].includes(action.type));
         return applies() && !playback.error;
       }
       if (!browserPlayer || !prepare()) return false;
@@ -1037,7 +1044,7 @@
           <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
           </div><div class="transport">
             <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} text={String(playback.backward)} />
-            <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+            <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
             <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} text={String(playback.forward)} />
           </div>
           <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
@@ -1202,7 +1209,7 @@
       <RecordingCover src={playerCover} video={current.kind === "video"} />
       <div class="mini-actions">
         <UiButton label={text("Back", "Назад")} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} variant="icon" path={iconPaths.rewind} />
-        <UiButton label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+        <UiButton label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading && !playback.opening} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
       </div>
     </div>
     <div class="mini-info">

@@ -39,6 +39,8 @@ export type PlaybackState = {
   duration: number;
   paused: boolean;
   loading: boolean;
+  /** A new link is opening while the previous recording is still loaded, so Pause and Seek work. */
+  opening?: boolean;
   videoLoading?: boolean;
   videoError?: PlaybackError | null;
   /** The current site recording plays over plain HTTP because its site has no HTTPS. */

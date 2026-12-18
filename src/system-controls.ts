@@ -6,7 +6,7 @@ export type SystemShortcutAction = typeof systemShortcutActions[number];
 export type SystemControlSettings = { mediaEnabled: boolean; shortcuts: { action: SystemShortcutAction; key: string }[] };
 export const defaultSystemControlSettings = (): SystemControlSettings => ({ mediaEnabled: true, shortcuts: [] });
 export type SystemCapabilities = { media: boolean; shortcuts: "native" | "portal" | "none"; screenLock: boolean; displayPower: boolean; activity: boolean };
-type SystemPlayback = { currentId: string | null; loading: boolean; paused: boolean; time: number; duration: number; backward: number; forward: number; tapeRate?: number; tapeIndependent?: boolean };
+type SystemPlayback = { currentId: string | null; loading: boolean; opening?: boolean; paused: boolean; time: number; duration: number; backward: number; forward: number; tapeRate?: number; tapeIndependent?: boolean };
 const keyCodes: Record<string, number> = { Space: 0x20, Left: 0x25, Up: 0x26, Right: 0x27, Down: 0x28, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22 };
 const modifierCodes: Record<string, number> = { Ctrl: 2, Control: 2, Alt: 1, Shift: 4, Super: 8, Win: 8, Meta: 8 };
 export function systemShortcut(shortcut: { action: string; key: string }): SystemShortcut | null {
@@ -41,7 +41,7 @@ export function capturedSystemShortcut(event: Pick<KeyboardEvent, "code" | "ctrl
   return systemShortcut({ action: "toggle", key: combination })?.key ?? null;
 }
 export function systemActionCommand(action: unknown, state: SystemPlayback): PlaybackCommand | null {
-  if (!state?.currentId || state.loading) return null;
+  if (!state?.currentId || state.loading && !state.opening) return null;
   const selected = (typeof action === "string" ? { action } : action) as { action?: string; position?: number; offset?: number; value?: number } | null;
   if (!selected || typeof selected !== "object") return null;
   if (selected.action === "play") return { type: "pause", value: false };
