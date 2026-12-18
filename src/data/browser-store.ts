@@ -14,6 +14,27 @@ type Recovery = { createdAt: number; library: Library };
 const fileKey = (file: FileIdentity) => JSON.stringify([file.name, file.size, file.lastModified]);
 const documentFrom = (rows: Row[], tombstones?: Tombstone[]): Library => validateLibrary({ schemaVersion: 1, records: rows.map(row => row.record), ...(tombstones?.length ? {tombstones} : {}) });
 
+/** The row writes that turn the saved rows into the next record list in the same order: unchanged rows stay, the rest is put, deleted or added at the end. */
+export function recordWrites(rows: Row[], next: LibraryRecord[]) {
+  const changed: Row[] = [], removed: number[] = [];
+  let position = 0;
+  for (const row of rows) {
+    const record = next[position];
+    if (record && record.id === row.record.id && row.key !== undefined) {
+      if (canonical(record) !== canonical(row.record)) changed.push({ key: row.key, record });
+      position++;
+    } else if (row.key !== undefined) removed.push(row.key);
+  }
+  return { changed, removed, added: next.slice(position) };
+}
+/** Saves the next record list inside the running transaction and touches only the rows that differ. */
+function writeRecords(store: IDBObjectStore, rows: Row[], next: LibraryRecord[]) {
+  const writes = recordWrites(rows, next);
+  for (const key of writes.removed) store.delete(key);
+  for (const row of writes.changed) store.put(row);
+  for (const record of writes.added) store.add({ record });
+}
+
 function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (tx: IDBTransaction, read: <Value>(request: IDBRequest<Value>, handler: (value: Value) => void) => void, finish: (result: Result) => void) => void, local = true): Promise<Result> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, mode);
@@ -37,8 +58,7 @@ function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransac
         const state = saved ?? newSyncState();
         const before = saved ? documentFrom(baseline, baselineMarkers) : {schemaVersion:1 as const,records:[]};
         const next = stampLocalChanges(before, documentFrom(rows, tombstones), identity.prefix, state);
-        tx.objectStore("records").clear();
-        for (const record of next.records) tx.objectStore("records").add({record});
+        writeRecords(tx.objectStore("records"), rows, next.records);
         meta.put(state, "sync"); meta.put(next.tombstones ?? [], "tombstones");
       }))));
     }); } catch (error) { fail(error); }
@@ -169,8 +189,7 @@ async function connect() {
           const before = documentFrom(rows, markers);
           const ids = verifyTrashTargets(before, targets, activeId);
           const next = purgeRecordingData(before, ids);
-          records.clear();
-          for (const record of next.records) records.add({ record });
+          writeRecords(records, rows, next.records);
           read(bindings.getAllKeys(), keys => read(bindings.getAll(), (saved: Binding[]) => {
             for (const [idx, binding] of saved.entries()) if (ids.has(binding.mediaId)) bindings.delete(keys[idx]);
             read(meta.get("recent"), (recent: BrowserRecent[] | undefined) => {
@@ -191,7 +210,7 @@ async function connect() {
         const next=resolveConflict(before,id,index);
         read(tx.objectStore("meta").get("identity"),(identity:Identity)=>{
           tx.objectStore("recovery").put({createdAt:Date.now(),library:before},"previous");
-          tx.objectStore("records").clear();for(const record of next.records)tx.objectStore("records").add({record});
+          writeRecords(tx.objectStore("records"),rows,next.records);
           tx.objectStore("meta").put(next.tombstones ?? [],"tombstones");tx.objectStore("meta").put(advanceIdentity(identity,next),"identity");finish();
         });
       })));
@@ -359,8 +378,7 @@ async function connect() {
           if (!merged.changed) { finish(false); return; }
           read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
             tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
-            tx.objectStore("records").clear();
-            for (const record of merged.library.records) tx.objectStore("records").add({ record });
+            writeRecords(tx.objectStore("records"), rows, merged.library.records);
             tx.objectStore("meta").put(merged.library.tombstones ?? [], "tombstones");
             tx.objectStore("meta").put(advanceIdentity(identity, merged.library), "identity");
             finish(true);
@@ -380,8 +398,7 @@ async function connect() {
             const local = documentFrom(rows, markers);
             read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
               tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
-              tx.objectStore("records").clear();
-              for (const record of recovery.library.records) tx.objectStore("records").add({ record });
+              writeRecords(tx.objectStore("records"), rows, recovery.library.records);
               tx.objectStore("meta").put([...(markers ?? []), ...(recovery.library.tombstones ?? [])], "tombstones");
               tx.objectStore("meta").put(advanceIdentity(identity, recovery.library), "identity");
               finish();
