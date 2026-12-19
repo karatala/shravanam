@@ -1,7 +1,7 @@
 <script lang="ts">
   import { localization, refreshDeviceLanguages, syncStoredLanguage } from "./localization";
   import AppNotice from "./AppNotice.svelte";
-  import { uiScale } from "./ui-scale";
+  import { applyUiScale, uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
   import { provideSharedUiHost } from "./ui-host";
   import UiButton from "@karatala/ui/UiButton.svelte";
@@ -18,14 +18,7 @@
   const desktop = Boolean(window.shravanamDesktopHost || window.shravanamSourceTools);
   const bunHost = Boolean(window.shravanamBunHost);
   const sourceTab = bunHost && window.shravanamSourceTools && new URLSearchParams(location.search).get("tab") === "1";
-  function applyScale(value: number) {
-    const zoom = window.shravanamSourceTools ? 1 : value / 100, root = document.documentElement;
-    root.style.zoom = String(zoom);
-    root.style.setProperty("--app-ui-scale", String(zoom));
-    root.style.setProperty("--app-viewport-height", `${(window.visualViewport?.height ?? window.innerHeight) / zoom}px`);
-    root.style.setProperty("--app-viewport-width", `${(window.visualViewport?.width ?? window.innerWidth) / zoom}px`);
-  }
-  $effect(() => applyScale($uiScale));
+  $effect(() => applyUiScale($uiScale));
   const native = desktop || bunHost || Capacitor.isNativePlatform();
   let cacheStatus = $state<"native" | "preparing" | "development" | "insecure" | "ready" | "update" | "failed">(native ? "native" : "preparing");
   const offlineStatus = $derived({
@@ -42,7 +35,7 @@
   onMount(() => {
     let active = true;
     const updateConnection = () => { online = navigator.onLine; };
-    const updateViewport = () => applyScale($uiScale);
+    const updateViewport = () => applyUiScale($uiScale);
     const refreshLanguages = () => { if (!document.hidden) void refreshDeviceLanguages(); };
     void refreshDeviceLanguages();
     window.addEventListener("languagechange", refreshLanguages);

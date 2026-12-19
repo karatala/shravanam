@@ -109,3 +109,13 @@ Android background collection and folder publication run the same record, causal
 Media files are separate from archive v1. A strict, at most 16 KiB sidecar `asset-<mediaId>-<sha256>.json` has exactly `format: "shravanam-media"`, `version: 1`, `mediaId`, `title`, `kind`, `file` (name/size/lastModified/sha256) and `blob`. The blob is `media-<sha256>.<supported extension>` and at most 20 GiB. The original file's path and permission never appear in this sidecar. Writers stream to owned temporary storage, check actual size/hash, verify the completed blob and publish its manifest last. Readers do not advertise incomplete or unverified files. Cancellation removes only owned unfinished output; verified completed blobs are retained. Browser retries repair an interrupted owned hash name under a per-blob Web Lock; a valid completed blob is reused.
 
 Copying defaults to manual. Optional automatic copying is device-local and runs from the visible interface; it does not automatically download media from a website. Copies can be restored only after the matching logical library record is present. Existing different/unverified local content requires confirmation; original media identity, source links, notes and positions remain. Transfer Retry restarts an owned copy; byte-range resume and automatic deletion of completed shared media are not implemented. External Google Drive, Syncthing or another folder provider owns network transport and remote storage.
+
+## Android app data folder
+
+The chosen folder has one subfolder for each device, for example `Shravanam-Pixel 8`. Its marker `shravanam-profile.json` names the profile and the device. The files are copies of private documents and their formats do not change:
+
+- `library.json`, `webdav.json`, `backup.json`, `schedule.json`: the same text as the private Android documents. No passwords.
+- `state.json`: `{version: 1, device, stores}`. `stores` has Android preference values with their types: positions, listening history, queue, sleep timer, player settings. The list of local files with Android access is not there.
+- `settings.json`: `{version: 1, values}` with interface settings.
+
+A replaced file stays as `name.shravanam-old-N`; the newest two are kept. Device exchange files `<deviceId>-N.json` stay in the root of the chosen folder.

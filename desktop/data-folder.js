@@ -6,10 +6,10 @@ import { validFolderName, validFolderRequest, publishFolder } from "../src/data/
 import { decodeArchive } from "../src/data/archive.ts";
 import { publicationChanges } from "../src/data/causal.ts";
 import { MAX_BYTES } from "../src/data/model.ts";
-import { chooseSystemDataFolder } from "./system-file-picker.js";
+import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
-export async function createDataFolder(profile, picker = chooseSystemDataFolder) {
+export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder) {
   const configPath = join(profile, "data-folder.json");
   let config = { path: null, prompted: false };
   let busy = false;
@@ -38,6 +38,8 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder)
     if (!validFolderRequest(request)) throw failure();
     if (request.type === "media") return mediaFolder.request(request.command);
     if (request.type === "state") return state();
+    if (request.type === "profile") return { path: profile };
+    if (request.type === "open-profile") { await openFolder(profile); return {}; }
     if (request.type === "choose") {
       mediaFolder.cancel();
       if (busy) throw failure();

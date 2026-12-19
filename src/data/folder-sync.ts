@@ -4,7 +4,7 @@ import { canonical, DataError, MAX_BYTES, type Library } from "./model";
 
 export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean };
 export type FolderFile = { name: string; size: number };
-export type FolderRequest = {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
+export type FolderRequest = {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" | "profile" | "open-profile" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
 export type FolderBridge = { state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; list(): Promise<{ files: FolderFile[] }>; read(input: { name: string }): Promise<{ text: string }>; write(input: { name: string; text: string }): Promise<unknown>; remove(input:{deviceId:string;names:string[]}):Promise<unknown> };
 export const folderFilePattern = /^([db][a-f0-9]{32})-([1-9][0-9]{0,15})\.json$/;
 export function validFolderName(value: unknown): value is string { return typeof value === "string" && folderFilePattern.test(value) && Number.isSafeInteger(Number(folderFilePattern.exec(value)![2])); }
@@ -16,7 +16,7 @@ export function validFolderRequest(value: unknown): value is FolderRequest {
   if (request.type === "remove") return keys === "deviceId,names,type" && /^[db][a-f0-9]{32}$/.test(request.deviceId) && Array.isArray(request.names) && request.names.length > 0 && request.names.length <= 500 && new Set(request.names).size === request.names.length && request.names.every(name => validFolderName(name) && name.startsWith(request.deviceId + "-"));
   if (request.type === "read") return keys === "name,type" && validFolderName(request.name);
   if (request.type === "write") return keys === "name,text,type" && validFolderName(request.name) && typeof request.text === "string" && new TextEncoder().encode(request.text).length <= MAX_BYTES;
-  return keys === "type" && ["state", "choose", "dismiss", "disconnect", "list"].includes(request.type);
+  return keys === "type" && ["state", "choose", "dismiss", "disconnect", "list", "profile", "open-profile"].includes(request.type);
 }
 export function latestFolderFiles(files: FolderFile[]) {
   if (!Array.isArray(files) || files.length > 16384) throw new DataError("size");

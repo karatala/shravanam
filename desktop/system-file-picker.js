@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 
 // Same OS-dialog pattern as Rachana's project-folder-picker, without a WebView.
 function runPicker(command, args, signal) {
@@ -8,6 +8,15 @@ function runPicker(command, args, signal) {
       if (["zenity", "kdialog"].includes(command) && [1, 130].includes(error.code) || command === "osascript" && stderr.includes("(-128)")) resolve("");
       else reject(error);
     });
+  });
+}
+
+export function openSystemFolder(path) {
+  // Explorer reports an error code also after it opened the folder, so only a failed start is an error.
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open", [path], { detached: true, stdio: "ignore" });
+    child.once("error", reject);
+    child.once("spawn", () => { child.unref(); resolve(); });
   });
 }
 

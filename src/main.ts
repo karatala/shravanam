@@ -3,6 +3,7 @@ import { installHoverInput, suppressNativeContextMenu } from "@karatala/karatala
 import "@karatala/ui-rachana/styles.css";
 import "@karatala/ui-theme/rachana.css";
 import "./theme.css";
+import { openAppDataFolder } from "./app-data-folder";
 
 document.documentElement.dataset.appearance = "rachana-dark";
 document.documentElement.dataset.uiTheme = "dark";
@@ -11,6 +12,7 @@ installHoverInput(window);
 suppressNativeContextMenu(document);
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
 const demo = new URLSearchParams(location.search).get("demo") === "cards";
+if (!demo) await openAppDataFolder();
 const { default: App } = demo ? await import("./CardsDemo.svelte") : await import("./App.svelte");
 mount(App, { target: document.getElementById("app")! });
 await tick();

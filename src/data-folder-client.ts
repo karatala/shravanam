@@ -8,6 +8,7 @@ async function request(request: FolderRequest): Promise<any> {
     if (request.type === "read") return androidFolder.read({ name: request.name });
     if (request.type === "write") return androidFolder.write({ name: request.name, text: request.text });
     if (request.type === "remove") return androidFolder.remove({deviceId:request.deviceId,names:request.names});
+    if (request.type === "profile" || request.type === "open-profile") throw new Error("Only the desktop app has this folder.");
     return androidFolder[request.type]();
   }
   if (window.shravanamDesktop?.dataFolderRequest) return window.shravanamDesktop.dataFolderRequest(request);
@@ -20,6 +21,8 @@ async function request(request: FolderRequest): Promise<any> {
   const { browserFolderRequest } = await import("./browser-data-folder");
   return browserFolderRequest(request);
 }
+/** The folder where the desktop app keeps its library and settings. Other platforms have no such path. */
+export const desktopProfileFolder = { available: () => Boolean(window.shravanamDesktop?.dataFolderRequest || window.shravanamBunHost), path: async (): Promise<string> => (await request({ type: "profile" })).path, open: () => request({ type: "open-profile" }) };
 export const dataFolder: FolderBridge = {
   async state() {
     if (Capacitor.getPlatform() === "android") {

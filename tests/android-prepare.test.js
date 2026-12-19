@@ -100,6 +100,7 @@ test("standard Android preparation includes runtime server settings and the debu
   await copyFile("scripts/prepare-background.js", join(directory, "scripts/prepare-background.js"));
   await copyFile("scripts/prepare-video.js", join(directory, "scripts/prepare-video.js"));
   await copyFile("scripts/prepare-android.js", join(directory, "scripts/prepare-android.js"));
+  await copyFile("scripts/native-profile.js", join(directory, "scripts/native-profile.js"));
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
   await mkdir(join(directory, "android/app"));
   await writeFile(join(directory, "android/app/build.gradle"), "// fixture app\n");

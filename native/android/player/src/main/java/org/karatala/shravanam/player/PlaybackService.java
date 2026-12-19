@@ -145,6 +145,7 @@ public final class PlaybackService extends MediaSessionService {
     private SharedPreferences settings;
     private SharedPreferences listeningLog;
     private SharedPreferences savedQueue;
+    private volatile boolean playbackRequested;
     private JSONObject types;
     private MediaFile current;
     private String offlineDownload = "";
@@ -227,6 +228,8 @@ public final class PlaybackService extends MediaSessionService {
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             PlaybackService.this.saveProgress();
+            // A cloud folder must not receive each saved position while a recording plays.
+            if (PlaybackService.this.player.isPlaying()) ProfileCopy.changed(PlaybackService.this, 300);
             PlaybackService.this.checkAudioSave();
             PlaybackService.this.handler.postDelayed(this, 5000);
         }
@@ -340,6 +343,7 @@ public final class PlaybackService extends MediaSessionService {
             @Override public void onEvents(Player player, Player.Events events) {
                 if (PlaybackService.this.sleepTimer != null && events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.sleepTimer.history(null);
                 if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_SUPPRESSION_REASON_CHANGED)) {
+                    PlaybackService.this.playbackRequested = player.getPlayWhenReady() && (player.getPlaybackState() == Player.STATE_BUFFERING || player.getPlaybackState() == Player.STATE_READY);
                     PlaybackDiagnostics.record("audio.player.state", "state=" + player.getPlaybackState() + " (1=idle,2=buffering,3=ready,4=ended) play=" + player.getPlayWhenReady() + " suppression=" + player.getPlaybackSuppressionReason() + " positionMs=" + player.getCurrentPosition());
                 }
                 if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
@@ -1482,6 +1486,8 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     void saveProgress() { this.saveProgress(false); }
+    /** Safe to read on any thread. */
+    boolean playing() { return this.playbackRequested; }
 
     private String playlistRevision() { return this.selectionVersion + ":" + this.playlistRevision; }
 
@@ -1787,7 +1793,10 @@ public final class PlaybackService extends MediaSessionService {
                 }
             } catch (Exception failure) { PlaybackDiagnostics.record("history.save.failed", "Cannot save listening history", failure); }
         }
-        if (flush) { if (!edit.commit()) this.error = PlaybackService.failure("storage", null); }
+        if (flush) {
+            if (!edit.commit()) this.error = PlaybackService.failure("storage", null);
+            ProfileCopy.changed(this, 10);
+        }
         else edit.apply();
     }
 

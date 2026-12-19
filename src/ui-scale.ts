@@ -20,3 +20,10 @@ export function setUiScale(value: number) {
   uiScale.set(Math.round(value));
   try { localStorage.setItem(uiScaleKey(platform), String(Math.round(value))); } catch { /* Keep the current session usable without storage. */ }
 }
+export function applyUiScale(value: number) {
+  const zoom = window.shravanamSourceTools ? 1 : value / 100, root = document.documentElement;
+  root.style.zoom = String(zoom);
+  root.style.setProperty("--app-ui-scale", String(zoom));
+  root.style.setProperty("--app-viewport-height", `${(window.visualViewport?.height ?? window.innerHeight) / zoom}px`);
+  root.style.setProperty("--app-viewport-width", `${(window.visualViewport?.width ?? window.innerWidth) / zoom}px`);
+}

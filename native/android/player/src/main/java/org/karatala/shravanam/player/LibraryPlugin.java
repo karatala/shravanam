@@ -89,6 +89,16 @@ public final class LibraryPlugin extends Plugin {
         }
     }
     static long writeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
+        ProfileCopy.checkNotFrozen();
+        long version = storeDocument(context, name, expected, data);
+        ProfileCopy.changed(context, 60);
+        return version;
+    }
+    /** Only for data from the chosen folder: it replaces the private copy and is not a new change. */
+    static void replaceDocument(android.content.Context context, String name, String data) throws Exception {
+        synchronized (fileLock) { storeDocument(context, name, documentVersion(context, name), data); }
+    }
+    private static long storeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
         if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
         byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_STORE) throw new IOException("Data too large");
@@ -129,6 +139,7 @@ public final class LibraryPlugin extends Plugin {
             AtomicFile file = this.file(call);
             byte[] bytes = call.getString("data", "").getBytes(StandardCharsets.UTF_8);
             if (bytes.length > MAX_STORE) throw new IOException("Data too large");
+            ProfileCopy.checkNotFrozen();
             synchronized (fileLock) {
                 long current = version(file);
                 if (current != call.getData().optLong("version", -1)) { call.reject("Library changed", "changed"); return; }
@@ -139,6 +150,7 @@ public final class LibraryPlugin extends Plugin {
                     output.write(bytes);
                     file.finishWrite(stream);
                 } catch (Exception failure) { file.failWrite(stream); throw failure; }
+                ProfileCopy.changed(this.getContext(), 60);
                 call.resolve(new JSObject().put("version", current + 1));
             }
         } catch (Exception failure) { call.reject("Cannot save library file", "storage"); }

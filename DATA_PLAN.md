@@ -120,3 +120,11 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 
 - ✅ Channel/playlist source records hold ordered logical media references, a managed playlist and subscription choices. Selected archives follow those references without exporting extraction state, paths or signed URLs. Preserve manual playlist edits, concurrent variants and tombstones. Metadata-only subscriptions are the default; new-media audio/video copies are an explicit choice.
 - ✅ Store the bounded version-1 spectral noise profile in recording effects. It contains sample rate, level and 257 power bins for FFT size 512; it contains no audio PCM. Private adapters keep transient loops/measurement state outside archives.
+
+## App data folder that survives removal
+
+- ✅ Keep the Android library, positions, history and settings in the chosen folder and return them after a new installation.
+- ✅ Move, merge and back up the folder through the shared module. Transfer existing private data at the first choice.
+- ✅ Show and open the fixed data folder on desktop.
+- [ ] Check on a phone: first choice, removal and new installation, Move, Merge, Back up, a local folder and Google Drive, no network, lost folder access.
+- [ ] iOS preparation for Shravanam. The shared Swift sources are not compiled yet.

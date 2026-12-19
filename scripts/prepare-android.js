@@ -1,6 +1,8 @@
 import { prepareSleepAssets } from "./prepare-sleep.js";
 import { prepareBackgroundAssets } from "./prepare-background.js";
 import { prepareVideoAssets } from "./prepare-video.js";
+import { nativeProfileOptions } from "./native-profile.js";
+import { writeAndroidProfile } from "@karatala/karatala-ts/app-data-folder/prepare";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
@@ -12,6 +14,7 @@ import { iconPaths } from "../src/icon-paths.ts";
 export async function applyAndroidPlayer() {
   const modulePath = "android/shravanam-player";
   await cp("native/android/player", modulePath, { recursive: true });
+  await writeAndroidProfile(`${modulePath}/src/main/java`, nativeProfileOptions);
   const mediaTypes = `${modulePath}/src/main/res/raw/shravanam_media_types.json`;
   await mkdir(dirname(mediaTypes), { recursive: true });
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_source_toolbar.json`, JSON.stringify(sourceToolbar));

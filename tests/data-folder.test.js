@@ -23,3 +23,13 @@ test("selected data folder survives restart, preserves old files and leaves canc
   expect(await readFile(join(folder, "user.txt"), "utf8")).toBe("Keep");
   await expect(owner.request({ type: "read", name: "../user.txt" })).rejects.toThrow();
 });
+test("the app data folder is shown and opened without changing the selected folder", async () => {
+  const profile = resolve("tmp", `data-folder-${process.pid}-${++sequence}`), opened = [];
+  await mkdir(profile, { recursive: true });
+  const owner = await createDataFolder(profile, async () => null, async path => { opened.push(path); });
+  expect(await owner.request({ type: "profile" })).toEqual({ path: profile });
+  await owner.request({ type: "open-profile" });
+  expect(opened).toEqual([profile]);
+  expect((await owner.request({ type: "state" })).configured).toBe(false);
+  await expect(owner.request({ type: "open-profile", path: "C:\\Windows" })).rejects.toThrow();
+});

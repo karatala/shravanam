@@ -60,3 +60,4 @@
 - `tests/recording-trash.test.ts` checks persisted trash/restore, guarded permanent deletion, shared references, causal tombstones, scrubbed recovery and Android collection after deletion. It also checks noncanonical IDs in import/recovery and the ES5 bundled background runtime without producing native assets. `tests/saved-items.test.ts` checks automatic-description counts, manual-copy priority, safe matched excerpts and edited subtitle source times.
 
 ## Child DOX Index
+- `profile-merge.ts` merges the libraries of two Android app data folders with `mergeLibraries`. It keeps the device ID and sync state of this device, adds missing bindings with their positions, and keeps the previous library as the recovery copy.
