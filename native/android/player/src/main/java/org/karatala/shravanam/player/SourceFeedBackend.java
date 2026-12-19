@@ -31,7 +31,7 @@ final class SourceFeedBackend {
     static boolean scheduled(Context context) { try { return context.getSharedPreferences("source-feeds-background", 0).getBoolean("scheduled", false); } catch (ClassCastException failure) { PlaybackDiagnostics.record("feed.schedule.failed", "Malformed subscription wake flag; existing data is kept", failure); return false; } }
     private String deviceId() { byte[] bytes = new byte[16]; new SecureRandom().nextBytes(bytes); StringBuilder value = new StringBuilder("d"); for (byte part : bytes) value.append(Character.forDigit((part >>> 4) & 15, 16)).append(Character.forDigit(part & 15, 16)); return value.toString(); }
     private org.json.JSONArray metadataLanguages() {
-        Object saved = this.context.getSharedPreferences("video-captions", 0).getAll().get("languages");
+        Object saved = ProfilePreferences.get(this.context, "video-captions").getAll().get("languages");
         if (saved instanceof String) {
             try { return new org.json.JSONArray((String) saved); }
             catch (org.json.JSONException ignored) { /* Fall back to the device locale. */ }

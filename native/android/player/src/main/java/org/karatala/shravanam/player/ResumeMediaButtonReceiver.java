@@ -17,7 +17,7 @@ public final class ResumeMediaButtonReceiver extends MediaButtonReceiver {
 
     @Override protected boolean shouldStartForegroundService(Context context, Intent intent) {
         if (!SavedPlayback.playRequest(intent)) return false;
-        MediaFile saved = SavedPlayback.last(context.getSharedPreferences("shravanam.playback", Context.MODE_PRIVATE));
+        MediaFile saved = SavedPlayback.last(ProfilePreferences.get(context, "shravanam.playback"));
         boolean active = PlaybackService.instance != null && (PlaybackService.instance.currentMedia() != null || PlaybackService.instance.openingMedia());
         if (!active && !SavedPlayback.readable(context, saved)) {
             Toast.makeText(context, R.string.shravanam_resume_unavailable, Toast.LENGTH_LONG).show();

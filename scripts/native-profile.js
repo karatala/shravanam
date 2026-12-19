@@ -4,7 +4,7 @@ export const nativeProfileOptions = {
   appId: "shravanam",
   packageName: "org.karatala.shravanam.player",
   settingPrefix: "shravanam",
-  transferRoots: ["library.json", "webdav.json", "backup.json", "schedule.json", "state.json"],
+  transferRoots: ["library.json", "webdav.json", "backup.json", "schedule.json", "device.json", "player"],
   metadataPattern: "library\\.json",
   // Google Drive and other cloud applications are allowed, and each device has its own subfolder there.
   localOnly: false,

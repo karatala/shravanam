@@ -228,8 +228,6 @@ public final class PlaybackService extends MediaSessionService {
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             PlaybackService.this.saveProgress();
-            // A cloud folder must not receive each saved position while a recording plays.
-            if (PlaybackService.this.player.isPlaying()) ProfileCopy.changed(PlaybackService.this, 300);
             PlaybackService.this.checkAudioSave();
             PlaybackService.this.handler.postDelayed(this, 5000);
         }
@@ -240,9 +238,11 @@ public final class PlaybackService extends MediaSessionService {
         super.onCreate();
         PlaybackDiagnostics.initialize(this);
         PlaybackDiagnostics.record("audio.service.create", "Native audio owner created");
-        this.settings = this.getSharedPreferences("shravanam.playback", MODE_PRIVATE);
-        this.listeningLog = this.getSharedPreferences("shravanam.listening", MODE_PRIVATE);
-        this.savedQueue = this.getSharedPreferences("shravanam.queue", MODE_PRIVATE);
+        // Without its saved data the service must not start: new values would replace the positions in the folder.
+        if (ProfileStorage.configured(this) && !ProfileData.ready(this)) { this.error = PlaybackService.failure("storage", null); this.stopSelf(); }
+        this.settings = ProfilePreferences.get(this, "shravanam.playback");
+        this.listeningLog = ProfilePreferences.get(this, "shravanam.listening");
+        this.savedQueue = ProfilePreferences.get(this, "shravanam.queue");
         this.backward = Math.max(1, Math.min(600, this.settings.getInt("backward", 15)));
         this.forward = Math.max(1, Math.min(600, this.settings.getInt("forward", 30)));
         try {
@@ -1793,10 +1793,7 @@ public final class PlaybackService extends MediaSessionService {
                 }
             } catch (Exception failure) { PlaybackDiagnostics.record("history.save.failed", "Cannot save listening history", failure); }
         }
-        if (flush) {
-            if (!edit.commit()) this.error = PlaybackService.failure("storage", null);
-            ProfileCopy.changed(this, 10);
-        }
+        if (flush) { if (!edit.commit()) this.error = PlaybackService.failure("storage", null); }
         else edit.apply();
     }
 

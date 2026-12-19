@@ -25,6 +25,6 @@ export function mergeProfileLibraries(current: string, selected: string): string
 
 export const profileRules: ProfileRules = {
   settingPrefix: "shravanam",
-  keepCurrent: ["state.json", "webdav.json", "backup.json", "schedule.json"],
+  keepCurrent: ["player", "device.json", "webdav.json", "backup.json", "schedule.json"],
   merge: { "library.json": mergeProfileLibraries },
 };

@@ -12,7 +12,7 @@ final class SiteConfigs {
 
     static JSONArray load(Context context) {
         try {
-            Object saved = context.getSharedPreferences(STORE, 0).getAll().get(KEY);
+            Object saved = ProfilePreferences.get(context, STORE).getAll().get(KEY);
             return saved instanceof String ? new JSONArray((String) saved) : new JSONArray();
         } catch (JSONException | ClassCastException failure) {
             PlaybackDiagnostics.record("site.configs.failed", "Damaged site configs are ignored; built-in sites still work", failure);
@@ -27,6 +27,6 @@ final class SiteConfigs {
     static void save(Context context, JSONArray configs) {
         String text = configs.toString();
         if (text.length() > MAX_BYTES) throw new IllegalArgumentException("Site configs exceed their size limit");
-        if (!context.getSharedPreferences(STORE, 0).edit().putString(KEY, text).commit()) throw new IllegalStateException("Cannot save site configs");
+        if (!ProfilePreferences.get(context, STORE).edit().putString(KEY, text).commit()) throw new IllegalStateException("Cannot save site configs");
     }
 }

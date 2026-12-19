@@ -112,10 +112,12 @@ Copying defaults to manual. Optional automatic copying is device-local and runs 
 
 ## Android app data folder
 
-The chosen folder has one subfolder for each device, for example `Shravanam-Pixel 8`. Its marker `shravanam-profile.json` names the profile and the device. The files are copies of private documents and their formats do not change:
+The chosen folder has one subfolder for each device, for example `Shravanam-Pixel 8`. Its marker `shravanam-profile.json` names the profile and the device. The app reads and writes these files directly:
 
-- `library.json`, `webdav.json`, `backup.json`, `schedule.json`: the same text as the private Android documents. No passwords.
-- `state.json`: `{version: 1, device, stores}`. `stores` has Android preference values with their types: positions, listening history, queue, sleep timer, player settings. The list of local files with Android access is not there.
+- `library.json`, `webdav.json`, `backup.json`, `schedule.json`: the Android library documents. No passwords.
+- `player/playback.json`, `listening.json`, `queue.json`, `sleep.json`, `interface.json`, `video-captions.json`, `site-configs.json`: `{version: 1, values}`. Each value has its Android type and text: `{"position.abc": {"type": "long", "value": "1000"}}`. The list of local files with Android access is not there.
+- `device.json`: `{version: 1, device}`. Data from another device gets a new library device ID.
+- `state.json`: only from the first test version. It had all player files in one; the app reads it when the `player` files are missing.
 - `settings.json`: `{version: 1, values}` with interface settings.
 
 A replaced file stays as `name.shravanam-old-N`; the newest two are kept. Device exchange files `<deviceId>-N.json` stay in the root of the chosen folder.

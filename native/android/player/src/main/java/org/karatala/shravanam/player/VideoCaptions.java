@@ -42,7 +42,7 @@ final class VideoCaptions implements AutoCloseable {
     private String preferenceSignature = "";
     private JSONArray tracks = new JSONArray();
     VideoCaptions(Activity activity, PlayerView picture) {
-        this.activity = activity; this.preferences = activity.getSharedPreferences("video-captions", 0);
+        this.activity = activity; this.preferences = ProfilePreferences.get(activity, "video-captions");
         this.view = new SubtitleView(activity); this.view.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null)); this.view.setApplyEmbeddedStyles(false); this.view.setApplyEmbeddedFontSizes(false);
         FrameLayout overlay = picture.getOverlayFrameLayout(); if (overlay != null) overlay.addView(this.view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         this.button = NativeControls.button(activity, "CC", ignored -> this.choose()); this.button.setContentDescription(NativeControls.text(activity, "Saved subtitles", "Сохранённые субтитры"));

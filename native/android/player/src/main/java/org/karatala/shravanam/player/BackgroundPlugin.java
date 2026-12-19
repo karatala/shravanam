@@ -9,10 +9,7 @@ import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "ShravanamBackground")
 public final class BackgroundPlugin extends Plugin {
-    public static void interfaceVisible(android.content.Context context, boolean visible) {
-        BackgroundTransfers.interfaceVisible(context, visible);
-        if (!visible) ProfileCopy.changed(context, 1);
-    }
+    public static void interfaceVisible(android.content.Context context, boolean visible) { BackgroundTransfers.interfaceVisible(context, visible); }
     private static final ExecutorService operations = Executors.newSingleThreadExecutor();
     private void run(PluginCall call, boolean command) { operations.execute(() -> {
         try { BackgroundTransfers transfers = BackgroundTransfers.get(this.getContext()); if (command) transfers.command(call.getObject("command"), true); call.resolve(transfers.snapshot()); }

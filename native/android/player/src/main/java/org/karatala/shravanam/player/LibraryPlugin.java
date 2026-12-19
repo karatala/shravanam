@@ -3,7 +3,6 @@ package org.karatala.shravanam.player;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
-import android.util.AtomicFile;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -12,10 +11,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -39,7 +35,7 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "ShravanamLibrary")
 public final class LibraryPlugin extends Plugin {
     private static final int MAX_ARCHIVE = 16 * 1024 * 1024;
-    private static final int MAX_STORE = 52 * 1024 * 1024;
+    static final int MAX_STORE = 52 * 1024 * 1024;
     static final Object fileLock = new Object();
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final OkHttpClient client = new OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
@@ -49,13 +45,7 @@ public final class LibraryPlugin extends Plugin {
     private String relinkToken;
     private MediaFile relinkMedia;
 
-    private AtomicFile file(PluginCall call) throws IOException {
-        String name = call.getString("name", "");
-        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
-        return new AtomicFile(new File(this.getContext().getNoBackupFilesDir(), "portable-" + name));
-    }
-
-    private static byte[] readBounded(InputStream input, int limit) throws IOException {
+    static byte[] readBounded(InputStream input, int limit) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
@@ -72,87 +62,32 @@ public final class LibraryPlugin extends Plugin {
     static JSONObject portableLibrary(android.content.Context context) throws Exception {
         return new JSONObject(readDocument(context, "library").getString("data"));
     }
-    static long documentVersion(android.content.Context context, String name) throws Exception {
-        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
-        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
-        synchronized (fileLock) {
-            try (DataInputStream input = new DataInputStream(file.openRead())) { return input.readLong(); }
-            catch (FileNotFoundException failure) { if (file.getBaseFile().exists()) throw failure; return 0; }
-        }
-    }
-    static JSObject readDocument(android.content.Context context, String name) throws Exception {
-        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
-        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
-        synchronized (fileLock) {
-            try (DataInputStream input = new DataInputStream(file.openRead())) { return new JSObject().put("version", input.readLong()).put("data", new String(readBounded(input, MAX_STORE), StandardCharsets.UTF_8)); }
-            catch (FileNotFoundException failure) { if (file.getBaseFile().exists()) throw failure; return new JSObject().put("version", 0).put("data", JSONObject.NULL); }
-        }
-    }
+    private static String checked(String name) throws IOException { if (!ProfileData.documents.contains(name)) throw new IOException("Unknown library file"); return name; }
+    static long documentVersion(android.content.Context context, String name) throws Exception { return ProfileData.version(context, checked(name)); }
+    static JSObject readDocument(android.content.Context context, String name) throws Exception { return ProfileData.read(context, checked(name)); }
     static long writeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
-        ProfileCopy.checkNotFrozen();
-        long version = storeDocument(context, name, expected, data);
-        ProfileCopy.changed(context, 60);
-        return version;
-    }
-    /** Only for data from the chosen folder: it replaces the private copy and is not a new change. */
-    static void replaceDocument(android.content.Context context, String name, String data) throws Exception {
-        synchronized (fileLock) { storeDocument(context, name, documentVersion(context, name), data); }
-    }
-    private static long storeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
-        if (!name.matches("library|webdav|backup|schedule")) throw new IOException("Unknown library file");
         byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_STORE) throw new IOException("Data too large");
-        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
-        synchronized (fileLock) {
-            long current = version(file);
-            if (current != expected) throw new IllegalStateException("Library changed");
-            FileOutputStream stream = file.startWrite();
-            try { DataOutputStream output = new DataOutputStream(stream); output.writeLong(current + 1); output.write(bytes); file.finishWrite(stream); }
-            catch (Exception failure) { file.failWrite(stream); throw failure; }
-            return current + 1;
-        }
-    }
-
-    private static long version(AtomicFile file) throws IOException {
-        try (DataInputStream input = new DataInputStream(file.openRead())) { return input.readLong(); }
-        catch (FileNotFoundException failure) { if (file.getBaseFile().exists()) throw failure; return 0; }
+        synchronized (fileLock) { return ProfileData.write(context, checked(name), expected, bytes); }
     }
 
     @PluginMethod
     public void read(PluginCall call) {
-        try {
-            AtomicFile file = this.file(call);
-            synchronized (fileLock) {
-                try (DataInputStream input = new DataInputStream(file.openRead())) {
-                    call.resolve(new JSObject().put("version", input.readLong()).put("data", new String(readBounded(input, MAX_STORE), StandardCharsets.UTF_8)));
-                } catch (FileNotFoundException failure) {
-                    if (file.getBaseFile().exists()) throw failure;
-                    call.resolve(new JSObject().put("version", 0).put("data", JSONObject.NULL));
-                }
-            }
-        } catch (Exception failure) { call.reject("Cannot read library file", "storage"); }
+        try { call.resolve(readDocument(this.getContext(), call.getString("name", ""))); }
+        catch (Exception failure) { call.reject("Cannot read library file", "storage"); }
     }
 
     @PluginMethod
     public void write(PluginCall call) {
         try {
-            AtomicFile file = this.file(call);
-            byte[] bytes = call.getString("data", "").getBytes(StandardCharsets.UTF_8);
-            if (bytes.length > MAX_STORE) throw new IOException("Data too large");
-            ProfileCopy.checkNotFrozen();
+            String name = call.getString("name", "");
+            long version;
             synchronized (fileLock) {
-                long current = version(file);
-                if (current != call.getData().optLong("version", -1)) { call.reject("Library changed", "changed"); return; }
-                FileOutputStream stream = file.startWrite();
-                try {
-                    DataOutputStream output = new DataOutputStream(stream);
-                    output.writeLong(current + 1);
-                    output.write(bytes);
-                    file.finishWrite(stream);
-                } catch (Exception failure) { file.failWrite(stream); throw failure; }
-                ProfileCopy.changed(this.getContext(), 60);
-                call.resolve(new JSObject().put("version", current + 1));
+                if (documentVersion(this.getContext(), name) != call.getData().optLong("version", -1)) { call.reject("Library changed", "changed"); return; }
+                version = writeDocument(this.getContext(), name, call.getData().optLong("version", -1), call.getString("data", ""));
             }
+            // The answer comes after the folder write, so "saved" in the interface means saved in the folder.
+            ProfileData.afterWrite(() -> call.resolve(new JSObject().put("version", version)));
         } catch (Exception failure) { call.reject("Cannot save library file", "storage"); }
     }
 
@@ -305,7 +240,7 @@ public final class LibraryPlugin extends Plugin {
             try {
                 if(PlaybackService.instance != null) PlaybackService.instance.registerRelink(file);
                 else {
-                    android.content.SharedPreferences settings=this.getContext().getSharedPreferences("shravanam.playback",android.content.Context.MODE_PRIVATE);
+                    android.content.SharedPreferences settings=ProfilePreferences.get(this.getContext(), "shravanam.playback");
                     org.json.JSONArray saved=new org.json.JSONArray();saved.put(file.stored());
                     org.json.JSONArray old=new org.json.JSONArray(settings.getString("recent","[]"));
                     for(int idx=0;idx<old.length() && saved.length()<20;idx++) {JSONObject entry=old.getJSONObject(idx);if(!file.uri.toString().equals(entry.optString("uri"))) saved.put(entry);}

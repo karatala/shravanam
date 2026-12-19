@@ -12,13 +12,10 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   const storage = appDataFolderSettings(() => playing);
   const desktop = desktopProfileFolder.available();
-  let failure = $state("");
   let path = $state("");
   let openFailed = $state(false);
   async function openDesktopFolder() { openFailed = false; try { await desktopProfileFolder.open(); } catch { openFailed = true; } }
   $effect(() => { if (active && desktop && !path) void desktopProfileFolder.path().then(value => { path = value; }, () => {}); });
-  async function check() { failure = await dataFolderFailure(); }
-  $effect(() => { if (active && storage) void check().catch(() => {}); });
   // The shared component translates texts by itself. Unknown Android errors get one clear message.
   const known = $derived(storage && { ...storage, notice: storage.notice && dataFolderError(russian, storage.notice) });
 </script>
@@ -36,14 +33,14 @@
     <UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[
       { title: text("What is saved", "Что сохраняется"), text: text("Library, notes, texts, positions, history and settings. After a new installation, select the same folder and they return.", "Библиотека, заметки, тексты, позиции, история и настройки. После новой установки выберите ту же папку, и они вернутся.") },
       { title: text("What stays only on this device", "Что остаётся только на устройстве"), text: text("Website sign-ins, passwords, scripts, downloaded files and access to your media files. After a new installation, sign in and select media files again.", "Входы на сайты, пароли, скрипты, скачанные файлы и доступ к вашим медиафайлам. После новой установки войдите на сайты и выберите медиафайлы снова.") },
-      { title: text("When it is saved", "Когда сохраняется"), text: text("About a minute after a change and when you leave the app. Without a connection the app keeps working and saves later.", "Примерно через минуту после изменения и когда вы сворачиваете приложение. Без связи приложение работает дальше и сохраняет позже.") },
+      { title: text("When it is saved", "Когда сохраняется"), text: text("At once, directly to the selected folder. If the folder is not available, you see a message, and the changes wait on this device and are saved later. The app needs access to the folder when it starts.", "Сразу и прямо в выбранную папку. Если папка недоступна, появится сообщение, а изменения подождут на устройстве и запишутся позже. При запуске приложению нужен доступ к папке.") },
     ]} /></div>
   <UiDataFolderSettings storage={known} translate={(label, values) => dataFolderText(russian, label, values)}>
     {#snippet notice(message)}<ErrorNotice {message} />{/snippet}
   </UiDataFolderSettings>
 </section>
 {/if}
-<ErrorNotice message={failure && dataFolderError(russian, failure)} action={{ label: text("Retry", "Повторить"), run: async () => { try { await retryDataFolder(); } finally { await check(); } } }} />
+<ErrorNotice message={$dataFolderFailure && dataFolderError(russian, $dataFolderFailure)} action={{ label: text("Retry", "Повторить"), run: retryDataFolder }} />
 <ErrorNotice message={openFailed ? text("Cannot open the app data folder.", "Не удалось открыть папку данных приложения.") : ""} action={{ label: text("Retry", "Повторить"), run: openDesktopFolder }} />
 
 <style>

@@ -34,7 +34,7 @@ final class ServiceSleepTimer {
         this.player = player;
         this.playback = playback;
         this.audio = new SleepAudio(service, this::chooseVoice);
-        this.preferences = service.getSharedPreferences("shravanam.sleep", android.content.Context.MODE_PRIVATE);
+        this.preferences = ProfilePreferences.get(service, "shravanam.sleep");
         try (Context runtime = Context.enter(); InputStreamReader reader = new InputStreamReader(service.getResources().openRawResource(R.raw.shravanam_sleep), StandardCharsets.UTF_8)) {
             runtime.setOptimizationLevel(-1);
             runtime.setLanguageVersion(Context.VERSION_ES6);

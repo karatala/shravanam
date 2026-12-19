@@ -124,7 +124,8 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 ## App data folder that survives removal
 
 - ✅ Keep the Android library, positions, history and settings in the chosen folder and return them after a new installation.
+- ✅ Write each Android change directly to the chosen folder, without a private working copy. Keep unsaved changes on the device only while the folder does not accept them, with an error and Retry.
 - ✅ Move, merge and back up the folder through the shared module. Transfer existing private data at the first choice.
 - ✅ Show and open the fixed data folder on desktop.
-- [ ] Check on a phone: first choice, removal and new installation, Move, Merge, Back up, a local folder and Google Drive, no network, lost folder access.
+- [ ] Check on a phone: first choice, removal and new installation, Move, Merge, Back up, a local folder and Google Drive, no network, lost folder access, headset start without the interface, battery and traffic with a position write every five seconds.
 - [ ] iOS preparation for Shravanam. The shared Swift sources are not compiled yet.

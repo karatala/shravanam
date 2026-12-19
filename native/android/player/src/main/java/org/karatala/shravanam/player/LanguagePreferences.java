@@ -13,7 +13,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class LanguagePreferences {
-    private static SharedPreferences settings(Context context) { return context.getSharedPreferences("shravanam-interface", Context.MODE_PRIVATE); }
+    private static SharedPreferences settings(Context context) { return ProfilePreferences.get(context, "shravanam-interface"); }
     private static LocaleList deviceLocales() { return Resources.getSystem().getConfiguration().getLocales(); }
 
     static boolean save(Context context, String preference) {

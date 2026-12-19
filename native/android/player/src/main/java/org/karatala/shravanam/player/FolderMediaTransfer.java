@@ -64,7 +64,7 @@ final class FolderMediaTransfer {
     }
     private HashMap<String, MediaFile> known() {
         HashMap<String, MediaFile> result = new HashMap<>();
-        SharedPreferences settings = this.context.getSharedPreferences("shravanam.playback", Context.MODE_PRIVATE);
+        SharedPreferences settings = ProfilePreferences.get(this.context, "shravanam.playback");
         for (String key : new String[] { "recent", "recent-youtube" }) try { JSONArray items = new JSONArray(settings.getString(key, "[]")); for (int idx = 0; idx < Math.min(20, items.length()); idx++) try { MediaFile file = MediaFile.fromStored(items.getJSONObject(idx)); result.put(file.id, file); } catch (Exception ignored) { } } catch (Exception ignored) { }
         try { for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.context).readyCopies()) if (!result.containsKey(copy.sourceId)) result.put(copy.sourceId, MediaFile.download(copy)); } catch (Exception failure) { PlaybackDiagnostics.record("background.sources.failed", "Cannot read completed local downloads", failure); }
         return result;
@@ -213,7 +213,7 @@ final class FolderMediaTransfer {
         MediaFile opened = MediaFile.read(this.resolver(), blob, types, new android.os.CancellationSignal());
         final MediaFile file = "audio".equals(value.getString("kind")) && value.getString("blob").endsWith(".webm") ? MediaFile.fromStored(opened.stored().put("kind", "audio")) : opened;
         if (!file.kind.equals(value.getString("kind"))) throw new IllegalStateException("Media kind differs from its checked manifest");
-        SharedPreferences settings = this.context.getSharedPreferences("shravanam.playback", Context.MODE_PRIVATE); JSONArray recent = new JSONArray(); recent.put(file.stored()); JSONArray old = new JSONArray(settings.getString("recent", "[]")); for (int idx = 0; idx < old.length() && recent.length() < 20; idx++) if (!file.id.equals(old.getJSONObject(idx).optString("id"))) recent.put(old.getJSONObject(idx)); if (!settings.edit().putString("recent", recent.toString()).commit()) throw new IllegalStateException("Cannot retain media access");
+        SharedPreferences settings = ProfilePreferences.get(this.context, "shravanam.playback"); JSONArray recent = new JSONArray(); recent.put(file.stored()); JSONArray old = new JSONArray(settings.getString("recent", "[]")); for (int idx = 0; idx < old.length() && recent.length() < 20; idx++) if (!file.id.equals(old.getJSONObject(idx).optString("id"))) recent.put(old.getJSONObject(idx)); if (!settings.edit().putString("recent", recent.toString()).commit()) throw new IllegalStateException("Cannot retain media access");
         java.util.concurrent.FutureTask<Void> registration = new java.util.concurrent.FutureTask<>(() -> { if (PlaybackService.instance != null) PlaybackService.instance.registerRelink(file); return null; });
         new Handler(Looper.getMainLooper()).post(registration); registration.get(10, java.util.concurrent.TimeUnit.SECONDS);
         JSObject actual = new JSObject().put("name", file.name).put("size", identity.getLong("size")).put("lastModified", Math.max(0, file.stored().optLong("modified", 0))).put("sha256", identity.getString("sha256"));
