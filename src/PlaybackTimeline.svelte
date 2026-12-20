@@ -68,6 +68,8 @@
   const sleepStarts = $derived(new Map(sleepPositions(timeline, sleepMarker).map(position => [position.id, position])));
   const listTime = (marker: SleepTimelineMarker) => marker.kind === "sleep" ? sleepStarts.get(marker.id)?.time ?? marker.time : marker.time;
   const timeOrder = $derived([...groups].sort((first, second) => listTime(first.marker) - listTime(second.marker) || first.marker.createdAt - second.marker.createdAt));
+  /** Chapters and markers share one list in time order; a chapter goes before a marker at the same time. */
+  const listRows = $derived([...visibleChapters.map((chapter, idx) => ({ kind: "chapter" as const, key: "chapter:" + chapter.id, time: chapter.time, chapter, idx })), ...timeOrder.map(group => ({ kind: "marker" as const, key: group.marker.id, time: listTime(group.marker), group }))].sort((first, second) => first.time - second.time || (first.kind === second.kind ? 0 : first.kind === "chapter" ? -1 : 1)));
   let confirmOpen = $state<Record<string, boolean>>({});
   const named = (marker: SleepTimelineMarker) => !!(drafts[marker.id] ?? marker.label ?? "").trim();
   const removable = $derived(groups.filter(group => !hasNameDraft(group.marker)).flatMap(group => group.entries).filter(mark => checked.includes(mark.id)));
@@ -207,16 +209,6 @@
       {/each}
     </div>
   {/if}
-  {#if visibleChapters.length}
-    <div class="chapter-list" role="group" aria-label={text("Chapters", "Главы")}>
-      {#each visibleChapters as chapter, idx (chapter.id)}
-        {@const currentChapter = time >= chapter.time && time < Math.min(chapter.end, visibleChapters[idx + 1]?.time ?? Infinity)}
-        <UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
-          <span class="chapter-time" style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
-        </UiButton>
-      {/each}
-    </div>
-  {/if}
   {#if pendingDelete.length}
     <UiModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
       <p>{text(`Delete selected markers (${pendingDelete.length})?`, `Удалить выбранные маркеры (${pendingDelete.length})?`)}</p>
@@ -230,7 +222,12 @@
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
   <div class="cards marker-cards">
-    {#each timeOrder as group (group.marker.id)}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
+    {#each listRows as row (row.key)}{#if row.kind === "chapter"}{@const chapter = row.chapter}
+      {@const currentChapter = time >= chapter.time && time < Math.min(chapter.end, visibleChapters[row.idx + 1]?.time ?? Infinity)}
+      <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
+        <span class="chapter-time" style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+      </UiButton></div>
+    {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
@@ -259,7 +256,7 @@
         </form>
       </article>
       </UiSwipeAction>
-    {/each}
+    {/if}{/each}
   </div>
 </section>
 </UiContextMenu>
@@ -276,8 +273,7 @@
   .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --ui-control-text: var(--return-color); }
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
-  .chapter-list { display: grid; gap: 4px; margin-block: 4px; }
-  .chapter-list :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
+  .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
   .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
@@ -294,6 +290,8 @@
   .marker-list { min-width: 0; }
   .cards { display: grid; gap: 4px; }
   .marker-cards { margin-top: 4px; }
+  /* A marker row is lower than the 44px swipe button. The shared slot centers the button item but not its row track, so the icon sat low; center the track too. */
+  .marker-cards :global(.swipe-slot) { place-content: center; }
   .marker-cards article { background: linear-gradient(to right, var(--marker-color) 3px, var(--ui-subtle-surface) 3px); padding-inline-start: 6px; transition: transform .15s, opacity .15s; }
   .marker-select :global(svg) { fill: var(--marker-color); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
