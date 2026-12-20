@@ -90,7 +90,8 @@
     </UiContextMenu>
   {/if}
 {/snippet}
-{#snippet transferIcon()}{#if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
+<!-- A failed download is a retry button: a bare red mark did not say what happened or what to do. -->
+{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" size={28} iconSize={20} path={iconPaths.downloadRetry} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
 {#snippet factsLine()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
@@ -110,6 +111,7 @@
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
       {@render transferIcon()}
       {@render factsLine()}
+      {#if sizeText}<small class="size">{sizeText}</small>{/if}
       {@render selection?.()}
       {@render more()}
     </div>
