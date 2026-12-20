@@ -38,8 +38,11 @@ final class SourceFeedBackend {
         }
         return new org.json.JSONArray();
     }
+    /** Waits before each new attempt after another writer changed the library. The interface often saves several times in a row (for example after a YouTube metadata import), so immediate retries can all collide. */
+    static final long[] conflictDelaysMs = { 0, 150, 400, 800, 1500, 2500 };
     synchronized JSONObject apply(JSONObject action) throws Exception {
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < conflictDelaysMs.length; attempt++) {
+            if (conflictDelaysMs[attempt] > 0) Thread.sleep(conflictDelaysMs[attempt]);
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
             JSONObject document = LibraryPlugin.readDocument(this.context, "library"); String before = document.isNull("data") ? null : document.getString("data");
             JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("siteConfigs", SiteConfigs.load(this.context)).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
@@ -54,7 +57,7 @@ final class SourceFeedBackend {
                 return new JSONObject(result.toString());
             }
         }
-        throw new IllegalStateException("The library changed. Retry the feed action / Библиотека изменилась. Повторите действие");
+        throw new LibraryChanged("The library changed. Retry the feed action / Библиотека изменилась. Повторите действие");
     }
     synchronized JSONObject state() throws Exception { if (this.cached != null && LibraryPlugin.documentVersion(this.context, "library") == this.cachedVersion) return new JSONObject(this.cached.toString()); return this.apply(new JSONObject().put("type", "state")); }
     JSONObject command(JSONObject command) throws Exception { if (command != null && command.length() == 1 && "state".equals(command.optString("type"))) return this.state(); return this.apply(new JSONObject().put("type", "public").put("command", command)); }

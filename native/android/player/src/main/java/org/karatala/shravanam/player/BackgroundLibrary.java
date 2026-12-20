@@ -32,7 +32,7 @@ final class BackgroundLibrary {
         this.check();
         synchronized (FolderAccess.lock) { synchronized (LibraryPlugin.fileLock) {
             this.check();
-            if (LibraryPlugin.readDocument(this.context, "library").getLong("version") != document.getLong("version")) throw new IllegalStateException("Library changed during background work");
+            if (LibraryPlugin.readDocument(this.context, "library").getLong("version") != document.getLong("version")) throw new LibraryChanged("Library changed during background work");
             if (!store.equals(data(document))) LibraryPlugin.writeDocument(this.context, "library", document.getLong("version"), store);
         } }
     }
@@ -49,7 +49,7 @@ final class BackgroundLibrary {
             this.project(result.optJSONObject("pending"), playback);
             return;
         }
-        throw new IllegalStateException("Playback changed during background collection");
+        throw new LibraryChanged("Playback changed during background collection");
     }
     private void project(JSONObject pending, BackgroundPlayback.Sample playback) throws Exception {
         this.check();

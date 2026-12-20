@@ -342,7 +342,8 @@ final class BackgroundTransfers {
     }
     private void failure(String stage, Exception failure) {
         TransferLog.failure("background." + stage, "Background work failed during " + stage, failure);
-        String message = switch (stage) {
+        // A write conflict is not a folder access or free space problem: the library or playback changed while the work ran.
+        String message = ("folder-sync".equals(stage) || "media".equals(stage)) && LibraryChanged.in(failure) ? "The library changed during the folder exchange, so nothing was written. Retry, or wait for the next exchange. / Библиотека изменилась во время обмена с папкой, поэтому ничего не записано. Повторите или дождитесь следующего обмена." : switch (stage) {
             case "schedule" -> "Android could not schedule the next background task. Open Shravanam to retry. / Android не запланировал следующую фоновую задачу. Откройте Shravanam, чтобы повторить.";
             case "progress" -> "Cannot save background progress. Check free space and retry. / Не удалось сохранить ход задачи. Проверьте свободное место и повторите.";
             case "folder-sync", "media" -> "Cannot complete the folder transfer. Check folder access and free space, then retry. / Не удалось завершить передачу в папку. Проверьте доступ и свободное место, затем повторите.";
