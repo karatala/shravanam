@@ -40,17 +40,17 @@
 {/if}
 {#if !ownerId && $undoNotice}
   {@const undo = $undoNotice}
-  <aside class="app-undo ui-notice ui-toast is-error" role="status" style:--undo-bottom-offset={`${undo.bottomOffset}px`}>
+  <aside class="app-undo ui-notice ui-toast" role="status" style:--undo-bottom-offset={`${undo.bottomOffset}px`}>
     <RecordingCover src={undo.recording?.cover} video={undo.recording?.video} />
     <div class="undo-copy">
-      {#if undo.recording?.title}<span class="undo-state">{undo.message}</span>{/if}
       <div class="undo-heading">
-        <p class="undo-title">{undo.recording?.title || undo.message}</p>
+        <span class="undo-state">{undo.message}</span>
         <UiButton variant="icon" filled={false} path={iconPaths.close} label={russian ? "Закрыть уведомление" : "Dismiss notification"} disabled={undo.busy} onclick={() => {
           const target = undo;
           if (dismissUndo(target.ownerId, target.id)) target.dismiss();
         }} />
       </div>
+      {#if undo.recording?.title}<p class="undo-title">{undo.recording.title}</p>{/if}
       <div class="undo-actions">
         <UiButton filled={false} text={russian ? "Отменить" : "Undo"} label={undo.label} path={iconPaths.undo} disabled={undo.busy} onclick={() => { void runUndoAction(undo).catch(problem => recordException("trash.undo", problem)); }} />
       </div>
@@ -71,7 +71,7 @@
   .undo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
   .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
   .undo-actions { display: flex; justify-content: flex-end; }
-  .undo-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* The state line says what happened, so the notice does not look like an unexplained error. It uses the solid shared notice surface, not the error red, so cards under it do not show through. */ .undo-state { color: var(--ui-text-muted); font-size: var(--ui-font-small); } .app-undo { align-items: start; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-undo { display: none; }
   p { margin: 0; font-size: var(--ui-font-normal); line-height: 1.45; }
