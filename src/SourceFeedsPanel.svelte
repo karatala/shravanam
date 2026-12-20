@@ -262,7 +262,9 @@
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" class:open={expanded === playlist.id} data-playlist-id={playlist.id}>
-        <CollectionStack open={expanded === playlist.id}>
+        <!-- The count badge opens the recordings, as on playlist cards in Library, History and Authors. -->
+        <CollectionStack open={expanded === playlist.id} count={visibleIds.length} ontoggle={() => expanded = expanded === playlist.id ? null : playlist.id}
+          countLabel={`${expanded === playlist.id ? text("Collapse", "Свернуть") : text("Show", "Показать")} · ${feed?.total == null ? text(`${visibleIds.length} recordings`, `Записей: ${visibleIds.length}`) : text(`${visibleIds.length} of ${feed.total} recordings`, `${visibleIds.length} из ${feed.total} записей`)}`}>
         <header class="playlist-header">
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
@@ -270,7 +272,6 @@
             {#if targetId}<UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} />{/if}
           </div>
           <div class="feed-meta">
-            <UiButton label={text("Tracks", "Записи") + ": " + playlist.value.title} text={`${text("Tracks", "Записи")} ${visibleIds.length}${feed?.total == null ? "" : ` / ${feed.total}`}`} path={iconPaths.playlist} active={expanded === playlist.id} aria-expanded={expanded === playlist.id} onclick={() => expanded = expanded === playlist.id ? null : playlist.id} />
             <span class="spacer"></span>
             {#if source && subscription}
               {@const interval = subscription.enabled ? `${subscription.intervalHours} ${text("h", "ч")}` : text("Off", "Выкл")}
@@ -396,6 +397,8 @@
   .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow: hidden; }
   .spacer { flex: 1; }
+  /* An open playlist is flat, so the count badge sits inside the header corner; keep the menu clear of it. */
+  .playlist.open .feed-meta { padding-inline-end: 34px; }
   ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }
   .playlist-entries { gap: 4px; margin-block-start: 6px; }
   .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
