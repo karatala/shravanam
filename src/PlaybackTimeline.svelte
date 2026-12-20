@@ -225,7 +225,7 @@
     {#each listRows as row (row.key)}{#if row.kind === "chapter"}{@const chapter = row.chapter}
       {@const currentChapter = time >= chapter.time && time < Math.min(chapter.end, visibleChapters[row.idx + 1]?.time ?? Infinity)}
       <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
-        <span class="chapter-time" style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+        <span class="chapter-time" class:current={currentChapter} style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
       </UiButton></div>
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
@@ -275,6 +275,8 @@
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
   .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
   .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
+  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--ui-canvas); }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
