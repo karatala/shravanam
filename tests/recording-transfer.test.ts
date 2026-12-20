@@ -1,0 +1,25 @@
+import { expect, test } from "bun:test";
+import { recordingTransfers, transferLabel } from "../src/recording-transfer";
+import { linkInText } from "../src/source-clipboard";
+
+const url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+const stream = { url, bytes: 25, total: 100, active: true };
+
+test("shows running work before stored copies and downloads before the cache", () => {
+  expect(recordingTransfers([], [stream]).get(url)).toEqual({ state: "caching", percent: 25 });
+  expect(recordingTransfers([], [{ ...stream, active: false }]).get(url)).toEqual({ state: "cached", percent: 25 });
+  expect(recordingTransfers([{ url, status: "downloading", percent: 37.9 }], [stream]).get(url)).toEqual({ state: "downloading", percent: 37 });
+  expect(recordingTransfers([{ url, status: "ready" }, { url, status: "downloading", percent: 5 }]).get(url)?.state).toBe("downloading");
+  expect(recordingTransfers([{ url, status: "failed" }, { url, status: "ready" }], [stream]).get(url)).toEqual({ state: "saved" });
+  expect(recordingTransfers([{ url: "https://youtu.be/jNQXAC9IVRw?t=5", status: "queued" }]).get(url)).toEqual({ state: "queued" });
+  expect(recordingTransfers([{ url, status: "cancelled" }], [{ ...stream, bytes: 0, active: false }]).size).toBe(0);
+  expect(transferLabel({ state: "caching", percent: 25 }, true)).toBe("Сохраняется в кеш · 25%");
+});
+
+test("finds one link in copied text", () => {
+  expect(linkInText(`Me at the zoo\n${url}`)).toBe(url);
+  expect(linkInText("(https://youtu.be/jNQXAC9IVRw).")).toBe("https://youtu.be/jNQXAC9IVRw");
+  expect(linkInText(" youtu.be/jNQXAC9IVRw ")).toBe("https://youtu.be/jNQXAC9IVRw");
+  for (const text of ["", "book", "note.txt", "two words example.org/audio"]) expect(linkInText(text)).toBeNull();
+  expect(linkInText(`https://example.org/${"a".repeat(2048)}`)).toBeNull();
+});

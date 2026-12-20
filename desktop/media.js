@@ -160,7 +160,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state() } : {}), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state(), cachedStreams: streamCache.streams() } : {}), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
       recent: recent.filter(entry => !purged.has(entry.id)).map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().filter(entry => !purged.has(entry.id)).map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),

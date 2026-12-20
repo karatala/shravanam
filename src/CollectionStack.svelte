@@ -22,12 +22,13 @@
   .fan { padding: 6px; container-type: inline-size; }
   .fan::before { inset: 6px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
   .fan::after { display: block; inset: 6px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
-  .stack-count { position: absolute; z-index: 2; inset-block-end: 18px; inset-inline-end: 18px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border: none; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font: inherit; font-size: var(--ui-font-small); font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
-  .fan .stack-count { inset-block-end: 12px; inset-inline-end: 12px; }
+  /* The badge sits on the corner of the sheets, clear of the menu button on a short card. */
+  .stack-count { position: absolute; z-index: 2; inset-block-end: 2px; inset-inline-end: 2px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border: none; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font: inherit; font-size: var(--ui-font-small); font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .fan .stack-count { inset-block-end: 2px; inset-inline-end: 2px; }
   /* The slot holds the position, so the standard hover rise of the button inside it does not move it. */
-  .stack-count-slot { position: absolute; z-index: 2; inset-block-end: 18px; inset-inline-end: 18px; display: flex; }
+  .stack-count-slot { position: absolute; z-index: 2; inset-block-end: 2px; inset-inline-end: 2px; display: flex; }
   .stack-count-slot :global(.stack-count-button) { min-width: 28px; height: 24px; padding: 0 6px; border-radius: 12px; font-size: var(--ui-font-small); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .fan .stack-count-slot { inset-block-end: 12px; inset-inline-end: 12px; }
+  .fan .stack-count-slot { inset-block-end: 2px; inset-inline-end: 2px; }
   /* An open collection is flat: no sheets behind it, because its recordings follow on the panel below. */
   .collection-stack.flat { padding: 0; }
   .collection-stack.flat::before, .collection-stack.flat::after { display: none; }

@@ -37,9 +37,9 @@ export function recordingFacts(library: Library | null | undefined) {
   }
   return facts;
 }
-/** File size as whole megabytes, for example "37 MB". */
+/** File size in decimal megabytes, the same unit as the download facts, for example "0.3 MB" or "37 MB". */
 export function formatMegabytes(bytes: number, russian = false) {
-  const value = String(Math.max(1, Math.round(bytes / 1048576)));
+  const size = bytes / 1000000, value = size < 10 ? size.toFixed(1) : String(Math.round(size));
   return `${value} ${russian ? "МБ" : "MB"}`;
 }
 export function recordingTrackTitle(data: Pick<RecordingCardData, "title" | "album">, playlist = "") {

@@ -11,6 +11,7 @@ import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
+import com.getcapacitor.JSObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -21,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 // One private byte cache for streamed media. Playback and downloads share it, so the same bytes are not transferred twice.
@@ -107,6 +109,20 @@ final class MediaCache {
     static boolean complete(Context context, String key, long length) throws IOException { return length > 0 && get(context).isCached(key, 0, length); }
 
     static long cached(Context context, String key, long length) throws IOException { return get(context).getCachedBytes(key, 0, length); }
+
+    /** Cached media by web address, for the cache icon on recording cards. The list stays empty until playback or a download opens the cache. */
+    static synchronized JSONArray streams(String currentKey, String currentUrl, boolean active) {
+        JSONArray streams = new JSONArray();
+        if (cache == null) return streams;
+        for (String key : cache.getKeys()) {
+            boolean current = key.equals(currentKey), youtube = key.startsWith("yt:");
+            String url = youtube ? "https://www.youtube.com/watch?v=" + key.split(":")[1] : current ? currentUrl : "";
+            long total = youtube ? Long.parseLong(key.substring(key.lastIndexOf(':') + 1)) : androidx.media3.datasource.cache.ContentMetadata.getContentLength(cache.getContentMetadata(key));
+            if (url.isEmpty() || total <= 0) continue;
+            streams.put(new JSObject().put("url", url).put("bytes", cache.getCachedBytes(key, 0, total)).put("total", total).put("active", current && active));
+        }
+        return streams;
+    }
 
     static void export(Context context, String key, long length, File target) throws IOException {
         SimpleCache store = get(context);

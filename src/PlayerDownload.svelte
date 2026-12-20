@@ -3,6 +3,8 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
+  import TransferIcon from "./TransferIcon.svelte";
+  import { recordingTransfers } from "./recording-transfer";
   import { androidPlayer } from "./android-player";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { browserDownloadUrl, defaultDownloadChoice, matchingDownload, readDownloadChoice, type DownloadChoice } from "./download-choice";
@@ -15,6 +17,7 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let busy = $state(false), failure = $state(""), retry = $state<() => Promise<void>>();
   const address = $derived(browserDownloadUrl(url));
+  const pendingTransfer = $derived((address && recordingTransfers(downloads).get(address)) || { state: "queued" as const });
   let requested = $state.raw<{ url: string; choice: DownloadChoice; before: readonly DownloadStatus[] }>();
   $effect(() => {
     const request = requested;
@@ -61,5 +64,11 @@
     try { await perform(); } catch { /* ErrorNotice owns the error and the next retry. */ }
   }
 </script>
-{#if address && (availability === "none" || availability === "pending")}<BusyButton busy={busy || availability === "pending"} label={text("Download in progress", "Загрузка файла")}><UiButton variant="icon" tone="primary" path={iconPaths.download} label={busy || availability === "pending" ? text("Download in progress", "Загрузка файла") : text("Download recording", "Скачать запись")} disabled={busy || availability === "pending"} onclick={download} /></BusyButton>{/if}
+{#if address && availability === "pending"}<span class="pending"><TransferIcon transfer={pendingTransfer} {russian} size={24} /></span>
+{:else if address && availability === "none"}<BusyButton {busy} label={text("Download in progress", "Загрузка файла")}><UiButton variant="icon" tone="primary" path={iconPaths.download} label={text("Download recording", "Скачать запись")} disabled={busy} onclick={download} /></BusyButton>{/if}
 <ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"),run:retry} : undefined} />
+
+<style>
+  /* The running download keeps the place of the download button. */
+  .pending { display: inline-grid; place-items: center; min-width: 26px; min-height: 26px; }
+</style>

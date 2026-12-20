@@ -66,6 +66,8 @@ export type PlaybackState = {
   mpvPath?: string;
   /** Desktop: the shared byte store of streamed YouTube audio and audio downloads. A limit of 0 turns it off. */
   streamCache?: { limitBytes: number; usedBytes: number };
+  /** Streamed media kept in the private cache by web address. active: bytes are written to the cache now. */
+  cachedStreams?: import("./recording-transfer").CachedStream[];
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };

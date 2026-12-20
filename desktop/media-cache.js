@@ -40,7 +40,7 @@ export async function createMediaCache(profile, options = {}) {
   const settingsPath = join(root, "settings.json");
   const fetchMedia = options.fetch ?? fetch;
   let limitBytes = options.limitBytes ?? 0;
-  /** dir -> { key, length, extension, ranges, lastUsed, readers, fills, source? } */
+  /** dir -> { key, length, extension, ranges, lastUsed, readers, fills, transfers, source? }. transfers holds { bytes } of each request that runs now. */
   const entries = new Map();
   let saving = Promise.resolve();
   let closing = false;
@@ -52,7 +52,7 @@ export async function createMediaCache(profile, options = {}) {
       if (!dir || !Array.isArray(item.ranges) || !Number.isSafeInteger(item.length)) continue;
       const ranges = item.ranges.filter(range => Array.isArray(range) && Number.isSafeInteger(range[0]) && Number.isSafeInteger(range[1]) && 0 <= range[0] && range[0] < range[1] && range[1] <= item.length).reduce((merged, range) => addRange(merged, range[0], range[1]), []);
       try { if ((await stat(join(root, dir, "data"))).size !== item.length) continue; } catch { continue; }
-      entries.set(dir, { key: item.key, length: item.length, extension: typeof item.extension === "string" && /^[a-z0-9]{2,5}$/.test(item.extension) ? item.extension : null, ranges, lastUsed: Number(item.lastUsed) || 0, readers: 0, fills: 0 });
+      entries.set(dir, { key: item.key, length: item.length, extension: typeof item.extension === "string" && /^[a-z0-9]{2,5}$/.test(item.extension) ? item.extension : null, ranges, lastUsed: Number(item.lastUsed) || 0, readers: 0, fills: 0, transfers: new Set() });
     }
   } catch { /* A missing or damaged index starts an empty store; old data files are replaced on use. */ }
   try {
@@ -91,7 +91,7 @@ export async function createMediaCache(profile, options = {}) {
       await mkdir(join(root, dir), { recursive: true, mode: 0o700 });
       const file = await open(join(root, dir, "data"), "w", 0o600);
       try { await file.truncate(length); } finally { await file.close(); }
-      entry = { key, length, extension: stream.extension ?? null, ranges: [], lastUsed: Date.now(), readers: 0, fills: 0 };
+      entry = { key, length, extension: stream.extension ?? null, ranges: [], lastUsed: Date.now(), readers: 0, fills: 0, transfers: new Set() };
       entries.set(dir, entry);
       await persist();
     }
@@ -102,6 +102,11 @@ export async function createMediaCache(profile, options = {}) {
 
   /** Reads [start, end) from the upstream address into the store and returns the bytes. A refused (expired) address is renewed at most twice. */
   async function fetchRange(entry, dir, start, end, signal) {
+    const transfer = { bytes: 0 };
+    entry.transfers.add(transfer);
+    try { return await requestRange(entry, dir, start, end, signal, transfer); } finally { entry.transfers.delete(transfer); }
+  }
+  async function requestRange(entry, dir, start, end, signal, transfer) {
     for (let attempt = 0; ; attempt++) {
       const headers = { range: `bytes=${start}-${end - 1}` };
       for (const line of entry.source.headers) { const split = line.indexOf(":"); if (split > 0) headers[line.slice(0, split).trim().toLowerCase()] = line.slice(split + 1).trim(); }
@@ -123,6 +128,7 @@ export async function createMediaCache(profile, options = {}) {
           const part = value.subarray(0, bytes.length - written);
           bytes.set(part, written);
           written += part.length;
+          transfer.bytes = written;
         }
       } finally { await reader.cancel().catch(() => {}); }
       if (written === 0) throw Object.assign(new Error("Stream returned no bytes"), { code: "stream-cache" });
@@ -211,6 +217,8 @@ export async function createMediaCache(profile, options = {}) {
       return true;
     },
     state: () => ({ limitBytes, usedBytes: usedBytes() }),
+    /** Stored bytes of each recording, with the bytes of requests that run now, for the cache icon on recording cards. */
+    streams: () => [...entries.values()].map(entry => ({ url: `https://www.youtube.com/watch?v=${entry.key.split(":")[1]}`, bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0 })),
     async setLimit(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > mediaCacheBounds.maxLimitBytes) throw new Error("Choose a stream cache size from 0 to 256 GiB. / Выберите размер кэша от 0 до 256 ГиБ.");
       await writeFile(`${settingsPath}.pending`, JSON.stringify({ limitBytes: bytes }), { mode: 0o600 });

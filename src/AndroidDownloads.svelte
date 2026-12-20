@@ -14,6 +14,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { requestLibrary } from "./library-client";
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
+  import { downloadTransfer, type TransferItem } from "./recording-transfer";
   import { playbackCardAction } from "./playback-target";
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
@@ -90,9 +91,12 @@
     return actions;
   }
   const failure = (problem: unknown) => downloadFailureText(problem, russian);
+  // A hidden panel still reads the list every five seconds, so cards show automatic downloads.
+  let refreshedAt = 0;
   async function refresh(initial = false) {
-    if (disposed || refreshing || pending || (!initial && (!active && !unfinished.length || document.visibilityState === "hidden"))) return;
+    if (disposed || refreshing || pending || (!initial && (!active && !unfinished.length && Date.now() - refreshedAt < 5000 || document.visibilityState === "hidden"))) return;
     refreshing = true;
+    refreshedAt = Date.now();
     const currentVersion = version;
     try {
       const state = await androidPlayer.getDownloads();
@@ -126,6 +130,8 @@
   async function retryDownloadJob(id: string) {
     try { await queueAction({ type: "retry", id }); } catch { /* The download actions present the failed request. */ }
   }
+  /** Reads the list at once after another panel added a download, so the icons do not wait for the next poll. */
+  export function refreshDownloads() { return refresh(true); }
   export function canDownload() { return loaded && !pending && (!!background || downloads.activeId === null); }
   /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
   const unfinished = $derived(downloads.items.filter(item => !["ready", "failed", "cancelled", "interrupted"].includes(item.status)));
@@ -138,6 +144,12 @@
     const key = browserDownloadUrl(url) ?? url;
     const item = downloads.items.find(entry => entry.status === "ready" && (browserDownloadUrl(entry.url) ?? entry.url) === key);
     return item ? item.bytes ?? (item.downloaded || undefined) : undefined;
+  }
+  /** Every known download and queued job for the transfer icons, or undefined before the first read. */
+  export function transferItems(): TransferItem[] | undefined {
+    if (!loaded) return undefined;
+    const jobs = background?.queue.jobs.flatMap(job => job.request.type === "download" && job.status !== "ready" && !downloads.items.some(item => matchingDownload(job, item)) ? [{ url: job.request.url, status: job.status, ...(job.total > 0 ? { percent: job.bytes / job.total * 100 } : {}) }] : []) ?? [];
+    return [...downloads.items.map(item => ({ url: item.url, status: item.status, ...(item.total > 0 ? { percent: item.percent } : {}) })), ...jobs];
   }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
@@ -215,7 +227,7 @@
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
   <ul class="download-cards">{#each group.items as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
-    <li><RecordingCard data={{...data, video: !item.audioOnly}} view={cardView} {russian} {query} {onread}
+    <li><RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer({ status: item.status, percent: item.total > 0 ? item.percent : undefined })} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={pending}
       menuActions={downloadActions(item)}
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:preview || pending || playback?.loading,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}

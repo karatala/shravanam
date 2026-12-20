@@ -1,16 +1,15 @@
 <script lang="ts">
   import UiButton from "@karatala/ui/UiButton.svelte";
-  import UiIcon from "@karatala/ui/UiIcon.svelte";
-  import { iconPaths } from "./icon-paths";
+  import TransferIcon from "./TransferIcon.svelte";
   /** A fixed banner above the mini player with the progress of the download queue. It covers the page, so it does not move the layout. A click opens Downloads. */
-  let { progress, bottomOffset = 0, russian, onopen }: { progress: { count: number; percent: number; title: string } | undefined; bottomOffset?: number; russian: boolean; onopen: () => void } = $props();
+  let { progress, bottomOffset = 0, height = $bindable(0), russian, onopen }: { progress: { count: number; percent: number; title: string } | undefined; bottomOffset?: number; height?: number; russian: boolean; onopen: () => void } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
 </script>
 
 {#if progress}
-  <div class="download-banner" style:bottom={`calc(${bottomOffset + 6}px + max(0px, var(--app-safe-bottom)))`} role="status">
+  <div class="download-banner" bind:offsetHeight={height} style:bottom={`calc(${bottomOffset + 6}px + max(0px, var(--app-safe-bottom)))`} role="status">
     <UiButton variant="row" class="download-banner-button" label={text("Open downloads", "Открыть загрузки")} onclick={onopen}>
-      <span class="download-banner-icon"><UiIcon path={iconPaths.download} size={18} /></span>
+      <span class="download-banner-icon"><TransferIcon transfer={{ state: "downloading", percent: progress.percent }} {russian} size={26} /></span>
       <span class="download-banner-copy">
         <span class="download-banner-title">{progress.title}</span>
         <span class="download-banner-facts">{progress.count > 1 ? text(`${progress.count} in queue`, `В очереди: ${progress.count}`) : text("Downloading", "Загрузка")} · {progress.percent}%</span>

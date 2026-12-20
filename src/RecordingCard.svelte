@@ -5,6 +5,8 @@
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import { cardSwipes, recordingSwipeActions } from "./card-swipes";
   import { iconPaths } from "./icon-paths";
+  import TransferIcon from "./TransferIcon.svelte";
+  import type { RecordingTransfer } from "./recording-transfer";
   import { browserDownloadUrl } from "./download-choice";
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
@@ -14,7 +16,7 @@
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
   let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true }: {
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer }: {
     data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
@@ -22,6 +24,8 @@
     selection?: Snippet; details?: Snippet; subtitle?: Snippet; footer?: Snippet; children?: Snippet;
     /** Replace the configured swipe actions, for example Restore and Delete in Trash. */
     swipeLeft?: SwipeCardAction[]; swipeRight?: SwipeCardAction[]; trashable?: boolean;
+    /** State of one download row. Other cards take the state of their web address. */
+    transfer?: RecordingTransfer;
   } = $props();
   type SwipeCardAction = RecordingCardAction & { tone?: "default" | "primary" | "danger"; fullSwipe?: boolean };
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -30,6 +34,8 @@
   const context = recordingCardContext();
   /** A downloaded file whose library record has no size takes the size of its completed download. */
   const size = $derived(data.size ?? (data.sourceUrl ? context.downloadedBytes?.(data.sourceUrl) : undefined));
+  const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
+  const shownTransfer = $derived(transfer ?? (address ? context.transfer?.(address) : undefined));
   const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!size);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
@@ -79,6 +85,7 @@
     </UiContextMenu>
   {/if}
 {/snippet}
+{#snippet transferIcon()}{#if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
 {#snippet factsLine()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
@@ -96,6 +103,7 @@
     <div class="text-row">
       {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
+      {@render transferIcon()}
       {@render factsLine()}
       {@render selection?.()}
       {@render more()}
@@ -103,7 +111,7 @@
     {@render details?.()}
   {:else}
   <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4}>
-    <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
+    <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{#if shownTransfer}<span class="transfer">{@render transferIcon()}</span>{/if}</div>
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
@@ -147,6 +155,7 @@
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
   .artwork :global(.recording-cover) { position: absolute; inset: 0; height: 100%; }
+  .transfer { position: absolute; inset-block-end: 3px; inset-inline-start: 3px; display: grid; padding: 3px; border-radius: 50%; background: rgb(0 0 0 / 72%); }
   .title-beside-cover { align-items: center; }
   .title-beside-cover .artwork { align-self: center; }
   .compact-title { grid-area: 1 / 2; }

@@ -20,6 +20,7 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
+  import { downloadTransfer, type TransferItem } from "./recording-transfer";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = $derived($localization.language === "ru");
@@ -71,15 +72,22 @@
   let scriptInput: HTMLInputElement;
   let mounted = false;
   let polling = false;
+  // A hidden panel still reads the list every five seconds, so cards show downloads that another window started.
+  let refreshedAt = 0;
+  // A failure from an earlier run stays on its card. Only a new failure opens a notice.
+  let earlierFailures = $state.raw<ReadonlySet<string>>(new Set());
   async function refresh(force = false) {
     const bridge = sourceBridge();
-    if (!mounted || !force && !active && !unfinished.length || !bridge || polling || document.hidden) return;
+    if (!mounted || !force && !active && !unfinished.length && Date.now() - refreshedAt < 5000 || !bridge || polling || document.hidden) return;
     polling = true;
-    try { const next = await bridge.getState(); if (mounted) { sources = next; ready = true; } }
+    refreshedAt = Date.now();
+    try { const next = await bridge.getState(); if (mounted) { if (!ready) earlierFailures = new Set(next.downloads.filter(item => item.error).map(item => item.id)); sources = next; ready = true; } }
     catch (error) { if (mounted) { failure = sourceErrorText(error); failureRetry = retryRefresh; } }
     finally { polling = false; }
   }
   async function retryRefresh() { failure = ""; await refresh(true); }
+  /** Reads the list at once after another panel added a download, so the icons do not wait for the next poll. */
+  export function refreshDownloads() { return refresh(true); }
   export function canDownload() { return ready && !busy; }
   /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
   const unfinished = $derived(sources.downloads.filter(item => item.status === "queued" || item.status === "downloading"));
@@ -92,6 +100,8 @@
     const key = browserDownloadUrl(url) ?? url;
     return sources.downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key)?.bytes;
   }
+  /** Every known download for the transfer icons, or undefined before the first read. */
+  export function transferItems(): TransferItem[] | undefined { return ready ? sources.downloads : undefined; }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
     await action({ type: "download", url, ...choice });
@@ -116,6 +126,10 @@
     } catch (error) { failure = sourceErrorText(error); failureRetry = () => loadScript(file); }
     finally { scriptInput.value = ""; }
   }
+  async function retryDownload(id: string) {
+    earlierFailures = new Set([...earlierFailures].filter(entry => entry !== id));
+    await action({ type: "retry-download", id });
+  }
   async function playDownload(item: SourceState["downloads"][number]) {
     const operation = playbackCardAction(playback, {url:item.url}, library);
     if (operation === "open" || !onplaybackcommand) { await action({type:"open-download",id:item.id}); return; }
@@ -135,17 +149,17 @@
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
   {#if downloadRows.length}<ul class="download-cards">{#each downloadRows as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
-    <RecordingCard data={{...data, video: !item.audioOnly}} view={cardView} {russian} {query} {onread}
+    <RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer(item)} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={busy}
       menuActions={item.status === "ready" ? [] : item.status === "downloading" || item.status === "queued"
         ? [{ label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]
-        : [{ label:text("Retry download", "Повторить загрузку"), path:iconPaths.refresh, disabled:busy, run:() => action({type:"retry-download", id:item.id}) }]}
+        : [{ label:text("Retry download", "Повторить загрузку"), path:iconPaths.refresh, disabled:busy, run:() => retryDownload(item.id) }]}
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}
+      {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span title={item.error ? sourceErrorText(new Error(item.error)) : undefined}>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}
     </RecordingCard>
-    {#if item.error}<ErrorNotice message={sourceErrorText(new Error(item.error))} />{/if}
+    {#if item.error && !earlierFailures.has(item.id)}<ErrorNotice message={text("Not downloaded", "Не скачано") + `: ${data.title}. ` + sourceErrorText(new Error(item.error))} action={{ label:text("Retry", "Повторить"), run:() => retryDownload(item.id) }} />{/if}
   </li>{/each}</ul>{:else}<p class="empty">{query.trim() ? text("No matching downloads", "Подходящих загрузок нет") : text("No downloads yet", "Загрузок пока нет")}</p>{/if}
   </div>
   <div hidden={view !== "scripts"}>

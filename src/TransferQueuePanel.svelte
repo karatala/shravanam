@@ -10,6 +10,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
+  import { downloadTransfer } from "./recording-transfer";
   import { iconPaths } from "./icon-paths";
   import { EditorAutosave } from "./editor-autosave";
   import { registerApplicationWriter } from "./application-writes";
@@ -84,7 +85,7 @@
     {@const data = jobCard(job)}
     {@const primary = transferPrimary(job)}
     <div class="job-card">{#if job.request.type === "download" || job.request.type === "media"}
-      <RecordingCard {data} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+      <RecordingCard {data} transfer={job.request.type === "download" ? downloadTransfer({ status: job.status, percent: job.total > 0 ? job.bytes / job.total * 100 : undefined }) : undefined} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
         edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:disabled || busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
         share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:disabled || busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
         {#snippet footer()}<span>{job.request.type === "download" ? job.request.audioOnly ? text("Audio", "Аудио") : `≤${job.request.quality}p` : job.request.type === "media" ? job.request.direction === "copy" ? text("To folder", "В папку") : text("From folder", "Из папки") : ""}{job.origin === "auto" ? ` · ${text("Auto", "Авто")}` : ""}</span> · {@render transferProgress(job)}{/snippet}

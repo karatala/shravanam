@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
   import { flip } from "svelte/animate";
-  import { fly } from "svelte/transition";
+  import { fade, fly } from "svelte/transition";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
@@ -295,6 +295,7 @@
   </div>
 {/snippet}
 
+<div class="queue-scrim" role="presentation" onclick={onclose} transition:fade={{ duration: reducedMotion ? 0 : 140 }}></div>
 <aside bind:this={sheet} bind:offsetHeight={measuredHeight} class="queue-sheet" aria-label={title}
   style:height={height === undefined ? undefined : `${handleHeight}px`}
   style:--queue-min-height={`${minHeight}px`} style:--queue-max-height={viewportHeight ? `${maxHeight}px` : undefined}
@@ -371,6 +372,7 @@
 </aside>
 
 <style>
+  .queue-scrim { position: fixed; z-index: 31; inset: 0; background: var(--app-scrim); }
   .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
   /* The confirmation popup of Clear queue opens at the right end of the heading. */
   .clear-anchor { display: block; width: 0; height: 28px; margin-inline-start: auto; }

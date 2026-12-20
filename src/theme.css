@@ -19,6 +19,8 @@
   --ui-selected-surface: #342a40;
   --ui-secondary: #b095d5;
   --ui-canvas: #000000;
+  --app-cache-color: #fec965;
+  --app-scrim: rgb(0 0 0 / 62%);
   --ui-field-surface: var(--ui-control-surface);
   --ui-segment-surface: var(--ui-control-surface);
   --ui-segment-hover: var(--ui-control-hover);
@@ -46,6 +48,12 @@
 [data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
 [data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
 body { font-size: var(--ui-font-normal); }
+/* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
+.modal-overlay { background: var(--app-scrim); }
+body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }
+body:has(> [data-ui-portal] > .ui-context-menu)::after { z-index: 1399; }
+@keyframes app-scrim { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { body::after { animation: none !important; } }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--ui-accent); }
 input[type="checkbox"] { margin: 0; }

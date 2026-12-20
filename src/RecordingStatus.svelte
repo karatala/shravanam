@@ -11,6 +11,8 @@
   import { formatMegabytes } from "./recording-card";
   import { downloadAvailabilityFor, type DownloadAvailability, type DownloadStatus } from "./offline-downloads";
   import { untrack } from "svelte";
+  import TransferIcon from "./TransferIcon.svelte";
+  import { recordingTransfers, type RecordingTransfer } from "./recording-transfer";
   import { readCachedAvailability, writeCachedAvailability } from "./player-startup-cache";
 
   let { library, mediaId, resources, playback, active, platform, russian, size, onread, onavailability }: {
@@ -28,7 +30,9 @@
   let checking = $state(false);
   let matches = $state.raw<readonly DownloadStatus[]>([]);
   let refreshCurrent: (() => void) | undefined;
-  const local = $derived(!url && !!playback.currentId);
+  // While a link opens, its address is not known yet. It must not look like a saved local file.
+  const opening = $derived(!url && !!playback.loading);
+  const local = $derived(!url && !!playback.currentId && !opening);
   $effect(() => { const state = local || playback.offline ? "ready" : download, address = url, items = matches; untrack(() => onavailability?.(state, address, items)); });
   function canonical(value: string) { try { return canonicalTransferUrl(value); } catch { return ""; } }
   // Library records and the native snapshot may spell the same address differently; only a different recording restarts the check.
@@ -36,6 +40,11 @@
   const cached = $derived(checking && target ? readCachedAvailability(localStorage, target) : undefined);
   const shown = $derived(download === "unknown" && cached ? cached : download);
   const storage = $derived(local || playback.offline || shown === "ready" ? { icon: "download" as const, label: local ? text("Local file", "Локальный файл") : text("Available offline", "Скачано для прослушивания без сети") } : shown === "pending" ? { icon: "download" as const, label: text("Download in progress", "Загрузка файла") } : { icon: "globe" as const, label: shown === "unknown" ? text("Online source · offline copy not checked", "Онлайн-источник · офлайн-копия не проверена") : text("Online source · not downloaded", "Онлайн-источник · файл не скачан") });
+  const transfer = $derived.by((): RecordingTransfer => {
+    if (local || playback.offline) return { state: "saved" };
+    const found = target ? recordingTransfers(matches, playback.cachedStreams).get(target) : undefined;
+    return found ?? (shown === "ready" ? { state: "saved" } : shown === "pending" ? { state: "downloading" } : { state: "online" });
+  });
   export function refreshDownload() { refreshCurrent?.(); }
   $effect(() => {
     const address = target;
@@ -77,9 +86,9 @@
 </script>
 
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
-  {#if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
+  {#if opening}<InlineSpinner label={text("Opening…", "Открытие…")} />{:else if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
   {:else if size && (local || playback.offline || shown === "ready")}<span class="file-size" data-ui-tooltip={storage.label} aria-label={storage.label + " · " + formatMegabytes(size, russian)}>{formatMegabytes(size, russian)}</span>
-  {:else}<span data-ui-tooltip={storage.label}><Icon name={storage.icon} label={storage.label} size={16} /></span>{/if}
+  {:else if local || transfer.state !== "online" || download !== "unknown" || cached}<TransferIcon {transfer} {russian} size={22} />{:else}<span data-ui-tooltip={storage.label}><Icon name="cloud" label={storage.label} size={18} /></span>{/if}
   <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
 </div>
 

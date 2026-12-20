@@ -1,5 +1,6 @@
 import { getContext, setContext } from "svelte";
 import { get, writable } from "svelte/store";
+import type { RecordingTransfer } from "./recording-transfer";
 
 /** Recordings selected with a long hold on a card. Selection ends on Cancel or after a bulk action. */
 const state = writable<{ active: boolean; ids: string[] }>({ active: false, ids: [] });
@@ -31,6 +32,8 @@ export type RecordingCardContext = {
   download?: (url: string) => unknown;
   /** Byte size of a completed download of this web address, when the library record has none. */
   downloadedBytes?: (url: string) => number | undefined;
+  /** Download or cache state of a canonical web address. It is absent while the state is not known. */
+  transfer?: (url: string) => RecordingTransfer | undefined;
   edit?: (mediaId: string) => unknown;
   /** Android: opens a YouTube video in the YouTube app, also when YouTube links open in Shravanam. */
   external?: (url: string) => unknown;
