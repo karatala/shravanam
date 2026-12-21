@@ -18,7 +18,7 @@
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
   let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer, fileFacts }: {
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer, fileFacts, badge }: {
     data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
@@ -30,6 +30,8 @@
     transfer?: RecordingTransfer;
     /** Size, quality and bitrate of the saved file of a download row. Other cards take the facts of their saved file. */
     fileFacts?: string;
+    /** A count badge at the end of the facts line, for example the listening history button. */
+    badge?: Snippet;
   } = $props();
   type SwipeCardAction = RecordingCardAction & { tone?: "default" | "primary" | "danger"; fullSwipe?: boolean };
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -118,12 +120,13 @@
       {@render transferIcon()}
       {@render factsLine()}
       {#if sizeText}<small class="size">{sizeText}</small>{/if}
+      {@render badge?.()}
       {@render selection?.()}
       {@render more()}
     </div>
     {@render details?.()}
   {:else}
-  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened)}>
+  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened || !!badge)}>
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
@@ -132,7 +135,7 @@
       {@render details?.()}
     </div>{/if}
     <!-- One line under the duration: file facts at the left, the listening total at the right under Play. The headphones tell it apart from the duration. -->
-    {#if !titleBesideCover && (sizeText || listened)}<div class="meta-row">{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}</div>{/if}
+    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row">{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
     <div class="recording-actions">
       {@render transferIcon()}
       {#if primary}<UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
@@ -189,6 +192,8 @@
   .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }
+  .meta-badge { display: flex; margin-inline-start: auto; }
+  .listened + .meta-badge { margin-inline-start: 0; }
   .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
   .has-meta .artwork { grid-row: 1 / span 2; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */

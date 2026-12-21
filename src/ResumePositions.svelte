@@ -170,16 +170,18 @@
       {@const group = row.group}
       {@const paused = playbackCardAction(playback, { mediaId: group.mediaId }, library) === "pause"}
       {@const saved = group.mediaId === currentMediaId ? positions : []}
+      {@const historyCount = saved.length + group.sessions.length}
+      <!-- The listening history count is a badge in the facts line of the card, like the count of a playlist. -->
+      {#snippet historyBadge()}{@const historyOpen = openHistory.includes(group.mediaId)}<UiButton tone="primary" class="history-count" label={`${historyOpen ? text("Hide listening history", "Скрыть историю прослушивания") : text("Show listening history", "Показать историю прослушивания")} · ${historyCount}`} text={String(historyCount)} active={historyOpen} aria-expanded={historyOpen} onclick={() => toggleHistory(group.mediaId)} />{/snippet}
       <RecordingCard data={recordingCardData(cards, library, { mediaId: group.mediaId, title: group.title })} view={playlistTitle === undefined ? cardView : memberView(cardView, $groupCovers)} {russian} {query} {onread} {playlistTitle}
         primary={{ label: paused ? text("Pause recording", "Приостановить запись") : text("Play recording", "Слушать запись"), path: paused ? iconPaths.pause : iconPaths.play, disabled: busy || loading, run: () => play(group.mediaId) }}
         onqueue={onqueue ? (afterCurrent) => onqueue!([group.mediaId], afterCurrent) : undefined} queueDisabled={busy || loading}
         ontrash={ontrash ? () => trash(group.mediaId) : undefined} trashDisabled={busy || loading}
         edit={onedit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, disabled: busy, run: () => onedit?.(group.mediaId) } : undefined}
-        share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}>
-        {#if saved.length || group.sessions.length}
+        share={onshare ? { label: text("Share texts and links", "Поделиться текстами и ссылками"), path: iconPaths.share, disabled: busy, run: () => onshare?.(group.mediaId) } : undefined}
+        badge={historyCount ? historyBadge : undefined}>
+        {#if historyCount}
           {@const historyOpen = openHistory.includes(group.mediaId)}
-          <div class="history-toggle"><UiButton label={`${historyOpen ? text("Hide listening history", "Скрыть историю прослушивания") : text("Show listening history", "Показать историю прослушивания")} · ${saved.length + group.sessions.length}`}
-            text={String(saved.length + group.sessions.length)} path={iconPaths.history} iconSize={14} size={22} width={44} filled={false} active={historyOpen} aria-expanded={historyOpen} onclick={() => toggleHistory(group.mediaId)} /></div>
           {#if historyOpen}
             <div class="history-columns">
               {#if saved.length}
@@ -232,7 +234,8 @@
   .history-day { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
   .history-day:first-child { margin-block-start: 0; }
   /* The listening history toggle is a small icon and count at the right end of the card. */
-  .history-toggle { display: flex; justify-content: flex-end; margin-block-start: -2px; }
+  /* Same look as the playlist count badge. */
+  :global(.ui-button.history-count) { min-width: 28px; height: 24px; padding: 0 6px; border-radius: 12px; font-size: var(--ui-font-small); font-weight: 700; font-variant-numeric: tabular-nums; }
   .history-columns { margin-block-start: 4px; }
   .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
   small, p { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
