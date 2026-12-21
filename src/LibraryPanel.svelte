@@ -943,7 +943,7 @@
 
   .wide { flex: 1; min-width: 180px; }
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
-  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
+  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
   p { margin: 8px 0; }
   ul, ol { padding: 0; margin: 8px 0 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
@@ -957,7 +957,7 @@
   .cover-editor { min-width: 0; }
   .cover-preview, .cover-editor :global(.cover-button) { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border-radius: 4px; }
   .metadata-layout img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; filter: drop-shadow(0 1px 2px #000); }
+  .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
   .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--ui-text-muted); border-radius: 4px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
   .title-editor { display: grid; gap: 6px; margin: 0; }
@@ -998,7 +998,7 @@
   .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
   .cue-text { flex: 1; min-width: 0; white-space: pre-wrap; }
-  .empty { color: #888; }
+  .empty { color: var(--ui-text-muted); }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

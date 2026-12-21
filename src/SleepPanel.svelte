@@ -169,5 +169,5 @@
   .voice-select :global(.ui-select), .setting-row :global(.ui-select) { width: 100%; min-width: 0; }
   .voice-test { justify-self: end; }
   .schedule-days { display: grid; }
-  .resume-row { margin-top: 8px; color: var(--ui-text-muted, #aaa); }
+  .resume-row { margin-top: 8px; color: var(--ui-text-muted); }
 </style>

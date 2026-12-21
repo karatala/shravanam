@@ -1247,15 +1247,15 @@
   .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
-  .player.dragging { background: #322a18; }
+  .player.dragging { background: var(--ui-selected-surface); }
   .player { container-type: inline-size; }
   .player-layout { display: grid; align-items: start; gap: 6px; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ui-canvas); }
   .recording-art { position: relative; }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
   /* The editor button sits on the cover corner. A dark diagonal gradient keeps the white pencil visible on any picture. */
-  .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 96px; height: 72px; padding: 6px; box-sizing: border-box; background: linear-gradient(to bottom right, transparent 45%, rgb(0 0 0 / .8)); pointer-events: none; }
-  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --ui-control-text: #fff; color: #fff; }
+  .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 96px; height: 72px; padding: 6px; box-sizing: border-box; background: linear-gradient(to bottom right, transparent 45%, var(--app-cover-shade)); pointer-events: none; }
+  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --ui-control-text: var(--app-on-cover); color: var(--app-on-cover); }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--ui-surface); }
   .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--ui-text-muted); }
   .listening { min-width: 0; }
@@ -1339,12 +1339,13 @@
   .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
   /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
   .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--ui-canvas); pointer-events: none; }
-  .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
+  /* The mini player is a dock: full width, down to the bottom edge (its padding covers the safe area), with a shadow only above it. */
+  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--ui-surface); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
   .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
   /* The cover buttons are white at full strength, not the muted icon of other ghost buttons. */
   .mini-actions :global(.ui-button.ui-button.is-icon svg) { opacity: 1; }
-  .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }
+  .mini-actions { --ui-text-muted: var(--app-on-cover); --ui-accent: var(--app-on-cover); background: linear-gradient(transparent, var(--app-cover-shade)); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: var(--app-on-cover); --ui-control-text: var(--app-on-cover); --ui-control-hover-text: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
   .mini-info { min-width: 0; }
   .mini-queue { display: flex; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
@@ -1364,6 +1365,6 @@
   .workspace-panel[hidden] { display: none; }
   h3 { margin: 8px 0 5px; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
   .path-field { flex: 1; min-width: 180px; }
-  .hint { margin: 8px 0 0; color: #888; font-size: var(--ui-font-small); line-height: 1.45; }
+  .hint { margin: 8px 0 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); line-height: 1.45; }
   @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }
 </style>

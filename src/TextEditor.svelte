@@ -112,7 +112,7 @@
   .markdown-reader :global(pre) { white-space: pre-wrap; }
   .markdown-reader :global(code) { font-family: monospace; background: var(--ui-subtle-surface); }
   .markdown-reader :global(a) { color: var(--ui-accent); }
-  .markdown-reader :global(mark) { color: #221b0b; background: #f5d76e; }
+  .markdown-reader :global(mark) { color: var(--app-highlight-text); background: var(--app-highlight-surface); }
   .reader.placeholder { color: var(--ui-text-muted); }
   .fill .reader, .fill .editor-surface :global(.ui-text-area) { height: 100%; }
   .fill .editor-surface { flex: 1 1 auto; --ui-text-editor-height: 100%; }

@@ -30,7 +30,7 @@
   .transfer-icon { display: inline-flex; flex: none; color: var(--ui-accent); }
   .online, .stopped { color: var(--ui-text-muted); }
   .queued { color: var(--ui-text); }
-  .failed { color: var(--delete, #ff3b36); }
+  .failed { color: var(--app-danger); }
   .caching, .cached { color: var(--app-cache-color); }
   svg { width: 100%; height: 100%; overflow: visible; }
   path { fill: currentColor; }

@@ -373,7 +373,7 @@
 
 <style>
   .queue-scrim { position: fixed; z-index: 31; inset: 0; background: var(--app-scrim); }
-  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px #000b; }
+  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px var(--app-shadow-strong); }
   /* The confirmation popup of Clear queue opens at the right end of the heading. */
   .clear-anchor { display: block; width: 0; height: 28px; margin-inline-start: auto; }
   /* The resize grabber shares the heading row: it sits in the middle, between the title and the buttons. */
@@ -389,13 +389,13 @@
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px; background: var(--ui-subtle-surface); border-radius: 10px; }
-  .now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #000a; }
+  .now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px var(--app-shadow-strong); }
   .artwork :global(.recording-cover) { border-radius: 6px; overflow: hidden; }
   .previous .title { color: var(--ui-text-muted); }
   .row-position { display: grid; place-items: center; flex: 0 0 44px; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .now .row-position { color: var(--ui-text); font-weight: 600; }
   .artwork { position: relative; flex: none; --recording-cover-width: 56px; }
-  .artwork :global(button.ui-button) { position: absolute; inset: 0; width: 100%; height: 100%; background: linear-gradient(transparent, #0009); color: #fff; filter: drop-shadow(0 1px 2px #000); }
+  .artwork :global(button.ui-button) { position: absolute; inset: 0; width: 100%; height: 100%; background: linear-gradient(transparent, var(--app-cover-shade)); color: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); line-height: 1.3; }
   .track-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   p { color: var(--ui-text-muted); }
@@ -408,7 +408,7 @@
   .queue-item > :global(.swipe-action > .swipe-content) { border-radius: 10px; background: transparent; }
   .queue-item > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
   .dragging { z-index: 1; }
-  .dragging .queue-item { box-shadow: 0 5px 14px rgb(0 0 0 / 48%); }
+  .dragging .queue-item { box-shadow: 0 5px 14px var(--app-shadow-strong); }
   .dragging .queue-row { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }
   .dragging :global(.queue-handle) { cursor: grabbing; }
   .held .queue-item, .commit-drag .queue-item { transition: none; }

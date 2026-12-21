@@ -193,7 +193,7 @@
   h3 { margin: 0 0 4px; }
   .heading h3 { margin: 0; }
 
-  p, label { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
+  p, label { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
   p { margin: 5px 0; }
   .sync-status, .recovery small { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
   label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }

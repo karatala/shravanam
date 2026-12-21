@@ -165,7 +165,7 @@
   .library-tools { min-width: 0; padding-top: 6px; }
   .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
   h3 { margin: 0; }
-  p { font-size: var(--ui-font-normal); line-height: 1.5; color: #bbb; }
+  p { font-size: var(--ui-font-normal); line-height: 1.5; color: var(--ui-text); }
   .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .recovery { margin-top: 10px; }

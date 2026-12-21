@@ -227,7 +227,7 @@
       <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
       {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
       <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
-        <span class="chapter-time" class:current={currentChapter} style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+        <span class="chapter-time" class:current={currentChapter} style:color={currentChapter ? "var(--app-time-badge-text)" : timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
       </UiButton></div>
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
@@ -265,7 +265,7 @@
 
 <style>
   .player-dock { position: sticky; top: calc(var(--app-safe-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--ui-surface); padding-top: 2px; }
-  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: #aaa; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--ui-surface); }
+  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--ui-surface); }
   .timeline > span { padding-top: 4px; }
   .timeline > span.seek-preview { color: var(--ui-accent); }
   .return-lane { position: relative; height: 7px; margin-inline: 7px; }
@@ -278,7 +278,7 @@
   .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
   .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
-  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-time-badge-surface); --app-marker-strength: 100%; }
+  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-time-badge-surface); }
   /* The current chapter uses the accent fill, as other selected items do, not the light accent text color. */
   .chapter-row { --ui-accent: var(--ui-accent-fill); --karatala-color-accent: var(--ui-accent-fill); }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }

@@ -263,9 +263,9 @@
   .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
   .download-cards + .download-cards { margin-top: 8px; }
   ul { list-style: none; padding: 0; margin: 0; }
-  p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text, #bbb); }
+  p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
 
   p { margin: 8px 0; }
-  small { color: #999; font-size: var(--ui-font-small); }
-  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent, #fec965); }
+  small { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent); }
 </style>

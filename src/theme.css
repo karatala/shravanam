@@ -21,10 +21,31 @@
   --ui-canvas: #000000;
   --app-cache-color: #fec965;
   --app-scrim: rgb(0 0 0 / 62%);
-  /* Timeline markers: share of the base marker color, the ink it is mixed with, and the badge behind a colored time on an accent fill. */
-  --app-marker-strength: 100%;
-  --app-marker-ink: var(--ui-text);
+  /* Timeline marker palette (timeline-colors.ts), the badge behind a colored time on an accent fill, and the share of marker color in filter icons and selected filter segments. */
+  --app-marker-chapter: #f2c65d;
+  --app-marker-bookmark: #ef7a82;
+  --app-marker-note: #81d2a8;
+  --app-marker-subtitle: #80ade0;
+  --app-marker-pause: #a3d97c;
+  --app-marker-rewind: #5fcfa0;
+  --app-marker-signal: #c3a2f0;
+  --app-marker-sleep: #9ba3f2;
+  --app-marker-return-point: #b3dc85;
   --app-time-badge-surface: var(--ui-canvas);
+  --app-time-badge-text: var(--app-marker-chapter);
+  --app-filter-text-share: 70%;
+  --app-filter-fill-share: 24%;
+  /* Shadows of floating panels and docks. */
+  --app-shadow-soft: rgb(0 0 0 / 30%);
+  --app-shadow-strong: rgb(0 0 0 / 60%);
+  /* Controls drawn on artwork: the image is the same in every theme, so these stay light on a dark shade. */
+  --app-on-cover: #fff;
+  --app-cover-shade: rgb(0 0 0 / 55%);
+  --app-cover-shadow: #000;
+  /* Search and Markdown highlight, and the red of a failed or destructive state. */
+  --app-highlight-surface: #f5d76e;
+  --app-highlight-text: #221b0b;
+  --app-danger: var(--karatala-color-danger, #ff3b36);
   --ui-field-surface: var(--ui-control-surface);
   --ui-segment-surface: var(--ui-control-surface);
   --ui-segment-hover: var(--ui-control-hover);
@@ -44,8 +65,24 @@
   background: var(--ui-canvas);
   -webkit-tap-highlight-color: transparent;
 }
-/* Light: the light marker colors are mixed with dark ink (timeline-colors.ts), and filter icons keep their full marker color instead of fading into the light surface. */
-:root[data-app-theme="light"] { --app-marker-strength: 62%; --app-filter-text-share: 100%; --app-time-badge-surface: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 75%); }
+/* Light: deeper saturated marker colors that stay bright on a light page, full-color filter icons and a stronger selected filter fill. The time badge stays dark with the bright gold. */
+:root[data-app-theme="light"] {
+  --app-marker-chapter: #d99500;
+  --app-marker-bookmark: #e5304a;
+  --app-marker-note: #13a86a;
+  --app-marker-subtitle: #1f7fe0;
+  --app-marker-pause: #5cb021;
+  --app-marker-rewind: #00a88a;
+  --app-marker-signal: #9248e6;
+  --app-marker-sleep: #4f5ff0;
+  --app-marker-return-point: #6fb31f;
+  --app-filter-text-share: 100%;
+  --app-filter-fill-share: 30%;
+  --app-time-badge-text: #f7c948;
+  --app-time-badge-surface: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 75%);
+  --app-shadow-soft: rgb(0 0 0 / 12%);
+  --app-shadow-strong: rgb(0 0 0 / 22%);
+}
 :root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--ui-text-muted) var(--ui-surface); }
 @media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--ui-canvas); pointer-events: none; }
