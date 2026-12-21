@@ -17,7 +17,7 @@ final class BackgroundRuntime {
     private long deadline;
     private final ContextFactory factory = new ContextFactory() {
         @Override protected Context makeContext() { Context runtime = super.makeContext(); runtime.setOptimizationLevel(-1); runtime.setLanguageVersion(Context.VERSION_ES6); runtime.setInstructionObserverThreshold(10000); runtime.setClassShutter(name -> false); return runtime; }
-        @Override protected void observeInstructionCount(Context runtime, int count) { if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > BackgroundRuntime.this.deadline) throw new IllegalStateException("Background policy stopped"); }
+        @Override protected void observeInstructionCount(Context runtime, int count) { if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > BackgroundRuntime.this.deadline) throw new IllegalStateException("Background policy stopped: time limit"); }
     };
     private final ScriptableObject scope;
     private final BaseFunction host = new BaseFunction() {
@@ -45,11 +45,15 @@ final class BackgroundRuntime {
     synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
     synchronized JSONObject downloadPreview(JSONObject input) throws Exception { return this.call("shravanamDownloadPreview", input, false); }
-    synchronized JSONObject feeds(JSONObject input) throws Exception { return this.call("shravanamSourceFeeds", input, false); }
+    // A subscription check reads, validates and writes the whole library in the interpreted runtime; on a large library this takes longer than the other policies.
+    // It runs on a worker thread, never on the interface thread, so it gets a longer bound.
+    synchronized JSONObject feeds(JSONObject input) throws Exception { return this.call("shravanamSourceFeeds", input, false, FEEDS_DEADLINE_MS); }
     synchronized JSONObject sitePolicy(JSONObject input) throws Exception { return this.call("shravanamSitePolicy", input, false); }
     synchronized boolean userCommand(JSONObject input) throws Exception { return this.call("shravanamTransferUserCommand", input, false).getBoolean("valid"); }
-    private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception {
-        this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
+    static final long DEADLINE_MS = 30000, FEEDS_DEADLINE_MS = 180000;
+    private JSONObject call(String name, JSONObject input, boolean primitives) throws Exception { return this.call(name, input, primitives, DEADLINE_MS); }
+    private JSONObject call(String name, JSONObject input, boolean primitives, long deadlineMs) throws Exception {
+        this.deadline = android.os.SystemClock.elapsedRealtime() + deadlineMs;
         String result;
         try { result = this.factory.call(runtime -> {
             Object target = ScriptableObject.getProperty(this.scope, name); if (!(target instanceof Function)) throw new IllegalStateException("Missing background policy");
