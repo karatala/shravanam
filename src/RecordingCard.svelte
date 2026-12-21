@@ -5,7 +5,6 @@
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import { cardSwipes, recordingSwipeActions } from "./card-swipes";
   import { iconPaths } from "./icon-paths";
-  import Icon from "./Icon.svelte";
   import TransferIcon from "./TransferIcon.svelte";
   import type { RecordingTransfer } from "./recording-transfer";
   import { browserDownloadUrl } from "./download-choice";
@@ -99,7 +98,7 @@
   {/if}
 {/snippet}
 <!-- A failed download is a retry button: a bare red mark did not say what happened or what to do. -->
-{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" size={28} iconSize={20} path={iconPaths.downloadRetry} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
+{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size={28} iconSize={20} path={iconPaths.downloadRetry} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
 {#snippet factsLine()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
@@ -135,7 +134,7 @@
       {@render details?.()}
     </div>{/if}
     <!-- One line under the duration: file facts at the left, the listening total at the right under Play. The headphones tell it apart from the duration. -->
-    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row">{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
+    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row" class:beside-menu={items.length > 0}>{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}>~{listenedMinutes} {text("min", "мин")}</small>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
     <div class="recording-actions">
       {@render transferIcon()}
       {#if primary}<UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
@@ -192,6 +191,9 @@
   .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }
+  /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
+  .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: 30px; }
+  .beside-menu .listened:has(+ .meta-badge) { margin-inline-end: 0; }
   .meta-badge { display: flex; margin-inline-start: auto; }
   .listened + .meta-badge { margin-inline-start: 0; }
   .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
