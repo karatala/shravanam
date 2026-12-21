@@ -167,6 +167,8 @@
   let miniHeight = $state(0), bannerHeight = $state(0);
   // Floating notices sit above the mini player, so they never cover the page header or its section tabs.
   $effect(() => { document.documentElement.style.setProperty("--app-mini-height", `${current ? miniHeight : 0}px`); });
+  // The round Add button sits above the mini player at the right; notices rise above it so it never covers their text or actions.
+  $effect(() => { document.documentElement.style.setProperty("--app-add-space", panel === "saved" && savedView !== "trash" ? "48px" : "0px"); });
   let controlsWidth = $state(0);
   const narrowTransport = $derived(controlsWidth > 0 && controlsWidth < 236);
   let navigationWidth = $state(0), navigationHeight = $state(0);

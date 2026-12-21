@@ -131,7 +131,9 @@ body { font-size: var(--ui-font-normal); }
 :root:not([data-app-theme="light"]) .ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
 /* Segments sit in one joined group, so a hover lift (shared button hover) looks cut off at the group edge; segments keep only their hover color. */
-.ui-segmented-control .ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }
+.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }
+/* Without the lift, a hovered segment that is not chosen shows the shared segment hover surface, so the pointer still has visible feedback. */
+.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled, [aria-pressed="true"], [aria-current="page"]) { background: var(--ui-segment-hover, var(--karatala-color-segment-hover)); }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
 .modal-overlay { background: var(--app-scrim); }
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }

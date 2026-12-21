@@ -60,7 +60,7 @@
 {#if reportDraft !== null}<UiModalDialog title={russian ? "Диагностический отчёт" : "Diagnostic report"} layoutKey="notice-report" onclose={() => reportDraft = null}><TextEditor readOnly value={reportDraft} label={russian ? "Выделите и скопируйте отчёт" : "Select and copy the report"} rows={16} />{#snippet actions()}<UiButton label={russian ? "Копировать отчёт" : "Copy report"} text={russian ? "Копировать" : "Copy"} path={iconPaths.copy} onclick={() => { void navigator.clipboard.writeText(reportDraft!).then(() => reportDraft = null).catch(() => {}); }} />{/snippet}</UiModalDialog>{/if}
 
 <style>
-  .app-notice { position: fixed; z-index: 200; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--app-mini-height, 0px) + 8px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px; container-type: inline-size; }
+  .app-notice { position: fixed; z-index: 200; bottom: calc(max(6px, var(--app-safe-bottom)) + var(--app-mini-height, 0px) + var(--app-add-space, 0px) + 8px); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 2 * max(var(--app-page-inset), var(--app-safe-left), var(--app-safe-right)))); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 6px; container-type: inline-size; }
   .app-notice.top { bottom: auto; top: calc(var(--app-nav-height) + var(--app-safe-top) + 6px); }
   .notice-actions { display: flex; align-items: center; gap: 3px; }
   .notice-actions :global(.ui-button) { justify-content: center; }

@@ -327,8 +327,19 @@
       await autosave.finish();
       if (autosaveState.error || autosaveState.pending) return;
       const result = await requestLibrary({ type: "local-chapters", mediaId, requestId });
-      if (chapterImport === requestId && !result.cancelled) await onrefresh?.();
-    } catch (error) { if (chapterImport === requestId) failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : text("Cannot read the file chapters. Open this local file again and retry. MP3 CHAP and MP4 chapter tracks are supported.", "Не удалось прочитать главы файла. Откройте локальный файл снова и повторите. Поддерживаются главы CHAP в MP3 и дорожки глав MP4."); }
+      if (chapterImport === requestId && !result.cancelled) {
+        await onrefresh?.();
+        // Say what the file gave, so an import that found nothing new is not silent.
+        const added = typeof result.importedChapters === "number" ? result.importedChapters : null;
+        if (added !== null) importNotice = { mediaId, message: added ? text(`Chapters from the file: ${added} added`, `Главы из файла: добавлено ${added}`) : text("The file has no new chapters. MP3 CHAP and MP4 chapter tracks are supported.", "В файле нет новых глав. Поддерживаются главы CHAP в MP3 и дорожки глав MP4.") };
+      }
+    } catch (error) {
+      if (chapterImport !== requestId) return;
+      // The cause stays in the log (library-client records it) and in the copied report; the notice names the reason in simple words.
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      if (code === "reference") failure = text("Chapters can be read only from a local file. This recording is a link.", "Главы можно прочитать только из локального файла. Эта запись открыта по ссылке.");
+      else if (code === "changed") failure = text("The recording or its file changed while the chapters were read. Retry.", "Запись или её файл изменились во время чтения глав. Повторите.");
+      else failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : text("Cannot read the file chapters. Open this local file again and retry. MP3 CHAP and MP4 chapter tracks are supported.", "Не удалось прочитать главы файла. Откройте локальный файл снова и повторите. Поддерживаются главы CHAP в MP3 и дорожки глав MP4."); }
     finally { if (chapterImport === requestId) chapterImport = null; }
   }
   async function cancelChapterImport() {
