@@ -82,7 +82,8 @@ final class DownloadTransfer {
                     this.checkCancelled();
                     if (this.downloadStarted) throw failure;
                     PlaybackDiagnostics.record("download.client.fallback", this.processId + " visionOS extraction unavailable; trying web_embedded", failure);
-                    response = this.execute(this.request(job, directory, YouTubeRuntime.FALLBACK_CLIENT));
+                    try { response = this.execute(this.request(job, directory, YouTubeRuntime.FALLBACK_CLIENT)); }
+                    catch (YoutubeDLException fallback) { this.checkCancelled(); throw DownloadFailure.afterFallback(failure, fallback); }
                 }
                 PlaybackDiagnostics.record("download.extract.done", this.processId + " exit=" + response.getExitCode() + "\n" + response.getErr());
                 this.checkCancelled();

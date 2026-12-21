@@ -41,6 +41,18 @@ final class DownloadFailure extends IOException {
         return new DownloadFailure(stage, code, failure);
     }
 
+    /**
+     * The web_embedded fallback finds no formats for most videos that cannot be embedded.
+     * Its "no video formats" then hides the real reason of the first client (sign-in, region, network), and the person saw "Format unavailable".
+     * In that case keep the first failure and attach the fallback one for the diagnostics.
+     */
+    static Exception afterFallback(Exception primary, Exception fallback) {
+        String message = String.valueOf(fallback.getMessage()).toLowerCase(Locale.ROOT);
+        if (!message.contains("no video formats") && !message.contains("requested format is not available")) return fallback;
+        primary.addSuppressed(fallback);
+        return primary;
+    }
+
     String reason() {
         return switch (this.code) {
             case "permission" -> "permission";

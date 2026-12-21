@@ -58,7 +58,8 @@ final class YouTubeResolver {
         catch (YoutubeDLException | UnavailableStream failure) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             PlaybackDiagnostics.record(stage + ".client.fallback", processId + " visionOS unavailable; trying web_embedded", failure);
-            return extract(context, source, processId, height, YouTubeRuntime.FALLBACK_CLIENT);
+            try { return extract(context, source, processId, height, YouTubeRuntime.FALLBACK_CLIENT); }
+            catch (YoutubeDLException | UnavailableStream fallback) { if (Thread.currentThread().isInterrupted()) throw new InterruptedException(); throw DownloadFailure.afterFallback(failure, fallback); }
         }
     }
 
