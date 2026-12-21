@@ -40,6 +40,8 @@
   background: var(--ui-canvas);
   -webkit-tap-highlight-color: transparent;
 }
+/* Light: the light marker colors are mixed with dark ink (timeline-colors.ts), and filter icons keep their full marker color instead of fading into the light surface. */
+:root[data-app-theme="light"] { --app-marker-strength: 62%; --app-filter-text-share: 100%; }
 :root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--ui-text-muted) var(--ui-surface); }
 @media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--ui-canvas); pointer-events: none; }

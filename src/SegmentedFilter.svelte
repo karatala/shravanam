@@ -6,7 +6,7 @@
   let { label, value, options, allLabel, iconOnly = false, size, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName; color?: string }[]; allLabel: string; iconOnly?: boolean; size?: number; onchange: (value: Value[]) => void } = $props();
   function optionColors(color?: string) {
     if (!color) return undefined;
-    return `--ui-segment-text:color-mix(in srgb, ${color} 70%, var(--ui-segment-surface));--ui-control-hover-text:${color};--ui-text-muted:${color};--ui-on-accent:${color};--ui-segment-active:color-mix(in srgb, ${color} 24%, var(--ui-segment-surface));--ui-segment-active-hover:color-mix(in srgb, ${color} 34%, var(--ui-segment-surface))`;
+    return `--ui-segment-text:color-mix(in srgb, ${color} var(--app-filter-text-share, 70%), var(--ui-segment-surface));--ui-control-hover-text:${color};--ui-text-muted:${color};--ui-on-accent:${color};--ui-segment-active:color-mix(in srgb, ${color} 24%, var(--ui-segment-surface));--ui-segment-active-hover:color-mix(in srgb, ${color} 34%, var(--ui-segment-surface))`;
   }
 </script>
 

@@ -15,16 +15,22 @@
   const icons = { bookmark: "bookmark", note: "note", description: "description", subtitle: "subtitles", comment: "comment", chapter: "chapter" } as const;
 </script>
 
+<!-- A small number at the lower right of an icon gives the count of saved items when there are two or more. -->
 {#each resources as resource (resource.kind)}
   {@const caption = captions[resource.kind][russian ? 1 : 0] + " · " + resource.count}
+  <span class="slot">
   {#if onread && mediaId}
     <UiButton label={caption} variant="icon" path={iconPaths[icons[resource.kind]]} size={compact ? 22 : 26} iconSize={17} onclick={() => onread!(mediaId!, resource.recordId)} />
   {:else}
     <span class="resource" class:compact role="img" aria-label={caption} title={caption}><Icon name={icons[resource.kind]} size={17} /></span>
   {/if}
+  {#if resource.count > 1}<span class="count" aria-hidden="true">{resource.count > 99 ? "99+" : resource.count}</span>{/if}
+  </span>
 {/each}
 
 <style>
   .resource { display: inline-grid; place-items: center; width: 26px; height: 26px; color: var(--ui-text-muted); }
   .compact { width: 22px; height: 22px; }
+  .slot { position: relative; display: inline-flex; }
+  .count { position: absolute; inset-inline-end: -3px; inset-block-end: -2px; min-width: 12px; padding: 0 2px; border-radius: 6px; background: var(--ui-canvas); color: var(--ui-text); font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 </style>

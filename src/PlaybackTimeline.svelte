@@ -44,6 +44,7 @@
     ? {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter}
     : {value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]});
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
+  const chapterStartTolerance = 1;
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
   const chapterTicks = $derived(visibleChapters.map(chapter => ({id:chapter.id, time:chapter.time, kind:"chapter" as const})));
   let drafts = $state<Record<string, string>>({});
@@ -223,7 +224,8 @@
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
   <div class="cards marker-cards">
     {#each listRows as row (row.key)}{#if row.kind === "chapter"}{@const chapter = row.chapter}
-      {@const currentChapter = time >= chapter.time && time < Math.min(chapter.end, visibleChapters[row.idx + 1]?.time ?? Infinity)}
+      <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
+      {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
       <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
         <span class="chapter-time" class:current={currentChapter} style:color={timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
       </UiButton></div>
@@ -276,7 +278,7 @@
   .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
   .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
-  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--ui-canvas); }
+  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: rgb(0 0 0 / 62%); }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
