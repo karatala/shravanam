@@ -20,7 +20,7 @@
   import { activityMergeSeconds } from "./timeline-preferences";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import TimelineTicks from "./TimelineTicks.svelte";
-  import { timelineMarkerColors } from "./timeline-colors";
+  import { timelineMarkerBadgeColors, timelineMarkerColors } from "./timeline-colors";
   import { timelineMarkerIcons as markerIcons, timelineSeekMarkers } from "./timeline-marker-presentation";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
@@ -227,12 +227,12 @@
       <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
       {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
       <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
-        <span class="chapter-time" class:current={currentChapter} style:color={currentChapter ? "var(--app-time-badge-text)" : timelineMarkerColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+        <span class="chapter-time" class:current={currentChapter} style:color={currentChapter ? "var(--app-time-badge-text)" : timelineMarkerBadgeColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
       </UiButton></div>
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
+      <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} style:--marker-badge-color={timelineMarkerBadgeColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
         <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); editing = null; }}>
           <span class="marker-select" title={markerName(marker.kind, russian)}>{#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={isChecked(group)} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => setChecked([group], nextChecked)} text="" />{:else}<Icon name={markerIcons[marker.kind]} size={16} />{/if}</span>
           <UiButton label={title(marker)} type="button" class="marker-position" disabled={navigationDisabled} onclick={() => onseek(listTime(marker))} text={formatTime(listTime(marker))} />
@@ -276,9 +276,10 @@
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
   .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
-  .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  /* Every chapter and marker time sits on one shared badge surface (--app-marker-time-surface): transparent or the control surface on a dark page, dark on a light page, so the colored times keep their contrast. */
+  .chapter-time { flex: 0 0 auto; margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-chapter-time-surface); font-variant-numeric: tabular-nums; }
   /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
-  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-time-badge-surface); }
+  .chapter-time.current { background: var(--app-time-badge-surface); }
   /* The current chapter uses the accent fill, as other selected items do, not the light accent text color. */
   .chapter-row { --ui-accent: var(--ui-accent-fill); --karatala-color-accent: var(--ui-accent-fill); }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
@@ -286,7 +287,8 @@
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pins.empty { height: 0; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
-  .pin, .cards :global(.marker-position) { --ui-control-text: var(--marker-color); }
+  .pin { --ui-control-text: var(--marker-color); }
+  .cards :global(.marker-position) { --ui-control-text: var(--marker-badge-color); color: var(--marker-badge-color); --ui-control-surface: var(--app-marker-time-surface); --ui-segment-surface: var(--app-marker-time-surface); }
 
   .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; padding: 5px 0; background: var(--ui-surface); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */

@@ -33,6 +33,8 @@
   --app-marker-return-point: #b3dc85;
   --app-time-badge-surface: var(--ui-canvas);
   --app-time-badge-text: var(--app-marker-chapter);
+  --app-chapter-time-surface: transparent;
+  --app-marker-time-surface: var(--ui-control-surface);
   --app-filter-text-share: 70%;
   --app-filter-fill-share: 24%;
   /* Shadows of floating panels and docks. */
@@ -79,6 +81,17 @@
   --app-filter-text-share: 100%;
   --app-filter-fill-share: 30%;
   --app-time-badge-text: #f7c948;
+  --app-chapter-time-surface: var(--app-time-badge-surface);
+  --app-marker-time-surface: var(--app-time-badge-surface);
+  --app-marker-badge-chapter: #f2c65d;
+  --app-marker-badge-bookmark: #ef7a82;
+  --app-marker-badge-note: #81d2a8;
+  --app-marker-badge-subtitle: #80ade0;
+  --app-marker-badge-pause: #a3d97c;
+  --app-marker-badge-rewind: #5fcfa0;
+  --app-marker-badge-signal: #c3a2f0;
+  --app-marker-badge-sleep: #9ba3f2;
+  --app-marker-badge-return-point: #b3dc85;
   --app-time-badge-surface: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 75%);
   --app-shadow-soft: rgb(0 0 0 / 12%);
   --app-shadow-strong: rgb(0 0 0 / 22%);
@@ -94,6 +107,8 @@ body { font-size: var(--ui-font-normal); }
 /* As in Rachana: a selected and an unselected segment have the same white text and full icons; only the surface shows the choice. Plain groups keep their own accent colors. */
 .ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
+/* Segments sit in one joined group, so a hover lift (shared button hover) looks cut off at the group edge; segments keep only their hover color. */
+.ui-segmented-control .ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
 .modal-overlay { background: var(--app-scrim); }
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }
