@@ -112,7 +112,7 @@ final class DownloadTransfer {
                     }
                 }
                 if (!audio || (!job.audioOnly && !video)) throw new IOException("The completed file does not contain the requested media tracks");
-                this.store.mediaFacts(this.jobId, height > 0 ? height : formatFacts.height, audioBitrateKbps > 0 ? audioBitrateKbps : formatFacts.audioBitrateKbps);
+                this.store.mediaFacts(this.jobId, height > 0 ? height : formatFacts.height, audioBitrateKbps > 0 ? audioBitrateKbps : formatFacts.audioBitrateKbps, formatFacts.duration);
             }
             this.checkCancelled();
             stage = "save-index";
@@ -428,7 +428,7 @@ final class DownloadTransfer {
         String output = previousOutput != null && previousOutput.length > 0 ? "media.%(ext)s" : "yt_%(id)s.%(ext)s";
         request.addOption("--socket-timeout", "15").addOption("--retries", "2").addOption("--fragment-retries", "2").addOption("--extractor-retries", "1")
             .addOption("--match-filter", "!is_live & !is_upcoming").addOption("-f", DownloadProtocol.format(job.audioOnly, job.quality)).addOption("-o", new File(directory, output).getPath())
-            .addOption("--print", "before_dl:" + DownloadProtocol.TITLE + "%(title)j").addOption("--print", "after_move:" + DownloadProtocol.FILE + "%(filepath)j").addOption("--print", "after_move:" + DownloadProtocol.FACTS + "%(height)s|%(abr)s")
+            .addOption("--print", "before_dl:" + DownloadProtocol.TITLE + "%(title)j").addOption("--print", "after_move:" + DownloadProtocol.FILE + "%(filepath)j").addOption("--print", "after_move:" + DownloadProtocol.FACTS + "%(height)s|%(abr)s|%(duration)s")
             .addOption("--progress-template", "download:" + DownloadProtocol.PROGRESS + "%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.eta)s|%(progress.speed)s|%(info.format_id)s")
             .addOption("--progress-template", "postprocess:" + DownloadProtocol.FINISH + "%(progress.status)s").addOption("--progress-delta", "0.5");
         if (job.audioOnly) request.addOption("--extract-audio").addOption("--audio-format", "best");

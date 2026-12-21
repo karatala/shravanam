@@ -79,6 +79,9 @@ public final class DownloadProtocolTest {
         assertEquals(128.5, video.audioBitrateKbps, 0.01);
         assertEquals(0, new DownloadProtocol.Facts("NA|NA").height);
         assertEquals(0, new DownloadProtocol.Facts("999999|Infinity").audioBitrateKbps, 0.01);
-        assertThrows(IllegalArgumentException.class, () -> new DownloadProtocol.Facts("720|128|private"));
+        assertEquals(3725.5, new DownloadProtocol.Facts("720|128|3725.5").duration, 0.01);
+        assertEquals(0, new DownloadProtocol.Facts("720|128|private").duration, 0.01);
+        assertEquals(0, new DownloadProtocol.Facts("720|128").duration, 0.01);
+        assertThrows(IllegalArgumentException.class, () -> new DownloadProtocol.Facts("720|128|3725|extra"));
     }
 }

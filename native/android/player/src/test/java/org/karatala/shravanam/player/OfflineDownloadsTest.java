@@ -53,10 +53,10 @@ public final class OfflineDownloadsTest {
         OfflineDownloads store = new OfflineDownloads(root);
         OfflineDownloads.Job audio = store.start(URL, true, 720, null);
         store.title(audio.id, "Saved title");
-        store.mediaFacts(audio.id, 0, 128);
+        store.mediaFacts(audio.id, 0, 128, 0);
         this.complete(store, audio);
         OfflineDownloads.Job video = store.start(URL, false, 1080, null);
-        store.mediaFacts(video.id, 720, 128);
+        store.mediaFacts(video.id, 720, 128, 0);
         this.complete(store, video);
         OfflineDownloads restarted = new OfflineDownloads(root);
         String sourceId = YouTubeSource.parse(URL).id;

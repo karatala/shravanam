@@ -3,7 +3,8 @@ import { httpsUpgrade } from "./https";
 
 export type FeedKind = "channel" | "playlist";
 export type FeedAddress = { url: string; kind: FeedKind; externalId: string };
-export type FeedItem = { url: string; title: string; index: number };
+/** duration: seconds that the site reported for the entry, when known. */
+export type FeedItem = { url: string; title: string; index: number; duration?: number };
 export type FeedPage = FeedAddress & { title: string; offset: number; count: number; total: number | null; nextOffset: number | null; items: FeedItem[] };
 export type SiteAuth = "none" | "site-session";
 /** One bounded read that a platform adapter runs for a provider. The adapter returns the raw text unchanged. */

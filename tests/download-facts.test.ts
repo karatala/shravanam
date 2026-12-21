@@ -13,6 +13,9 @@ test("bounded primitive extractor facts omit absent or invalid values", () => {
   expect(parseDownloadFormatFacts("FACTS:NA|128")).toEqual({ audioBitrateKbps: 128 });
   expect(parseDownloadFormatFacts("FACTS:null|NA")).toEqual({});
   expect(parseDownloadFormatFacts("FACTS:https://example.com/video|128")).toEqual({ audioBitrateKbps: 128 });
-  expect(parseDownloadFormatFacts("FACTS:720|128|secret")).toEqual({});
+  expect(parseDownloadFormatFacts("FACTS:720|128|secret")).toEqual({ height: 720, audioBitrateKbps: 128 });
+  expect(parseDownloadFormatFacts("FACTS:NA|128|3725.4")).toEqual({ audioBitrateKbps: 128, duration: 3725.4 });
+  expect(parseDownloadFormatFacts("FACTS:720|128|3725|extra")).toEqual({});
+  expect(checkedDownloadFacts({ duration: -5 })).toEqual({});
   expect(checkedDownloadFacts({ bytes: -1, height: 999999, audioBitrateKbps: Infinity })).toEqual({});
 });

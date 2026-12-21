@@ -57,6 +57,21 @@ test("page parsing checks source identity and retains pagination across unavaila
   const channelId = "UC" + "a".repeat(22), channel = parseFeedPage({ ...raw([1]), id: channelId, channel_id: channelId }, "https://www.youtube.com/@example/videos", 0);
   expect(channel.url).toBe(`https://www.youtube.com/channel/${channelId}/videos`); expect(() => parseFeedPage({ ...raw([1]), channel_id: "UC" + "b".repeat(22) }, channel.url, 0)).toThrow();
 });
+test("feed import keeps the reported duration until the recording is opened and never replaces a saved one", () => {
+  const withDuration = (seconds: unknown) => ({ ...raw([1]), entries: [{ ...raw([1]).entries[0], duration: seconds }] });
+  expect(parseFeedPage(withDuration(3725), url, 0).items[0].duration).toBe(3725);
+  expect(parseFeedPage(withDuration("3725"), url, 0).items[0].duration).toBeUndefined();
+  expect(parseFeedPage(withDuration(-1), url, 0).items[0].duration).toBeUndefined();
+  let library: Library = { schemaVersion: 1, records: [] };
+  library = applyFeedPage(library, parseFeedPage(raw([1]), url, 0), defaultFeedSubscription, null, 3).library;
+  const media = () => library.records.find(record => record.kind === "media")!.value as { duration?: number };
+  expect(media().duration).toBeUndefined();
+  library = applyFeedPage(library, parseFeedPage(withDuration(3725), url, 0), null, null, 4).library;
+  expect(media().duration).toBe(3725);
+  library = applyFeedPage(library, parseFeedPage(withDuration(100), url, 0), null, null, 5).library;
+  expect(media().duration).toBe(3725);
+  expect(() => validateLibrary({ ...library, records: library.records.map(record => record.kind === "media" ? { ...record, value: { ...record.value, duration: 0 } } : record) })).toThrow();
+});
 test("initial imports continue bounded pages with new operation IDs and never download the existing catalogue", () => {
   const session = harness(); session.send({ type: "public", command: { type: "import", url, subscription: { ...defaultFeedSubscription, autoDownload: "audio" } } });
   const firstId = session.local.operation!.id, first = session.finish(raw(Array.from({ length: 100 }, (_, index) => index), 101));

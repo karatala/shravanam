@@ -1,5 +1,5 @@
 import { utf8Length } from "../data/utf8";
-import { DataError } from "../data/model";
+import { DataError, maxMediaDuration } from "../data/model";
 import { feedPageSize, maxFeedItems } from "../source-feed-types";
 import type { FeedAddress, FeedPage, SiteProvider } from "./provider";
 
@@ -66,7 +66,7 @@ function parseFeedPage(input: unknown, address: FeedAddress, offset: number): Fe
   const items: FeedPage["items"] = [], seen = new Set<string>();
   raw.entries.forEach((entry: Record<string, any> | null, idx: number) => {
     if (!entry || !/^[\w-]{11}$/.test(entry.id) || typeof entry.title !== "string" || !entry.title.trim() || entry.title.length > 4096 || ["is_live", "is_upcoming", "post_live"].includes(entry.live_status) || ["private", "premium_only", "subscriber_only"].includes(entry.availability) || /^\[(?:Deleted|Private) video\]$/.test(entry.title) || seen.has(entry.id)) return;
-    seen.add(entry.id); items.push({ url: `https://www.youtube.com/watch?v=${entry.id}`, title: entry.title, index: offset + idx + 1 });
+    seen.add(entry.id); items.push({ url: `https://www.youtube.com/watch?v=${entry.id}`, title: entry.title, index: offset + idx + 1, ...(typeof entry.duration === "number" && entry.duration > 0 && entry.duration <= maxMediaDuration ? { duration: entry.duration } : {}) });
   });
   const total = Number.isSafeInteger(raw.playlist_count) && raw.playlist_count >= 0 ? Math.min(raw.playlist_count, maxFeedItems) : null;
   const cursor = offset + raw.entries.length;

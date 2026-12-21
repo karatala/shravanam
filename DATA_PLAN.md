@@ -119,6 +119,9 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 ## ✅ Source collections and learned audio profiles
 
 - ✅ Channel/playlist source records hold ordered logical media references, a managed playlist and subscription choices. Selected archives follow those references without exporting extraction state, paths or signed URLs. Preserve manual playlist edits, concurrent variants and tombstones. Metadata-only subscriptions are the default; new-media audio/video copies are an explicit choice.
+- ✅ Media records keep an optional source-reported `duration`, filled by channel/playlist import, so cards show it before the first playback. Downloads keep the duration of the file in their device-local index.
+- [ ] Keep the media `duration` in the new storage format of the app data folder (tracked in the storage format task).
+- [ ] Check on a phone with a new APK: Android playlist import and downloads show the duration before the first playback.
 - ✅ Store the bounded version-1 spectral noise profile in recording effects. It contains sample rate, level and 257 power bins for FFT size 512; it contains no audio PCM. Private adapters keep transient loops/measurement state outside archives.
 
 ## App data folder that survives removal

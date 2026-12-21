@@ -8,7 +8,8 @@ export type TextFragment = { textId: string; start: number; end: number; quote: 
 export type Values = {
   "recording-state": { mediaId: string; trashed: boolean };
   "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
-  media: { title: string; album?: string; author?: string; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
+  /** duration: seconds that the source reported before the recording was first opened, for example a playlist import. Saved progress gives the measured value later. */
+  media: { title: string; album?: string; author?: string; duration?: number; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site"; feed?: SourceFeed };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
@@ -57,6 +58,8 @@ function object(value: unknown, keys: string, optional = ""): asserts value is R
   assert(Object.keys(value).every(key => allowed.includes(key)) && expected.every(key => Object.hasOwn(value, key)));
 }
 const string = (value: unknown, max = 1000000): value is string => typeof value === "string" && value.length <= max;
+/** Longest accepted source duration: 100 days in seconds. */
+export const maxMediaDuration = 100 * 24 * 3600;
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 const id = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value);
 export function validFile(value: unknown): value is FileIdentity {
@@ -100,10 +103,11 @@ export function validateLibrary(input: unknown): Library {
       case "recording-state":
         object(value, "mediaId trashed"); reference(value.mediaId, ["media"]); assert(typeof value.trashed === "boolean" && record.id === recordingStateId(value.mediaId as string), "identity"); break;
       case "media":
-        object(value, "title mediaType file sourceId", "album author");
+        object(value, "title mediaType file sourceId", "album author duration");
         assert(string(value.title, 4096) && string(value.mediaType, 16) && ["audio", "video"].includes(value.mediaType) && (value.file === null || validFile(value.file)));
         assert(value.album === undefined || (string(value.album, 4096) && value.album.length > 0 && value.album === value.album.trim() && !/[\r\n\u2028\u2029]/.test(value.album)));
         assert(value.author === undefined || (string(value.author, 512) && value.author.length > 0 && value.author === value.author.trim() && !/[\r\n\u2028\u2029]/.test(value.author)));
+        assert(value.duration === undefined || (number(value.duration) && value.duration > 0 && value.duration <= maxMediaDuration));
         if (value.sourceId !== null) reference(value.sourceId, ["source"]);
         break;
       case "source": {

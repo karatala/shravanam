@@ -47,12 +47,13 @@ async function inspectDownloadFacts(path, saved = {}, probe = true) {
   const executable = Bun.which(process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
   if (!executable) return facts;
   try {
-    const contents = await new Promise((resolveProbe, reject) => execFile(executable, ["-v", "error", "-show_entries", "stream=codec_type,height,bit_rate", "-of", "json", "-i", path], { windowsHide: true, timeout: 3000, maxBuffer: 65536 }, (error, stdout) => error ? reject(error) : resolveProbe(stdout)));
+    const contents = await new Promise((resolveProbe, reject) => execFile(executable, ["-v", "error", "-show_entries", "stream=codec_type,height,bit_rate:format=duration", "-of", "json", "-i", path], { windowsHide: true, timeout: 3000, maxBuffer: 65536 }, (error, stdout) => error ? reject(error) : resolveProbe(stdout)));
     const metadata = JSON.parse(contents);
     if (!Array.isArray(metadata.streams) || metadata.streams.length > 100) return facts;
     const height = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "video").map(stream => Number(stream.height) || 0));
     const audioBitrateKbps = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "audio").map(stream => Number(stream.bit_rate) / 1000 || 0));
-    Object.assign(facts, checkedDownloadFacts({ height, audioBitrateKbps }));
+    const duration = Number(metadata.format?.duration) || 0;
+    Object.assign(facts, checkedDownloadFacts({ height, audioBitrateKbps, duration }));
   } catch { /* A missing probe or unknown track fields must not invalidate a checked copy. */ }
   return facts;
 }
@@ -106,7 +107,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   }
   if (refreshedFacts) await persist();
   factsReady = (async () => {
-    for (const record of records.filter(entry => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.audioOnly && !entry.height))) {
+    for (const record of records.filter(entry => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.duration || !entry.audioOnly && !entry.height))) {
       if (closing) break;
       try {
         const facts = await inspectDownloadFacts(await checkedDownloadPath(root, record.filename), record);
@@ -139,7 +140,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const ffmpeg = record.audioOnly ? null : await findFfmpeg();
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (job.cancelled) return;
-      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s", "--output", join(directory, (sourceFileId(record.url, idRules()) ?? "media") + ".%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
+      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s|%(duration)s", "--output", join(directory, (sourceFileId(record.url, idRules()) ?? "media") + ".%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
       if (ffmpeg) args.push("--ffmpeg-location", ffmpeg, "--merge-output-format", "mkv");
       args.push("--", record.url);
       const child = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
@@ -201,7 +202,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     if (closing || active) throw new Error("Another download is active. Wait or cancel it, then retry. / Другая загрузка ещё идёт. Дождитесь её завершения или отмените её, затем повторите попытку.");
     record.status = "downloading";
     record.percent = 0;
-    delete record.height; delete record.audioBitrateKbps; delete record.bytes;
+    delete record.height; delete record.audioBitrateKbps; delete record.bytes; delete record.duration;
     delete record.error;
     const job = { cancelled: false, child: null, done: null, killTimer: null, abort: new AbortController() };
     active = job;

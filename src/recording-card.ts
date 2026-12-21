@@ -32,7 +32,8 @@ export function recordingFacts(library: Library | null | undefined) {
   for (const record of records) if (record.kind === "progress" && Number.isFinite(record.value.duration) && record.value.duration > 0) durations.set(record.value.mediaId, Math.max(durations.get(record.value.mediaId) ?? 0, record.value.duration));
   for (const record of records) {
     if (record.kind !== "media") continue;
-    const duration = durations.get(record.id), size = record.value.file?.size, sourceUrl = record.value.sourceId ? sources.get(record.value.sourceId) : undefined;
+    // Measured playback duration first; the duration that the source reported covers recordings that were never opened.
+    const duration = durations.get(record.id) ?? record.value.duration, size = record.value.file?.size, sourceUrl = record.value.sourceId ? sources.get(record.value.sourceId) : undefined;
     facts.set(record.id, { ...(record.value.author ? { author: record.value.author } : {}), ...(duration ? { duration } : {}), ...(size ? { size } : {}), ...(sourceUrl ? { sourceUrl } : {}) });
   }
   return facts;

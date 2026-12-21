@@ -38,7 +38,8 @@
   const originalTitle = $derived(displayTitle === data.title ? undefined : data.title);
   const context = recordingCardContext();
   /** A downloaded file whose library record has no size takes the size, quality and bitrate of its completed download. */
-  const savedFacts = $derived(data.size || !data.sourceUrl ? undefined : context.downloadedFacts?.(data.sourceUrl));
+  const downloaded = $derived(data.sourceUrl ? context.downloadedFacts?.(data.sourceUrl) : undefined);
+  const savedFacts = $derived(data.size ? undefined : downloaded);
   const size = $derived(data.size ?? savedFacts?.bytes);
   const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
   /** Cards show only work in progress (and a failed download, which offers Retry) beside Play. Saved, cached, stopped and online-only states have no icon: the size already says that a file is saved. */
@@ -47,10 +48,12 @@
   let menu = $state<UiContextMenu>();
   const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
   /** The chip shows only the duration. File facts (size, quality, bitrate) are one plain line below it, the same in Library and Downloads. */
-  const facts = $derived(data.duration ? [formatTime(data.duration)] : []);
+  /** A recording that was never opened takes the duration of its downloaded file. */
+  const duration = $derived(data.duration ?? downloaded?.duration);
+  const facts = $derived(duration ? [formatTime(duration)] : []);
   const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
   const listened = $derived(data.listenedSeconds >= 60);
-  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!data.duration || !!sizeText);
+  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
   const selectable = $derived(!!data.mediaId);

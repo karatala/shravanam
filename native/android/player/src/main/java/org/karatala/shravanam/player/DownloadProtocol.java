@@ -12,15 +12,22 @@ final class DownloadProtocol {
     static final String FINISH = "SHRAVANAM_FINISH:";
     static final String FACTS = "SHRAVANAM_FACTS:";
 
+    /** Longest accepted recording duration: 100 days in seconds, as maxMediaDuration in src/data/model.ts. */
+    static final double MAX_DURATION = 100 * 24 * 3600;
+
     static final class Facts {
         final int height;
         final double audioBitrateKbps;
+        /** Seconds that yt-dlp reported for the recording, or 0. */
+        final double duration;
         Facts(String value) {
             String[] fields = value.split("\\|", -1);
-            if (value.length() > 128 || fields.length != 2) throw new IllegalArgumentException("Invalid download format facts");
+            if (value.length() > 128 || (fields.length != 2 && fields.length != 3)) throw new IllegalArgumentException("Invalid download format facts");
             double height = number(fields[0]), bitrate = number(fields[1]);
             this.height = height > 0 && height <= 16384 && height == Math.floor(height) ? (int) height : 0;
             this.audioBitrateKbps = bitrate > 0 && bitrate <= 100000 ? bitrate : 0;
+            double seconds = fields.length == 3 ? number(fields[2]) : 0;
+            this.duration = seconds > 0 && seconds <= MAX_DURATION ? seconds : 0;
         }
         private static double number(String value) {
             try { double number = Double.parseDouble(value); return Double.isFinite(number) ? number : 0; }

@@ -1,6 +1,6 @@
 import { ContentHash } from "./data/content-identity";
 import { utf8Bytes } from "./data/utf8";
-import { canonical, DataError, validateLibrary, type Library, type LibraryRecord } from "./data/model";
+import { canonical, DataError, maxMediaDuration, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedPageSize, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription, type FeedSubscription, type SourceFeed } from "./source-feed-types";
 import { hostOf, providerForFeed, providerForItem, siteProviders, type FeedAddress, type FeedPage, type FeedRequest } from "./sites/index";
 import { localHost } from "./sites/local-address";
@@ -60,7 +60,7 @@ function checkedFeedPage(page: FeedPage, offset: number): FeedPage {
   if (page.nextOffset !== null && (!Number.isSafeInteger(page.nextOffset) || page.nextOffset <= offset || page.nextOffset >= maxFeedItems)) throw new DataError("format");
   const seen = new Set<string>();
   for (const item of page.items) {
-    if (!item || provider.itemUrl(item.url) !== item.url || seen.has(item.url) || typeof item.title !== "string" || !item.title.trim() || item.title.length > 4096 || !Number.isInteger(item.index) || item.index < 1 || item.index > maxFeedItems) throw new DataError("format");
+    if (!item || provider.itemUrl(item.url) !== item.url || seen.has(item.url) || item.duration !== undefined && !(typeof item.duration === "number" && Number.isFinite(item.duration) && item.duration > 0 && item.duration <= maxMediaDuration) || typeof item.title !== "string" || !item.title.trim() || item.title.length > 4096 || !Number.isInteger(item.index) || item.index < 1 || item.index > maxFeedItems) throw new DataError("format");
     seen.add(item.url);
   }
   return page;
@@ -99,8 +99,14 @@ export function applyFeedPage(library: Library, page: FeedPage, subscription: Fe
     const managedTitle = entries.has(mediaId) && videoId === "s-" + feedDigest(item.url);
     if (!video) upsert({ id: videoId, kind: "source", updatedAt: now, value: { title: item.title, url: item.url, sourceType: provider.itemSourceType } });
     else if (managedTitle && video.value.title !== item.title) upsert({ ...video, value: { ...video.value, title: item.title } });
-    if (!media) { upsert({ id: mediaId, kind: "media", updatedAt: now, value: { title: item.title, mediaType: provider.itemMediaType, file: null, sourceId: videoId } }); added.push(item.url); }
-    else if (managedTitle && media.kind === "media" && media.value.title === oldSourceTitle && media.value.title !== item.title) upsert({ ...media, value: { ...media.value, title: item.title } });
+    // The reported duration shows on the card before the recording is first opened. It never replaces a duration that is already saved.
+    const duration = item.duration !== undefined ? { duration: item.duration } : {};
+    if (!media) { upsert({ id: mediaId, kind: "media", updatedAt: now, value: { title: item.title, mediaType: provider.itemMediaType, file: null, sourceId: videoId, ...duration } }); added.push(item.url); }
+    else if (media.kind === "media") {
+      const title = managedTitle && media.value.title === oldSourceTitle && media.value.title !== item.title ? { title: item.title } : {};
+      const missingDuration = media.value.duration === undefined ? duration : {};
+      if (Object.keys(title).length || Object.keys(missingDuration).length) upsert({ ...media, value: { ...media.value, ...title, ...missingDuration } });
+    }
     entries.set(mediaId, { mediaId, index: item.index });
   }
   const items = [...entries.values()].sort((first, second) => first.index - second.index || first.mediaId.localeCompare(second.mediaId));
