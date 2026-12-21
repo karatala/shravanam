@@ -36,9 +36,10 @@
   /** A downloaded file whose library record has no size takes the size of its completed download. */
   const size = $derived(data.size ?? (data.sourceUrl ? context.downloadedBytes?.(data.sourceUrl) : undefined));
   const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
-  /** A saved copy needs no check mark: its size, here or in the download footer, already says that the file is on the device. */
-  const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found?.state === "saved" && (size || footer) ? undefined : found; });
-  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!size || !!shownTransfer);
+  /** Cards show only work in progress (and a failed download, which offers Retry) beside Play. Saved, cached, stopped and online-only states have no icon: the size already says that a file is saved. */
+  const activeTransferStates = new Set(["downloading", "queued", "caching", "failed"]);
+  const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found && activeTransferStates.has(found.state) ? found : undefined; });
+  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!size);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
   const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
@@ -122,14 +123,14 @@
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
-      <!-- The transfer icon sits beside the duration, not on the artwork, so it never covers the picture. -->
-      {#if facts.length || shownTransfer}<div class="facts-row">{@render factsLine()}{@render transferIcon()}</div>{/if}
+      {@render factsLine()}
       {#if sizeText}<small class="size">{sizeText}</small>{/if}
       <!-- The headphones tell this listening total apart from the duration in the chip. -->
       {#if data.listenedSeconds >= 60}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}
       {@render details?.()}
     </div>{/if}
     <div class="recording-actions">
+      {@render transferIcon()}
       {#if primary}<UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
       {@render selection?.()}
       {@render more()}
@@ -184,8 +185,6 @@
   .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   .listened { display: inline-flex; align-items: center; gap: 3px; }
-  .facts-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .covers .facts-row { justify-content: flex-end; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }
   .selecting:not(.selected) { opacity: .45; }

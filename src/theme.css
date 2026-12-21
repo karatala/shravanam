@@ -8,7 +8,7 @@
   --ui-accent: #c4abe8;
   --ui-accent-fill: #8461af;
   --ui-primary-fill: var(--ui-accent-fill);
-  --ui-on-accent: #160f20;
+  --ui-on-accent: #fff;
   --ui-text: #e6e1d8;
   --ui-text-bright: #fff6e6;
   --ui-text-muted: #aaa69d;
@@ -48,6 +48,9 @@
 [data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
 [data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
 body { font-size: var(--ui-font-normal); }
+/* As in Rachana: a selected and an unselected segment have the same white text and full icons; only the surface shows the choice. Plain groups keep their own accent colors. */
+.ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
+[data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
 .modal-overlay { background: var(--app-scrim); }
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }

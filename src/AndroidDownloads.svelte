@@ -19,7 +19,7 @@
   import { onMount } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackCommand, PlaybackState } from "./playback";
-  import { downloadFailureText, downloadIssue, groupDownloads, removableDownloads, validDownloadCommand } from "./offline-downloads";
+  import { downloadFailureText, downloadIssue, groupDownloads, removableDownloads, runningDownload, runningDownloadsFirst, validDownloadCommand } from "./offline-downloads";
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
   import { previewDownloads, previewTransfer } from "./downloads-preview";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
@@ -59,7 +59,9 @@
     return job.request.type === "download" && canonicalTransferUrl(item.url) === job.request.url && job.request.audioOnly === item.audioOnly && (item.audioOnly || job.request.quality === item.quality);
   }
   const visibleDownloads = $derived(background ? downloads.items.filter(item => item.status === "ready" || !background!.queue.jobs.some(job => job.status !== "ready" && matchingDownload(job, item))) : downloads.items);
-  const groups = $derived(sortLibraryItems(groupDownloads(visibleDownloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.title }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))), sort, group => recordingCardData(cards, library, { url: group.items[0]?.url, title: group.title }).title, russian, group => ({bytes:Math.max(...group.items.map(item => item.bytes ?? 0)) || undefined})));
+  const matchingGroups = $derived(groupDownloads(visibleDownloads.filter(item => `${recordingCardData(cards, library, { url: item.url, title: item.title }).title} ${item.url}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))));
+  /** Android lists downloads newest first; the default view also puts running work on top. */
+  const groups = $derived(sort === "default" ? runningDownloadsFirst(matchingGroups, group => group.items.some(item => runningDownload(item.status))) : sortLibraryItems(matchingGroups, sort, group => recordingCardData(cards, library, { url: group.items[0]?.url, title: group.title }).title, russian, group => ({bytes:Math.max(...group.items.map(item => item.bytes ?? 0)) || undefined})));
 
   const bytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : `${Math.round(value / 1024)} KiB`;
   const status = (value: string) => ({ queued: text("Queued", "В очереди"), waiting: text("Waiting", "Ожидание"), paused: text("Paused", "Пауза"), downloading: text("Downloading", "Загрузка"), finishing: text("Preparing file", "Подготовка файла"), cancelling: text("Cancelling", "Отмена"), cancelled: text("Cancelled", "Отменено"), interrupted: text("Interrupted", "Прервано"), ready: text("Available offline", "Доступно без сети"), failed: text("Failed", "Ошибка") })[value] ?? value;

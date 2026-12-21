@@ -44,6 +44,13 @@ export function groupDownloads<Item extends { sourceId: string; title: string }>
   return [...groups.values()];
 }
 
+const runningDownloadStates = new Set(["queued", "waiting", "paused", "downloading", "finishing", "cancelling"]);
+export const runningDownload = (status: string) => runningDownloadStates.has(status);
+/** Default download order: running and waiting work first, then the rest; both keep the given newest-first order. */
+export function runningDownloadsFirst<Item>(items: readonly Item[], running: (item: Item) => boolean) {
+  return [...items.filter(running), ...items.filter(item => !running(item))];
+}
+
 export function downloadIssue(code: string, russian: boolean) {
   const text = (english: string, translation: string) => russian ? translation : english;
   switch (code) {

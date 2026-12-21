@@ -21,6 +21,7 @@
   import { playbackCardAction } from "./playback-target";
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
   import { downloadTransfer, type TransferItem } from "./recording-transfer";
+  import { runningDownload, runningDownloadsFirst } from "./offline-downloads";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = $derived($localization.language === "ru");
@@ -29,6 +30,8 @@
     const title = (item: SourceState["downloads"][number]) => recordingCardData(cards, library, { url:item.url, title:item.name }).title;
     const search = query.trim().toLocaleLowerCase();
     const rows = sources.downloads.filter(item => !search || (title(item) + " " + item.url).toLocaleLowerCase().includes(search));
+    // The host keeps downloads oldest first; the default view shows running work, then the newest.
+    if (sort === "default") return runningDownloadsFirst([...rows].reverse(), item => runningDownload(item.status));
     return sortLibraryItems(rows, sort, title, russian, item => ({bytes:item.bytes}));
   });
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";

@@ -936,7 +936,7 @@
     const nativeDrag = (event: Event) => { dragging = Boolean((event as CustomEvent<boolean>).detail); };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !playback.currentId) return;
-      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], [data-shortcut-recording]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], [data-shortcut-recording], .ui-shortcut-editor .shortcut-recording')) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, button, [role="slider"], [role="textbox"], [data-application-menu]'))) return;
       if (!["Space", "ArrowLeft", "ArrowRight"].includes(event.code)) return;
@@ -1133,7 +1133,7 @@
       {/if}
     </LibraryAddPopup>
   {/if}
-  <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"}>
+  <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"} style:--settings-sticky-top={`calc(var(--app-safe-top) + ${navigationHeight}px)`}>
     <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
 
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
@@ -1309,7 +1309,8 @@
   .page-heading.with-mode { flex-wrap: nowrap; }
   .page-heading.with-mode > .record-title { flex: 1; min-width: 0; }
   .record-title { color: var(--ui-text-muted); font-size: var(--ui-font-normal); min-width: 0; overflow-wrap: anywhere; flex: 1; }
-  .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; }
+  /* The section caption and icons stay under the page tabs while the settings scroll, as the Library controls do. */
+  .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; position: sticky; top: var(--settings-sticky-top); z-index: 23; padding-block: 4px; background: var(--ui-canvas); box-shadow: 0 -8px 0 var(--ui-canvas); }
   .settings-nav.compact { flex-wrap: wrap; gap: 4px; }
   .settings-nav.compact .settings-caption { flex-basis: 100%; }
   .settings-nav.compact .settings-options { margin-left: 0; }
@@ -1329,6 +1330,8 @@
   .mini-player { position: fixed; z-index: 24; bottom: max(6px, var(--app-safe-bottom)); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 4px 6px; background: var(--ui-surface); border-radius: 6px; box-shadow: 0 2px 16px #0003; }
   .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
+  /* The cover buttons are white at full strength, not the muted icon of other ghost buttons. */
+  .mini-actions :global(.ui-button.ui-button.is-icon svg) { opacity: 1; }
   .mini-actions { --ui-text-muted: #fff; --ui-accent: #fff; background: linear-gradient(transparent, #0008); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: #fff; --ui-control-text: #fff; --ui-control-hover-text: #fff; filter: drop-shadow(0 1px 2px #000); }
   .mini-info { min-width: 0; }
   .mini-queue { display: flex; }
