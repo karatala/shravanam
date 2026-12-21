@@ -278,7 +278,9 @@
   .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
   .chapter-time { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
   /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
-  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: rgb(0 0 0 / 62%); }
+  .chapter-time.current { margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-time-badge-surface); --app-marker-strength: 100%; }
+  /* The current chapter uses the accent fill, as other selected items do, not the light accent text color. */
+  .chapter-row { --ui-accent: var(--ui-accent-fill); --karatala-color-accent: var(--ui-accent-fill); }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }

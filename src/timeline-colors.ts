@@ -11,5 +11,5 @@ export const timelineMarkerHex = {
   returnPoint: "#b3dc85",
 } as const;
 type MarkerKind = keyof typeof timelineMarkerHex;
-/** CSS colors of the markers. --app-marker-strength (theme.css) is 100% on dark pages and lower on the light page, where the light base colors are mixed with dark ink to stay readable. */
-export const timelineMarkerColors = Object.fromEntries(Object.entries(timelineMarkerHex).map(([kind, color]) => [kind, `color-mix(in srgb, ${color} var(--app-marker-strength, 100%), #1c1c1c)`])) as Record<MarkerKind, string>;
+/** CSS colors of the markers. --app-marker-strength and --app-marker-ink (theme.css) are named theme tokens: 100% on dark pages, lower on the light page, where the light base colors are mixed with the dark ink to stay readable. */
+export const timelineMarkerColors = Object.fromEntries(Object.entries(timelineMarkerHex).map(([kind, color]) => [kind, `color-mix(in srgb, ${color} var(--app-marker-strength, 100%), var(--app-marker-ink, var(--ui-text)))`])) as Record<MarkerKind, string>;

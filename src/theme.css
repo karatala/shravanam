@@ -21,6 +21,10 @@
   --ui-canvas: #000000;
   --app-cache-color: #fec965;
   --app-scrim: rgb(0 0 0 / 62%);
+  /* Timeline markers: share of the base marker color, the ink it is mixed with, and the badge behind a colored time on an accent fill. */
+  --app-marker-strength: 100%;
+  --app-marker-ink: var(--ui-text);
+  --app-time-badge-surface: var(--ui-canvas);
   --ui-field-surface: var(--ui-control-surface);
   --ui-segment-surface: var(--ui-control-surface);
   --ui-segment-hover: var(--ui-control-hover);
@@ -41,7 +45,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 /* Light: the light marker colors are mixed with dark ink (timeline-colors.ts), and filter icons keep their full marker color instead of fading into the light surface. */
-:root[data-app-theme="light"] { --app-marker-strength: 62%; --app-filter-text-share: 100%; }
+:root[data-app-theme="light"] { --app-marker-strength: 62%; --app-filter-text-share: 100%; --app-time-badge-surface: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 75%); }
 :root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--ui-text-muted) var(--ui-surface); }
 @media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--ui-canvas); pointer-events: none; }

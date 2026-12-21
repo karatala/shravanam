@@ -66,10 +66,10 @@
           text={width >= 240 ? middleAction.label : undefined} variant={width >= 240 ? "control" : "icon"} onclick={middleAction.run} />
       {/if}
       <div class="display-actions">
+        <span class="group-covers"><UiButton label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} /></span>
         <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
           <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
         </UiContextMenu>
-        <UiButton label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} />
         <UiWheelButton cycleOnClick {size} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
       </div>
   </div>
@@ -80,6 +80,8 @@
   .search-slot, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
   .tools.with-middle { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .display-actions { justify-self: end; flex: none; }
+  /* The covers switch is not a sort or layout choice, so it stands a little apart at the left of them. */
+  .group-covers { display: inline-flex; margin-inline-end: 6px; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
   .search-slot .caption { flex: 0 1 auto; }
   .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--ui-accent); }
