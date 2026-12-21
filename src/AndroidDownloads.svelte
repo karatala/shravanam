@@ -120,6 +120,8 @@
   }
   function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
   const issue = (code: string) => downloadIssue(code, russian);
+  /** A download error names its recording, so the person knows which download failed. */
+  const failedDownloadMessage = (title: string | undefined, message: string) => title ? `${text("Not downloaded", "Не скачано")}: «${title}». ${message}` : message;
   function queueIssue(job: TransferJob) {
     if (job.request.type !== "download") return undefined;
     return issue(downloads.items.find(item => matchingDownload(job, item))?.error ?? "");
@@ -127,7 +129,8 @@
   const lastDownloadFailure = $derived.by(() => {
     if (!active) return undefined;
     const job = background?.queue.jobs.filter(item => item.origin === "manual" && item.request.type === "download" && item.status === "failed").sort((first, second) => second.updatedAt - first.updatedAt)[0];
-    return job ? { id: job.id, message: queueIssue(job)!.message } : undefined;
+    const title = job && downloads.items.find(item => matchingDownload(job, item))?.title;
+    return job ? { id: job.id, message: failedDownloadMessage(title, queueIssue(job)!.message) } : undefined;
   });
   async function retryDownloadJob(id: string) {
     try { await queueAction({ type: "retry", id }); } catch { /* The download actions present the failed request. */ }
@@ -238,7 +241,7 @@
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:pending,run:() => onshare?.(data.mediaId!)} : undefined}>
       {#snippet footer()}{#if item.status !== "ready"}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
-      {#if active && item.status === "failed" && item.error}<ErrorNotice message={issue(item.error).message} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
+      {#if active && item.status === "failed" && item.error}<ErrorNotice message={failedDownloadMessage(group.title, issue(item.error).message)} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
     </li>
   {/each}</ul>
   {/each}
