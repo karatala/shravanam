@@ -67,6 +67,26 @@
   background: var(--ui-canvas);
   -webkit-tap-highlight-color: transparent;
 }
+/* The shared Dark and Light themes (@karatala/karatala-ts/app-theme). app-theme.ts sets the --app-theme-* source colors; the derived tokens follow Rachana interface-theme.css. */
+:root[data-app-theme="dark"], :root[data-app-theme="light"] {
+  --ui-accent-fill: var(--app-theme-accent);
+  --ui-accent: color-mix(in srgb, var(--app-theme-accent), var(--app-theme-text) 28%);
+  --ui-secondary: var(--ui-accent);
+  --ui-on-accent: var(--app-theme-on-accent);
+  --ui-text: var(--app-theme-text);
+  --ui-text-bright: var(--app-theme-text);
+  --ui-text-muted: color-mix(in srgb, var(--app-theme-text) 70%, var(--app-theme-background));
+  --ui-canvas: var(--app-theme-background);
+  --ui-surface: var(--app-theme-background);
+  --ui-subtle-surface: var(--app-theme-panels);
+  --ui-control-surface: color-mix(in srgb, var(--app-theme-background), var(--app-theme-text) 9%);
+  --ui-control-hover: color-mix(in srgb, var(--app-theme-background), var(--app-theme-text) 16%);
+  --ui-selected-surface: color-mix(in srgb, var(--app-theme-accent) 25%, var(--app-theme-background));
+  --ui-field-surface: var(--app-theme-field);
+  --ui-menu-surface: var(--app-theme-popup);
+  --ui-segment-active: var(--app-theme-accent);
+}
+:root[data-app-theme="light"] { --app-scrim: rgb(0 0 0 / 28%); --app-cache-color: #a86d00; }
 /* Light: deeper saturated marker colors that stay bright on a light page, full-color filter icons and a stronger selected filter fill. The time badge stays dark with the bright gold. */
 :root[data-app-theme="light"] {
   --app-marker-chapter: #d99500;
@@ -96,6 +116,9 @@
   --app-shadow-soft: rgb(0 0 0 / 12%);
   --app-shadow-strong: rgb(0 0 0 / 22%);
 }
+/* Light: the deep lift shadows of the dark theme look heavy on a light page. Floating shells keep one soft outer shadow; rows inside them have none. */
+:root[data-app-theme="light"] :is(.queue-sheet, .selection-bar) { box-shadow: 0 0 8px rgb(0 0 0 / 14%); }
+:root[data-app-theme="light"] :is(.queue-sheet .now, .dragging .queue-item) { box-shadow: none; }
 :root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--ui-text-muted) var(--ui-surface); }
 @media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--ui-canvas); pointer-events: none; }
@@ -105,7 +128,7 @@
 [data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
 body { font-size: var(--ui-font-normal); }
 /* As in Rachana: a selected and an unselected segment have the same white text and full icons; only the surface shows the choice. Plain groups keep their own accent colors. */
-.ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
+:root:not([data-app-theme="light"]) .ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
 /* Segments sit in one joined group, so a hover lift (shared button hover) looks cut off at the group edge; segments keep only their hover color. */
 .ui-segmented-control .ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }

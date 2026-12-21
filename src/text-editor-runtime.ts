@@ -8,14 +8,28 @@ import { editorColor } from "./editor-colors";
 
 globalThis.MonacoEnvironment ??= { getWorker: () => new Worker(new URL("editor-worker.js", document.baseURI), { type: "module" }) };
 jsonDefaults.setModeConfiguration({ tokens: true });
-const style = getComputedStyle(document.documentElement);
-const color = (token: string, fallback: string) => editorColor(style.getPropertyValue(token), fallback);
-const background = color("--ui-surface", "#000000");
-engine.editor.defineTheme("shravanam-text", {
-  base: "vs-dark", inherit: true, rules: [], colors: {
-    "editor.background": background, "editorGutter.background": background, "editorOverviewRuler.background": background, "editorOverviewRuler.border": "#00000000", "scrollbar.shadow": "#00000000", "editor.foreground": color("--ui-text", "#e6e1d8"),
-    "editor.selectionBackground": color("--ui-selected-surface", "#342a40"), "editorCursor.foreground": color("--ui-accent", "#c4abe8"),
-    "editorLineNumber.foreground": color("--ui-text-muted", "#aaa69d"), "editorWidget.background": color("--ui-subtle-surface", "#242321"),
-  },
-});
+
+/** Theme tokens can be var() or color-mix() expressions, so a hidden probe gives the final rgb() color that editorColor reads. */
+function themeColor(probe: HTMLElement, token: string, fallback: string) {
+  probe.style.color = `var(${token}, ${fallback})`;
+  return editorColor(getComputedStyle(probe).color, fallback);
+}
+
+/** The editor uses the field background, as text inputs do, and the light or dark Monaco colors of the current theme. */
+function defineEditorTheme() {
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.hidden = true;
+  const color = (token: string, fallback: string) => themeColor(probe, token, fallback);
+  const background = color("--ui-field-surface", "#000000");
+  engine.editor.defineTheme("shravanam-text", {
+    base: document.documentElement.dataset.uiTheme === "light" ? "vs" : "vs-dark", inherit: true, rules: [], colors: {
+      "editor.background": background, "editorGutter.background": background, "editorOverviewRuler.background": background, "editorOverviewRuler.border": "#00000000", "scrollbar.shadow": "#00000000", "editor.foreground": color("--ui-text", "#e6e1d8"),
+      "editor.selectionBackground": color("--ui-selected-surface", "#342a40"), "editorCursor.foreground": color("--ui-accent", "#c4abe8"),
+      "editorLineNumber.foreground": color("--ui-text-muted", "#aaa69d"), "editorWidget.background": color("--ui-subtle-surface", "#242321"),
+    },
+  });
+  probe.remove();
+}
+defineEditorTheme();
+new MutationObserver(() => { defineEditorTheme(); engine.editor.setTheme("shravanam-text"); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-app-theme", "data-ui-theme"] });
 export { engine };

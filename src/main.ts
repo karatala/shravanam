@@ -4,10 +4,11 @@ import "@karatala/ui-rachana/styles.css";
 import "@karatala/ui-theme/rachana.css";
 import "./theme.css";
 import { openAppDataFolder } from "./app-data-folder";
+import { startAppTheme } from "./app-theme";
 
 document.documentElement.dataset.appearance = "rachana-dark";
-document.documentElement.dataset.uiTheme = "dark";
 document.documentElement.dataset.karatalaTheme = "rachana";
+startAppTheme();
 installHoverInput(window);
 suppressNativeContextMenu(document);
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.

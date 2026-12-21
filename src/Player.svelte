@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { APP_THEME_CHOICES, appThemeLabel, parseAppThemeChoice } from "@karatala/karatala-ts/app-theme";
+  import { appTheme, setAppTheme } from "./app-theme";
+
   import { localization, setAppLanguage } from "./localization";
   import DateFormatSetting from "./DateFormatSetting.svelte";
   import YouTubeLinkSettings from "./YouTubeLinkSettings.svelte";
@@ -1158,6 +1161,7 @@
     <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
     <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
     <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>
+    <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiSelect label={text("Theme", "Тема")} value={$appTheme} onchange={event => setAppTheme(parseAppThemeChoice(event.currentTarget.value) ?? "own")}>{#each APP_THEME_CHOICES as choice}<option value={choice}>{appThemeLabel(choice, "Shravanam", russian)}</option>{/each}</UiSelect></div>
     {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} />{/if}</div>{/if}
     {#if android}<YouTubeLinkSettings {russian} />{/if}
     {#if nativeDesktop}
