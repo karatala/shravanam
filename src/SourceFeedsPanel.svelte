@@ -19,7 +19,8 @@
   import { groupCovers, memberView } from "./group-covers";
   import TextEditor from "./TextEditor.svelte";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
+  import { collectionTotals, recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
+  import { formatTime } from "./playback";
   import { recordingCover } from "./recording-cover";
   import { iconPaths } from "./icon-paths";
   import { registerApplicationWriter } from "./application-writes";
@@ -259,6 +260,7 @@
       {@const subscription = source?.value.feed?.subscription}
       {@const visibleIds = playlistItems(playlist.value.mediaIds)}
       {@const targetId = playlistTarget(playlist.value.mediaIds)}
+      {@const totals = collectionTotals(cards, visibleIds)}
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" class:open={expanded === playlist.id} data-playlist-id={playlist.id}>
@@ -272,6 +274,8 @@
             {#if targetId}<UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} />{/if}
           </div>
           <div class="feed-meta">
+            <!-- Total known duration of the playlist, the same chip as on cards; a check when every recording is listened. -->
+            {#if totals.duration || totals.listened}<small class="total" title={text("Total duration", "Общая длительность")}>{#if totals.listened}<svg viewBox="0 0 24 24" role="img" aria-label={text("All listened", "Всё прослушано")}><path d={iconPaths.check} /></svg>{/if}{#if totals.duration}<span>{formatTime(totals.duration)}</span>{/if}</small>{/if}
             <span class="spacer"></span>
             {#if source && subscription}
               {@const interval = subscription.enabled ? `${subscription.intervalHours} ${text("h", "ч")}` : text("Off", "Выкл")}
@@ -397,6 +401,8 @@
   .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
   .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow: hidden; }
   .spacer { flex: 1; }
+  .total { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .total svg { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; }
   /* An open playlist is flat, so the count badge sits inside the header corner; keep the menu clear of it. */
   .playlist.open .feed-meta { padding-inline-end: 34px; }
   ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }

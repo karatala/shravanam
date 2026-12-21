@@ -43,7 +43,7 @@
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
   import type { UndoRecording } from "./notices";
-  import { tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, type TrashTarget } from "./recording-trash";
+  import { recordingStateCommand, tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, type TrashTarget } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
   import { androidMediaLibraryId, androidPurgedNativeIds } from "./android-library";
 
@@ -644,6 +644,7 @@
     downloadedFacts: url => downloadPanel?.readyFacts(url),
     transfer: url => transfers && (transfers.get(url) ?? { state: "online" }),
     edit: mediaId => openEditor(mediaId),
+    markListened: (mediaId, listened) => setListened(mediaId, listened),
     external: android ? url => androidPlayer.openInYoutubeApp({ url }).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
   });
   $effect(() => { void panel; void savedView; untrack(() => clearRecordingSelection()); });
@@ -714,12 +715,22 @@
   async function playItem(item: import("./playback").MediaItem, type: "select" | "recent") { const action = itemAction(item); await command(action === "open" ? { type, id: item.id } : { type: "pause", value: action === "pause" }); }
   function setTrashed(mediaId: string, value: boolean) {
     const write = trashWrites.catch(() => {}).then(async () => {
-      if (nativePlayer) await requestLibrary({ type: "command", command: trashRecordingCommand(mediaId, value) });
+      if (nativePlayer) await requestLibrary({ type: "command", command: trashRecordingCommand(mediaId, value, savedLibrary) });
       else await (await browserLibrary()).setRecordingTrashed(mediaId, value);
       await refreshLibrary();
     });
     trashWrites = write;
     return write;
+  }
+  /** Serialized with Trash writes, because both save the same recording state record. */
+  function setListened(mediaId: string, listened: boolean | null) {
+    const write = trashWrites.catch(() => {}).then(async () => {
+      if (nativePlayer) await requestLibrary({ type: "command", command: recordingStateCommand(savedLibrary, mediaId, { listened }) });
+      else await (await browserLibrary()).setRecordingState(mediaId, { listened });
+      await refreshLibrary();
+    });
+    trashWrites = write;
+    return write.catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); });
   }
   async function trashRecording(mediaId: string) {
     if (trashBusy || !mediaId) return;

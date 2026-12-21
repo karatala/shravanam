@@ -26,7 +26,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | Kind | Value fields | References |
 | --- | --- | --- |
 | `media` | `title`, optional `album` (nonempty, single line, at most 4096 characters), optional `author` (nonempty, single line, trimmed, at most 512 characters), optional `duration` (seconds that the source reported before the recording was first opened, above 0 and at most 100 days; a feed import fills it once and never replaces it; saved `progress` duration wins when both exist), `mediaType` (audio/video), `file` (name/size/lastModified, optional lowercase SHA-256, or null), `sourceId` (ID or null) | Source |
-| `recording-state` | `mediaId`, `trashed` (boolean) | Media; portable soft-trash state |
+| `recording-state` | `mediaId`, `trashed` (boolean), optional `listened` (boolean, the listened mark set by hand; without it the interface counts a recording as listened when a device played it to the end or the listening history covers 90 percent of its duration) | Media; portable soft-trash state and listened mark |
 | `source` | `title`, `url`, `sourceType` (video/channel/playlist/site) | None; HTTP(S) URLs without embedded username/password |
 | `progress` | `mediaId`, `position`, `duration`, `completed` | Media |
 | `history` | `mediaId`, `startedAt`, `endedAt`, `from`, `to` | Media |

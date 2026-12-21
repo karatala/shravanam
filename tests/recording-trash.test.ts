@@ -9,7 +9,7 @@ import { encodeArchive, decodeArchive, mergeLibraries } from "../src/data/archiv
 import { newSyncState, stampLocalChanges, conflictChoices } from "../src/data/causal";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
 import { validLibraryCommand, validLibrarySave, groupedHistory } from "../src/library";
-import { purgeRecordingData, recordingStateId, trashRecordingCommand, trashTargets, trashedRecordings, isRecordingTrashed, verifyTrashTargets } from "../src/recording-trash";
+import { nextRecordingState, recordingStateCommand, purgeRecordingData, recordingStateId, trashRecordingCommand, trashTargets, trashedRecordings, isRecordingTrashed, verifyTrashTargets } from "../src/recording-trash";
 import { savedItemGroups, savedKinds } from "../src/saved-items";
 import { collectPlayback, newAndroidRecords, readAndroidRecords } from "../src/data/android-records";
 
@@ -161,4 +161,14 @@ test("Android collection acknowledges old history without recreating a purged re
   const next = { ...facts, history: [{ id: "h-android-old", file, value: { mediaId: fileId, startedAt: 0, endedAt: 40, from: 0, to: 20 } }] };
   expect(await collectPlayback(saved, next, 50)).toEqual({ "h-android-old": 40 });
   expect(saved.library.records.map(record => record.kind)).toEqual(["settings"]);
+});
+
+test("listened mark and trash state keep each other", () => {
+  expect(nextRecordingState("book", undefined, { listened: true })).toEqual({ mediaId: "book", trashed: false, listened: true });
+  expect(nextRecordingState("book", { mediaId: "book", trashed: false, listened: true }, { trashed: true })).toEqual({ mediaId: "book", trashed: true, listened: true });
+  expect(nextRecordingState("book", { mediaId: "book", trashed: true, listened: false }, { listened: null })).toEqual({ mediaId: "book", trashed: true });
+  const library: Library = { schemaVersion: 1, records: [{ id: "book", kind: "media", updatedAt: 1, value: { title: "Book", mediaType: "audio", file: null, sourceId: null } }, { id: recordingStateId("book"), kind: "recording-state", updatedAt: 2, value: { mediaId: "book", trashed: false, listened: true } }] };
+  expect(trashRecordingCommand("book", true, library).value).toEqual({ mediaId: "book", trashed: true, listened: true });
+  expect(recordingStateCommand(library, "book", { listened: false }).value).toEqual({ mediaId: "book", trashed: false, listened: false });
+  expect(() => validateLibrary({ ...library, records: [library.records[0], { ...library.records[1], value: { mediaId: "book", trashed: false, listened: "yes" } } as never] })).toThrow();
 });

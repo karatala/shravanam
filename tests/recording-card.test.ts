@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { recordingCover, recordingMediaId } from "../src/recording-cover";
-import { recordingCards, recordingCardData, recordingTrackTitle } from "../src/recording-card";
+import { collectionTotals, recordingCards, recordingCardData, recordingListened, recordingTrackTitle } from "../src/recording-card";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
 import { recordingStateId } from "../src/recording-trash";
 
@@ -77,4 +77,17 @@ test("track display uses an explicit album or derives it from playlist membershi
   expect(card().album).toBe("My reading");
   expect(recordingTrackTitle(card(), "Book of Stories")).toBe(media.value.title);
   expect(card().title).toBe("«Book of Stories» — Chapter 2");
+});
+
+test("a recording counts as listened at its end or after most of it, and the mark by hand wins", () => {
+  expect(recordingListened({ listenedSeconds: 0, completed: true }, 600)).toBe(true);
+  expect(recordingListened({ listenedSeconds: 540 }, 600)).toBe(true);
+  expect(recordingListened({ listenedSeconds: 500 }, 600)).toBe(false);
+  expect(recordingListened({ listenedSeconds: 500 }, undefined)).toBe(false);
+  expect(recordingListened({ listenedSeconds: 600, listenedMark: false }, 600)).toBe(false);
+  expect(recordingListened({ listenedSeconds: 0, listenedMark: true }, undefined)).toBe(true);
+  const cards = new Map([["one", { title: "One", listenedSeconds: 0, duration: 100, completed: true, resources: [] }], ["two", { title: "Two", listenedSeconds: 0, resources: [] }]]);
+  expect(collectionTotals(cards, ["one", "two"])).toEqual({ duration: 100, listened: false });
+  expect(collectionTotals(cards, ["one"])).toEqual({ duration: 100, listened: true });
+  expect(collectionTotals(cards, [])).toEqual({ duration: 0, listened: false });
 });

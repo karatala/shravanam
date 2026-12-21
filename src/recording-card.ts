@@ -5,7 +5,8 @@ import { savedItemGroups, savedKinds, savedResourceCounts, type SavedKind } from
 import { inferRecordingAlbum, playlistTitlesByMedia, playlistTrackTitle } from "./playlist-view";
 
 export type LibraryView = "compact" | "covers" | "text";
-export type RecordingCardData = { mediaId?: string; title: string; album?: string; author?: string; cover?: string; video?: boolean; listenedSeconds: number; duration?: number; size?: number; sourceUrl?: string; resources: { kind: SavedKind; count: number; recordId: string }[] };
+/** completed: a device played the recording to its end. listenedMark: the listened mark that the person set by hand. */
+export type RecordingCardData = { mediaId?: string; title: string; album?: string; author?: string; cover?: string; video?: boolean; listenedSeconds: number; duration?: number; size?: number; sourceUrl?: string; completed?: boolean; listenedMark?: boolean; resources: { kind: SavedKind; count: number; recordId: string }[] };
 export type RecordingCardAction = { label: string; path: string; run: () => unknown; disabled?: boolean };
 export function recordingCards(library: Library | null | undefined) {
   if (!library) return new Map<string, RecordingCardData>();
@@ -18,7 +19,13 @@ export function recordingCards(library: Library | null | undefined) {
     return [group.mediaId, { mediaId: group.mediaId, title: group.title, ...(album ? { album } : {}), ...facts.get(group.mediaId), cover: recordingCover(library, { mediaId: group.mediaId }), video: group.video, listenedSeconds: group.listenedSeconds, resources: savedKinds.filter(kind => counts[kind]).map(kind => ({ kind, count: counts[kind], recordId: group.items.find(item => item.kind === kind && !item.automaticDescription && (kind !== "description" || item.preview.trim()))!.id })) }];
   }));
 }
-type RecordingFacts = Pick<RecordingCardData, "author" | "duration" | "size" | "sourceUrl">;
+type RecordingFacts = Pick<RecordingCardData, "author" | "duration" | "size" | "sourceUrl" | "completed" | "listenedMark">;
+/** Part of the duration that counts a recording as listened when no device reached its end. */
+export const listenedShare = 0.9;
+/** Listened by playback: a device reached the end, or the listening history covers most of the duration. */
+export function playedToEnd(data: Pick<RecordingCardData, "completed" | "listenedSeconds">, duration: number | undefined) { return !!data.completed || !!duration && data.listenedSeconds >= duration * listenedShare; }
+/** The mark set by hand wins over playback. */
+export function recordingListened(data: Pick<RecordingCardData, "completed" | "listenedSeconds" | "listenedMark">, duration: number | undefined) { return data.listenedMark ?? playedToEnd(data, duration); }
 /** Author, known duration, local file size and web address of each media record. */
 const factCache = new WeakMap<Library, Map<string, RecordingFacts>>();
 export function recordingFacts(library: Library | null | undefined) {
@@ -28,15 +35,27 @@ export function recordingFacts(library: Library | null | undefined) {
   if (cached) return cached;
   factCache.set(library, facts);
   const records = primaryRecords(library), sources = new Map(records.flatMap(record => record.kind === "source" ? [[record.id, record.value.url] as const] : []));
-  const durations = new Map<string, number>();
+  const durations = new Map<string, number>(), completed = new Set<string>(), marks = new Map<string, boolean>();
   for (const record of records) if (record.kind === "progress" && Number.isFinite(record.value.duration) && record.value.duration > 0) durations.set(record.value.mediaId, Math.max(durations.get(record.value.mediaId) ?? 0, record.value.duration));
+  for (const record of records) if (record.kind === "progress" && record.value.completed) completed.add(record.value.mediaId);
+  for (const record of records) if (record.kind === "recording-state" && record.value.listened !== undefined) marks.set(record.value.mediaId, record.value.listened);
   for (const record of records) {
     if (record.kind !== "media") continue;
     // Measured playback duration first; the duration that the source reported covers recordings that were never opened.
     const duration = durations.get(record.id) ?? record.value.duration, size = record.value.file?.size, sourceUrl = record.value.sourceId ? sources.get(record.value.sourceId) : undefined;
-    facts.set(record.id, { ...(record.value.author ? { author: record.value.author } : {}), ...(duration ? { duration } : {}), ...(size ? { size } : {}), ...(sourceUrl ? { sourceUrl } : {}) });
+    facts.set(record.id, { ...(record.value.author ? { author: record.value.author } : {}), ...(duration ? { duration } : {}), ...(size ? { size } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(completed.has(record.id) ? { completed: true } : {}), ...(marks.has(record.id) ? { listenedMark: marks.get(record.id) } : {}) });
   }
   return facts;
+}
+/** Total known duration of a playlist or group, and whether every recording of it is listened. Recordings with an unknown duration add nothing. */
+export function collectionTotals(cards: ReadonlyMap<string, RecordingCardData>, mediaIds: readonly string[]) {
+  let duration = 0, listened = mediaIds.length > 0;
+  for (const mediaId of mediaIds) {
+    const card = cards.get(mediaId);
+    duration += card?.duration ?? 0;
+    if (!card || !recordingListened(card, card.duration)) listened = false;
+  }
+  return { duration, listened };
 }
 /** File size in decimal megabytes, the same unit as the download facts, for example "0.3 MB" or "37 MB". */
 export function formatMegabytes(bytes: number, russian = false) {

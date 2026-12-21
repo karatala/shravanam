@@ -12,7 +12,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
-  import { formatMegabytes, recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
+  import { formatMegabytes, playedToEnd, recordingListened, recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
@@ -51,9 +51,12 @@
   /** A recording that was never opened takes the duration of its downloaded file. */
   const duration = $derived(data.duration ?? downloaded?.duration);
   const facts = $derived(duration ? [formatTime(duration)] : []);
+  /** A small check in the duration chip: played to the end, most of it heard, or marked by hand. */
+  const isListened = $derived(recordingListened(data, duration));
+  const listenedToggle = $derived(data.mediaId && context.markListened ? { label: isListened ? text("Mark as not listened", "Отметить непрослушанным") : text("Mark as listened", "Отметить прослушанным"), path: iconPaths.check, run: () => { const next = !isListened; context.markListened?.(data.mediaId!, next === playedToEnd(data, duration) ? null : next); } } : undefined);
   const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
   const listened = $derived(data.listenedSeconds >= 60);
-  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText);
+  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText || isListened);
   const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
   const selectable = $derived(!!data.mediaId);
@@ -86,7 +89,7 @@
   const download = $derived(data.sourceUrl && !size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
   const external = $derived(data.sourceUrl && context.external && browserDownloadUrl(data.sourceUrl) ? { label: text("Open in YouTube app", "Открыть в приложении YouTube"), path: iconPaths.youtube, run: () => context.external?.(data.sourceUrl!) } : undefined);
   const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
-  const items = $derived([actions.next, actions.append, editAction, actions.share, download, browse, external, ...menuActions,
+  const items = $derived([actions.next, actions.append, listenedToggle, editAction, actions.share, download, browse, external, ...menuActions,
     ...(selectable && !$recordingSelection.active ? [{ label: text("Select", "Выбрать"), path: iconPaths.select, run: () => startRecordingSelection(data.mediaId!) }] : []),
     actions.trash && { ...actions.trash, run: () => { confirmTrash = true; } }].filter((action): action is RecordingCardAction => !!action));
   const leftActions = $derived(swipeLeft ?? recordingSwipeActions($cardSwipes.left, actions));
@@ -102,7 +105,7 @@
 {/snippet}
 <!-- A failed download is a retry button: a bare red mark did not say what happened or what to do. -->
 {#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size={28} iconSize={20} path={iconPaths.downloadRetry} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
-{#snippet factsLine()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
+{#snippet factsLine()}{#if facts.length || isListened}<small class="facts">{#if isListened}<svg class="listened-mark" viewBox="0 0 24 24" role="img" aria-label={text("Listened", "Прослушано")}><title>{text("Listened", "Прослушано")}</title><path d={iconPaths.check} /></svg>{/if}{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
@@ -191,8 +194,9 @@
   small { font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
+  .listened-mark { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; flex: none; }
   .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }
   /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
   .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: 30px; }

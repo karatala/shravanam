@@ -36,6 +36,8 @@ export type RecordingCardContext = {
   /** Download or cache state of a canonical web address. It is absent while the state is not known. */
   transfer?: (url: string) => RecordingTransfer | undefined;
   edit?: (mediaId: string) => unknown;
+  /** Sets the listened mark by hand; null removes it, so playback decides again. */
+  markListened?: (mediaId: string, listened: boolean | null) => unknown;
   /** Android: opens a YouTube video in the YouTube app, also when YouTube links open in Shravanam. */
   external?: (url: string) => unknown;
 };

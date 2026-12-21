@@ -6,7 +6,8 @@ export type FileIdentity = { name: string; size: number; lastModified: number; s
 export type PlaybackSettings = { speed: number; backward: number; forward: number };
 export type TextFragment = { textId: string; start: number; end: number; quote: string };
 export type Values = {
-  "recording-state": { mediaId: string; trashed: boolean };
+  /** listened: the mark that the person set by hand. Without it the interface decides from playback (completed, or most of the duration heard). */
+  "recording-state": { mediaId: string; trashed: boolean; listened?: boolean };
   "audio-effects": { mediaId: string; settings: AudioEffectsSettings };
   /** duration: seconds that the source reported before the recording was first opened, for example a playlist import. Saved progress gives the measured value later. */
   media: { title: string; album?: string; author?: string; duration?: number; mediaType: "audio" | "video"; file: FileIdentity | null; sourceId: string | null };
@@ -101,7 +102,7 @@ export function validateLibrary(input: unknown): Library {
     const reference = (target: unknown, allowed: RecordKind[]) => { assert(id(target)); references.push({ target, allowed }); };
     switch (record.kind) {
       case "recording-state":
-        object(value, "mediaId trashed"); reference(value.mediaId, ["media"]); assert(typeof value.trashed === "boolean" && record.id === recordingStateId(value.mediaId as string), "identity"); break;
+        object(value, "mediaId trashed", "listened"); reference(value.mediaId, ["media"]); assert(typeof value.trashed === "boolean" && (value.listened === undefined || typeof value.listened === "boolean") && record.id === recordingStateId(value.mediaId as string), "identity"); break;
       case "media":
         object(value, "title mediaType file sourceId", "album author duration");
         assert(string(value.title, 4096) && string(value.mediaType, 16) && ["audio", "video"].includes(value.mediaType) && (value.file === null || validFile(value.file)));

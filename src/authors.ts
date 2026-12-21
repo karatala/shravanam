@@ -21,7 +21,7 @@ export function authorGroups(library: Library | null | undefined): AuthorGroup[]
     const author = record.value.author ?? "", key = author.toLocaleLowerCase();
     const group = groups.get(key) ?? { author, mediaIds: [], duration: 0 };
     group.mediaIds.push(record.id);
-    group.duration += durations.get(record.id) ?? 0;
+    group.duration += durations.get(record.id) ?? record.value.duration ?? 0;
     groups.set(key, group);
   }
   return [...groups.values()].sort((first, second) => Number(!first.author) - Number(!second.author));

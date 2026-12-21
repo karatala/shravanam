@@ -8,7 +8,7 @@
   import type { PlaybackState } from "./playback";
   import type { Snippet } from "svelte";
   import type { Library } from "./data/model";
-  import { recordingTrackTitle, type LibraryView, type RecordingCardData } from "./recording-card";
+  import { collectionTotals, recordingTrackTitle, type LibraryView, type RecordingCardData } from "./recording-card";
 
   let { row, cards, library, russian, view, playback, disabled = false, onopen, onplay, onqueue, members }: {
     row: PlaylistRow; cards: ReadonlyMap<string, RecordingCardData>; library: Library; russian: boolean; view: LibraryView;
@@ -26,13 +26,15 @@
   const target = $derived(playlist.last?.mediaId ?? playlist.mediaIds[0]);
   const artwork = $derived(cards.get(target));
   const playing = $derived(playbackCardAction(playback, { mediaId: target }, library) === "pause");
+  /** The duration chip shows the total of the playlist, with a check when every recording is listened. */
+  const totals = $derived(collectionTotals(cards, playlist.mediaIds));
   const label = $derived(playing ? text("Pause", "Пауза") : playlist.last ? text("Resume playlist", "Продолжить плейлист") : text("Play playlist", "Воспроизвести плейлист"));
 </script>
 
 <div class="playlist-group" class:open>
 <CollectionStack count={playlist.mediaIds.length} {open} ontoggle={members ? () => open = !open : undefined}
   countLabel={members ? `${open ? text("Collapse", "Свернуть") : text("Show", "Показать")} · ${text(`${row.members.length} of ${playlist.mediaIds.length} recordings`, `${row.members.length} из ${playlist.mediaIds.length} записей`)}` : text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>
-<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, resources: [] }} {view} {russian}
+<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, ...(totals.duration ? { duration: totals.duration } : {}), listenedMark: totals.listened, resources: [] }} {view} {russian}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) },
     { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(playlist.mediaIds) }]}

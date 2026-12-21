@@ -7,7 +7,7 @@
   import { authorGroups } from "./authors";
   import { formatTime, type PlaybackState } from "./playback";
   import { playbackCardAction } from "./playback-target";
-  import { recordingCardData, recordingCards, type LibraryView } from "./recording-card";
+  import { recordingCardData, recordingCards, recordingListened, type LibraryView } from "./recording-card";
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { requestRecordingsAuthor, selectRecordings } from "./recording-selection";
   import CollectionStack from "./CollectionStack.svelte";
@@ -91,7 +91,7 @@
           {@const toggleLabel = open ? text("Collapse recordings", "Свернуть записи") : text("Show recordings", "Показать записи")}
           <div class="group" class:open>
           <CollectionStack count={item.cards.length} {open} ontoggle={() => toggleGroup(item.key)} countLabel={`${toggleLabel} · ${summary(item.cards.length, 0)}`}>
-            <RecordingCard data={{ title: item.playlist.title, cover: target.cover, video: target.video, listenedSeconds: item.cards.reduce((total, card) => total + card.listenedSeconds, 0), duration: item.cards.reduce((total, card) => total + (card.duration ?? 0), 0) || undefined, resources: [] }}
+            <RecordingCard data={{ title: item.playlist.title, cover: target.cover, video: target.video, listenedSeconds: item.cards.reduce((total, card) => total + card.listenedSeconds, 0), duration: item.cards.reduce((total, card) => total + (card.duration ?? 0), 0) || undefined, listenedMark: item.cards.every(card => recordingListened(card, card.duration)), resources: [] }}
               view={cardView} {russian} trashable={false}
               primary={{ label: operation === "pause" ? text("Pause", "Пауза") : text("Play recording", "Слушать запись"), path: operation === "pause" ? iconPaths.pause : iconPaths.play, run: () => onopen(target.mediaId!) }}
               menuActions={[{ label: toggleLabel, path: open ? iconPaths.arrowUp : iconPaths.arrowDown, run: () => toggleGroup(item.key) },

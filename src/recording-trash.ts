@@ -1,11 +1,25 @@
-import { DataError, MAX_RECORDS, validateLibrary, type Library } from "./data/model";
+import { DataError, MAX_RECORDS, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import type { LibraryCommand } from "./library";
 import { recordingStateId } from "./data/recording-state-id";
 export { recordingStateId } from "./data/recording-state-id";
 
-export function trashRecordingCommand(mediaId: string, trashed: boolean): Extract<LibraryCommand, { type: "save"; kind: "recording-state" }> {
-  return { type: "save", kind: "recording-state", id: recordingStateId(mediaId), value: { mediaId, trashed } };
+type RecordingState = Extract<LibraryRecord, { kind: "recording-state" }>["value"];
+/** A change of one recording state. listened null removes the mark set by hand, so playback decides again. */
+export type RecordingStateChange = { trashed?: boolean; listened?: boolean | null };
+export function nextRecordingState(mediaId: string, previous: RecordingState | undefined, change: RecordingStateChange): RecordingState {
+  const value = { mediaId, trashed: change.trashed ?? previous?.trashed ?? false };
+  const listened = change.listened === undefined ? previous?.listened : change.listened ?? undefined;
+  return listened === undefined ? value : { ...value, listened };
 }
+export function savedRecordingState(library: Library | null | undefined, mediaId: string) {
+  const id = recordingStateId(mediaId), record = library?.records.find(item => item.id === id);
+  return record?.kind === "recording-state" ? record.value : undefined;
+}
+/** The save keeps the other part of the state, so moving to Trash does not lose the listened mark and the reverse. */
+export function recordingStateCommand(library: Library | null | undefined, mediaId: string, change: RecordingStateChange): Extract<LibraryCommand, { type: "save"; kind: "recording-state" }> {
+  return { type: "save", kind: "recording-state", id: recordingStateId(mediaId), value: nextRecordingState(mediaId, savedRecordingState(library, mediaId), change) };
+}
+export function trashRecordingCommand(mediaId: string, trashed: boolean, library?: Library | null) { return recordingStateCommand(library, mediaId, { trashed }); }
 
 export function trashedRecordingIds(library: Library | null | undefined) {
   const seen = new Set<string>(), trashed = new Set<string>();
