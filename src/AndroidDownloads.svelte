@@ -142,10 +142,11 @@
     return item ? { count: unfinished.length, percent: Math.max(0, Math.min(100, Math.floor(item.percent))), title: recordingCardData(cards, library, { url: item.url, title: item.title }).title } : undefined;
   }
   /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
-  export function readyBytes(url: string) {
+  /** Size, quality and bitrate of the ready download of a web address, for the file facts line of library cards. */
+  export function readyFacts(url: string) {
     const key = browserDownloadUrl(url) ?? url;
     const item = downloads.items.find(entry => entry.status === "ready" && (browserDownloadUrl(entry.url) ?? entry.url) === key);
-    return item ? item.bytes ?? (item.downloaded || undefined) : undefined;
+    return item ? { ...item, bytes: item.bytes ?? (item.downloaded || undefined) } : undefined;
   }
   /** Every known download and queued job for the transfer icons, or undefined before the first read. */
   export function transferItems(): TransferItem[] | undefined {
@@ -229,13 +230,13 @@
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
   {#each groups as group (group.sourceId)}
   <ul class="download-cards">{#each group.items as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
-    <li><RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer({ status: item.status, percent: item.total > 0 ? item.percent : undefined })} view={cardView} {russian} {query} {onread}
+    <li><RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer({ status: item.status, percent: item.total > 0 ? item.percent : undefined })} fileFacts={item.status === "ready" ? downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian) : undefined} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={pending}
       menuActions={downloadActions(item)}
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:preview || pending || playback?.loading,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:pending,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:pending,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian)}</span>{:else}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
+      {#snippet footer()}{#if item.status !== "ready"}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if active && item.status === "failed" && item.error}<ErrorNotice message={issue(item.error).message} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
     </li>
@@ -263,6 +264,5 @@
 
   p { margin: 8px 0; }
   small { color: #999; font-size: var(--ui-font-small); }
-  .download-facts { display: block; text-align: right; font-variant-numeric: tabular-nums; }
   progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent, #fec965); }
 </style>

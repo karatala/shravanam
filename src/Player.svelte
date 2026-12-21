@@ -20,6 +20,7 @@
   import { tooltipDelay, setTooltipDelay } from "./tooltip-delay";
   import { TOOLTIP_DELAY_OPTIONS } from "@karatala/ui/tooltip-delay.ts";
   import RecordingCover from "./RecordingCover.svelte";
+  import SeekIcon from "./SeekIcon.svelte";
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
   import { formatMegabytes, recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
@@ -640,7 +641,7 @@
     trash: mediaId => trashLibraryItem(mediaId),
     browse: url => browserAvailable ? browseAddress(url) : undefined,
     download: url => (nativeDesktop || android && playback.downloadsSupported) ? downloadAddress(url).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
-    downloadedBytes: url => downloadPanel?.readyBytes(url),
+    downloadedFacts: url => downloadPanel?.readyFacts(url),
     transfer: url => transfers && (transfers.get(url) ?? { state: "online" }),
     edit: mediaId => openEditor(mediaId),
     external: android ? url => androidPlayer.openInYoutubeApp({ url }).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
@@ -1043,7 +1044,7 @@
           {#if current && browserAvailable && currentSourceUrl}<UiButton label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
         </div>
         <div class="resources">
-          {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyBytes(currentSourceUrl) : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
+          {#if current}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyFacts(currentSourceUrl)?.bytes : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}
         </div>
         <div class="mode">
           {#if current && nativePlayer}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); void downloadPanel?.refreshDownloads(); }} />{/if}
@@ -1052,9 +1053,9 @@
         <div class="playback-group">
           <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
           </div><div class="transport">
-            <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} path={iconPaths.rewind} text={String(playback.backward)} />
+            <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={28} disabled={!canSeek} onclick={() => seekBy(-playback.backward)}><SeekIcon seconds={playback.backward} size={28} /></UiButton>
             <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-            <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={20} disabled={!canSeek} onclick={() => seekBy(playback.forward)} path={iconPaths.forward} text={String(playback.forward)} />
+            <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={28} disabled={!canSeek} onclick={() => seekBy(playback.forward)}><SeekIcon seconds={playback.forward} forward size={28} /></UiButton>
           </div>
           <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
             <UiMiniPopup bind:open={customSpeedOpen} anchorElement={customSpeedAnchor} label={text("Custom speed", "Своя скорость")} width={200} align="end" initialFocus="input">
@@ -1211,7 +1212,7 @@
     <div class="mini-artwork">
       <RecordingCover src={playerCover} video={current.kind === "video"} />
       <div class="mini-actions">
-        <UiButton label={text("Back", "Назад")} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} variant="icon" path={iconPaths.rewind} />
+        <UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek} onclick={() => seekBy(-playback.backward)} variant="icon"><SeekIcon seconds={playback.backward} /></UiButton>
         <UiButton label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={playback.loading && !playback.opening} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
       </div>
     </div>
@@ -1271,9 +1272,9 @@
   .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-block-start: 4px; }
   .transport { display: flex; align-items: center; justify-content: center; gap: 10px; }
   /* A seek button shows its step in seconds under the arrow, inside the button. */
-  .transport :global(.seek-button) { flex-direction: column; justify-content: center; gap: 0; padding: 0; line-height: 1; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
-  .transport :global(.seek-button > svg) { display: block; }
-  .transport :global(.seek-button > span) { display: block; line-height: 10px; margin-top: -3px; }
+  .transport :global(.seek-button) { justify-content: center; padding: 0; }
+  /* The step number is inside the icon, so it keeps full strength to stay readable. */
+  .transport :global(.seek-button.ui-button.is-icon svg) { opacity: 1; }
   /* The two seek buttons frame the play button: the outer side of each one is fully round. */
   .transport :global(.seek-button.back) { border-start-start-radius: 19px; border-end-start-radius: 19px; }
   .transport :global(.seek-button.forward) { border-start-end-radius: 19px; border-end-end-radius: 19px; }

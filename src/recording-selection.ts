@@ -1,3 +1,4 @@
+import type { DownloadFacts } from "./download-facts";
 import { getContext, setContext } from "svelte";
 import { get, writable } from "svelte/store";
 import type { RecordingTransfer } from "./recording-transfer";
@@ -31,7 +32,7 @@ export type RecordingCardContext = {
   browse?: (url: string) => unknown;
   download?: (url: string) => unknown;
   /** Byte size of a completed download of this web address, when the library record has none. */
-  downloadedBytes?: (url: string) => number | undefined;
+  downloadedFacts?: (url: string) => DownloadFacts | undefined;
   /** Download or cache state of a canonical web address. It is absent while the state is not known. */
   transfer?: (url: string) => RecordingTransfer | undefined;
   edit?: (mediaId: string) => unknown;

@@ -85,7 +85,7 @@
   <section class="kind">
     <h2>{text("Downloads", "Загрузки")}</h2>
     <div class="variants">{@render variantHeads()}
-      {#each variants as variant}<div class="variant v-{variant.id}"><RecordingCard data={download} {view} {russian} primary={play("download")} onqueue={queue("download")} ontrash={note("trash download")}>{#snippet footer()}{text("Audio · 128 kbps", "Аудио · 128 кбит/с")}{/snippet}</RecordingCard></div>{/each}
+      {#each variants as variant}<div class="variant v-{variant.id}"><RecordingCard data={download} {view} {russian} primary={play("download")} onqueue={queue("download")} ontrash={note("trash download")} fileFacts={text("105 MB · 128 kbps", "105 МБ · 128 кбит/с")} /></div>{/each}
     </div>
   </section>
 

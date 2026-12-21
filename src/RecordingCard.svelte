@@ -9,6 +9,7 @@
   import TransferIcon from "./TransferIcon.svelte";
   import type { RecordingTransfer } from "./recording-transfer";
   import { browserDownloadUrl } from "./download-choice";
+  import { downloadFactsLabel } from "./download-facts";
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
@@ -17,7 +18,7 @@
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
   let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer }: {
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer, fileFacts }: {
     data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
@@ -27,25 +28,29 @@
     swipeLeft?: SwipeCardAction[]; swipeRight?: SwipeCardAction[]; trashable?: boolean;
     /** State of one download row. Other cards take the state of their web address. */
     transfer?: RecordingTransfer;
+    /** Size, quality and bitrate of the saved file of a download row. Other cards take the facts of their saved file. */
+    fileFacts?: string;
   } = $props();
   type SwipeCardAction = RecordingCardAction & { tone?: "default" | "primary" | "danger"; fullSwipe?: boolean };
   const text = (english: string, translation: string) => russian ? translation : english;
   const displayTitle = $derived(query.trim() ? data.title : recordingTrackTitle(data, playlistTitle));
   const originalTitle = $derived(displayTitle === data.title ? undefined : data.title);
   const context = recordingCardContext();
-  /** A downloaded file whose library record has no size takes the size of its completed download. */
-  const size = $derived(data.size ?? (data.sourceUrl ? context.downloadedBytes?.(data.sourceUrl) : undefined));
+  /** A downloaded file whose library record has no size takes the size, quality and bitrate of its completed download. */
+  const savedFacts = $derived(data.size || !data.sourceUrl ? undefined : context.downloadedFacts?.(data.sourceUrl));
+  const size = $derived(data.size ?? savedFacts?.bytes);
   const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
   /** Cards show only work in progress (and a failed download, which offers Retry) beside Play. Saved, cached, stopped and online-only states have no icon: the size already says that a file is saved. */
   const activeTransferStates = new Set(["downloading", "queued", "caching", "failed"]);
   const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found && activeTransferStates.has(found.state) ? found : undefined; });
-  const hasSummary = $derived(data.resources.length > 0 || data.listenedSeconds >= 60 || !!details || !!data.duration || !!size);
-  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   let menu = $state<UiContextMenu>();
   const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
-  /** The chip shows only the duration. The size is plain text below it; a card with its own footer (Downloads) shows the size there, so the card does not repeat it. */
+  /** The chip shows only the duration. File facts (size, quality, bitrate) are one plain line below it, the same in Library and Downloads. */
   const facts = $derived(data.duration ? [formatTime(data.duration)] : []);
-  const sizeText = $derived(size && !footer ? formatMegabytes(size, russian) : "");
+  const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
+  const listened = $derived(data.listenedSeconds >= 60);
+  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!data.duration || !!sizeText);
+  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
   const selectable = $derived(!!data.mediaId);
   const selected = $derived(!!data.mediaId && $recordingSelection.ids.includes(data.mediaId));
@@ -118,17 +123,16 @@
     </div>
     {@render details?.()}
   {:else}
-  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4}>
+  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened)}>
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
       {@render factsLine()}
-      {#if sizeText}<small class="size">{sizeText}</small>{/if}
-      <!-- The headphones tell this listening total apart from the duration in the chip. -->
-      {#if data.listenedSeconds >= 60}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}
       {@render details?.()}
     </div>{/if}
+    <!-- One line under the duration: file facts at the left, the listening total at the right under Play. The headphones tell it apart from the duration. -->
+    {#if !titleBesideCover && (sizeText || listened)}<div class="meta-row">{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}><Icon name="headphones" size={14} />~{listenedMinutes} {text("min", "мин")}</small>{/if}</div>{/if}
     <div class="recording-actions">
       {@render transferIcon()}
       {#if primary}<UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
@@ -184,7 +188,9 @@
   .card-content, .card-footer { min-width: 0; }
   .facts { display: grid; justify-items: end; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
-  .listened { display: inline-flex; align-items: center; gap: 3px; }
+  .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }
+  .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+  .has-meta .artwork { grid-row: 1 / span 2; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }
   .selecting:not(.selected) { opacity: .45; }
@@ -200,11 +206,14 @@
   .covers .recording-actions { grid-column: 2; grid-row: 1; justify-self: end; }
   .covers .recording-info { grid-column: 2; grid-row: 2; align-self: end; justify-items: end; text-align: end; }
   .covers .resources { justify-content: flex-end; gap: 0; }
+  .covers .meta-row { grid-area: 3 / 2; justify-content: flex-end; text-align: end; }
+  .covers .has-meta .artwork { grid-row: 1 / span 3; }
   @container (max-width: 248px) {
     .compact-title { grid-area: 2 / 1 / auto / -1; }
     .recording-card .many-resources { grid-template-columns: minmax(0, 1fr) auto; }
     .many-resources .artwork { grid-area: 1 / 1; }
     .many-resources .recording-actions { grid-area: 1 / 2; }
+    .many-resources .meta-row { grid-area: 3 / 1 / auto / -1; }
     .many-resources .recording-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; grid-area: 2 / 1 / auto / -1; justify-self: stretch; text-align: start; }
   }
 </style>

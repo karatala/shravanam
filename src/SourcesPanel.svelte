@@ -99,9 +99,10 @@
     return item ? { count: unfinished.length, percent: item.status === "downloading" ? Math.min(100, Math.floor(item.percent)) : 0, title: recordingCardData(cards, library, { url: item.url, title: item.name }).title } : undefined;
   }
   /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
-  export function readyBytes(url: string) {
+  /** Size, quality and bitrate of the ready download of a web address, for the file facts line of library cards. */
+  export function readyFacts(url: string) {
     const key = browserDownloadUrl(url) ?? url;
-    return sources.downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key)?.bytes;
+    return sources.downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key);
   }
   /** Every known download for the transfer icons, or undefined before the first read. */
   export function transferItems(): TransferItem[] | undefined { return ready ? sources.downloads : undefined; }
@@ -152,7 +153,7 @@
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
   {#if downloadRows.length}<ul class="download-cards">{#each downloadRows as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
-    <RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer(item)} view={cardView} {russian} {query} {onread}
+    <RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer(item)} fileFacts={item.status === "ready" ? downloadFactsLabel(item, russian) : undefined} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={busy}
       menuActions={item.status === "ready" ? [] : item.status === "downloading" || item.status === "queued"
         ? [{ label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]
@@ -160,7 +161,7 @@
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet footer()}{#if item.status === "ready"}<span class="download-facts">{downloadFactsLabel(item, russian)}</span>{:else}<span title={item.error ? sourceErrorText(new Error(item.error)) : undefined}>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}
+      {#snippet footer()}{#if item.status !== "ready"}<span title={item.error ? sourceErrorText(new Error(item.error)) : undefined}>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}
     </RecordingCard>
     {#if item.error && !earlierFailures.has(item.id)}<ErrorNotice message={text("Not downloaded", "Не скачано") + `: ${data.title}. ` + sourceErrorText(new Error(item.error))} action={{ label:text("Retry", "Повторить"), run:() => retryDownload(item.id) }} />{/if}
   </li>{/each}</ul>{:else}<p class="empty">{query.trim() ? text("No matching downloads", "Подходящих загрузок нет") : text("No downloads yet", "Загрузок пока нет")}</p>{/if}
@@ -205,5 +206,4 @@
   .matches { color: var(--ui-text-muted, #aaa); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
   .empty, .capabilities { color: var(--ui-text-muted); }
-  .download-facts { text-align: right; font-variant-numeric: tabular-nums; }
 </style>
