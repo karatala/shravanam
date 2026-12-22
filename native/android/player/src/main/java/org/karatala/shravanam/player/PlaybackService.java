@@ -282,7 +282,9 @@ public final class PlaybackService extends MediaSessionService {
         this.listeningSpeed = Float.isFinite(speed) ? Math.max(0.25f, Math.min(3, speed)) : 1;
         this.applyAudioRate();
         this.controls = new SessionPlayer();
-        this.setMediaNotificationProvider(new DefaultMediaNotificationProvider.Builder(this).setChannelId("shravanam.playback").setChannelName(R.string.shravanam_playback_channel).build());
+        DefaultMediaNotificationProvider notifications = new DefaultMediaNotificationProvider.Builder(this).setChannelId("shravanam.playback").setChannelName(R.string.shravanam_playback_channel).build();
+        notifications.setSmallIcon(R.drawable.shravanam_notification);
+        this.setMediaNotificationProvider(notifications);
         MediaSession.Builder builder = new MediaSession.Builder(this, this.controls).setShowPlayButtonIfPlaybackIsSuppressed(true).setCallback(new MediaSession.Callback() {
             @Override public MediaSession.ConnectionResult onConnect(MediaSession session, MediaSession.ControllerInfo controller) {
                 if (!controller.isTrusted() && !session.isMediaNotificationController(controller)) return MediaSession.ConnectionResult.reject();
@@ -461,7 +463,7 @@ public final class PlaybackService extends MediaSessionService {
         int playKey = this.selectionAutoplay ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY;
         int playIcon = new CommandButton.Builder(this.selectionAutoplay ? CommandButton.ICON_PAUSE : CommandButton.ICON_PLAY).setPlayerCommand(Player.COMMAND_PLAY_PAUSE).build().iconResId;
         int stopIcon = new CommandButton.Builder(CommandButton.ICON_STOP).setPlayerCommand(Player.COMMAND_STOP).build().iconResId;
-        return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+        return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(R.drawable.shravanam_notification)
             .setContentTitle(file == null ? this.getApplicationInfo().loadLabel(this.getPackageManager()) : file.name).setContentText(this.getString(R.string.shravanam_resume_loading))
             .setContentIntent(this.session.getSessionActivity()).setOnlyAlertOnce(true).setOngoing(true).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setStyle(new MediaStyleNotificationHelper.MediaStyle(this.session).setShowActionsInCompactView(0, 1))

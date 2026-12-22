@@ -42,6 +42,8 @@ final class TapeCorrection {
   const activity = "android/app/src/main/java/org/karatala/shravanam/MainActivity.java";
   await mkdir(dirname(activity), { recursive: true });
   await cp("native/android/MainActivity.java", activity);
+  // Launcher icons replace the Capacitor template icons.
+  await cp("native/android/app-res", "android/app/src/main/res", { recursive: true });
   const entries = [
     ["android/settings.gradle", "// Shravanam native player", "include ':shravanam-player'\nproject(':shravanam-player').projectDir = new File('./shravanam-player/')"],
     ["android/app/build.gradle", "// Shravanam native player", "dependencies { implementation project(':shravanam-player') }"],

@@ -103,10 +103,26 @@ test("standard Android preparation includes runtime server settings and the debu
   await copyFile("scripts/native-profile.js", join(directory, "scripts/native-profile.js"));
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
   await mkdir(join(directory, "android/app"));
+  await mkdir(join(directory, "android/app/src/main/res/mipmap-mdpi"), { recursive: true });
+  await writeFile(join(directory, "android/app/src/main/res/mipmap-mdpi/ic_launcher.png"), "template");
   await writeFile(join(directory, "android/app/build.gradle"), "// fixture app\n");
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
   const modulePath = join(directory, "android/shravanam-player");
+  const appResources = join(directory, "android/app/src/main/res");
+  for (const name of ["ic_launcher", "ic_launcher_round"]) {
+    const adaptive = await readFile(join(appResources, `mipmap-anydpi-v26/${name}.xml`), "utf8");
+    for (const layer of ["background", "foreground", "monochrome"]) {
+      expect(adaptive).toContain(`<${layer} android:drawable="@drawable/shravanam_launcher_${layer}"`);
+      expect(await Bun.file(join(appResources, `drawable/shravanam_launcher_${layer}.xml`)).exists()).toBe(true);
+    }
+    for (const [density, size] of Object.entries({ mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 })) {
+      const png = await readFile(join(appResources, `mipmap-${density}/${name}.png`));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+      expect(png).not.toEqual(Buffer.from("template"));
+    }
+  }
+  expect(await readFile(join(modulePath, "src/main/res/drawable/shravanam_notification.xml"), "utf8")).toContain("#FFFFFFFF");
   expect(JSON.parse(await readFile(join(modulePath, "src/main/res/raw/shravanam_source_toolbar.json"), "utf8"))).toEqual(sourceToolbar);
   for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", playlist: "playlist", history: "history", tune: "effects", check: "check", close: "close" })) {
     const vector = await readFile(join(modulePath, `src/main/res/drawable/shravanam_browser_${name}.xml`), "utf8");

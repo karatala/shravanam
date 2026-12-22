@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From public/icons/shravanam.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="48.6667" android:centerY="49.5" android:gradientRadius="64.3333">
+                <item android:offset="0" android:color="#FFF1A432" />
+                <item android:offset="0.3475" android:color="#FF6B3DBF" />
+                <item android:offset="0.7852" android:color="#FF1E1E1E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

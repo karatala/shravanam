@@ -9,7 +9,7 @@
 - Manifest paths stay relative. Do not set a Rachana hosting path or file association.
 - The worker caches only listed shell assets. Its cache namespace includes the application name and registration scope.
 - Activate updates after old clients close. Delete only older shell caches with the same prefix.
-- The current PNG icons are temporary copies from Rachana. Replace them when the Shravanam design is supplied.
+- `icons/shravanam.svg` is the Shravanam design; the PNG icons and the Android icons in `native/android/app-res` come from it. When this design changes, update all of them.
 - Keep this instruction file out of published output.
 
 ## Work Guidance

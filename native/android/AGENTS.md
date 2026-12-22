@@ -7,6 +7,7 @@
 ## Ownership
 
 - `player/` is an Android library with Media3, the playback service, and the Capacitor plugin.
+- `app-res/` holds the launcher icon: adaptive layers (background, foreground in the safe zone, monochrome) and PNG icons for Android before 8. `scripts/prepare-android.js` copies it over the Capacitor template icons. `player/src/main/res/drawable/shravanam_notification.xml` is the white status-bar icon for playback notifications. Both use the figure of `public/icons/shravanam.svg`.
 - `PlaybackService.java` owns playback, persistence, the Media3 notification channel and metadata, system time-jump commands, and pending playback intent. `MediaFile.java` validates granted files and reads provider metadata. `ShravanamPlayerPlugin.java` owns the controller binding, picker, incoming-intent queue, and foreground clipboard actions for explicit link paste and copy. Do not retain or log clipboard text.
 - `SavedPlayback.java` selects the exact last descriptor, known duration, paused-start position, actual read grant and accepted wake keys. `ResumeMediaButtonReceiver.java` uses Media3's receiver flow to restart on Play, Play/Pause, or Headset Hook and reports blocked startup. The service owns resumption callbacks, logical loading metadata, and the initial foreground-notification bridge.
 - `YouTubeSource.java` validates individual HTTPS YouTube links and explicit timestamps. `YouTubeResolver.java` uses the pinned youtubedl-android 0.18.1 runtime to resolve audio or video streams and bounded headers. Media3 remains the playback engine.
