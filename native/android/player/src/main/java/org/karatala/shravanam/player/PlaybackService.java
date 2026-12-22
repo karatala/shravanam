@@ -77,7 +77,9 @@ import org.json.JSONArray;
 
 @OptIn(markerClass = UnstableApi.class)
 public final class PlaybackService extends MediaSessionService {
-    private static final SessionCommand BOOKMARK = new SessionCommand("shravanam.bookmark", Bundle.EMPTY);
+    /** Notification buttons with their own session command; the headset keys keep their Previous/Next rewind. */
+    private static final List<String> SESSION_ACTIONS = ImmutableList.of("bookmark", "previous", "next", "repeat", "shuffle", "ab-loop", "stop");
+    private static SessionCommand sessionCommand(String action) { return new SessionCommand("shravanam." + action, Bundle.EMPTY); }
     private static final AtomicLong youtubeJobs = new AtomicLong();
     // Accessed only on the main thread. The controller binding owns the UI connection.
     static PlaybackService instance;
@@ -139,6 +141,26 @@ public final class PlaybackService extends MediaSessionService {
             PlaybackService.this.handler.postDelayed(this, 30);
         }
     };
+    private PlaybackModes modes;
+    private String repeat = "off";
+    private boolean shuffle;
+    private JSONObject notificationButtons;
+    /** Loop between two points of the current recording, in seconds; it is not saved. */
+    private Double abStart, abEnd;
+    /** The last position that playback reached; a seek past B must not count as reaching it. */
+    private long abPrevious;
+    private final Runnable abLoopPoll = new Runnable() {
+        @Override public void run() {
+            if (PlaybackService.this.destroyed || PlaybackService.this.abEnd == null) return;
+            long position = PlaybackService.this.player.getCurrentPosition(), end = Math.round(PlaybackService.this.abEnd * 1000);
+            if (PlaybackService.this.abPrevious < end && position >= end) {
+                position = Math.round(PlaybackService.this.abStart * 1000);
+                PlaybackService.this.player.seekTo(position);
+            }
+            PlaybackService.this.abPrevious = position;
+            PlaybackService.this.scheduleAbLoop();
+        }
+    };
     private SessionPlayer controls;
     private ServiceSleepTimer sleepTimer;
     private MediaSession session;
@@ -175,6 +197,8 @@ public final class PlaybackService extends MediaSessionService {
     private String playlistId;
     private JSONArray playlistItems;
     private int playlistIndex;
+    /** Shuffled play order of indexes into playlistItems, or null for the saved order. */
+    private JSONArray playlistOrder;
 
     private MediaFile resuming;
     private MediaItem resumeItem;
@@ -245,6 +269,8 @@ public final class PlaybackService extends MediaSessionService {
         this.savedQueue = ProfilePreferences.get(this, "shravanam.queue");
         this.backward = Math.max(1, Math.min(600, this.settings.getInt("backward", 15)));
         this.forward = Math.max(1, Math.min(600, this.settings.getInt("forward", 30)));
+        if (this.mode(new JSObject().put("type", "repeat").put("value", this.settings.getString("repeat", "off"))) instanceof String) this.repeat = this.settings.getString("repeat", "off");
+        this.shuffle = this.settings.getBoolean("shuffle", false);
         try {
             JSONArray saved = new JSONArray(this.settings.getString("recent", "[]"));
             for (int idx = 0; idx < Math.min(20, saved.length()); idx++) {
@@ -293,11 +319,14 @@ public final class PlaybackService extends MediaSessionService {
                     Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
                     Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES, Player.COMMAND_GET_TRACKS).build();
-                return MediaSession.ConnectionResult.accept(new SessionCommands.Builder().add(BOOKMARK).build(), allowed);
+                SessionCommands.Builder commands = new SessionCommands.Builder();
+                for (String action : SESSION_ACTIONS) commands.add(PlaybackService.sessionCommand(action));
+                return MediaSession.ConnectionResult.accept(commands.build(), allowed);
             }
             @Override public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller, SessionCommand command, Bundle args) {
-                if (!BOOKMARK.customAction.equals(command.customAction)) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
-                PlaybackService.this.userActivity("bookmark");
+                String action = command.customAction.startsWith("shravanam.") ? command.customAction.substring("shravanam.".length()) : "";
+                if (!SESSION_ACTIONS.contains(action)) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
+                PlaybackService.this.sessionAction(action);
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession session, MediaSession.ControllerInfo controller, boolean isForPlayback) {
@@ -353,7 +382,9 @@ public final class PlaybackService extends MediaSessionService {
                     PlaybackService.this.saveProgress(flush);
                 }
                 if (PlaybackService.this.sleepTimer != null && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_VOLUME_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) PlaybackService.this.sleepTimer.tick();
-                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this::advancePlaylist);
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this::playbackEnded);
+                if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.abPrevious = player.getCurrentPosition();
+                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) PlaybackService.this.scheduleAbLoop();
                 PlaybackService.this.finishResumeNotification();
             }
         });
@@ -665,10 +696,121 @@ public final class PlaybackService extends MediaSessionService {
 
     private void updateButtons() {
         this.controls.refresh();
-        this.session.setMediaButtonPreferences(ImmutableList.of(
-            new CommandButton.Builder(this.seekIcon(true, this.backward)).setPlayerCommand(Player.COMMAND_SEEK_BACK).setSlots(CommandButton.SLOT_BACK).setDisplayName(this.getString(R.string.shravanam_seek_back, this.backward)).build(),
-            new CommandButton.Builder(this.seekIcon(false, this.forward)).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).setSlots(CommandButton.SLOT_FORWARD).setDisplayName(this.getString(R.string.shravanam_seek_forward, this.forward)).build(),
-            new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(android.R.drawable.ic_input_add).setSessionCommand(BOOKMARK).setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW).setDisplayName(this.getString(R.string.shravanam_bookmark)).build()));
+        if (this.session == null) return;
+        JSONObject chosen = this.notificationButtons();
+        ImmutableList.Builder<CommandButton> buttons = ImmutableList.builder();
+        this.addButton(buttons, chosen.optString("back"), CommandButton.SLOT_BACK);
+        this.addButton(buttons, chosen.optString("forward"), CommandButton.SLOT_FORWARD);
+        this.addButton(buttons, chosen.optString("backSecondary"), CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW);
+        this.addButton(buttons, chosen.optString("forwardSecondary"), CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW);
+        this.session.setMediaButtonPreferences(buttons.build());
+    }
+
+    private void addButton(ImmutableList.Builder<CommandButton> buttons, String action, int... slots) {
+        CommandButton.Builder button;
+        String name;
+        switch (action) {
+            case "seek-back": button = new CommandButton.Builder(this.seekIcon(true, this.backward)); name = this.getString(R.string.shravanam_seek_back, this.backward); break;
+            case "seek-forward": button = new CommandButton.Builder(this.seekIcon(false, this.forward)); name = this.getString(R.string.shravanam_seek_forward, this.forward); break;
+            case "previous": button = new CommandButton.Builder(CommandButton.ICON_PREVIOUS); name = this.getString(R.string.shravanam_previous); break;
+            case "next": button = new CommandButton.Builder(CommandButton.ICON_NEXT); name = this.getString(R.string.shravanam_next); break;
+            case "bookmark": button = new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(R.drawable.shravanam_action_bookmark); name = this.getString(R.string.shravanam_bookmark); break;
+            case "repeat":
+                button = new CommandButton.Builder("one".equals(this.repeat) ? CommandButton.ICON_REPEAT_ONE : "queue".equals(this.repeat) ? CommandButton.ICON_REPEAT_ALL : CommandButton.ICON_REPEAT_OFF);
+                name = this.getString("one".equals(this.repeat) ? R.string.shravanam_repeat_one : "queue".equals(this.repeat) ? R.string.shravanam_repeat_queue : R.string.shravanam_repeat_off);
+                break;
+            case "shuffle":
+                button = new CommandButton.Builder(this.shuffle ? CommandButton.ICON_SHUFFLE_ON : CommandButton.ICON_SHUFFLE_OFF);
+                name = this.getString(this.shuffle ? R.string.shravanam_shuffle_on : R.string.shravanam_shuffle_off);
+                break;
+            case "ab-loop":
+                button = new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(this.abStart == null ? R.drawable.shravanam_action_ab : this.abEnd == null ? R.drawable.shravanam_action_ab_start : R.drawable.shravanam_action_ab_on);
+                name = this.getString(this.abStart == null ? R.string.shravanam_ab_start : this.abEnd == null ? R.string.shravanam_ab_end : R.string.shravanam_ab_off);
+                break;
+            case "stop": button = new CommandButton.Builder(CommandButton.ICON_STOP); name = this.getString(R.string.shravanam_resume_stop); break;
+            default: return;
+        }
+        if (action.equals("seek-back")) button.setPlayerCommand(Player.COMMAND_SEEK_BACK);
+        else if (action.equals("seek-forward")) button.setPlayerCommand(Player.COMMAND_SEEK_FORWARD);
+        else button.setSessionCommand(PlaybackService.sessionCommand(action));
+        buttons.add(button.setSlots(slots).setDisplayName(name).build());
+    }
+
+    private Object mode(JSObject request) {
+        try {
+            if (this.modes == null) this.modes = new PlaybackModes(this);
+            return this.modes.call(request);
+        } catch (Exception failure) { throw new IllegalStateException("Cannot use the packaged playback modes", failure); }
+    }
+
+    private JSONObject notificationButtons() {
+        if (this.notificationButtons != null) return this.notificationButtons;
+        Object saved = JSONObject.NULL;
+        try { saved = this.mode(new JSObject().put("type", "buttons").put("value", new JSONObject(this.settings.getString("notification-buttons", "{}")))); }
+        catch (org.json.JSONException failure) { PlaybackDiagnostics.record("notification.buttons.failed", "Using the default notification buttons", failure); }
+        this.notificationButtons = saved instanceof JSONObject ? (JSONObject) saved : (JSONObject) this.mode(new JSObject().put("type", "default-buttons"));
+        return this.notificationButtons;
+    }
+
+    private void sessionAction(String action) {
+        if (action.equals("stop")) { this.controls.stop(); return; }
+        this.userActivity(action.equals("bookmark") ? "bookmark" : "button");
+        switch (action) {
+            case "previous": this.skipRecording(-1); break;
+            case "next": this.skipRecording(1); break;
+            case "repeat": this.setRepeat((String) this.mode(new JSObject().put("type", "next-repeat").put("value", this.repeat))); break;
+            case "shuffle": this.setShuffle(!this.shuffle); break;
+            case "ab-loop": this.toggleAbLoop(); break;
+        }
+    }
+
+    private void setRepeat(String value) {
+        this.repeat = value;
+        this.settings.edit().putString("repeat", value).apply();
+        this.updateButtons();
+    }
+
+    private void setShuffle(boolean value) {
+        this.shuffle = value;
+        this.settings.edit().putBoolean("shuffle", value).apply();
+        if (this.hasPlaylist()) this.setPlaylist(this.playlistId, this.playlistItems, this.playlistIndex);
+        this.updateButtons();
+    }
+
+    private void toggleAbLoop() {
+        if (this.current == null || this.resuming != null || this.player.getPlaybackState() == Player.STATE_IDLE) return;
+        if (this.noisePreview != null) this.finishNoisePreview(false);
+        this.handler.removeCallbacks(this.audioLoopPoll);
+        this.audioLoopStart = null; this.audioLoopEnd = null;
+        Object loop = this.mode(new JSObject().put("type", "ab-loop").put("loop", this.abLoop()).put("time", Math.max(0, this.player.getCurrentPosition()) / 1000.0).put("duration", Math.max(0, this.player.getDuration()) / 1000.0));
+        JSONObject next = loop instanceof JSONObject ? (JSONObject) loop : null;
+        this.abStart = next == null ? null : (Double) next.optDouble("start");
+        this.abEnd = next == null || !next.has("end") ? null : (Double) next.optDouble("end");
+        if (this.abEnd != null) this.player.seekTo(Math.round(this.abStart * 1000));
+        this.abPrevious = this.player.getCurrentPosition();
+        this.scheduleAbLoop();
+        this.updateButtons();
+    }
+
+    private void clearAbLoop() {
+        if (this.abStart == null) return;
+        this.abStart = null; this.abEnd = null;
+        this.handler.removeCallbacks(this.abLoopPoll);
+        this.updateButtons();
+    }
+
+    private Object abLoop() {
+        if (this.abStart == null) return JSONObject.NULL;
+        JSObject loop = new JSObject().put("start", this.abStart);
+        return this.abEnd == null ? loop : loop.put("end", this.abEnd);
+    }
+
+    /** Checks point B only while the recording plays: often near B and at most twice a second before it. */
+    private void scheduleAbLoop() {
+        this.handler.removeCallbacks(this.abLoopPoll);
+        if (this.abEnd == null || !this.player.isPlaying()) return;
+        double remaining = (this.abEnd * 1000 - this.player.getCurrentPosition()) / Math.max(0.1, this.player.getPlaybackParameters().speed);
+        this.handler.postDelayed(this.abLoopPoll, remaining < 0 ? 500 : Math.round(Math.max(20, Math.min(500, remaining))));
     }
 
     private int seekIcon(boolean back, int seconds) {
@@ -721,7 +863,7 @@ public final class PlaybackService extends MediaSessionService {
     private void applyAudioRate() {
         JSONObject effects = this.audioEffects(this.current);
         String owner = this.current == null ? "" : this.current.id;
-        if (!owner.equals(this.effectsOwner)) { this.finishNoisePreview(false); this.audioLoopStart = null; this.audioLoopEnd = null; this.handler.removeCallbacks(this.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; }
+        if (!owner.equals(this.effectsOwner)) { this.finishNoisePreview(false); this.audioLoopStart = null; this.audioLoopEnd = null; this.handler.removeCallbacks(this.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; this.clearAbLoop(); }
         try { this.recordingEffects.setSettings(effects); } catch (Exception failure) { PlaybackDiagnostics.record("audio.effects.failed", "Cannot apply saved recording effects", failure); }
         float factor = (float) (effects == null ? this.tapeRate(this.current) : effects.optInt("tapeRate", this.tapeRate(this.current))) / TapeCorrection.NEUTRAL;
         this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
@@ -1266,7 +1408,7 @@ public final class PlaybackService extends MediaSessionService {
     private void handleInterfaceCommand(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
-        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
+        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "ab-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
         if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
@@ -1332,6 +1474,7 @@ public final class PlaybackService extends MediaSessionService {
                 boolean learning = "audio-noise-learn".equals(command.getString("type")), enabled = learning || command.optBoolean("enabled", false);
                 if (!learning && !(command.opt("enabled") instanceof Boolean)) throw new IllegalArgumentException("Invalid loop state");
                 this.handler.removeCallbacks(this.audioLoopPoll);
+                this.clearAbLoop();
                 if (learning) this.noisePreview = new NoisePreview(this.current.id, this.selectionVersion, this.player.getCurrentPosition(), !this.player.getPlayWhenReady(), this.audioLoopStart, this.audioLoopEnd);
                 this.audioLoopStart = enabled ? start : null; this.audioLoopEnd = enabled ? end : null;
                 if (enabled) { this.player.seekTo(Math.round(start * 1000)); if (learning) this.recordingEffects.learn(end - start); this.player.play(); this.handler.post(this.audioLoopPoll); }
@@ -1355,6 +1498,27 @@ public final class PlaybackService extends MediaSessionService {
                 this.forward = (int) next;
                 this.updateButtons();
                 break;
+            case "repeat": {
+                Object value = this.mode(new JSObject().put("type", "repeat").put("value", command.opt("value")));
+                if (!(value instanceof String)) throw new IllegalArgumentException("Invalid repeat mode");
+                this.setRepeat((String) value);
+                break;
+            }
+            case "shuffle":
+                if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid shuffle value");
+                this.setShuffle(command.getBool("value"));
+                break;
+            case "ab-loop":
+                if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.toggleAbLoop();
+                break;
+            case "notification-buttons": {
+                Object value = this.mode(new JSObject().put("type", "buttons").put("value", command.opt("value")));
+                if (!(value instanceof JSONObject)) throw new IllegalArgumentException("Invalid notification buttons");
+                this.notificationButtons = (JSONObject) value;
+                this.settings.edit().putString("notification-buttons", value.toString()).apply();
+                this.updateButtons();
+                break;
+            }
             default: throw new IllegalArgumentException("Unknown playback command");
         }
         this.saveProgress();
@@ -1484,6 +1648,7 @@ public final class PlaybackService extends MediaSessionService {
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
+            .put("repeat", this.repeat).put("shuffle", this.shuffle).put("abLoop", this.abLoop()).put("notificationButtons", this.notificationButtons())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }
 
@@ -1502,13 +1667,70 @@ public final class PlaybackService extends MediaSessionService {
         return new JSObject().put("id", this.playlistId).put("mediaIds", ids).put("idx", this.playlistIndex);
     }
 
-    private boolean canAdvancePlaylist() {
-        return !this.destroyed && this.hasPlaylist() && this.player.getPlaybackState() == Player.STATE_ENDED && this.player.getPlayWhenReady() && !this.openingFile && !this.resolvingYouTube;
+    private boolean endedWhilePlaying() {
+        return !this.destroyed && this.player.getPlaybackState() == Player.STATE_ENDED && this.player.getPlayWhenReady() && !this.openingFile && !this.resolvingYouTube;
+    }
+
+    private boolean canAdvancePlaylist() { return this.hasPlaylist() && this.endedWhilePlaying(); }
+
+    private void playbackEnded() {
+        if ("one".equals(this.repeat) || ("queue".equals(this.repeat) && !this.hasPlaylist())) this.replayCurrent();
+        else this.advancePlaylist();
+    }
+
+    /** Repeat is not an action of the person, so the sleep timer keeps its countdown. */
+    private void replayCurrent() {
+        if (!this.endedWhilePlaying()) return;
+        this.player.seekTo(0);
+        this.saveProgress();
+    }
+
+    private JSONArray playlistSequence(int direction) {
+        return (JSONArray) this.mode(new JSObject().put("type", "sequence").put("length", this.playlistItems.length()).put("idx", this.playlistIndex).put("order", this.playlistOrder == null ? JSONObject.NULL : this.playlistOrder).put("repeat", this.repeat).put("direction", direction));
+    }
+
+    /** The first available entry of the sequence, or -1. */
+    private int playableIndex(JSONArray sequence, Set<String> playable) {
+        for (int place = 0; place < sequence.length(); place++) {
+            int index = sequence.optInt(place, -1);
+            JSONObject item = this.playlistItems.optJSONObject(index);
+            if (item != null && playable.contains(item.optString("mediaId"))) return index;
+        }
+        return -1;
+    }
+
+    /** Previous or Next recording from the notification. Without an earlier recording, Previous returns to the start of the current one. */
+    private void skipRecording(int direction) {
+        if (this.checkingNextRecording) return;
+        if (!this.hasPlaylist() || this.playlistSequence(direction).length() == 0) { if (direction < 0) this.seekTo(0); return; }
+        String revision = this.playlistRevision();
+        this.checkingNextRecording = true;
+        this.fileWorker.execute(() -> {
+            Set<String> playable = null;
+            Exception problem = null;
+            try { playable = this.playableLibraryRecordings(); } catch (Exception failure) { problem = failure; }
+            Set<String> available = playable;
+            Exception readFailure = problem;
+            this.handler.post(() -> {
+                this.checkingNextRecording = false;
+                if (this.destroyed) return;
+                if (available == null) this.failedPlaylistAdvance(readFailure);
+                else if (this.hasPlaylist() && this.playlistRevision().equals(revision)) {
+                    int index = this.playableIndex(this.playlistSequence(direction), available);
+                    try {
+                        if (index >= 0 && index != this.playlistIndex) { this.playQueuedItem(index, false); return; }
+                        if (index >= 0 || direction < 0) { this.seekTo(0); return; }
+                    } catch (Exception failure) { this.failedPlaylistAdvance(failure); return; }
+                }
+                // The recording may have ended while the library was read.
+                this.advancePlaylist();
+            });
+        });
     }
 
     private void advancePlaylist() {
         if (this.checkingNextRecording || !this.canAdvancePlaylist()) return;
-        if (this.playlistIndex + 1 >= this.playlistItems.length()) { this.setPlaylist("", null, -1); return; }
+        if (this.playlistSequence(1).length() == 0) { this.setPlaylist("", null, -1); return; }
         String revision = this.playlistRevision();
         this.checkingNextRecording = true;
         this.fileWorker.execute(() -> {
@@ -1519,10 +1741,10 @@ public final class PlaybackService extends MediaSessionService {
                     if (!this.canAdvancePlaylist()) return;
                     if (!this.playlistRevision().equals(revision)) { this.advancePlaylist(); return; }
                     try {
-                        for (int index = this.playlistIndex + 1; index < this.playlistItems.length(); index++) {
-                            if (playable.contains(this.playlistItems.optJSONObject(index).optString("mediaId"))) { this.playQueuedItem(index); return; }
-                        }
-                        this.setPlaylist("", null, -1);
+                        int index = this.playableIndex(this.playlistSequence(1), playable);
+                        if (index < 0) this.setPlaylist("", null, -1);
+                        else if (index == this.playlistIndex) this.replayCurrent();
+                        else this.playQueuedItem(index, false);
                     } catch (Exception failure) { this.failedPlaylistAdvance(failure); }
                 });
             } catch (Exception failure) {
@@ -1578,7 +1800,7 @@ public final class PlaybackService extends MediaSessionService {
         if (values.has("mediaId")) {
             JSONObject item = previous.optJSONObject(idx);
             if (item == null || !item.optString("mediaId").equals(values.optString("mediaId"))) return false;
-            this.playQueuedItem(idx);
+            this.playQueuedItem(idx, true);
         } else {
             String id = values.optString("id");
             JSONArray added = values.optJSONArray("items");
@@ -1589,7 +1811,8 @@ public final class PlaybackService extends MediaSessionService {
             for (int index = 0; index < idx; index++) next.put(previous.optJSONObject(index));
             for (int index = 0; index < added.length(); index++) next.put(added.optJSONObject(index));
             for (int index = idx; index < previous.length(); index++) next.put(previous.optJSONObject(index));
-            this.setPlaylist(id, next, currentIndex);
+            if (this.hasPlaylist() && this.playlistOrder != null) this.setPlaylist(id, next, currentIndex, (JSONArray) this.mode(new JSObject().put("type", "insert").put("order", this.playlistOrder).put("idx", currentIndex).put("insertion", idx).put("count", added.length())));
+            else this.setPlaylist(id, next, currentIndex);
         }
         return true;
     }
@@ -1598,6 +1821,7 @@ public final class PlaybackService extends MediaSessionService {
         if (edit == null || !this.hasPlaylist() || !this.playlistId.equals(edit.optString("queueId"))) return false;
         int index = this.queuedPosition(edit);
         if (index < 0) return false;
+        JSObject move = new JSObject().put("type", "move").put("order", this.playlistOrder).put("from", index);
         JSONArray next = new JSONArray();
         for (int position = 0; position < this.playlistItems.length(); position++) {
             if (position != index) next.put(this.playlistItems.getJSONObject(position));
@@ -1608,8 +1832,10 @@ public final class PlaybackService extends MediaSessionService {
             JSONObject item = this.playlistItems.getJSONObject(index);
             for (int position = next.length(); position > destination; position--) next.put(position, next.getJSONObject(position - 1));
             next.put(destination, item);
+            move.put("to", destination);
         }
-        this.setPlaylist(this.playlistId, next.length() == 0 ? null : next, this.playlistIndex);
+        if (next.length() == 0) this.setPlaylist(this.playlistId, null, this.playlistIndex);
+        else this.setPlaylist(this.playlistId, next, this.playlistIndex, this.playlistOrder == null ? null : (JSONArray) this.mode(move));
         return true;
     }
 
@@ -1629,14 +1855,21 @@ public final class PlaybackService extends MediaSessionService {
         }
     }
 
-    private void playQueuedItem(int index) throws org.json.JSONException {
+    /** picked: the person chose this entry; with shuffle the entries that wait stay after it. */
+    private void playQueuedItem(int index, boolean picked) throws org.json.JSONException {
+        JSONArray order = this.playlistOrder == null || !picked ? this.playlistOrder : (JSONArray) this.mode(new JSObject().put("type", "pick").put("order", this.playlistOrder).put("idx", this.playlistIndex).put("chosen", index));
         JSObject item = new JSObject(this.playlistItems.optJSONObject(index).toString());
         item.put("time", 0);
         this.openLibraryTarget(item);
-        this.setPlaylist(this.playlistId, this.playlistItems, index);
+        this.setPlaylist(this.playlistId, this.playlistItems, index, order);
     }
 
-    private void setPlaylist(String id, JSONArray items, int currentIndex) {
+    private void setPlaylist(String id, JSONArray items, int currentIndex) { this.setPlaylist(id, items, currentIndex, this.shuffle && items != null ? this.shuffledOrder(items.length(), currentIndex) : null); }
+
+    private JSONArray shuffledOrder(int length, int currentIndex) { return (JSONArray) this.mode(new JSObject().put("type", "shuffle").put("length", length).put("idx", currentIndex)); }
+
+    private void setPlaylist(String id, JSONArray items, int currentIndex, JSONArray order) {
+        this.playlistOrder = order;
         this.playlistId = id;
         this.playlistItems = items;
         this.playlistIndex = currentIndex;
@@ -1649,7 +1882,7 @@ public final class PlaybackService extends MediaSessionService {
     private void savePlaylist() {
         if (this.savedQueue == null) return;
         if (this.playlistItems == null || this.playlistItems.length() == 0) { this.savedQueue.edit().remove("queue").apply(); return; }
-        try { this.savedQueue.edit().putString("queue", new JSONObject().put("id", this.playlistId).put("idx", this.playlistIndex).put("items", this.playlistItems).toString()).apply(); }
+        try { this.savedQueue.edit().putString("queue", new JSONObject().put("id", this.playlistId).put("idx", this.playlistIndex).put("items", this.playlistItems).put("order", this.playlistOrder).toString()).apply(); }
         catch (org.json.JSONException failure) { PlaybackDiagnostics.record("playlist.save.failed", "Cannot save the playback queue", failure); }
     }
 
@@ -1670,6 +1903,8 @@ public final class PlaybackService extends MediaSessionService {
             if (items.length() == 0 || items.length() > 20000 || idx < -1 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid saved playback queue");
             this.validatePlaylistTargets(items);
             if (idx >= 0 && !last.id.equals(PlaybackService.playlistTargetId(items.getJSONObject(idx)))) { this.savedQueue.edit().remove("queue").apply(); return; }
+            Object order = this.shuffle ? this.mode(new JSObject().put("type", "order").put("order", value.optJSONArray("order")).put("length", items.length())) : JSONObject.NULL;
+            this.playlistOrder = !this.shuffle ? null : order instanceof JSONArray ? (JSONArray) order : this.shuffledOrder(items.length(), idx);
             this.playlistId = id;
             this.playlistItems = items;
             this.playlistIndex = idx;

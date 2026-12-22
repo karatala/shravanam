@@ -21,4 +21,14 @@
     <string name="shravanam_bookmark">Закладка</string>
     <string name="shravanam_transfers_channel">Передачи и библиотека</string>
     <string name="shravanam_transfers_waiting">Ожидание условий передачи</string>
+    <string name="shravanam_previous">Предыдущая запись</string>
+    <string name="shravanam_next">Следующая запись</string>
+    <string name="shravanam_repeat_off">Повтор: выключен</string>
+    <string name="shravanam_repeat_queue">Повтор: вся очередь</string>
+    <string name="shravanam_repeat_one">Повтор: эта запись</string>
+    <string name="shravanam_shuffle_on">Случайный порядок: включён</string>
+    <string name="shravanam_shuffle_off">Случайный порядок: выключен</string>
+    <string name="shravanam_ab_start">Повтор A-B: отметить начало</string>
+    <string name="shravanam_ab_end">Повтор A-B: отметить конец</string>
+    <string name="shravanam_ab_off">Повтор A-B: выключить</string>
 </resources>

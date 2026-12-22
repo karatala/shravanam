@@ -52,6 +52,19 @@ async function fixture() {
   return {player,media,file,saves,state:()=>state!,merge(change?:(records:LibraryRecord[])=>LibraryRecord[]){generation++;if(change)records=change(records);}};
 }
 
+test("repeat and the A-B loop work in the browser player and a seek past B does not jump back",async()=>{
+  const {player,media,state}=await fixture();
+  expect(state()).toMatchObject({repeat:"off",abLoop:null}); expect(state().shuffle).toBeUndefined();
+  await player.command({type:"ab-loop",id:"media"}); expect(state().abLoop).toEqual({start:52});
+  media.currentTime=60; await player.command({type:"ab-loop",id:"media"});
+  expect(state().abLoop).toEqual({start:52,end:60}); expect(media.currentTime).toBe(52);
+  await new Promise(done=>setTimeout(done,50)); media.currentTime=60.02; await new Promise(done=>setTimeout(done,50)); expect(media.currentTime).toBe(52);
+  media.currentTime=100; media.dispatchEvent(new Event("seeking")); await new Promise(done=>setTimeout(done,50)); expect(media.currentTime).toBe(100);
+  await player.command({type:"ab-loop",id:"media"}); expect(state().abLoop).toBeNull();
+  const plays=media.plays; media.currentTime=240; media.dispatchEvent(new Event("ended")); expect(media.plays).toBe(plays);
+  await player.command({type:"repeat",value:"one"}); media.dispatchEvent(new Event("ended")); expect(media.currentTime).toBe(0); expect(media.plays).toBe(plays+1);
+});
+
 test("folder merge keeps a paused temporary File, URL and position without replay or reload",async()=>{
   const {player,media,file,saves,state,merge}=await fixture(),url=media.src,loads=media.loads;
   await player.beforeFolderMerge();

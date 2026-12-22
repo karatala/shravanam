@@ -1,0 +1,21 @@
+import { defaultNotificationButtons, validNotificationButtons } from "./notification-buttons";
+import { insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
+
+// Only this bundled entry point runs in the playback service interpreter.
+function run(request: any): unknown {
+  switch (request.type) {
+    case "repeat": return validRepeatMode(request.value) ? request.value : null;
+    case "next-repeat": return nextRepeatMode(request.value, true);
+    case "ab-loop": return nextAbLoop(request.loop, request.time, request.duration);
+    case "shuffle": return shuffledOrder(request.length, request.idx);
+    case "order": return validQueueOrder(request.order, request.length) ? request.order : null;
+    case "sequence": return queueSequence(request.length, request.idx, request.order ?? undefined, request.repeat, request.direction);
+    case "insert": return insertIntoOrder(request.order, request.idx, request.insertion, request.count);
+    case "move": return moveInOrder(request.order, request.from, request.to);
+    case "pick": return pickFromOrder(request.order, request.idx, request.chosen);
+    case "buttons": return validNotificationButtons(request.value) ? request.value : null;
+    case "default-buttons": return defaultNotificationButtons;
+  }
+  throw new Error("Unknown playback mode request");
+}
+(globalThis as any).shravanamPlaybackModes = (input: string) => JSON.stringify({ value: run(JSON.parse(input)) });

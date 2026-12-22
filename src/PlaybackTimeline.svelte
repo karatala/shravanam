@@ -16,6 +16,7 @@
   import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime, formatPreciseTime } from "./playback";
+  import type { AbLoop } from "./playback-modes";
   import { combineTimeline, groupTimelinePositions, markerKinds, markerName, sleepPositions } from "./timeline";
   import { activityMergeSeconds } from "./timeline-preferences";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
@@ -25,9 +26,9 @@
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], header, stickyTop, compact = false, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, stickyTop, compact = false, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
-    chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[];
+    chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
@@ -178,6 +179,7 @@
     <span class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
     <div class="track" class:has-return={duration > 0}>
       <div class="return-lane" aria-hidden="true" style:--return-color={timelineMarkerColors.returnPoint}>
+        {#if abLoop && duration > 0}<span class="ab-range" style:left={`${abLoop.start / duration * 100}%`} style:width={`${((abLoop.end ?? abLoop.start) - abLoop.start) / duration * 100}%`}></span>{/if}
         {#each visibleReturnPoints as point, idx (point)}
           <span class="return-pin" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>
         {/each}
@@ -269,6 +271,7 @@
   .timeline > span { padding-top: 4px; }
   .timeline > span.seek-preview { color: var(--ui-accent); }
   .return-lane { position: relative; height: 7px; margin-inline: 7px; }
+  .ab-range { position: absolute; bottom: 0; height: 4px; min-width: 3px; border-radius: 2px; background: var(--ui-accent); }
   .return-pin { position: absolute; top: 0; width: 2px; height: 5px; background: var(--return-color); transform: translateX(-50%); opacity: .7; }
   .return-pin.latest { height: 7px; opacity: 1; }
   .timeline:has(.has-return) > span { padding-top: 11px; }

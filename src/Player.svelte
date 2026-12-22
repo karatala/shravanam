@@ -11,6 +11,8 @@
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import CardSwipeSettings from "./CardSwipeSettings.svelte";
+  import NotificationButtonsSettings from "./NotificationButtonsSettings.svelte";
+  import PlaybackModes from "./PlaybackModes.svelte";
   import { createPlaybackReturn } from "./playback-return";
   import { siteMediaErrorText } from "./sites/resolve";
   import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
@@ -1046,7 +1048,7 @@
       {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={displayedTime} previewing={seekPending} duration={playback.duration} navigationDisabled={!canSeek} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={displayedTime} previewing={seekPending} duration={playback.duration} navigationDisabled={!canSeek} paused={playback.paused} timeline={currentSleep?.timeline ?? []} bookmarks={bookmarkMarkers} sleepMarker={currentSleep?.marker} chapters={currentChapters} {returnPoints} abLoop={playback.abLoop} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
     {#snippet header()}
       <div class="player-header" class:is-tight={controlsWidth > 0 && controlsWidth < 320} bind:clientWidth={controlsWidth}>
         <h2 class:empty={!current} title={currentTitle}>
@@ -1078,6 +1080,7 @@
               <UiNumberStepper label={text("Speed", "Скорость")} value={playback.speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
             </UiMiniPopup> {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled size={32} iconSize={20} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
         </div>
+        <div class="modes-row"><PlaybackModes {playback} {russian} disabled={!ready || !current} oncommand={command} /></div>
       </div>
     {/snippet}
   </PlaybackTimeline>{/key}
@@ -1181,6 +1184,7 @@
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
     <div class="setting-row"><span>{text("Back", "Назад")}</span><UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
     <div class="setting-row"><span>{text("Forward", "Вперёд")}</span><UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></div>
+    {#if playback.notificationButtons}<NotificationButtonsSettings buttons={playback.notificationButtons} {russian} disabled={!ready} onsave={value => { void command({ type: "notification-buttons", value }); }} />{/if}
     <h3>{text("Listening history", "История прослушивания")}</h3>
     <div class="setting-row"><span>{text("Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания")}</span><UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
     <div class="setting-row"><span>{text("Group timeline activity within", "Группировать активность на шкале за")}</span><UiNumberStepper label={text("Activity grouping window", "Интервал группировки активности")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
@@ -1210,7 +1214,7 @@
 {#if queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: async () => { if (queueError) await queueAction(queueError.action); } }} />{/if}
 {#if queueOpen}
   <PlaybackQueueSheet queue={playlistQueue} current={current ? { title: currentTitle ?? current.name, album: playerAlbum, cover: playerCover, video: current.kind === "video" } : undefined}
-    paused={playback.paused} {russian} editing={!!playback.playlistQueueEditingSupported} disabled={queueBusy || libraryLoading || playback.loading}
+    paused={playback.paused} shuffled={playback.shuffle} {russian} editing={!!playback.playlistQueueEditingSupported} disabled={queueBusy || libraryLoading || playback.loading}
     hiddenIds={savedLibrary ? tombstonedRecordings(savedLibrary) : undefined}
     describe={queueRecording} onplay={playFromQueue}
     onedit={change => queueAction({ type: "queue-edit", ...change })} onclose={closeQueue} />
@@ -1287,6 +1291,7 @@
   @container (max-width: 540px) { .recording-art, video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
 
   .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-block-start: 4px; }
+  .modes-row { grid-column: 1 / -1; }
   .transport { display: flex; align-items: center; justify-content: center; gap: 10px; }
   /* A seek button shows its step in seconds under the arrow, inside the button. */
   .transport :global(.seek-button) { justify-content: center; padding: 0; }

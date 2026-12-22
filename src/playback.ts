@@ -1,5 +1,7 @@
 import { validAudioEffects, type AudioEffectsSettings, type NoiseProfile } from "./audio-effects";
 import { validSystemControlSettings, type SystemControlSettings } from "./system-controls";
+import { validRepeatMode, type AbLoop, type RepeatMode } from "./playback-modes";
+import { validNotificationButtons, type NotificationButtons } from "./notification-buttons";
 export const mediaExtensions = ["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav", "mp4", "m4v", "webm", "mkv", "mov"];
 export const mediaAccept = mediaExtensions.map(extension => `.${extension}`).join(",");
 export type SystemControlsState = { supported: boolean; available: boolean; error: string; settings: SystemControlSettings; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
@@ -55,6 +57,12 @@ export type PlaybackState = {
   audioAuditionReady?: boolean;
   audioEffects?: AudioEffectsSettings | null;
   audioLoop?: { start: number; end: number } | null;
+  /** Playback modes. A host that does not support a mode leaves its field out, and the interface hides that button. */
+  repeat?: RepeatMode;
+  shuffle?: boolean;
+  abLoop?: AbLoop | null;
+  /** Android: buttons around Play/Pause in the notification. */
+  notificationButtons?: NotificationButtons;
   noiseLearning?: boolean;
   noiseLearnedDb?: number | null;
   noiseLearnedProfile?: NoiseProfile | null;
@@ -71,7 +79,7 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "stream-cache"; value: number } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle"; value: boolean } | { type: "ab-loop"; id: string } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache"; value: number } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -92,10 +100,12 @@ export function initialPlaybackState(): PlaybackState {
 export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (!command || typeof command !== "object") return false;
   if (command.type === "system-controls") return validSystemControlSettings(command.value);
-  if (command.type === "select" || command.type === "recent") return typeof command.id === "string";
+  if (command.type === "repeat") return validRepeatMode(command.value);
+  if (command.type === "notification-buttons") return validNotificationButtons(command.value);
+  if (command.type === "select" || command.type === "recent" || command.type === "ab-loop") return typeof command.id === "string";
   if (command.type === "toggle") return true;
   if (command.type === "open-youtube") return typeof command.url === "string" && command.url.length <= 2048 && (command.audioOnly === undefined || typeof command.audioOnly === "boolean");
-  if (command.type === "audio-only" || command.type === "pause") return typeof command.value === "boolean";
+  if (command.type === "audio-only" || command.type === "pause" || command.type === "shuffle") return typeof command.value === "boolean";
   if (command.type === "mpv-path") return typeof command.value === "string" && command.value.length <= 32768 && !command.value.includes("\0");
   if (command.type === "stream-cache") return Number.isSafeInteger(command.value) && command.value >= 0 && command.value <= 256 * 1024 ** 3;
   if (command.type === "seek") return Number.isFinite(command.time) && command.time >= 0;

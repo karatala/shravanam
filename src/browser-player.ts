@@ -1,16 +1,28 @@
 import { defaultAudioEffects, type AudioEffectsSettings } from "./audio-effects";
 import { browserEffectsSupported, browserAudioEffects, hasBrowserAudioEffects } from "./browser-audio-effects";
+import { nextAbLoop, reachedAbEnd, validRepeatMode } from "./playback-modes";
 import { initialPlaybackState, mediaKind, playbackAudioRate, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
 import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser-store";
 import type { BrowserMediaFile } from "./browser-files";
 import { canonical, DataError } from "./data/model";
 import { primaryRecords } from "./library";
 
+const repeatKey = "shravanam.playback.settings.repeat";
+function savedRepeat() {
+  try { const value = localStorage.getItem(repeatKey); return validRepeatMode(value) ? value : "off"; }
+  catch { return "off"; }
+}
+
 export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void, libraryOverride?: Awaited<ReturnType<typeof browserLibrary>>) {
   const library = libraryOverride ?? await browserLibrary();
   const state = initialPlaybackState();
   state.audioEffectsSupported = browserEffectsSupported();
   state.audioAuditionReady = false;
+  // The browser player has no queue, so it repeats the open recording and has no shuffle.
+  state.repeat = savedRepeat();
+  state.abLoop = null;
+  /** The last position that playback reached; a seek past B must not count as reaching it. */
+  let loopTime = 0;
   let noisePreview: { version: number; time: number; paused: boolean; loop: PlaybackState["audioLoop"] } | null = null;
   function finishNoisePreview(restore: boolean) {
     const previous = noisePreview; noisePreview = null; state.noiseLearning = false;
@@ -21,7 +33,20 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     else effectGraph?.cancelLearning();
   }
   let effectGraph: Awaited<ReturnType<typeof browserAudioEffects>> | undefined;
-  const loopClock = setInterval(() => { if (state.audioLoop && element.currentTime >= state.audioLoop.end) element.currentTime = state.audioLoop.start; }, 30);
+  const loopClock = setInterval(() => { if (state.audioLoop && element.currentTime >= state.audioLoop.end) element.currentTime = state.audioLoop.start; followAbLoop(); }, 30);
+  function followAbLoop() {
+    if (state.abLoop && !element.seeking && reachedAbEnd(state.abLoop, loopTime, element.currentTime)) element.currentTime = state.abLoop.start;
+    loopTime = element.currentTime;
+  }
+  /** Repeats the A-B part or the whole recording at its end. */
+  function repeatAtEnd() {
+    if (state.audioLoop || noisePreview) return;
+    // A page in the background can reach the end between two checks of the loop.
+    if (state.abLoop?.end !== undefined && loopTime < state.abLoop.end) element.currentTime = state.abLoop.start;
+    else if (state.repeat !== "off") element.currentTime = 0;
+    else return;
+    void play();
+  }
   if ("preservesPitch" in element) { state.tapeRate = tapeCorrection.neutral; state.tapeIndependent = false; }
   const { settings, generation: initialGeneration } = await library.playbackDefaults();
   let generation = initialGeneration;
@@ -134,7 +159,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     state.time = savedPosition;
     state.tapeRate = effects?.tapeRate ?? tapeRate;
     state.audioEffects = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
-    state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined;
+    state.abLoop = null; state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined;
     if (effects || hasBrowserAudioEffects(element)) await applyEffects();
     const entry = opened.get(id);
     if (entry) await remember([entry]);
@@ -144,7 +169,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     element.load();
     emit();
   }
-  const events = { timeupdate: synchronize, durationchange: synchronize, play: synchronize, pause: paused, ended: paused, ratechange: synchronize, seeked: paused, seeking: () => effectGraph?.reset(), loadedmetadata: loaded, error: failed };
+  const events = { timeupdate: synchronize, durationchange: synchronize, play: synchronize, pause: paused, ended: () => { paused(); repeatAtEnd(); }, ratechange: synchronize, seeked: paused, seeking: () => { loopTime = element.currentTime; effectGraph?.reset(); }, loadedmetadata: loaded, error: failed };
   for (const [name, handler] of Object.entries(events)) element.addEventListener(name, handler);
   window.addEventListener("pagehide", savePosition);
   const visibilityChanged = () => { if (document.hidden) savePosition(); };
@@ -240,7 +265,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         for (const [id,url] of sources) if (!refreshed.has(id)) { URL.revokeObjectURL(url); sources.delete(id); opened.delete(id); }
         bindings.clear(); for (const [id,binding] of refreshed) bindings.set(id,binding);
         state.items = state.items.filter(item=>refreshed.has(item.id));
-        if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.loading=false; state.audioAuditionReady=false; resumeTime=null; }
+        if (state.currentId && !refreshed.has(state.currentId)) { element.pause(); element.removeAttribute("src"); element.load(); state.currentId=null; state.time=0; state.duration=0; state.audioLoop=null; state.abLoop=null; state.loading=false; state.audioAuditionReady=false; resumeTime=null; }
         Object.assign(state,next.settings); applyAudioRate();
         recent = await library.recentFiles(); state.recent=recent.map(entry=>({id:entry.id,libraryMediaId:entry.id,name:entry.file.name,kind:entry.kind,temporary:!entry.handle}));
         state.paused=true; state.error=null;
@@ -252,7 +277,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     async command(command: PlaybackCommand) {
       if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;
-      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
+      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "ab-loop", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
       if (command.type === "recent") await openRecent(command.id);
       if (command.type === "select") { intakeVersion++; await select(command.id); }
       if (command.type === "toggle" && state.currentId) {
@@ -276,6 +301,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       if ((command.type === "audio-loop" || command.type === "audio-noise-learn") && command.id === state.currentId && state.audioEffectsSupported && !state.loading) {
         if (command.end > state.duration) return;
         if (command.type === "audio-noise-learn") noisePreview = { version: loadVersion, time: element.currentTime, paused: element.paused, loop: state.audioLoop };
+        state.abLoop = null;
         state.audioLoop = command.type === "audio-loop" && !command.enabled ? null : { start: command.start, end: command.end };
         if (state.audioLoop) {
           const loop = state.audioLoop, preview = noisePreview, version = loadVersion;
@@ -296,6 +322,15 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         state.tapeRate = command.value;
         applyAudioRate();
         if (state.audioEffects?.noise.profile) await applyEffects();
+      }
+      if (command.type === "repeat") {
+        state.repeat = command.value;
+        try { localStorage.setItem(repeatKey, command.value); } catch (error) { console.warn("Cannot save the repeat mode", error); }
+      }
+      if (command.type === "ab-loop" && command.id === state.currentId && !state.loading) {
+        state.audioLoop = null;
+        state.abLoop = nextAbLoop(state.abLoop ?? null, element.currentTime, state.duration);
+        if (state.abLoop?.end !== undefined) element.currentTime = state.abLoop.start;
       }
       if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; }
       if (command.type === "speed" || command.type === "intervals") {

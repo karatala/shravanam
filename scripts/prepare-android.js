@@ -11,6 +11,8 @@ import { defaultDownloadPreferences, mediaCachePolicy } from "../src/offline-dow
 import { sourceToolbar } from "../src/source-toolbar.ts";
 import { iconPaths } from "../src/icon-paths.ts";
 
+const vector = icon => `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="${iconPaths[icon]}" /></vector>\n`;
+
 export async function applyAndroidPlayer() {
   const modulePath = "android/shravanam-player";
   await cp("native/android/player", modulePath, { recursive: true });
@@ -21,8 +23,9 @@ export async function applyAndroidPlayer() {
   const drawables = `${modulePath}/src/main/res/drawable`;
   await mkdir(drawables, { recursive: true });
   for (const [name, icon] of Object.entries({ back: "back", forward: "browserForward", refresh: "refresh", search: "search", chevron_down: "expand", volume: "volume", video: "watch", download: "download", playlist: "playlist", history: "history", tune: "effects", check: "check", close: "close" })) {
-    await writeFile(`${drawables}/shravanam_browser_${name}.xml`, `<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="${iconPaths[icon]}" /></vector>\n`);
+    await writeFile(`${drawables}/shravanam_browser_${name}.xml`, vector(icon));
   }
+  for (const [name, icon] of Object.entries({ bookmark: "bookmarkAdd", ab: "abLoop", ab_start: "abLoopStart", ab_on: "abLoopOn" })) await writeFile(`${drawables}/shravanam_action_${name}.xml`, vector(icon));
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_download_policy.json`, JSON.stringify({ ...defaultDownloadPreferences, ...mediaCachePolicy }));
   await writeFile(`${modulePath}/src/main/res/raw/shravanam_youtube_metadata.json`, JSON.stringify(metadataOptions));
   await prepareSleepAssets(dirname(mediaTypes));

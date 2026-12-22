@@ -14,10 +14,10 @@
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
-  let { queue, current, paused, russian, editing, disabled, hiddenIds, describe, onplay, onedit, onclose }: {
+  let { queue, current, paused, shuffled = false, russian, editing, disabled, hiddenIds, describe, onplay, onedit, onclose }: {
     queue?: PlaybackQueue | null;
     current?: Pick<RecordingCardData, "title" | "album" | "cover" | "video">;
-    paused: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
+    paused: boolean; shuffled?: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
     describe: (mediaId: string) => RecordingCardData;
     onplay: (mediaId?: string, index?: number) => void;
     onedit: (edit: PlaybackQueueEdit) => Promise<boolean>;
@@ -308,7 +308,7 @@
         orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
     </div>
     <div class="queue-heading">
-      <h2>{title}</h2>
+      <h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
           {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
@@ -385,6 +385,7 @@
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
   .queue-heading { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-inline-start: 4px; }
   h2 { flex: 1; min-width: 0; margin: 0; font: inherit; font-weight: 600; }
+  h2 small { font-size: var(--ui-font-small); font-weight: 400; color: var(--ui-text-muted); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }

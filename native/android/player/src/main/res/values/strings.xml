@@ -21,4 +21,14 @@
     <string name="shravanam_bookmark">Bookmark</string>
     <string name="shravanam_transfers_channel">Transfers and library</string>
     <string name="shravanam_transfers_waiting">Waiting for transfer conditions</string>
+    <string name="shravanam_previous">Previous recording</string>
+    <string name="shravanam_next">Next recording</string>
+    <string name="shravanam_repeat_off">Repeat: off</string>
+    <string name="shravanam_repeat_queue">Repeat: whole queue</string>
+    <string name="shravanam_repeat_one">Repeat: this recording</string>
+    <string name="shravanam_shuffle_on">Shuffle: on</string>
+    <string name="shravanam_shuffle_off">Shuffle: off</string>
+    <string name="shravanam_ab_start">A-B repeat: set the start</string>
+    <string name="shravanam_ab_end">A-B repeat: set the end</string>
+    <string name="shravanam_ab_off">A-B repeat: turn off</string>
 </resources>

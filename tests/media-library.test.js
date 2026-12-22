@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
@@ -107,6 +107,57 @@ test("native chapters and playlist order survive data export and advance once on
   const archive = await decodeArchive(exported.archive);
   expect(archive.payload.records.find(record => record.kind === "playlist").value.mediaIds).toEqual(mediaIds);
 }));
+
+test("repeat, shuffle and the A-B loop follow the shared rules on EOF and after a restart", () => fixture(async ({ profile, media, paths, engine }) => {
+  const settle = async done => { for (let idx = 0; idx < 40 && !done(); idx++) await new Promise(next => setTimeout(next, 25)); expect(done()).toBe(true); };
+  const finish = () => { engine.state.time = 120; engine.state.paused = true; engine.ended = true; };
+  const loops = [];
+  engine.setAudioLoop = async loop => { loops.push(loop); };
+  await media.openPaths(paths);
+  const firstId = media.snapshot().libraryMediaId;
+  // Without a queue, repeat starts the same recording again without a reload.
+  const loads = engine.loads.length;
+  await media.command({ type: "repeat", value: "queue" });
+  finish();
+  await settle(() => engine.state.time === 0 && !engine.state.paused);
+  expect(engine.loads).toHaveLength(loads);
+  let state = await media.libraryRequest({ type: "state" });
+  const mediaIds = state.library.records.filter(record => record.kind === "media").map(record => record.id);
+  state = await media.libraryRequest({ type: "command", command: { type: "save", kind: "playlist", value: { title: "Book", mediaIds } } });
+  const playlistId = state.library.records.find(record => record.kind === "playlist").id;
+  await media.command({ type: "shuffle", value: true });
+  await media.libraryRequest({ type: "command", command: { type: "play", mediaId: firstId, playlistId } });
+  expect(media.snapshot().playlistQueue).toMatchObject({ mediaIds, idx: 0, order: [0, 1] });
+  finish();
+  await settle(() => media.snapshot().libraryMediaId === mediaIds[1]);
+  // The whole queue repeats: after the last entry the first one plays.
+  finish();
+  await settle(() => media.snapshot().libraryMediaId === mediaIds[0]);
+  await media.command({ type: "repeat", value: "one" });
+  finish();
+  await settle(() => engine.state.time === 0 && !engine.state.paused);
+  expect(media.snapshot().libraryMediaId).toBe(mediaIds[0]);
+  const saved = JSON.parse(await readFile(join(profile, "playback.json"), "utf8"));
+  expect(saved).toMatchObject({ repeat: "one", shuffle: true, queue: { mediaIds, idx: 0, order: [0, 1] } });
+  await media.command({ type: "shuffle", value: false });
+  expect(media.snapshot().playlistQueue).toEqual({ id: playlistId, mediaIds, idx: 0 });
+  const id = media.snapshot().currentId, rewinds = () => media.snapshot().sleep.timeline.filter(marker => marker.kind === "rewind").length;
+  engine.state.time = 10;
+  await media.command({ type: "ab-loop", id });
+  engine.state.time = 10.8;
+  await media.command({ type: "ab-loop", id });
+  expect(media.snapshot().abLoop).toEqual({ start: 10, end: 10.8 });
+  expect(loops.at(-1)).toEqual({ start: 10, end: 10.8 });
+  expect(engine.state.time).toBe(10);
+  // The jump from B to A is not a rewind by the person.
+  engine.state.time = 10.7;
+  await new Promise(done => setTimeout(done, 700));
+  engine.state.time = 10.1;
+  await new Promise(done => setTimeout(done, 700));
+  expect(rewinds()).toBe(0);
+  await media.openPaths([paths[1]]);
+  expect(media.snapshot().abLoop).toBeNull();
+}), 20000);
 
 test("native data replacement pauses playback and cannot overwrite imported progress or settings", () => fixture(async ({ media, paths, engine }) => {
   await media.openPaths(paths);
