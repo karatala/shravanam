@@ -86,6 +86,7 @@ public final class PlaybackService extends MediaSessionService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private final ExecutorService youtubeWorker = Executors.newSingleThreadExecutor();
+    private final ExecutorService coverWorker = Executors.newSingleThreadExecutor();
     private final LinkedHashMap<String, MediaFile> files = new LinkedHashMap<>();
     private final ArrayList<MediaFile> recent = new ArrayList<>();
     private final ArrayList<MediaFile> recentLinks = new ArrayList<>();
@@ -162,6 +163,9 @@ public final class PlaybackService extends MediaSessionService {
         }
     };
     private SessionPlayer controls;
+    /** Cover of the shown recording for the notification and the lock screen. */
+    private String coverId = "";
+    private byte[] cover;
     private ServiceSleepTimer sleepTimer;
     private MediaSession session;
     private SharedPreferences settings;
@@ -386,6 +390,7 @@ public final class PlaybackService extends MediaSessionService {
                 if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.abPrevious = player.getCurrentPosition();
                 if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) PlaybackService.this.scheduleAbLoop();
                 PlaybackService.this.finishResumeNotification();
+                PlaybackService.this.updateCover();
             }
         });
         PlaybackService.instance = this;
@@ -494,7 +499,8 @@ public final class PlaybackService extends MediaSessionService {
         int playKey = this.selectionAutoplay ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY;
         int playIcon = new CommandButton.Builder(this.selectionAutoplay ? CommandButton.ICON_PAUSE : CommandButton.ICON_PLAY).setPlayerCommand(Player.COMMAND_PLAY_PAUSE).build().iconResId;
         int stopIcon = new CommandButton.Builder(CommandButton.ICON_STOP).setPlayerCommand(Player.COMMAND_STOP).build().iconResId;
-        return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(R.drawable.shravanam_notification)
+        android.graphics.Bitmap picture = this.cover == null || file == null || !this.coverId.equals(file.id) ? null : android.graphics.BitmapFactory.decodeByteArray(this.cover, 0, this.cover.length);
+        return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(R.drawable.shravanam_notification).setLargeIcon(picture)
             .setContentTitle(file == null ? this.getApplicationInfo().loadLabel(this.getPackageManager()) : file.name).setContentText(this.getString(R.string.shravanam_resume_loading))
             .setContentIntent(this.session.getSessionActivity()).setOnlyAlertOnce(true).setOngoing(true).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setStyle(new MediaStyleNotificationHelper.MediaStyle(this.session).setShowActionsInCompactView(0, 1))
@@ -594,11 +600,13 @@ public final class PlaybackService extends MediaSessionService {
                 boolean loading = PlaybackService.this.openingFile || PlaybackService.this.resolvingYouTube;
                 long position = PlaybackService.this.seekBasePosition();
                 commands.removeAll(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_BACK, COMMAND_SEEK_FORWARD, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_DEFAULT_POSITION, COMMAND_SEEK_TO_MEDIA_ITEM);
-                return result.setAvailableCommands(commands.build()).setPlaylist(ImmutableList.of(new MediaItemData.Builder(PlaybackService.this.resuming.id).setMediaItem(PlaybackService.this.resumeItem).build()))
+                return result.setAvailableCommands(commands.build()).setPlaylist(ImmutableList.of(new MediaItemData.Builder(PlaybackService.this.resuming.id).setMediaItem(PlaybackService.this.resumeItem).setMediaMetadata(PlaybackService.this.metadata(PlaybackService.this.resuming)).build()))
                     .setCurrentMediaItemIndex(0).setContentPositionMs(position).setContentBufferedPositionMs(PositionSupplier.getConstant(position)).setTotalBufferedDurationMs(PositionSupplier.ZERO)
                     .setPlayerError(PlaybackService.this.resumeError).setPlaybackState(loading ? STATE_BUFFERING : STATE_IDLE).setIsLoading(loading)
                     .setPlayWhenReady(loading && PlaybackService.this.selectionAutoplay, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build();
             }
+            MediaItem shown = PlaybackService.this.player.getCurrentMediaItem();
+            if (PlaybackService.this.cover != null && shown != null && PlaybackService.this.coverId.equals(shown.mediaId) && state.currentMetadata != null) result.setPlaylist(state.timeline, state.currentTracks, state.currentMetadata.buildUpon().setArtworkData(PlaybackService.this.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build());
             if (PlaybackService.this.pendingWithoutAudio() || PlaybackService.this.player.getPlaybackState() == STATE_ENDED || PlaybackService.this.player.getPlayerError() != null) result.setPlayWhenReady(!PlaybackService.this.paused(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
             return result.setAvailableCommands(commands.build()).build();
         }
@@ -691,7 +699,7 @@ public final class PlaybackService extends MediaSessionService {
             PlaybackService.this.dismissResumption(true);
             return stopped;
         }
-        void refresh() { this.invalidateState(); }
+        void refresh() { this.invalidateState(); PlaybackService.this.updateCover(); }
     }
 
     private void updateButtons() {
@@ -825,7 +833,38 @@ public final class PlaybackService extends MediaSessionService {
 
     private MediaMetadata metadata(MediaFile file) {
         String source = file.site ? file.uri.getHost() : this.getString(file.online() ? R.string.shravanam_source_youtube : R.string.shravanam_source_local);
-        return new MediaMetadata.Builder().setTitle(file.name).setDisplayTitle(file.name).setSubtitle(source).setArtist(source).setIsPlayable(true).build();
+        MediaMetadata.Builder result = new MediaMetadata.Builder().setTitle(file.name).setDisplayTitle(file.name).setSubtitle(source).setArtist(source).setIsPlayable(true);
+        if (this.cover != null && this.coverId.equals(file.id)) result.setArtworkData(this.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        return result.build();
+    }
+
+    /** Starts one cover read when the shown recording changes. Playback never waits for it. */
+    private void updateCover() {
+        MediaFile file = this.resuming != null ? this.resuming : this.current;
+        if (this.destroyed || this.session == null || file == null || this.coverId.equals(file.id)) return;
+        this.coverId = file.id;
+        this.cover = null;
+        this.loadCover(file, 3);
+    }
+
+    /** The library can get the cover soon after the first play, and the network can be absent, so a missing cover is read again. */
+    private void loadCover(MediaFile file, int attempts) {
+        this.coverWorker.execute(() -> {
+            byte[] picture = null;
+            try { picture = RecordingCovers.read(this, file); }
+            catch (Exception | OutOfMemoryError failure) { PlaybackDiagnostics.record("cover.load.failed", "The notification stays without a cover", failure); }
+            byte[] loaded = picture;
+            this.handler.post(() -> {
+                if (this.destroyed || !this.coverId.equals(file.id)) return;
+                if (loaded == null) {
+                    if (attempts > 1) this.handler.postDelayed(() -> { if (!this.destroyed && this.coverId.equals(file.id)) this.loadCover(file, attempts - 1); }, 20000);
+                    return;
+                }
+                this.cover = loaded;
+                this.controls.refresh();
+                if (this.resumeForeground) this.triggerNotificationUpdate();
+            });
+        });
     }
 
     private boolean pendingWithoutAudio() {
@@ -2049,6 +2088,7 @@ public final class PlaybackService extends MediaSessionService {
         this.handler.removeCallbacksAndMessages(null);
         this.fileWorker.shutdownNow();
         this.youtubeWorker.shutdownNow();
+        this.coverWorker.shutdownNow();
         this.unregisterReceiver(this.noisy);
         this.unregisterReceiver(this.screenActions);
         DisplayManager displays = (DisplayManager) this.getSystemService(Context.DISPLAY_SERVICE);
