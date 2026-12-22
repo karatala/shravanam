@@ -132,6 +132,8 @@ body { font-size: var(--ui-font-normal); }
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
 /* Segments sit in one joined group, so a hover lift (shared button hover) looks cut off at the group edge; segments keep only their hover color. */
 .ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }
+/* The shared hover also draws the lift edge below the button; without the lift it hangs 2 px under the button and makes the scrolling timeline filter show a scroll bar. */
+.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled)::after { content: none; }
 /* Without the lift, a hovered segment that is not chosen shows the shared segment hover surface, so the pointer still has visible feedback. */
 .ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled, [aria-pressed="true"], [aria-current="page"]) { background: var(--ui-segment-hover, var(--karatala-color-segment-hover)); }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
