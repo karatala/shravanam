@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.Set;
 
 final class DownloadFailure extends IOException {
-    private static final Set<String> CODES = Set.of("", "download", "storage", "missing", "background", "extractor", "source", "network", "file", "format", "permission");
+    private static final Set<String> CODES = Set.of("", "download", "storage", "missing", "background", "extractor", "source", "network", "file", "format", "permission", "refused");
     final String code;
     final String stage;
 
@@ -24,6 +24,7 @@ final class DownloadFailure extends IOException {
         for (Throwable cause = failure; cause != null && depth++ < 8; cause = cause.getCause()) {
             String message = String.valueOf(cause.getMessage()).toLowerCase(Locale.ROOT);
             if (cause instanceof SecurityException || cause instanceof AccessDeniedException) return new DownloadFailure(stage, "permission", failure);
+            if (cause instanceof YouTubeResolver.UnavailableStream && ((YouTubeResolver.UnavailableStream) cause).refused) return new DownloadFailure(stage, "refused", failure);
             if (message.contains("no space left") || message.contains("enospc") || message.contains("disk full")) return new DownloadFailure(stage, "storage", failure);
             if ("transfer".equals(stage)) {
                 if (message.contains("requested format is not available") || message.contains("no video formats")) return new DownloadFailure(stage, "format", failure);
@@ -57,6 +58,8 @@ final class DownloadFailure extends IOException {
         return switch (this.code) {
             case "permission" -> "permission";
             case "extractor", "source", "file", "format" -> "permanent";
+            // YouTube often lifts a 403 for this network after a while, so an automatic retry later can succeed.
+            case "refused" -> "transient";
             default -> "transient";
         };
     }

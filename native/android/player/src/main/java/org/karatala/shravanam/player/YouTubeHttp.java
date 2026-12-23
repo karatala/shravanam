@@ -25,18 +25,21 @@ final class YouTubeHttp {
         });
     }
 
-    static boolean available(DataSource source, String url, String stage, String processId, int attempt) throws InterruptedException {
+    static boolean available(DataSource source, String url, String stage, String processId, int attempt) throws InterruptedException { return probe(source, url, stage, processId, attempt) == 0; }
+
+    /** 0 when the stream is readable, the HTTP status when the server refused it, or -1 for any other failure. */
+    static int probe(DataSource source, String url, String stage, String processId, int attempt) throws InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         try {
             // Match the player's initial open-ended request. A bytes=0-0 request can pass while full playback gets 403.
             source.open(new DataSpec.Builder().setUri(url).build());
             boolean readable = source.read(new byte[1], 0, 1) == 1;
             PlaybackDiagnostics.record(stage + ".probe.done", processId + " attempt=" + attempt + " openEnded=true readable=" + readable);
-            return readable;
+            return readable ? 0 : -1;
         } catch (IOException failure) {
             String status = failure instanceof HttpDataSource.InvalidResponseCodeException ? " HTTP " + ((HttpDataSource.InvalidResponseCodeException) failure).responseCode : "";
             PlaybackDiagnostics.record(stage + ".probe.failed", processId + " attempt=" + attempt + status, failure);
-            return false;
+            return failure instanceof HttpDataSource.InvalidResponseCodeException ? ((HttpDataSource.InvalidResponseCodeException) failure).responseCode : -1;
         } finally {
             try { source.close(); }
             catch (IOException failure) { PlaybackDiagnostics.record(stage + ".probe.close.failed", processId, failure); }

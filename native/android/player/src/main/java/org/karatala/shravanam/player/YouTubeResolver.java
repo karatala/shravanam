@@ -21,7 +21,8 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 final class YouTubeResolver {
     static final class UnsupportedLive extends Exception {}
-    private static final class UnavailableStream extends IOException { UnavailableStream(String message) { super(message); } }
+    /** refused: YouTube answered HTTP 403 to every probed stream, so the link was found but this network or device was not allowed to read it. */
+    static final class UnavailableStream extends IOException { final boolean refused; UnavailableStream(String message, boolean refused) { super(message); this.refused = refused; } }
     static final class Stream {
         final String url;
         final String title;
@@ -79,7 +80,9 @@ final class YouTubeResolver {
         String output = response.getOut();
         PlaybackDiagnostics.record(stage + ".parse", processId + " metadataChars=" + output.length());
         Stream selected = parse(output, source, height);
-        if (available(selected, stage, processId, 1)) return selected;
+        int status = probe(selected, stage, processId, 1);
+        if (status == 0) return selected;
+        boolean refused = status == 403;
         JSONObject info = new JSONObject(output);
         JSONArray formats = info.optJSONArray("formats");
         Set<String> tried = new HashSet<>();
@@ -94,14 +97,16 @@ final class YouTubeResolver {
             try { alternative = stream(info, candidate, height); }
             catch (Exception failure) { continue; }
             if (!tried.add(alternative.url)) continue;
-            if (tried.size() > 3) throw new UnavailableStream("No available " + (video ? "video" : "audio") + " stream after 3 probes; see HTTP probe results");
-            if (available(alternative, stage, processId, tried.size())) return alternative;
+            if (tried.size() > 3) throw new UnavailableStream("No available " + (video ? "video" : "audio") + " stream after 3 probes; see HTTP probe results", refused);
+            status = probe(alternative, stage, processId, tried.size());
+            if (status == 0) return alternative;
+            refused &= status == 403;
         }
-        throw new UnavailableStream("No available " + (video ? "video" : "audio") + " stream after " + tried.size() + " probes; see HTTP probe results");
+        throw new UnavailableStream("No available " + (video ? "video" : "audio") + " stream after " + tried.size() + " probes; see HTTP probe results", refused);
     }
 
-    private static boolean available(Stream stream, String stage, String processId, int attempt) throws InterruptedException {
-        return YouTubeHttp.available(YouTubeHttp.factory(stream.headers, stage + ".probe").createDataSource(), stream.url, stage, processId, attempt);
+    private static int probe(Stream stream, String stage, String processId, int attempt) throws InterruptedException {
+        return YouTubeHttp.probe(YouTubeHttp.factory(stream.headers, stage + ".probe").createDataSource(), stream.url, stage, processId, attempt);
     }
 
     static Stream parse(String output, YouTubeSource source) throws Exception {
