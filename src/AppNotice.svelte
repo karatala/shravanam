@@ -71,7 +71,7 @@
   .undo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
   .undo-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
   .undo-actions { display: flex; justify-content: flex-end; }
-  /* The state line says what happened, so the notice does not look like an unexplained error. It uses the solid shared notice surface, not the error red, so cards under it do not show through. */ .undo-state { color: var(--ui-text-muted); font-size: var(--ui-font-small); } .app-undo { align-items: start; }
+  /* The state line says what happened, so the notice does not look like an unexplained error. It uses the solid shared notice surface, not the error red, so cards under it do not show through. */ .undo-state { color: var(--karatala-color-muted); font-size: var(--ui-font-small); } .app-undo { align-items: start; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-undo { display: none; }
   p { margin: 0; font-size: var(--ui-font-normal); line-height: 1.45; }

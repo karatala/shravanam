@@ -88,10 +88,10 @@
 {/if}
 
 <style>
-  .selection-bar { position: fixed; z-index: 26; left: 50%; transform: translateX(-50%); bottom: calc(var(--selection-offset) + max(8px, var(--app-safe-bottom)) + 6px); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px 6px; border-radius: 22px; background: var(--ui-surface); box-shadow: 0 2px 12px var(--app-shadow-strong); outline: 1px solid color-mix(in srgb, var(--ui-accent) 40%, transparent); }
+  .selection-bar { position: fixed; z-index: 26; left: 50%; transform: translateX(-50%); bottom: calc(var(--selection-offset) + max(8px, var(--app-safe-bottom)) + 6px); display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px 6px; border-radius: 22px; background: var(--karatala-color-background); box-shadow: 0 2px 12px var(--app-shadow-strong); outline: 1px solid color-mix(in srgb, var(--karatala-color-focus) 40%, transparent); }
   .count { padding-inline: 4px 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .author-form { display: grid; gap: 8px; }
   .suggestions { display: flex; flex-wrap: wrap; gap: 4px; }
   .suggestions :global(.ui-button) { max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: start; }
-  .hint { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .hint { margin: 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
 </style>

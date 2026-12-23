@@ -84,7 +84,7 @@
   .group-covers { display: inline-flex; margin-inline-end: 6px; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
   .search-slot .caption { flex: 0 1 auto; }
-  .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--ui-accent); }
+  .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--karatala-color-focus); }
   form :global(input) { flex: 1; min-width: 0; }
   .library-header :global(.ui-segmented-group) { flex-wrap: nowrap; gap: 1px; }
 </style>

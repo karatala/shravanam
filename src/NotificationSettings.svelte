@@ -198,7 +198,7 @@
   .heading { min-height: 28px; margin-bottom: 4px; }
   .heading-spacer, .popup-heading > span, .step-spacer { flex: 1; }
   h3 { margin: 0; font-size: var(--ui-font-normal); }
-  .saving, .muted, .voice-name { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .saving, .muted, .voice-name { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .event-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
   .event-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; min-height: 30px; }
   .event-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); line-height: 1.35; }
@@ -208,10 +208,10 @@
   .voice-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .pattern-header { flex-wrap: wrap; }
   .pattern-header > span { flex: 1; }
-  .parameter-field { display: grid; min-width: 0; gap: 3px; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .parameter-field { display: grid; min-width: 0; gap: 3px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .pattern-header .parameter-field { min-width: 90px; max-width: 120px; }
-  .pattern-header output { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .pattern-header output { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .pattern-steps { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; }
   .step-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 6px; }
-  .step-heading > span:first-child { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
+  .step-heading > span:first-child { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
 </style>

@@ -50,7 +50,7 @@
 <style>
   section { min-width:0; }
   h3 {font-size:var(--ui-font-normal);margin:6px 0;}
-  article {margin:6px 0;padding:6px;background:var(--ui-subtle-surface);border-radius:4px;min-width:0;}
+  article {margin:6px 0;padding:6px;background:var(--karatala-color-surface);border-radius:4px;min-width:0;}
   .row {display:flex;align-items:center;gap:6px;}
   .title {flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--ui-font-normal);}
   p {font-size:var(--ui-font-normal);white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;margin:6px 0 0;}

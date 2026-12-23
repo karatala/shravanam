@@ -32,9 +32,9 @@
 
 <style>
   .heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-block-start: 14px; }
-  .heading h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
-  .preview { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 10px; background: var(--ui-subtle-surface); color: var(--ui-text); }
+  .heading h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
+  .preview { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 10px; background: var(--karatala-color-surface); color: var(--karatala-color-text); }
   .place { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
-  .place.main { background: var(--ui-control-surface); }
-  .place.empty { background: color-mix(in srgb, var(--ui-control-surface) 40%, transparent); }
+  .place.main { background: var(--karatala-color-neutral); }
+  .place.empty { background: color-mix(in srgb, var(--karatala-color-neutral) 40%, transparent); }
 </style>

@@ -337,9 +337,9 @@
 <style>
   .management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
   .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
-  p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
+  p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
 
   p { margin: 8px 0; }
-  small { color: var(--ui-text-muted); font-size: var(--ui-font-small); }
-  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--ui-accent); }
+  small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--karatala-color-focus); }
 </style>

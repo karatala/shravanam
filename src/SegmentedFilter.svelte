@@ -8,7 +8,7 @@
   function optionColors(color?: string, fill?: string) {
     if (!color || !fill) return undefined;
     const surface = `var(--karatala-color-${fill})`;
-    return `--ui-segment-text:color-mix(in srgb, ${color} var(--app-filter-text-share, 70%), var(--ui-segment-surface));--ui-control-hover-text:${color};--ui-text-muted:${color};--ui-segment-active:${surface};--ui-segment-active-hover:color-mix(in srgb, ${surface}, #ffffff 12%);--karatala-button-accent:${surface};--karatala-button-on-accent:#ffffff;--ui-on-accent:#ffffff`;
+    return `--ui-segment-text:color-mix(in srgb, ${color} var(--app-filter-text-share, 70%), var(--ui-segment-surface, var(--karatala-color-neutral)));--karatala-color-on-neutral:${color};--karatala-color-muted:${color};--ui-segment-active:${surface};--ui-segment-active-hover:color-mix(in srgb, ${surface}, #ffffff 12%);--karatala-color-accent:${surface};--karatala-color-on-accent:#ffffff`;
   }
 </script>
 

@@ -29,8 +29,8 @@
 {/each}
 
 <style>
-  .resource { display: inline-grid; place-items: center; width: 26px; height: 26px; color: var(--ui-text-muted); }
+  .resource { display: inline-grid; place-items: center; width: 26px; height: 26px; color: var(--karatala-color-muted); }
   .compact { width: 22px; height: 22px; }
   .slot { position: relative; display: inline-flex; }
-  .count { position: absolute; inset-inline-end: -3px; inset-block-end: -2px; min-width: 12px; padding: 0 2px; border-radius: 6px; background: var(--ui-canvas); color: var(--ui-text); font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .count { position: absolute; inset-inline-end: -3px; inset-block-end: -2px; min-width: 12px; padding: 0 2px; border-radius: 6px; background: var(--karatala-color-background); color: var(--karatala-color-text); font-size: 9px; font-weight: 700; line-height: 12px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 </style>

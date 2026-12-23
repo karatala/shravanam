@@ -387,26 +387,26 @@
 <style>
   .feeds, .playlist { min-width: 0; }
   /* An open playlist keeps its header and its recordings on one darker panel, so they read as one block. */
-  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
+  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
   .playlist.open .playlist-entries { margin-block-end: 0; }
   .playlist.open > .toolbar { margin-block-start: 6px; }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
   /* The playlist note: a short muted preview under the header that opens the note editor. */
-  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--ui-text-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--karatala-color-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
   .collection-note:disabled { cursor: default; }
-  .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--ui-subtle-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
+  .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--karatala-color-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
   .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }
   h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; overflow-wrap: anywhere; }
-  .empty { color: var(--ui-text-muted); font-size: var(--ui-font-normal); }
+  .empty { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); }
   .toolbar, .feed-meta { display: flex; align-items: center; gap: 4px; }
   .feed-tools { min-height: var(--ui-tab-button-height); }
   .toolbar { flex-wrap: wrap; }
-  .feed-meta { flex-wrap: wrap; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
-  .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow: hidden; }
+  .feed-meta { flex-wrap: wrap; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--karatala-color-muted); overflow: hidden; }
   .spacer { flex: 1; }
-  .total { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .total { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--karatala-color-focus) 22%, transparent); color: var(--karatala-color-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .total svg { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; }
   /* An open playlist is flat, so the count badge sits inside the header corner; keep the menu clear of it. */
   .playlist.open .feed-meta { padding-inline-end: 34px; }
@@ -414,8 +414,8 @@
   .playlist-entries { gap: 4px; margin-block-start: 6px; }
   .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
   .playlist-choices { gap: 4px; }
-  .create-page { position: fixed; inset: 0; width: 100%; max-width: none; height: var(--app-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: var(--ui-text); background: var(--ui-canvas); }
-  .create-page::backdrop { background: var(--ui-canvas); }
+  .create-page { position: fixed; inset: 0; width: 100%; max-width: none; height: var(--app-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: var(--karatala-color-text); background: var(--karatala-color-background); }
+  .create-page::backdrop { background: var(--karatala-color-background); }
   .create-form { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; height: 100%; width: min(100%, 720px); margin-inline: auto; padding: max(6px, var(--app-safe-top)) max(8px, var(--app-safe-right)) max(8px, var(--app-safe-bottom)) max(8px, var(--app-safe-left)); box-sizing: border-box; }
   .create-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .create-header h2 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; }
@@ -425,5 +425,5 @@
   .settings, .download-setting { display: grid; gap: 8px; }
   .settings .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .subscription-source { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
-  .download-setting small { color: var(--ui-text-muted); }
+  .download-setting small { color: var(--karatala-color-muted); }
 </style>

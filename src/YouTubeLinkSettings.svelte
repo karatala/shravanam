@@ -51,5 +51,5 @@
 
 <style>
   .youtube-links-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-  .youtube-links-status { color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .youtube-links-status { color: var(--karatala-color-muted); overflow-wrap: anywhere; }
 </style>

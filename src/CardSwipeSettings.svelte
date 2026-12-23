@@ -47,9 +47,9 @@
 
 <style>
   .swipe-settings { margin-block-start: 10px; }
-  summary { cursor: pointer; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
+  summary { cursor: pointer; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   /* Rows inside use the General settings .setting-row layout. */
   .swipe-options { display: grid; gap: 4px; margin-block: 6px; }
-  .swipe-options > span { color: var(--ui-text-muted); font-size: var(--ui-font-normal); }
+  .swipe-options > span { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); }
   .extras { display: flex; flex-wrap: wrap; gap: 4px; }
 </style>

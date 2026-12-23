@@ -267,16 +267,16 @@
 </UiContextMenu>
 
 <style>
-  .player-dock { position: sticky; top: calc(var(--app-safe-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--ui-surface); padding-top: 2px; }
-  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--ui-surface); }
+  .player-dock { position: sticky; top: calc(var(--app-safe-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--karatala-color-background); padding-top: 2px; }
+  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--karatala-color-background); }
   .timeline > span { padding-top: 4px; }
-  .timeline > span.seek-preview { color: var(--ui-accent); }
+  .timeline > span.seek-preview { color: var(--karatala-color-focus); }
   .return-lane { position: relative; height: 7px; margin-inline: 7px; }
-  .ab-range { position: absolute; bottom: 0; height: 4px; min-width: 3px; border-radius: 2px; background: var(--ui-accent); }
+  .ab-range { position: absolute; bottom: 0; height: 4px; min-width: 3px; border-radius: 2px; background: var(--karatala-color-focus); }
   .return-pin { position: absolute; top: 0; width: 2px; height: 5px; background: var(--return-color); transform: translateX(-50%); opacity: .7; }
   .return-pin.latest { height: 7px; opacity: 1; }
   .timeline:has(.has-return) > span { padding-top: 11px; }
-  .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --ui-control-text: var(--return-color); }
+  .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --karatala-color-text: var(--return-color); }
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
   /* A chapter is a list row with the surface of a marker card, not a button: it does not rise, and hover changes only its background. */
@@ -296,9 +296,9 @@
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pins.empty { height: 0; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
-  .pin { --ui-text-muted: var(--marker-color); }
+  .pin { --karatala-color-muted: var(--marker-color); }
 
-  .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; padding: 5px 0; background: var(--ui-surface); }
+  .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; padding: 5px 0; background: var(--karatala-color-background); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */
   .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .selection-slot, .removal { display: flex; align-items: center; justify-content: center; }
@@ -308,17 +308,17 @@
   .marker-cards { margin-top: 4px; }
   /* A marker row is lower than the 44px swipe button. The shared slot centers the button item but not its row track, so the icon sat low; center the track too. */
   .marker-cards :global(.swipe-slot) { place-content: center; }
-  .marker-cards article { background: linear-gradient(to right, var(--marker-color) 3px, var(--ui-subtle-surface) 3px); padding-inline-start: 6px; transition: transform .15s, opacity .15s; }
+  .marker-cards article { background: linear-gradient(to right, var(--marker-color) 3px, var(--karatala-color-surface) 3px); padding-inline-start: 6px; transition: transform .15s, opacity .15s; }
   .marker-select :global(svg) { fill: var(--marker-color); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
   /* Swipe or the context menu deletes a marker. This empty anchor only places the confirmation popup of a named marker. */
   .confirm-anchor { display: block; width: 0; height: 28px; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
-  article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--ui-subtle-surface); border-radius: 4px; touch-action: pan-y; }
+  article { width: 100%; box-sizing: border-box; max-width: 100%; padding: 3px; background: var(--karatala-color-surface); border-radius: 4px; touch-action: pan-y; }
   .card-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); }
   .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: 6px; overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
-  .marker-name-zone.placeholder { color: var(--ui-text-muted); }
+  .marker-name-zone.placeholder { color: var(--karatala-color-muted); }
   /* In selection mode a held stroke selects markers; the page does not take the gesture. */
   article.selecting { user-select: none; -webkit-user-select: none; }
   .name-field { flex: 1; min-width: 0; }

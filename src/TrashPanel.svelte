@@ -84,5 +84,5 @@
 
 <style>
   .trash-recordings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  .empty { color: var(--ui-text-muted); }
+  .empty { color: var(--karatala-color-muted); }
 </style>

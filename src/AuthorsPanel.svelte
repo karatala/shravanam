@@ -121,22 +121,22 @@
 <style>
   .authors { display: grid; gap: 6px; min-width: 0; }
   .author-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .author-list :global(.author-row) { gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: var(--ui-subtle-surface); text-align: start; }
-  .author-list :global(.author-row:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
-  :global(.author-row.unknown) .name { color: var(--ui-text-muted); font-style: italic; }
-  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--ui-canvas); background: var(--ui-accent); font-size: var(--ui-font-normal); font-weight: 700; }
-  :global(.unknown) .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
+  .author-list :global(.author-row) { gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: var(--karatala-color-surface); text-align: start; }
+  .author-list :global(.author-row:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--karatala-color-focus) 10%, var(--karatala-color-surface)); }
+  :global(.author-row.unknown) .name { color: var(--karatala-color-muted); font-style: italic; }
+  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--karatala-color-background); background: var(--karatala-color-focus); font-size: var(--ui-font-normal); font-weight: 700; }
+  :global(.unknown) .avatar { color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-focus) 14%, transparent); }
   .author-copy { flex: 1; display: grid; gap: 2px; min-width: 0; }
-  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--ui-accent) 24%, transparent); font-size: var(--ui-font-normal); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--karatala-color-focus) 24%, transparent); font-size: var(--ui-font-normal); font-weight: 700; font-variant-numeric: tabular-nums; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
-  small { font-size: var(--ui-font-small); color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+  small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); font-variant-numeric: tabular-nums; }
   .author-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .author-title { flex: 1; display: grid; gap: 2px; min-width: 0; }
   h2 { margin: 0; font-size: var(--ui-font-heading); overflow-wrap: anywhere; }
   .recordings { display: grid; gap: 6px; }
   .group { min-width: 0; }
   /* An open group keeps its card and its recordings on one darker panel. */
-  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
+  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
   .group-items { display: grid; gap: 6px; margin-block-start: 6px; }
-  .empty, .hint { margin: 8px 0; color: var(--ui-text-muted); }
+  .empty, .hint { margin: 8px 0; color: var(--karatala-color-muted); }
 </style>

@@ -27,9 +27,9 @@
 </span>
 
 <style>
-  .transfer-icon { display: inline-flex; flex: none; color: var(--ui-accent); }
-  .online, .stopped { color: var(--ui-text-muted); }
-  .queued { color: var(--ui-text); }
+  .transfer-icon { display: inline-flex; flex: none; color: var(--karatala-color-focus); }
+  .online, .stopped { color: var(--karatala-color-muted); }
+  .queued { color: var(--karatala-color-text); }
   .failed { color: var(--app-danger); }
   .caching, .cached { color: var(--app-cache-color); }
   svg { width: 100%; height: 100%; overflow: visible; }

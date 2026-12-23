@@ -93,7 +93,7 @@
 </div>
 
 <style>
-  .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 22px; color: var(--ui-text-muted); }
+  .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 22px; color: var(--karatala-color-muted); }
   .recording-status > span { display: inline-flex; }
   .file-size { padding-inline: 4px; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 </style>

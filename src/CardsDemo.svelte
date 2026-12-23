@@ -160,107 +160,107 @@
 </main>
 
 <style>
-  .demo { box-sizing: border-box; max-width: 1400px; margin: 0 auto; padding: 12px 12px 40px; color: var(--ui-text); font-size: 13px; }
+  .demo { box-sizing: border-box; max-width: 1400px; margin: 0 auto; padding: 12px 12px 40px; color: var(--karatala-color-text); font-size: 13px; }
   .demo-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: end; margin-bottom: 12px; }
   .demo-head h1 { margin: 0 0 4px; font-size: 18px; }
-  .demo-head p, .hint { margin: 0; color: var(--ui-text-muted); max-width: 70ch; }
+  .demo-head p, .hint { margin: 0; color: var(--karatala-color-muted); max-width: 70ch; }
   .demo-tools { display: grid; justify-items: end; gap: 4px; }
-  .last-action { min-height: 1.4em; color: var(--ui-accent); font-size: 12px; }
+  .last-action { min-height: 1.4em; color: var(--karatala-color-focus); font-size: 12px; }
   .kind { display: grid; gap: 6px; margin-block: 22px; }
-  .kind h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-accent); }
+  .kind h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--karatala-color-focus); }
   .variants { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; align-items: start; }
   @media (max-width: 1100px) { .variants { grid-template-columns: repeat(2, minmax(0, 1fr)); } .variant-head { display: none; } }
   @media (max-width: 560px) { .variants { grid-template-columns: minmax(0, 1fr); } }
-  .variant-head { color: var(--ui-text-muted); font-size: 12px; }
-  .variant-head b { color: var(--ui-text); font-size: 14px; }
+  .variant-head { color: var(--karatala-color-muted); font-size: 12px; }
+  .variant-head b { color: var(--karatala-color-text); font-size: 14px; }
   .variant { min-width: 0; }
   .column { display: grid; gap: 6px; }
-  .sub { display: inline-flex; align-items: center; gap: 3px; color: var(--ui-text-muted); font-size: 11px; }
+  .sub { display: inline-flex; align-items: center; gap: 3px; color: var(--karatala-color-muted); font-size: 11px; }
   .selection-tools { display: flex; gap: 6px; }
 
   /* B: flat, no card surface, rounded artwork, accent facts. */
   .v-b :global(.recording-card), .select-b :global(.recording-card) { background: transparent; padding: 4px 0; }
   .v-b :global(.artwork .recording-cover), .select-b :global(.artwork .recording-cover) { border-radius: 8px; overflow: hidden; }
-  .v-b :global(.facts) { color: var(--ui-accent); font-size: 11px; }
+  .v-b :global(.facts) { color: var(--karatala-color-focus); font-size: 11px; }
   .v-b :global(h3) { font-size: 14px; }
 
   /* C: raised card with a soft outer shadow and fact chips. */
-  .v-c :global(.recording-card), .select-c :global(.recording-card) { padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--ui-text) 7%, var(--ui-subtle-surface)); box-shadow: 0 6px 18px #000a; }
+  .v-c :global(.recording-card), .select-c :global(.recording-card) { padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--karatala-color-text) 7%, var(--karatala-color-surface)); box-shadow: 0 6px 18px #000a; }
   .v-c :global(.artwork .recording-cover) { border-radius: 8px; overflow: hidden; }
-  .v-c :global(.facts) { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: 11px; }
+  .v-c :global(.facts) { justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--karatala-color-focus) 22%, transparent); color: var(--karatala-color-text); font-size: 11px; }
   .v-c :global(h3) { font-size: 14px; }
 
   /* D: a colored strip at the start, square artwork, strong facts. */
-  .v-d :global(.recording-card), .select-d :global(.recording-card) { padding-inline-start: 10px; background: linear-gradient(to right, var(--ui-accent) 4px, var(--ui-subtle-surface) 4px); }
+  .v-d :global(.recording-card), .select-d :global(.recording-card) { padding-inline-start: 10px; background: linear-gradient(to right, var(--karatala-color-focus) 4px, var(--karatala-color-surface) 4px); }
   .v-d :global(.card-overview:not(.title-beside-cover)) { grid-template-columns: 56px minmax(0, 1fr) auto; }
   .v-d :global(.artwork::before) { aspect-ratio: 1; }
   .v-d :global(.artwork .recording-cover) { border-radius: 50%; overflow: hidden; }
-  .v-d :global(.facts) { color: var(--ui-text); font-size: 12px; font-weight: 600; }
-  .v-d.trash :global(.recording-card) { background: linear-gradient(to right, var(--ui-danger, #d05050) 4px, var(--ui-subtle-surface) 4px); opacity: .8; }
+  .v-d :global(.facts) { color: var(--karatala-color-text); font-size: 12px; font-weight: 600; }
+  .v-d.trash :global(.recording-card) { background: linear-gradient(to right, var(--ui-danger, #d05050) 4px, var(--karatala-color-surface) 4px); opacity: .8; }
   .v-b.trash :global(.recording-card), .v-c.trash :global(.recording-card) { opacity: .7; }
 
   /* Playlist stacks. */
   .stack { position: relative; isolation: isolate; }
   .stack::before, .stack::after { content: ""; position: absolute; z-index: -1; border-radius: 6px; pointer-events: none; }
   .stack-a .stack { padding: 0 6px 6px 0; }
-  .stack-a .stack::before { inset: 6px 0 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
+  .stack-a .stack::before { inset: 6px 0 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
   .stack-a .stack::after { display: none; }
   .stack-b .stack { padding-inline-end: 10px; }
-  .stack-b .stack::before { inset: 10px 0 10px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 45%, var(--ui-canvas)); }
-  .stack-b .stack::after { inset: 5px 5px 5px auto; width: 30px; background: color-mix(in srgb, var(--ui-subtle-surface) 72%, var(--ui-canvas)); }
+  .stack-b .stack::before { inset: 10px 0 10px auto; width: 30px; background: color-mix(in srgb, var(--karatala-color-surface) 45%, var(--karatala-color-background)); }
+  .stack-b .stack::after { inset: 5px 5px 5px auto; width: 30px; background: color-mix(in srgb, var(--karatala-color-surface) 72%, var(--karatala-color-background)); }
   .stack-c .stack { padding: 6px; container-type: inline-size; }
-  .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--ui-accent) 28%, var(--ui-canvas)); }
-  .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
+  .stack-c .stack::before { inset: 6px; border-radius: 12px; rotate: atan2(-10px, 100cqi); translate: -2px 2px; background: color-mix(in srgb, var(--karatala-color-focus) 28%, var(--karatala-color-background)); }
+  .stack-c .stack::after { inset: 6px; border-radius: 12px; rotate: atan2(7px, 100cqi); translate: 2px 3px; background: color-mix(in srgb, var(--karatala-color-focus) 55%, var(--karatala-color-background)); }
   .stack-d .stack { padding: 0 12px 12px 0; }
-  .stack-d .stack::before { inset: 12px 0 0 12px; background: color-mix(in srgb, var(--ui-accent) 30%, var(--ui-canvas)); }
-  .stack-d .stack::after { inset: 6px; background: color-mix(in srgb, var(--ui-accent) 55%, var(--ui-canvas)); }
-  .stack-count { position: absolute; inset-block-start: -6px; inset-inline-start: -6px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--ui-accent); color: var(--ui-canvas); font-size: 11px; font-weight: 700; }
+  .stack-d .stack::before { inset: 12px 0 0 12px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
+  .stack-d .stack::after { inset: 6px; background: color-mix(in srgb, var(--karatala-color-focus) 55%, var(--karatala-color-background)); }
+  .stack-count { position: absolute; inset-block-start: -6px; inset-inline-start: -6px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: var(--karatala-color-focus); color: var(--karatala-color-background); font-size: 11px; font-weight: 700; }
 
   /* Authors. */
   .authors { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .author-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--ui-subtle-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
-  .author-row.unknown .name { color: var(--ui-text-muted); font-style: italic; }
-  .avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); font-weight: 700; font-size: 12px; }
+  .author-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--karatala-color-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .author-row.unknown .name { color: var(--karatala-color-muted); font-style: italic; }
+  .avatar { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-focus) 14%, transparent); font-weight: 700; font-size: 12px; }
   .author-copy { display: grid; gap: 2px; min-width: 0; flex: 1; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
-  .authors small { font-size: 11px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+  .authors small { font-size: 11px; color: var(--karatala-color-muted); font-variant-numeric: tabular-nums; }
   .author-a .author-row { min-height: 54px; padding: 8px 10px; border-radius: 12px; }
-  .author-a .avatar { flex-basis: 38px; height: 38px; color: var(--ui-canvas); background: var(--ui-accent); }
-  .author-a .unknown .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
+  .author-a .avatar { flex-basis: 38px; height: 38px; color: var(--karatala-color-background); background: var(--karatala-color-focus); }
+  .author-a .unknown .avatar { color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-focus) 14%, transparent); }
   .author-b .author-row { background: transparent; padding-inline: 2px; }
   .author-b .avatar { border-radius: 8px; }
-  .author-c .author-row { padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--ui-text) 7%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #0009; }
-  .author-c .avatar { flex-basis: 38px; height: 38px; color: var(--ui-canvas); background: var(--ui-accent); }
-  .author-d .author-row { background: linear-gradient(to right, var(--ui-accent) 4px, var(--ui-subtle-surface) 4px); padding-inline-start: 12px; }
-  .author-count { display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; border-radius: 11px; background: color-mix(in srgb, var(--ui-accent) 24%, transparent); font-size: 12px; font-weight: 700; }
+  .author-c .author-row { padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--karatala-color-text) 7%, var(--karatala-color-surface)); box-shadow: 0 4px 14px #0009; }
+  .author-c .avatar { flex-basis: 38px; height: 38px; color: var(--karatala-color-background); background: var(--karatala-color-focus); }
+  .author-d .author-row { background: linear-gradient(to right, var(--karatala-color-focus) 4px, var(--karatala-color-surface) 4px); padding-inline-start: 12px; }
+  .author-count { display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; border-radius: 11px; background: color-mix(in srgb, var(--karatala-color-focus) 24%, transparent); font-size: 12px; font-weight: 700; }
 
   /* Queue rows. */
   .queue { display: grid; gap: 4px; }
-  .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; border-radius: 4px; background: var(--ui-subtle-surface); }
-  .queue-row.now { background: color-mix(in srgb, var(--ui-accent) 25%, var(--ui-subtle-surface)); }
+  .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 4px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .queue-row.now { background: color-mix(in srgb, var(--karatala-color-focus) 25%, var(--karatala-color-surface)); }
   .queue-cover { flex: none; width: 56px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 3px; }
   .queue-title { flex: 1; min-width: 0; font-size: 12px; line-height: 1.3; overflow-wrap: anywhere; }
-  .queue-position { flex: 0 0 44px; text-align: center; color: var(--ui-text-muted); font-size: 11px; }
-  .queue-row.now .queue-position { color: var(--ui-text); font-weight: 600; }
+  .queue-position { flex: 0 0 44px; text-align: center; color: var(--karatala-color-muted); font-size: 11px; }
+  .queue-row.now .queue-position { color: var(--karatala-color-text); font-weight: 600; }
   .queue-a .queue-row { padding: 6px; border-radius: 10px; }
-  .queue-a .queue-row.now { background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); box-shadow: 0 4px 14px #000a; }
+  .queue-a .queue-row.now { background: color-mix(in srgb, var(--karatala-color-focus) 35%, var(--karatala-color-surface)); box-shadow: 0 4px 14px #000a; }
   .queue-a .queue-cover { border-radius: 6px; }
   .queue-b .queue-row { background: transparent; }
-  .queue-b .queue-row.now { background: transparent; color: var(--ui-accent); }
+  .queue-b .queue-row.now { background: transparent; color: var(--karatala-color-focus); }
   .queue-b .queue-cover { width: 40px; aspect-ratio: 1; border-radius: 6px; }
   .queue-c .queue-row { border-radius: 10px; padding: 6px; }
-  .queue-c .queue-row.now { box-shadow: 0 4px 14px #000a; background: color-mix(in srgb, var(--ui-accent) 35%, var(--ui-subtle-surface)); }
+  .queue-c .queue-row.now { box-shadow: 0 4px 14px #000a; background: color-mix(in srgb, var(--karatala-color-focus) 35%, var(--karatala-color-surface)); }
   .queue-c .queue-position { order: -1; flex-basis: 22px; }
-  .queue-d .queue-row { padding-inline-start: 8px; background: linear-gradient(to right, transparent 4px, var(--ui-subtle-surface) 4px); }
-  .queue-d .queue-row.now { background: linear-gradient(to right, var(--ui-accent) 4px, var(--ui-subtle-surface) 4px); }
+  .queue-d .queue-row { padding-inline-start: 8px; background: linear-gradient(to right, transparent 4px, var(--karatala-color-surface) 4px); }
+  .queue-d .queue-row.now { background: linear-gradient(to right, var(--karatala-color-focus) 4px, var(--karatala-color-surface) 4px); }
   .queue-d .queue-cover { width: 36px; aspect-ratio: 1; border-radius: 50%; }
 
   /* Selection looks. A is the current ring and check mark. */
-  .select-b :global(.recording-card.selected) { background: color-mix(in srgb, var(--ui-accent) 30%, transparent); outline-color: transparent; }
+  .select-b :global(.recording-card.selected) { background: color-mix(in srgb, var(--karatala-color-focus) 30%, transparent); outline-color: transparent; }
   .select-b :global(.selection-mark) { inset-inline: auto 6px; }
   .select-c :global(.recording-card.selecting:not(.selected)) { opacity: .45; }
-  .select-c :global(.recording-card.selected) { outline-color: transparent; box-shadow: 0 0 0 2px var(--ui-accent), 0 6px 18px #000a; }
-  .select-d :global(.recording-card.selected) { outline-color: transparent; background: linear-gradient(to right, var(--ui-accent) 8px, color-mix(in srgb, var(--ui-accent) 12%, var(--ui-subtle-surface)) 8px); }
-  .select-d :global(.recording-card.selecting:not(.selected)) { background: linear-gradient(to right, color-mix(in srgb, var(--ui-text) 20%, transparent) 4px, var(--ui-subtle-surface) 4px); }
+  .select-c :global(.recording-card.selected) { outline-color: transparent; box-shadow: 0 0 0 2px var(--karatala-color-focus), 0 6px 18px #000a; }
+  .select-d :global(.recording-card.selected) { outline-color: transparent; background: linear-gradient(to right, var(--karatala-color-focus) 8px, color-mix(in srgb, var(--karatala-color-focus) 12%, var(--karatala-color-surface)) 8px); }
+  .select-d :global(.recording-card.selecting:not(.selected)) { background: linear-gradient(to right, color-mix(in srgb, var(--karatala-color-text) 20%, transparent) 4px, var(--karatala-color-surface) 4px); }
   .select-d :global(.selection-mark) { display: none; }
 </style>

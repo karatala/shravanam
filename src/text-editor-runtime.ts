@@ -20,12 +20,12 @@ function defineEditorTheme() {
   const probe = document.body.appendChild(document.createElement("span"));
   probe.hidden = true;
   const color = (token: string, fallback: string) => themeColor(probe, token, fallback);
-  const background = color("--ui-field-surface", "#000000");
+  const background = color("--karatala-color-field", "#000000");
   engine.editor.defineTheme("shravanam-text", {
     base: document.documentElement.dataset.uiTheme === "light" ? "vs" : "vs-dark", inherit: true, rules: [], colors: {
-      "editor.background": background, "editorGutter.background": background, "editorOverviewRuler.background": background, "editorOverviewRuler.border": "#00000000", "scrollbar.shadow": "#00000000", "editor.foreground": color("--ui-text", "#e6e1d8"),
-      "editor.selectionBackground": color("--ui-selected-surface", "#342a40"), "editorCursor.foreground": color("--ui-accent", "#c4abe8"),
-      "editorLineNumber.foreground": color("--ui-text-muted", "#aaa69d"), "editorWidget.background": color("--ui-subtle-surface", "#242321"),
+      "editor.background": background, "editorGutter.background": background, "editorOverviewRuler.background": background, "editorOverviewRuler.border": "#00000000", "scrollbar.shadow": "#00000000", "editor.foreground": color("--karatala-color-text", "#e6e1d8"),
+      "editor.selectionBackground": color("--karatala-color-selection", "#342a40"), "editorCursor.foreground": color("--karatala-color-focus", "#c4abe8"),
+      "editorLineNumber.foreground": color("--karatala-color-muted", "#aaa69d"), "editorWidget.background": color("--karatala-color-surface", "#242321"),
     },
   });
   probe.remove();

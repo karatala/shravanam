@@ -88,7 +88,7 @@
   section { display: grid; gap: 4px; }
   .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: 14px; }
   .spacer { flex: 1; }
-  h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
+  h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   /* The shortcut editor takes the width of the General settings control column. */
   .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) var(--settings-control-width, 180px); align-items: center; gap: 6px; min-height: 34px; }
   .shortcuts { display: grid; gap: 4px; }

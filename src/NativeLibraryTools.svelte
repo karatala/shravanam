@@ -193,9 +193,9 @@
   h3 { margin: 0 0 4px; }
   .heading h3 { margin: 0; }
 
-  p, label { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
+  p, label { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
   p { margin: 5px 0; }
-  .sync-status, .recovery small { font-size: var(--ui-font-small); color: var(--ui-text-muted); }
+  .sync-status, .recovery small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
   label { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   .sync-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .full { grid-column: 1 / -1; }

@@ -43,8 +43,8 @@
 </UiModalDialog>
 
 <style>
-  .hint { margin: 0 0 8px; color: var(--ui-text-muted); }
+  .hint { margin: 0 0 8px; color: var(--karatala-color-muted); }
   .tab-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; border-radius: 4px; background: var(--ui-subtle-surface); }
+  li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; border-radius: 4px; background: var(--karatala-color-surface); }
   .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 </style>

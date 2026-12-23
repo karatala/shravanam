@@ -231,7 +231,7 @@
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h3 { margin: 0; }
   .folder-actions { justify-content: flex-end; }
-  small { color: var(--ui-text-muted); }
+  small { color: var(--karatala-color-muted); }
   .folder-choice > small { font-size: var(--ui-font-small); }
   .folder-feedback { display: block; min-height: 16px; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

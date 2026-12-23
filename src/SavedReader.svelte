@@ -79,6 +79,6 @@
   .cue { display: flex; align-items: start; gap: 8px; }
   .cue p { flex: 1; min-width: 0; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   :global([data-ui-owner="SavedReader"]) :global(.text-content) { --ui-text-editor-height: max(160px, calc(var(--app-viewport-height, 100dvh) - 250px)); }
-  blockquote { margin: 0; padding: 8px; background: var(--ui-subtle-surface); color: var(--ui-text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .hint { margin: 0; padding: 12px 0; color: var(--ui-text-muted); }
+  blockquote { margin: 0; padding: 8px; background: var(--karatala-color-surface); color: var(--karatala-color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hint { margin: 0; padding: 12px 0; color: var(--karatala-color-muted); }
 </style>

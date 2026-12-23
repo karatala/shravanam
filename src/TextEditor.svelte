@@ -97,10 +97,10 @@
   .text-editor.fill { height: var(--ui-text-editor-height, 100%); min-height: 0; }
   .format-tools, .trailing-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .format-tools { flex: 0 0 auto; }
-  .caption { flex: 0 1 auto; max-width: 32%; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-inline-end: 4px; color: var(--ui-text-muted); }
+  .caption { flex: 0 1 auto; max-width: 32%; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-inline-end: 4px; color: var(--karatala-color-muted); }
   .leading-tools { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .trailing-tools { flex-shrink: 0; margin-inline-start: auto; }
-  .editor-surface { min-width: 0; min-height: 0; --ui-field-surface: transparent; }
+  .editor-surface { min-width: 0; min-height: 0; --karatala-color-field: transparent; }
   .reader, .editor-surface :global(.ui-text-area) { user-select: text; -webkit-user-select: text; scrollbar-width: thin; }
   .editor-surface :global(.ui-text-area) { resize: none; }
   .reader { box-sizing: border-box; overflow: auto; padding-block: 4px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -108,12 +108,12 @@
   .markdown-reader :global(:first-child) { margin-block-start: 0; }
   .markdown-reader :global(:last-child) { margin-block-end: 0; }
   .markdown-reader :global(p), .markdown-reader :global(pre), .markdown-reader :global(blockquote), .markdown-reader :global(ul), .markdown-reader :global(ol) { margin-block: 0 .65em; }
-  .markdown-reader :global(blockquote) { margin-inline: 0; padding-inline: .75em; color: var(--ui-text-muted); }
+  .markdown-reader :global(blockquote) { margin-inline: 0; padding-inline: .75em; color: var(--karatala-color-muted); }
   .markdown-reader :global(pre) { white-space: pre-wrap; }
-  .markdown-reader :global(code) { font-family: monospace; background: var(--ui-subtle-surface); }
-  .markdown-reader :global(a) { color: var(--ui-accent); }
+  .markdown-reader :global(code) { font-family: monospace; background: var(--karatala-color-surface); }
+  .markdown-reader :global(a) { color: var(--karatala-color-focus); }
   .markdown-reader :global(mark) { color: var(--app-highlight-text); background: var(--app-highlight-surface); }
-  .reader.placeholder { color: var(--ui-text-muted); }
+  .reader.placeholder { color: var(--karatala-color-muted); }
   .fill .reader, .fill .editor-surface :global(.ui-text-area) { height: 100%; }
   .fill .editor-surface { flex: 1 1 auto; --ui-text-editor-height: 100%; }
 </style>

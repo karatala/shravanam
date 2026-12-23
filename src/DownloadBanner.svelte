@@ -28,10 +28,10 @@
 
 <style>
   .download-banner { position: fixed; z-index: 23; left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 2 * var(--app-page-inset))); }
-  .download-banner :global(.download-banner-button) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 4px 10px; border-radius: 10px; background: var(--ui-subtle-surface); text-align: start; }
-  .download-banner-icon { display: flex; color: var(--ui-accent); }
+  .download-banner :global(.download-banner-button) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 4px 10px; border-radius: 10px; background: var(--karatala-color-surface); text-align: start; }
+  .download-banner-icon { display: flex; color: var(--karatala-color-focus); }
   .download-banner-copy { display: grid; min-width: 0; }
   .download-banner-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); }
-  .download-banner-facts { color: var(--ui-text-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
-  progress { grid-column: 1 / -1; width: 100%; height: 3px; accent-color: var(--ui-accent); }
+  .download-banner-facts { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+  progress { grid-column: 1 / -1; width: 100%; height: 3px; accent-color: var(--karatala-color-focus); }
 </style>

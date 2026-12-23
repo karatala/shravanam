@@ -65,6 +65,6 @@
 <style>
   section { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-width: 0; height: max(160px, calc(var(--app-viewport-height, 100dvh) - var(--log-top) - var(--log-footer) - var(--app-safe-bottom))); }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .toolbar small { margin-left: auto; font-size: var(--ui-font-small); color: var(--ui-text-muted); }
+  .toolbar small { margin-left: auto; font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
   .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin-bottom: 6px; }
 </style>

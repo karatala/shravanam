@@ -357,7 +357,7 @@
 
 <style>
   :global(html:has(.source-toolbar)), :global(body:has(.source-toolbar)) { background: transparent; scrollbar-width: none; scrollbar-gutter: auto; }
-  .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: 4px; background: var(--ui-surface); }
+  .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: 4px; background: var(--karatala-color-background); }
   .controls { display: flex; align-items: center; flex: 0 0 auto; }
   .spacer { flex: 1 1 4px; min-width: 4px; max-width: var(--source-spacer); height: 40px; }
   .address-row, .inline-address { display: flex; align-items: center; gap: 0; min-width: 0; margin: 0; }
@@ -372,21 +372,21 @@
   .more-options :global(.ui-row-button) { justify-content: flex-start; gap: 8px; }
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
-  :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--ui-surface); }
+  :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--karatala-color-background); }
   :global(#app:has(.source-tab)) { display: grid; grid-template-rows: auto minmax(0, 1fr); height: var(--app-viewport-height, 100dvh); }
   .source-tab { display: grid; min-width: 0; min-height: 0; overflow: auto; }
   .source-tab-actions { margin: auto; display: grid; justify-items: center; gap: 12px; padding: 12px; }
-  .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: var(--ui-text-muted); }
+  .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: var(--karatala-color-muted); }
   .source-tab-link.compact { width: 36px; height: 36px; flex: none; }
-  .source-tab-link:hover:where(:global([data-ui-hover="true"] *)), .source-tab-link:focus-visible { color: var(--ui-text-bright); }
+  .source-tab-link:hover:where(:global([data-ui-hover="true"] *)), .source-tab-link:focus-visible { color: var(--karatala-color-text); }
   .source-tab-preview { display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
   .download-options { min-width: 0; gap: 6px; }
-  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: var(--ui-font-normal); color: var(--ui-text-muted); }
+  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .site-note { font-size: var(--ui-font-normal); color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .site-note { font-size: var(--ui-font-normal); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
   .page-options { display: grid; gap: 6px; min-width: 0; }
-  .page-host { font-size: var(--ui-font-normal); color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  .page-host { font-size: var(--ui-font-normal); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   .history-list { display: grid; gap: 6px; max-height: min(45vh, 360px); overflow: auto; }
   .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
   .history-item :global(.ui-button) { justify-content: flex-start; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }

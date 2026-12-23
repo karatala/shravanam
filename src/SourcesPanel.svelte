@@ -242,17 +242,17 @@
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   form, .actions { margin-top: 4px; }
 
-  label { display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-normal); color: var(--ui-text-muted); min-width: 0; }
-  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
+  label { display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); min-width: 0; }
+  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
-  li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
+  li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--karatala-color-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
   .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; margin: 0; }
   .queue-toolbar { display: flex; align-items: center; gap: 4px; margin: 8px 0; }
   .queue-toolbar span { flex: 1; }
   .queue-toolbar strong { font-size: var(--ui-font-normal); font-weight: 500; }
-  h3 { margin: 16px 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--ui-text-muted); }
-  .matches { color: var(--ui-text-muted); overflow-wrap: anywhere; }
+  h3 { margin: 16px 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--karatala-color-muted); }
+  .matches { color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }
-  .empty, .capabilities { color: var(--ui-text-muted); }
+  .empty, .capabilities { color: var(--karatala-color-muted); }
 </style>
