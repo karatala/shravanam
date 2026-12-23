@@ -1011,14 +1011,14 @@
 {/snippet}
 
 {#snippet modeSwitch()}
-  <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact">
+  <UiSegmentedGroup label={text("Recording mode", "Режим записи")} class="is-compact" hover="color">
     <UiSegmentedButton size={navigationSize} label={text("Read", "Читать")} path={iconPaths.eye} labelMode="icons" active={readerMode === "read"} onclick={() => libraryPanel?.setEditing(false)} />
     <UiSegmentedButton size={navigationSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={readerMode === "edit"} onclick={() => libraryPanel?.setEditing(true)} />
   </UiSegmentedGroup>
 {/snippet}
 <nav data-ui-owner="Player" class="page-nav" bind:clientWidth={navigationWidth} bind:clientHeight={navigationHeight} aria-label={text("Pages", "Страницы")}><div class="nav-back"><UiButton label={text("Back in app", "Назад по приложению")} path={iconPaths.back} variant="icon" disabled={!navigationHistory.length} onclick={goBack} /></div>
   <div class="nav-strip"><div class="nav-tabs">
-  <UiSegmentedGroup label={text("Pages", "Страницы")} class="is-compact">
+  <UiSegmentedGroup label={text("Pages", "Страницы")} class="is-compact" hover="color">
     {#each pageSplit.tabs as page (page)}
       <UiSegmentedButton label={appPageLabel(page, russian)} text={appPageLabel(page, russian)} path={iconPaths[appPageIcons[page]]} active={currentPage === page} current="page" labelMode="icons" size={navigationSize} onclick={() => openPage(page)} />
     {/each}
@@ -1067,7 +1067,7 @@
         </div>
         <div class="mode">
           {#if current && nativePlayer && !openingCard}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); void downloadPanel?.refreshDownloads(); }} />{/if}
-          {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
+          {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact" hover="color"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
         </div>
         <div class="playback-group">
           <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
@@ -1155,7 +1155,7 @@
     </LibraryAddPopup>
   {/if}
   <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"} style:--settings-sticky-top={`calc(var(--app-safe-top) + ${navigationHeight}px)`}>
-    <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
+    <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact" hover="color">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
 
     <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
@@ -1165,7 +1165,7 @@
     <DateFormatSetting {russian} />
     <div class="setting-row tooltip-delay-setting"><span>{text("Tooltip delay", "Задержка подсказки")}</span><UiSelect label={text("Tooltip delay", "Задержка подсказки")} value={String($tooltipDelay)} onchange={event => setTooltipDelay(Number(event.currentTarget.value))}>{#each TOOLTIP_DELAY_OPTIONS as milliseconds}<option value={String(milliseconds)}>{milliseconds} {text("ms", "мс")}</option>{/each}</UiSelect></div>
     <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
-    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
+    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels hover="color" label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
     <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>
     {#if typeof playback.preloadNext === "boolean"}<div class="setting-row natural"><span title={text("The next recording of the queue is prepared 3 minutes before the current one ends, so it starts without a wait", "Следующая запись очереди готовится за 3 минуты до конца текущей и включается без ожидания")}>{text("Preload the next recording", "Предзагрузка следующей записи")}</span><UiSwitch text="" label={text("Preload the next recording", "Предзагрузка следующей записи")} checked={playback.preloadNext} onchange={value => command({ type: "preload-next", value })} /></div>{/if}
     <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiSelect label={text("Theme", "Тема")} value={$appTheme} onchange={event => setAppTheme(parseAppThemeChoice(event.currentTarget.value) ?? "own")}>{#each APP_THEME_CHOICES as choice}<option value={choice}>{appThemeLabel(choice, "Shravanam", russian)}</option>{/each}</UiSelect></div>
@@ -1257,33 +1257,33 @@
 {/if}
 <style>
   .player, .workspace { padding: 0; }
-  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--ui-text-muted); font-size: var(--ui-font-small); }
+  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
-  .player.dragging { background: var(--ui-selected-surface); }
+  .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; }
   .player-layout { display: grid; align-items: start; gap: 6px; }
-  .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--ui-canvas); }
+  .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
   .recording-art { position: relative; }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
   /* The editor button sits on the cover corner. A dark diagonal gradient keeps the white pencil visible on any picture. */
   .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 96px; height: 72px; padding: 6px; box-sizing: border-box; background: linear-gradient(to bottom right, transparent 45%, var(--app-cover-shade)); pointer-events: none; }
-  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --ui-control-text: var(--app-on-cover); color: var(--app-on-cover); }
-  .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--ui-surface); }
-  .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--ui-text-muted); }
+  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --karatala-color-text: var(--app-on-cover); color: var(--app-on-cover); }
+  .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--karatala-color-background); }
+  .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--karatala-color-muted); }
   .listening { min-width: 0; }
   .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
   .player-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 3px 6px; }
   .player-header h2 { grid-column: 1 / -1; margin: 0; font-size: var(--ui-font-heading); line-height: 1.3; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
-  .player-header h2.empty { color: var(--ui-text-muted); font-size: var(--ui-font-normal); font-weight: 500; }
-  .player-album { display: block; margin-block-start: 2px; color: var(--ui-text-muted); font-size: var(--ui-font-small); font-weight: 400; }
+  .player-header h2.empty { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); font-weight: 500; }
+  .player-album { display: block; margin-block-start: 2px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 400; }
   .player-album :global(.player-album-link) { display: inline-flex; max-width: 100%; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; }
-  .player-album :global(.player-album-link:is(:hover, :focus-visible)) { color: var(--ui-text); text-decoration-style: solid; }
+  .player-album :global(.player-album-link:is(:hover:where([data-ui-hover="true"] *), :focus-visible)) { color: var(--karatala-color-text); text-decoration-style: solid; }
   .source-actions, .mode { display: flex; align-items: center; gap: 4px; }
   /* The side columns have equal width, so the status icons stay in the middle of the screen. */
   .resources { min-width: 0; justify-self: center; }
   .mode { justify-content: flex-end; }
-  video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--ui-canvas); }
+  video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--karatala-color-background); }
   video.audio-only { display: none; }
   @container (min-width: 680px) {
     .player-layout.with-cover { grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); column-gap: 20px; }
@@ -1324,7 +1324,7 @@
   .workspace-panel.settings :global(.setting-row.natural > :last-child), .source-panel :global(.setting-row.natural > :last-child) { width: auto; justify-self: end; }
   .workspace-panel.settings :global(.setting-row.wide), .source-panel :global(.setting-row.wide) { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
   .workspace-panel.settings :global(.setting-row.wide > :last-child), .source-panel :global(.setting-row.wide > :last-child) { width: auto; max-width: 100%; justify-self: end; }
-  .workspace-panel.settings :global(h3), .source-panel :global(h3) { font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
+  .workspace-panel.settings :global(h3), .source-panel :global(h3) { font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .path-controls .path-field { min-width: 0; }
 
@@ -1334,51 +1334,51 @@
   .page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   .page-heading.with-mode { flex-wrap: nowrap; }
   .page-heading.with-mode > .record-title { flex: 1; min-width: 0; }
-  .record-title { color: var(--ui-text-muted); font-size: var(--ui-font-normal); min-width: 0; overflow-wrap: anywhere; flex: 1; }
+  .record-title { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); min-width: 0; overflow-wrap: anywhere; flex: 1; }
   /* The section caption and icons stay under the page tabs while the settings scroll, as the Library controls do. */
-  .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; position: sticky; top: var(--settings-sticky-top); z-index: 23; padding-block: 4px; background: var(--ui-canvas); box-shadow: 0 -8px 0 var(--ui-canvas); }
+  .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; position: sticky; top: var(--settings-sticky-top); z-index: 23; padding-block: 4px; background: var(--karatala-color-background); box-shadow: 0 -8px 0 var(--karatala-color-background); }
   .settings-nav.compact { flex-wrap: wrap; gap: 4px; }
   .settings-nav.compact .settings-caption { flex-basis: 100%; }
   .settings-nav.compact .settings-options { margin-left: 0; }
-  .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--ui-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--karatala-color-focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .source-panel { margin-top: 6px; }
   .reader-content { flex: 1; min-height: 0; }
-  .empty-editor { margin: 12px 0; color: var(--ui-text-muted); }
+  .empty-editor { margin: 12px 0; color: var(--karatala-color-muted); }
   .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: var(--app-safe-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; }
-  .page-nav::before { content: ""; position: absolute; inset-block: 0; left: calc(-1 * max(var(--app-page-inset), var(--app-safe-left))); right: calc(-1 * max(var(--app-page-inset), var(--app-safe-right))); z-index: -1; background: var(--ui-surface); pointer-events: none; }
+  .page-nav::before { content: ""; position: absolute; inset-block: 0; left: calc(-1 * max(var(--app-page-inset), var(--app-safe-left))); right: calc(-1 * max(var(--app-page-inset), var(--app-safe-right))); z-index: -1; background: var(--karatala-color-background); pointer-events: none; }
   .nav-tabs { width: auto; }
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
 
   .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
   /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
-  .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--ui-canvas); pointer-events: none; }
+  .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--karatala-color-background); pointer-events: none; }
   /* The mini player is a dock: full width, down to the bottom edge (its padding covers the safe area), with a shadow only above it. */
-  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--ui-surface); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
+  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
   .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
   /* The cover buttons are white at full strength, not the muted icon of other ghost buttons. */
   .mini-actions :global(.ui-button.ui-button.is-icon svg) { opacity: 1; }
-  .mini-actions { --ui-text-muted: var(--app-on-cover); --ui-accent: var(--app-on-cover); background: linear-gradient(transparent, var(--app-cover-shade)); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; --ui-text: var(--app-on-cover); --ui-control-text: var(--app-on-cover); --ui-control-hover-text: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
+  .mini-actions { --karatala-color-text: var(--app-on-cover); --karatala-color-muted: var(--app-on-cover); --karatala-color-focus: var(--app-on-cover); --karatala-color-on-neutral: var(--app-on-cover); background: linear-gradient(transparent, var(--app-cover-shade)); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
   .mini-info { min-width: 0; }
   .mini-queue { display: flex; }
   .mini-title { display: block; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
-  .mini-position.seek-preview { color: var(--ui-accent); }
+  .mini-position.seek-preview { color: var(--karatala-color-focus); }
   .mini-timeline { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .mini-position, .mini-duration { flex: none; color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mini-duration { color: var(--ui-text-muted); }
-  .mini-progress { flex: 1; display: block; min-width: 0; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--ui-control-surface); accent-color: var(--ui-accent-fill); }
-  .mini-progress::-webkit-progress-bar { background: var(--ui-control-surface); }
-  .mini-progress::-webkit-progress-value { background: var(--ui-accent-fill); }
-  .mini-progress::-moz-progress-bar { background: var(--ui-accent-fill); }
+  .mini-position, .mini-duration { flex: none; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mini-duration { color: var(--karatala-color-muted); }
+  .mini-progress { flex: 1; display: block; min-width: 0; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--karatala-color-neutral); accent-color: var(--karatala-color-accent); }
+  .mini-progress::-webkit-progress-bar { background: var(--karatala-color-neutral); }
+  .mini-progress::-webkit-progress-value { background: var(--karatala-color-accent); }
+  .mini-progress::-moz-progress-bar { background: var(--karatala-color-accent); }
   .workspace-panel { min-width: 0; }
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
-  .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--ui-canvas); padding-top: 4px; }
+  .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: 4px; }
   .library-add-space { height: 42px; }
   .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
-  h3 { margin: 8px 0 5px; font-size: var(--ui-font-normal); font-weight: 600; color: var(--ui-text-muted); }
+  h3 { margin: 8px 0 5px; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   .path-field { flex: 1; min-width: 180px; }
-  .hint { margin: 8px 0 0; color: var(--ui-text-muted); font-size: var(--ui-font-small); line-height: 1.45; }
+  .hint { margin: 8px 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }
   @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }
 </style>

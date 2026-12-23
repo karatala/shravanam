@@ -69,9 +69,6 @@
 body { font-size: var(--ui-font-normal); }
 /* Segment icons keep the full color of their token. */
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
-/* The segment groups pass hover="color". Player.svelte does not pass it yet: until then its groups get the same behavior here, a hovered segment keeps its place and changes only its surface. */
-.ui-segmented-control:not(.is-hover-color) .ui-button.ui-button.ui-button.ui-button.ui-segmented-button:hover:where([data-ui-hover="true"] *):not(:disabled) { transform: none; translate: none; box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 16%, transparent); }
-.ui-segmented-control:not(.is-hover-color) .ui-button.ui-button.ui-button.ui-button.ui-segmented-button:hover:where([data-ui-hover="true"] *):not(:disabled)::after { content: none; }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
 .modal-overlay { background: var(--app-scrim); }
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }
@@ -79,18 +76,11 @@ body:has(> [data-ui-portal] > .ui-context-menu)::after { z-index: 1399; }
 @keyframes app-scrim { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { body::after { animation: none !important; } }
 button, input, select, textarea { font: inherit; }
-input, select, textarea { accent-color: var(--ui-accent); }
+input, select, textarea { accent-color: var(--karatala-color-focus); }
 input[type="checkbox"] { margin: 0; }
-button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--karatala-color-focus); outline-offset: 2px; }
 .page-header { display: flex; align-items: center; padding-top: var(--app-safe-top); height: calc(32px + var(--app-safe-top)); padding-right: max(8px, var(--app-safe-right)); padding-left: max(8px, var(--app-safe-left)); background: var(--karatala-color-background); gap: 6px; }
 .page-title { font-size: var(--ui-font-normal); font-weight: 500; }
 .page-logo { width: 22px; height: 22px; object-fit: contain; }
 
 .window-controls { display: flex; gap: 2px; }
-/* Player.svelte still uses the old color names. Remove this block after it reads the --karatala-color-* tokens. */
-:root {
-  --ui-text: var(--karatala-color-text); --ui-control-text: var(--karatala-color-text); --ui-text-muted: var(--karatala-color-muted); --ui-canvas: var(--karatala-color-background); --ui-surface: var(--karatala-color-background);
-  --ui-accent: var(--karatala-color-focus); --ui-accent-fill: var(--karatala-color-accent); --ui-control-surface: var(--karatala-color-neutral); --ui-selected-surface: var(--karatala-color-selection);
-}
-.cover-editor .cover-editor-button { --karatala-color-text: var(--app-on-cover); }
-.mini-actions { --karatala-color-text: var(--app-on-cover); --karatala-color-muted: var(--app-on-cover); --karatala-color-focus: var(--app-on-cover); --karatala-color-on-neutral: var(--app-on-cover); }
