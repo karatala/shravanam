@@ -7,7 +7,8 @@
   --app-safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--app-ui-scale, 1));
   --app-safe-left: calc(max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)) / var(--app-ui-scale, 1));
   --app-cache-color: #fec965;
-  --app-scrim: rgb(0 0 0 / 62%);
+  --app-scrim-share: 62%;
+  --app-scrim: rgb(0 0 0 / var(--app-scrim-share));
   /* Timeline marker palette (timeline-colors.ts) and the share of marker color in the icons of the timeline filter. */
   --app-marker-chapter: #f2c65d;
   --app-marker-bookmark: #ef7a82;
@@ -40,7 +41,7 @@
   background: var(--karatala-color-background);
   -webkit-tap-highlight-color: transparent;
 }
-:root[data-app-theme="light"] { --app-scrim: rgb(0 0 0 / 28%); --app-cache-color: #a86d00; }
+:root[data-app-theme="light"] { --app-scrim-share: 28%; --app-cache-color: #a86d00; }
 /* Light: deeper saturated marker colors that stay bright on a light page, and full-color filter icons. */
 :root[data-app-theme="light"] {
   --app-marker-chapter: #d99500;
@@ -59,14 +60,16 @@
 /* Light: the deep lift shadows of the dark theme look heavy on a light page. Floating shells keep one soft outer shadow; rows inside them have none. */
 :root[data-app-theme="light"] :is(.queue-sheet, .selection-bar) { box-shadow: 0 0 8px rgb(0 0 0 / 14%); }
 :root[data-app-theme="light"] :is(.queue-sheet .now, .dragging .queue-item) { box-shadow: none; }
-:root { scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--karatala-color-muted) var(--karatala-color-background); }
+:root { scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--karatala-color-muted) var(--karatala-color-background); }
 @media (max-width: 540px) { :root { scrollbar-width: none; scrollbar-gutter: auto; } }
 #app::before, #app::after { content: ""; position: fixed; inset-inline: 0; z-index: 220; background: var(--karatala-color-background); pointer-events: none; }
 #app::before { top: 0; height: var(--app-safe-top); }
 #app::after { bottom: 0; height: var(--app-safe-bottom); }
 [data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
 [data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
-body { font-size: var(--ui-font-normal); }
+body { min-height: var(--app-viewport-height, 100dvh); font-size: var(--ui-font-normal); background: var(--karatala-color-background); }
+/* The scrollbar gutter shows only the root color, and a fixed shade does not cover it. While a shade is open, the root takes the shaded page color. The source toolbar page stays transparent. */
+:root:not(:has(.source-toolbar)):has(.queue-scrim, .modal-overlay, .ui-mini-popup, body > [data-ui-portal] > .ui-context-menu) { background-color: color-mix(in srgb, black var(--app-scrim-share), var(--karatala-color-background)); }
 /* Segment icons keep the full color of their token. */
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */

@@ -1307,6 +1307,7 @@
   .transport :global(.seek-button.forward) { border-start-end-radius: 19px; border-end-end-radius: 19px; }
   .transport-side { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .transport-side.end { justify-content: flex-end; }
+  .speed-control { --wheel-inline-radius: var(--karatala-radius-control, 5px); }
   /* A narrow or enlarged player has no room for every control at its side: the speed goes above the queue button and the source row gives its free width to the side buttons. */
   .player-header.is-tight { grid-template-columns: auto minmax(0, 1fr) auto; }
   .is-tight .transport-side.end { flex-direction: column; align-items: flex-end; gap: 0; }
@@ -1359,6 +1360,8 @@
   .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
   .mini-artwork { position: relative; min-width: 0; }
   .mini-artwork :global(.recording-cover) { width: 100%; }
+  /* Without a cover image the buttons stand on a plain surface, not over the media icon. */
+  .mini-artwork :global(.recording-cover svg) { display: none; }
   /* The cover buttons are white at full strength, not the muted icon of other ghost buttons. */
   .mini-actions :global(.ui-button.ui-button.is-icon svg) { opacity: 1; }
   .mini-actions { --karatala-color-text: var(--app-on-cover); --karatala-color-muted: var(--app-on-cover); --karatala-color-focus: var(--app-on-cover); --karatala-color-on-neutral: var(--app-on-cover); background: linear-gradient(transparent, var(--app-cover-shade)); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
