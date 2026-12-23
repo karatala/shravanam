@@ -1000,8 +1000,8 @@
   .comment-cards article { min-width: 0; padding: 4px; }
   .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .comment-card-toolbar { justify-content: space-between; }
-  .comment-card-toolbar :global(.ui-checkbox-button) { min-width: 0; }
-  .comment-card-toolbar :global(.ui-checkbox-button > span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .comment-card-toolbar :global(.ui-check-button) { min-width: 0; }
+  .comment-card-toolbar :global(.ui-check-button > span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .comment-card-actions { justify-content: flex-end; flex-shrink: 0; }
   .comment-cards .recording-text { margin: 4px 0 0; font-size: inherit; line-height: 1.5; }
   blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--karatala-color-neutral); font-size: var(--ui-font-normal); }
