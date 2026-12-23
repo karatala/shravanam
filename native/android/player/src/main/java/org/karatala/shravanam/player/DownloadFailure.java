@@ -29,7 +29,7 @@ final class DownloadFailure extends IOException {
             if ("transfer".equals(stage)) {
                 if (message.contains("requested format is not available") || message.contains("no video formats")) return new DownloadFailure(stage, "format", failure);
                 if (message.contains("video unavailable") || message.contains("private video") || message.contains("sign in") || message.contains("http error 403") || message.contains("http error 404") || message.contains("does not pass filter")) return new DownloadFailure(stage, "source", failure);
-                if (cause instanceof java.net.SocketException || cause instanceof java.net.SocketTimeoutException || cause instanceof java.net.UnknownHostException || message.contains("timed out") || message.contains("connection reset") || message.contains("temporary failure in name resolution") || message.contains("http error 429")) return new DownloadFailure(stage, "network", failure);
+                if (cause instanceof java.net.SocketException || cause instanceof java.net.SocketTimeoutException || cause instanceof java.net.UnknownHostException || message.contains("timed out") || message.contains("connection reset") || message.contains("temporary failure in name resolution") || message.contains("no address associated with hostname") || message.contains("network is unreachable") || message.contains("http error 429")) return new DownloadFailure(stage, "network", failure);
             }
         }
         String code = switch (stage) {

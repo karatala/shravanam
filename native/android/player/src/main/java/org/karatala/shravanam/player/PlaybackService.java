@@ -1419,7 +1419,7 @@ public final class PlaybackService extends MediaSessionService {
                     this.cancelYouTube();
                     PlaybackDiagnostics.record("youtube.audio.resolve.failed", processId, failure);
                     Log.e("Shravanam", "Cannot resolve YouTube audio");
-                    String code = preferredDownload != null ? "offline" : failure instanceof YouTubeResolver.UnsupportedLive ? "youtube-live" : failure instanceof YouTubeResolver.UnavailableStream && ((YouTubeResolver.UnavailableStream) failure).refused ? "youtube-refused" : "youtube";
+                    String code = preferredDownload != null ? "offline" : failure instanceof YouTubeResolver.UnsupportedLive ? "youtube-live" : YouTubeResolver.offline(failure) ? "youtube-network" : failure instanceof YouTubeResolver.UnavailableStream && ((YouTubeResolver.UnavailableStream) failure).refused ? "youtube-refused" : "youtube";
                     this.error = PlaybackService.failure(code, source.url);
                     this.failResumption(code, source.url);
                 });

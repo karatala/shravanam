@@ -22,6 +22,15 @@ import org.json.JSONObject;
 final class YouTubeResolver {
     static final class UnsupportedLive extends Exception {}
     /** refused: YouTube answered HTTP 403 to every probed stream, so the link was found but this network or device was not allowed to read it. */
+    /** True when the extractor could not reach YouTube at all: no DNS answer, no route or a socket timeout. Such a failure says nothing about the video. */
+    static boolean offline(Throwable failure) {
+        int depth = 0;
+        for (Throwable cause = failure; cause != null && depth++ < 8; cause = cause.getCause()) {
+            String message = String.valueOf(cause.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (cause instanceof java.net.UnknownHostException || message.contains("no address associated with hostname") || message.contains("temporary failure in name resolution") || message.contains("network is unreachable") || message.contains("failed to resolve")) return true;
+        }
+        return false;
+    }
     static final class UnavailableStream extends IOException { final boolean refused; UnavailableStream(String message, boolean refused) { super(message); this.refused = refused; } }
     static final class Stream {
         final String url;
