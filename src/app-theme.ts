@@ -3,15 +3,15 @@ import { applyThemePalette, parseAppThemeChoice, resolveAppTheme, systemThemeLig
 
 const key = "shravanam-app-theme";
 function initialChoice(): AppThemeChoice {
-  try { return parseAppThemeChoice(localStorage.getItem(key)) ?? "own"; } catch { return "own"; }
+  try { return parseAppThemeChoice(localStorage.getItem(key)) ?? "shravanam"; } catch { return "shravanam"; }
 }
 export const appTheme = writable(initialChoice());
 
-/** The shared function sets every color of the theme, also of the own Shravanam theme. theme.css keeps only the marker palette and shades that depend on data-app-theme. */
+/** The shared function sets every color of the theme, also of the Shravanam theme. theme.css keeps only the marker palette and shades that depend on data-app-theme. */
 function applyAppTheme(choice: AppThemeChoice) {
-  const root = document.documentElement, name = resolveAppTheme(choice, systemThemeLight(window));
-  root.dataset.appTheme = name;
-  applyThemePalette(root, name === "own" ? "shravanam" : name);
+  const root = document.documentElement, palette = resolveAppTheme(choice, systemThemeLight(window), "shravanam");
+  root.dataset.appTheme = palette;
+  applyThemePalette(root, palette);
 }
 
 export function setAppTheme(choice: AppThemeChoice) {
