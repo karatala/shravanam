@@ -13,6 +13,7 @@ interface Window {
     backgroundWindow: (language?: "en" | "ru") => Promise<null>;
     chooseMedia: () => Promise<import("./playback").PlaybackState>;
     chooseMpv: () => Promise<{ path: string | null }>;
+    themeRequest?: (request: import("./theme-file-request").ThemeFileRequest) => Promise<import("@karatala/karatala-ts/app-theme").ThemeFile[]>;
     getPlaybackState: () => Promise<import("./playback").PlaybackState>;
     playbackCommand: (command: import("./playback").PlaybackCommand) => Promise<import("./playback").PlaybackState>;
     libraryRequest: (request: import("./library-client").LibraryRequest) => Promise<any>;

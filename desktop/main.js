@@ -10,6 +10,7 @@ import { createWindowState } from "./window-state.js";
 import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { createSystemControls } from "./system-controls.js";
 import { createDataFolder, startFolderPublishing } from "./data-folder.js";
+import { createThemeFiles } from "./theme-files.js";
 
 export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
@@ -153,6 +154,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         try { return await media.libraryRequest(request); } catch (error) { media.recordLibraryFailure?.(request, error); throw new Error(libraryFailure(error)); }
       },
       async dataFolderRequest(request) { return folder.request(request); },
+      themeRequest: createThemeFiles(profile),
     };
     function createContent() {
       if (content || closing) return;

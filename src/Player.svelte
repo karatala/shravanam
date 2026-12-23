@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { APP_THEME_CHOICES, appThemeLabel, parseAppThemeChoice } from "@karatala/karatala-ts/app-theme";
-  import { appTheme, setAppTheme } from "./app-theme";
+  import UiThemeSelect from "@karatala/ui/UiThemeSelect.svelte";
+  import { appTheme, setAppTheme, themeEditorOpen } from "./app-theme";
+  import { themeList, themeModes } from "./own-themes";
 
   import { localization, setAppLanguage } from "./localization";
   import DateFormatSetting from "./DateFormatSetting.svelte";
@@ -1165,7 +1166,8 @@
     <DateFormatSetting {russian} />
     <div class="setting-row tooltip-delay-setting"><span>{text("Tooltip delay", "Задержка подсказки")}</span><UiSelect label={text("Tooltip delay", "Задержка подсказки")} value={String($tooltipDelay)} onchange={event => setTooltipDelay(Number(event.currentTarget.value))}>{#each TOOLTIP_DELAY_OPTIONS as milliseconds}<option value={String(milliseconds)}>{milliseconds} {text("ms", "мс")}</option>{/each}</UiSelect></div>
     <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
-    <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiSelect label={text("Theme", "Тема")} value={$appTheme} onchange={event => setAppTheme(parseAppThemeChoice(event.currentTarget.value) ?? "shravanam")}>{#each APP_THEME_CHOICES as choice}<option value={choice}>{appThemeLabel(choice, russian)}</option>{/each}</UiSelect></div>
+    <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiThemeSelect label={text("Theme", "Тема")} selection={$appTheme} modes={themeModes(russian)} modeFor={palette => palette} list={themeList} {russian} onChange={setAppTheme} /></div>
+    <div class="setting-row"><span>{text("Theme colors", "Цвета темы")}</span><UiButton label={text("Theme editor…", "Редактор тем…")} text={text("Theme editor…", "Редактор тем…")} onclick={() => themeEditorOpen.set(true)} /></div>
     <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels hover="color" label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
     {#if typeof playback.preloadNext === "boolean"}<div class="setting-row natural"><span title={text("The next recording of the queue is prepared 3 minutes before the current one ends, so it starts without a wait", "Следующая запись очереди готовится за 3 минуты до конца текущей и включается без ожидания")}>{text("Preload the next recording", "Предзагрузка следующей записи")}</span><UiSwitch text="" label={text("Preload the next recording", "Предзагрузка следующей записи")} checked={playback.preloadNext} onchange={value => command({ type: "preload-next", value })} /></div>{/if}
     <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>

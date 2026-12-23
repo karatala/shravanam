@@ -11,6 +11,8 @@
   import Player from "./Player.svelte";
   import SourceTools from "./SourceTools.svelte";
   import { tooltipDelay } from "./tooltip-delay";
+  import { appTheme, appThemePreview, setAppTheme, themeEditorOpen, themePalette } from "./app-theme";
+  import { themeList, themeModes } from "./own-themes";
 
   provideSharedUiHost(() => $localization.language === "ru");
   const russian = $derived($localization.language === "ru");
@@ -97,6 +99,11 @@
 </main>
 {/if}
 
+{#if $themeEditorOpen}
+  {#await import("@karatala/ui/UiThemeEditor.svelte") then { default: UiThemeEditor }}
+    <UiThemeEditor selection={$appTheme} modes={themeModes(russian)} paletteOf={themePalette} modeFor={palette => palette} list={themeList} {russian} canExport={!Capacitor.isNativePlatform()} onPreview={theme => appThemePreview.set(theme)} onChange={setAppTheme} onClose={() => themeEditorOpen.set(false)} />
+  {/await}
+{/if}
 <AppNotice top={Boolean(window.shravanamSourceTools)} />
 <UiTooltip delayMs={$tooltipDelay} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 

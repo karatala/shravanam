@@ -12,11 +12,13 @@ import { createSystemControls } from "./system-controls.js";
 import { execFile } from "node:child_process";
 import { createDataFolder, startFolderPublishing } from "./data-folder.js";
 import { validFolderRequest } from "../src/data/folder-sync.ts";
+import { createThemeFiles } from "./theme-files.js";
 
 export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
   const profile = options.profile ?? desktopProfile("Shravanam-dev");
   const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder));
+  const themeFiles = createThemeFiles(profile);
   let systemControls;
   let stopFolderPublishing = async () => {};
   const mediaReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() }));
@@ -59,6 +61,10 @@ export function createBrowserHost(origin, options = {}) {
       try {
         if (body.method === "folder" && validFolderRequest(body.request)) {
           try { return json(await (await folderReady).request(body.request)); }
+          catch (error) { return json({ error: error.message }, 400); }
+        }
+        if (body.method === "themes") {
+          try { return json(await themeFiles(body.request)); }
           catch (error) { return json({ error: error.message }, 400); }
         }
         const media = await mediaReady;

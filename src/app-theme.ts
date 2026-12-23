@@ -1,25 +1,34 @@
-import { get, writable } from "svelte/store";
-import { applyThemePalette, parseAppThemeChoice, resolveAppTheme, systemThemeLight, watchSystemTheme, type AppThemeChoice } from "@karatala/karatala-ts/app-theme";
+import { writable } from "svelte/store";
+import { applyOwnTheme, parseAppThemeChoice, readThemeSelection, resolveAppTheme, systemThemeLight, watchSystemTheme, type AppThemeChoice, type AppThemePalette, type AppThemeSelection } from "@karatala/karatala-ts/app-theme";
 
+export type AppTheme = AppThemeSelection<AppThemeChoice>;
 const key = "shravanam-app-theme";
-function initialChoice(): AppThemeChoice {
-  try { return parseAppThemeChoice(localStorage.getItem(key)) ?? "shravanam"; } catch { return "shravanam"; }
+function initialTheme(): AppTheme {
+  let stored: unknown = null;
+  try { stored = JSON.parse(localStorage.getItem(key) ?? "null"); } catch { /* A damaged setting gives the default theme. */ }
+  return readThemeSelection(stored, parseAppThemeChoice, "shravanam");
 }
-export const appTheme = writable(initialChoice());
+export const appTheme = writable(initialTheme());
+/** Colors that the theme editor shows before the user chooses them. */
+export const appThemePreview = writable<AppTheme | null>(null);
+export const themeEditorOpen = writable(false);
+
+export function themePalette(mode: AppThemeChoice): AppThemePalette { return resolveAppTheme(mode, systemThemeLight(window), "shravanam"); }
+
+export function setAppTheme(theme: AppTheme) {
+  appTheme.set(theme);
+  try { localStorage.setItem(key, JSON.stringify(theme)); } catch { /* Keep the theme for this session. */ }
+}
 
 /** The shared function sets every color of the theme, also of the Shravanam theme. theme.css keeps only the marker palette and shades that depend on data-app-theme. */
-function applyAppTheme(choice: AppThemeChoice) {
-  const root = document.documentElement, palette = resolveAppTheme(choice, systemThemeLight(window), "shravanam");
-  root.dataset.appTheme = palette;
-  applyThemePalette(root, palette);
-}
-
-export function setAppTheme(choice: AppThemeChoice) {
-  appTheme.set(choice);
-  try { localStorage.setItem(key, choice); } catch { /* Keep the theme for this session. */ }
-}
-
 export function startAppTheme() {
-  appTheme.subscribe(applyAppTheme);
-  watchSystemTheme(window, () => applyAppTheme(get(appTheme)));
+  let theme = initialTheme(), preview: AppTheme | null = null;
+  const apply = () => {
+    const root = document.documentElement, shown = preview ?? theme, palette = themePalette(shown.mode);
+    root.dataset.appTheme = palette;
+    applyOwnTheme(root, palette, shown.colors);
+  };
+  appTheme.subscribe(value => { theme = value; apply(); });
+  appThemePreview.subscribe(value => { preview = value; apply(); });
+  watchSystemTheme(window, apply);
 }
