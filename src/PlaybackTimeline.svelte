@@ -21,7 +21,7 @@
   import { activityMergeSeconds } from "./timeline-preferences";
   import ActivityHeatmap from "./ActivityHeatmap.svelte";
   import TimelineTicks from "./TimelineTicks.svelte";
-  import { timelineMarkerBadgeColors, timelineMarkerColors } from "./timeline-colors";
+  import { timelineFilterFills, timelineMarkerColors } from "./timeline-colors";
   import { timelineMarkerIcons as markerIcons, timelineSeekMarkers } from "./timeline-marker-presentation";
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
@@ -41,9 +41,9 @@
   let filters = $state<MarkerFilter[]>([...markerKinds, "chapter"]);
   /** Filter order: bookmark and chapter first, then the neighbour colours sleep and noise, then pause and rewind. */
   const filterOrder: MarkerFilter[] = ["bookmark", "chapter", "sleep", "signal", "pause", "rewind"];
-  const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string }[] = filterOrder.map(kind => kind === "chapter"
-    ? {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter}
-    : {value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind]});
+  const filterOptions: { value: MarkerFilter; label: string; icon: IconName; color: string; fill: string }[] = filterOrder.map(kind => kind === "chapter"
+    ? {value:"chapter", label:text("Chapters", "Главы"), icon:"chapter", color:timelineMarkerColors.chapter, fill:timelineFilterFills.chapter}
+    : {value:kind, label:markerName(kind, russian), icon:markerIcons[kind], color:timelineMarkerColors[kind], fill:timelineFilterFills[kind]});
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
   const chapterStartTolerance = 1;
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
@@ -228,16 +228,17 @@
     {#each listRows as row (row.key)}{#if row.kind === "chapter"}{@const chapter = row.chapter}
       <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
       {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
-      <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="text" active={currentChapter} aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
-        <span class="chapter-time" class:current={currentChapter} style:color={currentChapter ? "var(--app-time-badge-text)" : timelineMarkerBadgeColors.chapter}>{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
+      <div class="chapter-row"><UiButton label={formatTime(chapter.time) + " · " + chapter.title} variant="row" class="chapter-item" aria-current={currentChapter ? "true" : undefined} disabled={navigationDisabled || duration <= 0} onclick={() => onseek(chapter.time)}>
+        <span class="time-badge">{formatTime(chapter.time)}</span><span class="chapter-title">{chapter.title}</span>
       </UiButton></div>
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} style:--marker-badge-color={timelineMarkerBadgeColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
+      <article data-marker-id={marker.id} class:selecting style:--marker-color={timelineMarkerColors[marker.kind]} onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
         <form class="card-heading" onsubmit={event => { event.preventDefault(); void autosave.finish(); editing = null; }}>
           <span class="marker-select" title={markerName(marker.kind, russian)}>{#if ondelete && selecting}<UiCheckboxButton compact label={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checked={isChecked(group)} disabled={busy || hasNameDraft(marker)} onchange={nextChecked => setChecked([group], nextChecked)} text="" />{:else}<Icon name={markerIcons[marker.kind]} size={16} />{/if}</span>
-          <UiButton label={title(marker)} type="button" class="marker-position" disabled={navigationDisabled} onclick={() => onseek(listTime(marker))} text={formatTime(listTime(marker))} />
+          <!-- The time is a badge, not a raised button; a click on it starts playback from the marker. -->
+          <button type="button" class="time-badge marker-time" aria-label={title(marker)} title={title(marker)} disabled={navigationDisabled} onclick={() => onseek(listTime(marker))}>{formatTime(listTime(marker))}</button>
           {#if onname && editing === marker.id}
             <div class="name-field"><UiTextInput bind:input={nameInput} type="text" aria-label={text("Marker name", "Название маркера") + " · " + markerName(marker.kind, russian) + " · " + formatTime(marker.time)} maxlength={160} placeholder={markerName(marker.kind, russian)} value={drafts[marker.id] ?? marker.label ?? ""} oninput={event => updateName(group.entries, event.currentTarget.value)} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); editing = null; } }} onblur={() => { void autosave.finish(); editing = null; }} disabled={busy} /></div>
           {:else if onname}
@@ -249,7 +250,7 @@
             {#if start && start.time !== start.pausedAt}<UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(start.time)} variant="icon" path={iconPaths.play} disabled={navigationDisabled || !paused} onclick={() => onresume(start.time)} />{/if}
             {#if ondelete}
               {#if named(marker)}
-                <UiMiniPopup bind:open={confirmOpen[marker.id]} label={text("Delete marker", "Удалить маркер")} width={220} align="end">
+                <UiMiniPopup bind:open={() => confirmOpen[marker.id] ?? false, value => { confirmOpen[marker.id] = value; }} label={text("Delete marker", "Удалить маркер")} width={220} align="end">
                   {#snippet trigger(props)}<span {...props} class="confirm-anchor" aria-hidden="true"></span>{/snippet}
                   <p class="confirm-text">{text(`Delete “${(drafts[marker.id] ?? marker.label ?? "").trim()}”?`, `Удалить «${(drafts[marker.id] ?? marker.label ?? "").trim()}»?`)}</p>
                   <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => confirmOpen[marker.id] = false} /><UiButton label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} tone="danger" disabled={busy} onclick={() => remove(group.entries)} /></div>
@@ -278,20 +279,24 @@
   .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --ui-control-text: var(--return-color); }
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
-  .chapter-row :global(.ui-button) { justify-content: flex-start; align-items: flex-start; gap: 8px; width: 100%; height: auto; min-height: 28px; padding: 5px 8px; white-space: normal; text-align: start; }
-  /* Every chapter and marker time sits on one shared badge surface (--app-marker-time-surface): transparent or the control surface on a dark page, dark on a light page, so the colored times keep their contrast. */
-  .chapter-time { flex: 0 0 auto; margin-inline: -4px; padding-inline: 4px; border-radius: 4px; background: var(--app-chapter-time-surface); font-variant-numeric: tabular-nums; }
-  /* On the light fill of the current chapter the gold time needs its own dark badge to stay readable. The negative margin keeps the time and title where they were. */
-  .chapter-time.current { background: var(--app-time-badge-surface); }
-  /* The current chapter uses the accent fill, as other selected items do, not the light accent text color. */
-  .chapter-row { --ui-accent: var(--ui-accent-fill); --karatala-color-accent: var(--ui-accent-fill); }
+  /* A chapter is a list row with the surface of a marker card, not a button: it does not rise, and hover changes only its background. */
+  .chapter-row :global(.chapter-item) { gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; border-radius: 4px; background: var(--karatala-color-surface); white-space: normal; text-align: start; }
+  .chapter-row :global(.chapter-item:is(:hover:where([data-ui-hover="true"] *), :active):not(:disabled)) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--karatala-color-text) 12%, transparent); }
+  .chapter-row :global(.chapter-item[aria-current="true"]) { color: var(--karatala-color-on-accent); background: var(--karatala-color-accent); }
+  .chapter-row :global(.chapter-item[aria-current="true"]:hover:where([data-ui-hover="true"] *):not(:disabled)) { box-shadow: none; background: var(--karatala-color-accent-hover); }
+  .chapter-row :global(.chapter-item[aria-current="true"]:active:not(:disabled)) { box-shadow: none; background: var(--karatala-color-accent-pressed); }
+  /* Every time badge in the list has the neutral surface and its text color, medium size (20 px). The small one is in RecordingCard. */
+  .time-badge { box-sizing: border-box; flex: 0 0 auto; height: 20px; padding: 0 5px; border: none; border-radius: 4px; color: var(--karatala-color-on-neutral); background: var(--karatala-color-neutral); font: inherit; line-height: 20px; font-variant-numeric: tabular-nums; }
+  .marker-time { cursor: pointer; }
+  .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { background: var(--karatala-color-neutral-hover); }
+  .marker-time:active:not(:disabled) { background: var(--karatala-color-neutral-pressed); }
+  .marker-time:disabled { color: var(--karatala-color-on-disabled); background: var(--karatala-color-disabled); cursor: not-allowed; }
   .chapter-title { min-width: 0; overflow-wrap: anywhere; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pins.empty { height: 0; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }
-  .pin { --ui-control-text: var(--marker-color); }
-  .cards :global(.marker-position) { --ui-control-text: var(--marker-badge-color); color: var(--marker-badge-color); --ui-control-surface: var(--app-marker-time-surface); --ui-segment-surface: var(--app-marker-time-surface); }
+  .pin { --ui-text-muted: var(--marker-color); }
 
   .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; padding: 5px 0; background: var(--ui-surface); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */

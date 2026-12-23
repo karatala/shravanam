@@ -28,7 +28,7 @@
 <details class="swipe-settings">
   <summary>{text("Recording card swipes", "Свайпы по карточкам")}</summary>
   <div class="swipe-options">
-    <div class="setting-row"><span>{text("Direction", "Направление")}</span><UiSegmentedControl fillWidth showLabels label={text("Swipe direction", "Направление свайпа")} value={direction} options={[{ value: "left", label: text("Left", "Влево") }, { value: "right", label: text("Right", "Вправо") }]} icons={{ left: iconPaths.back, right: iconPaths.browserForward }} onchange={value => direction = value === "left" ? "left" : "right"} /></div>
+    <div class="setting-row"><span>{text("Direction", "Направление")}</span><UiSegmentedControl hover="color" fillWidth showLabels label={text("Swipe direction", "Направление свайпа")} value={direction} options={[{ value: "left", label: text("Left", "Влево") }, { value: "right", label: text("Right", "Вправо") }]} icons={{ left: iconPaths.back, right: iconPaths.browserForward }} onchange={value => direction = value === "left" ? "left" : "right"} /></div>
     <div class="setting-row"><span>{text("Full swipe", "Полный свайп")}</span>
       <UiSelect label={text("Full swipe action", "Действие полного свайпа")} value={actions[0] ?? ""} onchange={event => changePrimary(event.currentTarget.value)}>
         <option value="">{text("Swipe off", "Свайп выключен")}</option>

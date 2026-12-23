@@ -2,6 +2,7 @@ import { mount, tick } from "svelte";
 import { installHoverInput, suppressNativeContextMenu } from "@karatala/karatala-ts/dom-input";
 import "@karatala/ui-rachana/styles.css";
 import "@karatala/ui-theme/rachana.css";
+import "@karatala/ui-theme/tokens.css";
 import "./theme.css";
 import { openAppDataFolder } from "./app-data-folder";
 import { startAppTheme } from "./app-theme";

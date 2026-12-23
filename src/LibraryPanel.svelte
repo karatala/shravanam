@@ -710,7 +710,7 @@
 
 <section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
-    <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact">
+    <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
       {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
     <div class="editor-actions" hidden={!editableView || view === "description" && !editing}>
@@ -1006,7 +1006,7 @@
   .comment-cards .recording-text { margin: 4px 0 0; font-size: inherit; line-height: 1.5; }
   blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--ui-control-surface); font-size: var(--ui-font-normal); }
   .cues { margin-top: 0; }
-  .cues .current { background: var(--ui-selected-surface); color: var(--ui-accent); }
+  .cues .current { background: var(--karatala-color-selection); color: var(--karatala-color-on-selection); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
   .cue-text { flex: 1; min-width: 0; white-space: pre-wrap; }
   .empty { color: var(--ui-text-muted); }

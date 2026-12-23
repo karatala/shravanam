@@ -244,7 +244,7 @@
 {/snippet}
 
 {#snippet downloadGroup()}
-  <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary">
+  <UiSegmentedGroup label={text("Download or import", "Скачивание и импорт")} appearance="primary" hover="color">
     <UiSegmentedButton class="download-main" label={primary.label} text={primary.caption} tone="primary" path={primary.icon} size={control.action} width={sourceToolbar.downloadWidth - 12} iconSize={actionIcon} disabled={!ready || busy || !downloadUrl && !playlistUrl && !siteUrl} onclick={playlistOnly ? importPlaylist : download} />
     <UiSegmentedButton label={text("Download settings", "Настройки скачивания")} labelMode="icons" tone="primary" path={iconPaths.expand} size={control.action} width={control.action} iconSize={actionIcon} disabled={!ready || busy} aria-expanded={downloadOpen} aria-haspopup="dialog" onclick={event => togglePopup(event, "download")} />
   </UiSegmentedGroup>
@@ -278,7 +278,7 @@
   </div>
   {:else}
   <div class="controls navigation" class:wide={inlineAddress} data-webview-drag-region="false">
-    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} appearance="plain">
+    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} appearance="plain" hover="color">
       <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex === 0} onclick={() => action({ type: "back" })} />
       <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" {size} {iconSize} disabled={!ready || busy || tabMode && tabIndex + 1 >= tabAddresses.length} onclick={() => action({ type: "forward" })} />
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" {size} {iconSize} disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
@@ -330,7 +330,7 @@
 
 <UiMiniPopup bind:open={moreOpen} anchorElement={moreAnchor} label={text("Navigation, history and page settings", "Навигация, история и настройки страницы")} width={220} align="end" initialFocus="button:not(:disabled)" restoreFocus={moreKeyboard}>
   <div class="more-options">
-    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")}>
+    <UiSegmentedGroup label={text("Browser navigation", "Навигация браузера")} hover="color">
       <UiSegmentedButton label={text("Back", "Назад")} path={iconPaths.back} labelMode="icons" disabled={!ready || busy || tabMode && tabIndex === 0} onclick={() => action({ type: "back" })} />
       <UiSegmentedButton label={text("Forward", "Вперёд")} path={iconPaths.browserForward} labelMode="icons" disabled={!ready || busy || tabMode && tabIndex + 1 >= tabAddresses.length} onclick={() => action({ type: "forward" })} />
       <UiSegmentedButton label={text("Reload", "Обновить")} path={iconPaths.refresh} labelMode="icons" disabled={!ready || busy} onclick={() => action({ type: "reload" })} />
@@ -378,7 +378,7 @@
   .source-tab-actions { margin: auto; display: grid; justify-items: center; gap: 12px; padding: 12px; }
   .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: var(--ui-text-muted); }
   .source-tab-link.compact { width: 36px; height: 36px; flex: none; }
-  .source-tab-link:hover, .source-tab-link:focus-visible { color: var(--ui-text-bright); }
+  .source-tab-link:hover:where(:global([data-ui-hover="true"] *)), .source-tab-link:focus-visible { color: var(--ui-text-bright); }
   .source-tab-preview { display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
   .download-options { min-width: 0; gap: 6px; }
   .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: var(--ui-font-normal); color: var(--ui-text-muted); }

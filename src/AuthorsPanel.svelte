@@ -122,7 +122,7 @@
   .authors { display: grid; gap: 6px; min-width: 0; }
   .author-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .author-list :global(.author-row) { gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: var(--ui-subtle-surface); text-align: start; }
-  .author-list :global(.author-row:hover) { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
+  .author-list :global(.author-row:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-subtle-surface)); }
   :global(.author-row.unknown) .name { color: var(--ui-text-muted); font-style: italic; }
   .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--ui-canvas); background: var(--ui-accent); font-size: var(--ui-font-normal); font-weight: 700; }
   :global(.unknown) .avatar { color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }

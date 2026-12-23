@@ -198,7 +198,7 @@
   small { font-size: var(--ui-font-small); color: var(--ui-text-muted); overflow-wrap: anywhere; }
   mark { color: var(--ui-text-bright); background: color-mix(in srgb, var(--ui-accent) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--ui-accent) 22%, transparent); color: var(--ui-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: 1px 7px; border-radius: 10px; background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   .listened-mark { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; flex: none; }
   .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }

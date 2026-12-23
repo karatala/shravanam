@@ -1,3 +1,4 @@
+/* The colors of every theme (--karatala-color-* and the --ui-* names) come from @karatala/karatala-ts/app-theme through app-theme.ts. This file keeps only sizes, the marker palette and shades of this application. */
 :root, :root[data-ui-theme="dark"] {
   --app-nav-height: 40px;
   --app-page-inset: 8px;
@@ -5,23 +6,9 @@
   --app-safe-right: calc(max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)) / var(--app-ui-scale, 1));
   --app-safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--app-ui-scale, 1));
   --app-safe-left: calc(max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)) / var(--app-ui-scale, 1));
-  --ui-accent: #c4abe8;
-  --ui-accent-fill: #8461af;
-  --ui-primary-fill: var(--ui-accent-fill);
-  --ui-on-accent: #fff;
-  --ui-text: #e6e1d8;
-  --ui-text-bright: #fff6e6;
-  --ui-text-muted: #aaa69d;
-  --ui-surface: #000000;
-  --ui-subtle-surface: #242321;
-  --ui-control-surface: #2b2926;
-  --ui-control-hover: #393240;
-  --ui-selected-surface: #342a40;
-  --ui-secondary: #b095d5;
-  --ui-canvas: #000000;
   --app-cache-color: #fec965;
   --app-scrim: rgb(0 0 0 / 62%);
-  /* Timeline marker palette (timeline-colors.ts), the badge behind a colored time on an accent fill, and the share of marker color in filter icons and selected filter segments. */
+  /* Timeline marker palette (timeline-colors.ts) and the share of marker color in the icons of the timeline filter. */
   --app-marker-chapter: #f2c65d;
   --app-marker-bookmark: #ef7a82;
   --app-marker-note: #81d2a8;
@@ -31,12 +18,7 @@
   --app-marker-signal: #c3a2f0;
   --app-marker-sleep: #9ba3f2;
   --app-marker-return-point: #b3dc85;
-  --app-time-badge-surface: var(--ui-canvas);
-  --app-time-badge-text: var(--app-marker-chapter);
-  --app-chapter-time-surface: transparent;
-  --app-marker-time-surface: var(--ui-control-surface);
   --app-filter-text-share: 70%;
-  --app-filter-fill-share: 24%;
   /* Shadows of floating panels and docks. */
   --app-shadow-soft: rgb(0 0 0 / 30%);
   --app-shadow-strong: rgb(0 0 0 / 60%);
@@ -48,15 +30,6 @@
   --app-highlight-surface: #f5d76e;
   --app-highlight-text: #221b0b;
   --app-danger: var(--karatala-color-danger, #ff3b36);
-  --ui-field-surface: var(--ui-control-surface);
-  --ui-segment-surface: var(--ui-control-surface);
-  --ui-segment-hover: var(--ui-control-hover);
-  --ui-segment-active: var(--ui-accent-fill);
-  --ui-segment-active-hover: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 12%);
-  --ui-control-text: var(--ui-text);
-  --ui-control-hover-text: var(--ui-text-bright);
-  --ui-accent-fill-hover: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 12%);
-  --ui-menu-surface: var(--ui-subtle-surface);
   --ui-tab-button-height: 26px;
   --ui-glow-strength: 0;
   --ui-font-normal: 12px;
@@ -64,30 +37,11 @@
   --ui-font-heading: 14px;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   color: var(--ui-text);
-  background: var(--ui-canvas);
+  background: var(--ui-canvas, #000000);
   -webkit-tap-highlight-color: transparent;
 }
-/* The shared Dark and Light themes (@karatala/karatala-ts/app-theme). app-theme.ts sets the --app-theme-* source colors; the derived tokens follow Rachana interface-theme.css. */
-:root[data-app-theme="dark"], :root[data-app-theme="light"] {
-  --ui-accent-fill: var(--app-theme-accent);
-  --ui-accent: color-mix(in srgb, var(--app-theme-accent), var(--app-theme-text) 28%);
-  --ui-secondary: var(--ui-accent);
-  --ui-on-accent: var(--app-theme-on-accent);
-  --ui-text: var(--app-theme-text);
-  --ui-text-bright: var(--app-theme-text);
-  --ui-text-muted: color-mix(in srgb, var(--app-theme-text) 70%, var(--app-theme-background));
-  --ui-canvas: var(--app-theme-background);
-  --ui-surface: var(--app-theme-background);
-  --ui-subtle-surface: var(--app-theme-panels);
-  --ui-control-surface: color-mix(in srgb, var(--app-theme-background), var(--app-theme-text) 9%);
-  --ui-control-hover: color-mix(in srgb, var(--app-theme-background), var(--app-theme-text) 16%);
-  --ui-selected-surface: color-mix(in srgb, var(--app-theme-accent) 25%, var(--app-theme-background));
-  --ui-field-surface: var(--app-theme-field);
-  --ui-menu-surface: var(--app-theme-popup);
-  --ui-segment-active: var(--app-theme-accent);
-}
 :root[data-app-theme="light"] { --app-scrim: rgb(0 0 0 / 28%); --app-cache-color: #a86d00; }
-/* Light: deeper saturated marker colors that stay bright on a light page, full-color filter icons and a stronger selected filter fill. The time badge stays dark with the bright gold. */
+/* Light: deeper saturated marker colors that stay bright on a light page, and full-color filter icons. */
 :root[data-app-theme="light"] {
   --app-marker-chapter: #d99500;
   --app-marker-bookmark: #e5304a;
@@ -99,20 +53,6 @@
   --app-marker-sleep: #4f5ff0;
   --app-marker-return-point: #6fb31f;
   --app-filter-text-share: 100%;
-  --app-filter-fill-share: 30%;
-  --app-time-badge-text: #f7c948;
-  --app-chapter-time-surface: var(--app-time-badge-surface);
-  --app-marker-time-surface: var(--app-time-badge-surface);
-  --app-marker-badge-chapter: #f2c65d;
-  --app-marker-badge-bookmark: #ef7a82;
-  --app-marker-badge-note: #81d2a8;
-  --app-marker-badge-subtitle: #80ade0;
-  --app-marker-badge-pause: #a3d97c;
-  --app-marker-badge-rewind: #5fcfa0;
-  --app-marker-badge-signal: #c3a2f0;
-  --app-marker-badge-sleep: #9ba3f2;
-  --app-marker-badge-return-point: #b3dc85;
-  --app-time-badge-surface: color-mix(in srgb, var(--ui-accent-fill), var(--ui-text) 75%);
   --app-shadow-soft: rgb(0 0 0 / 12%);
   --app-shadow-strong: rgb(0 0 0 / 22%);
 }
@@ -127,15 +67,11 @@
 [data-appearance] .ui-action-menu[data-application-menu] { z-index: 40; }
 [data-appearance]:has(.app-undo) .ui-action-menu[data-application-menu] { z-index: 190; }
 body { font-size: var(--ui-font-normal); }
-/* As in Rachana: a selected and an unselected segment have the same white text and full icons; only the surface shows the choice. Plain groups keep their own accent colors. */
-:root:not([data-app-theme="light"]) .ui-segmented-control { --karatala-color-text: #fff; --ui-segment-text: #fff; }
+/* Segment icons keep the full color of their token. */
 [data-appearance="rachana-dark"] .ui-segmented-control .ui-button.ui-segmented-button.is-icon:not(:disabled) :is(svg, .ui-raster-icon) { opacity: 1; }
-/* Segments sit in one joined group, so a hover lift (shared button hover) looks cut off at the group edge; segments keep only their hover color. */
-.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled) { transform: none; box-shadow: none; }
-/* The shared hover also draws the lift edge below the button; without the lift it hangs 2 px under the button and makes the scrolling timeline filter show a scroll bar. */
-.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled)::after { content: none; }
-/* Without the lift, a hovered segment that is not chosen shows the shared segment hover surface, so the pointer still has visible feedback. */
-.ui-segmented-control .ui-button.ui-button.ui-segmented-button:hover:not(:disabled, [aria-pressed="true"], [aria-current="page"]) { background: var(--ui-segment-hover, var(--karatala-color-segment-hover)); }
+/* The segment groups pass hover="color". Player.svelte does not pass it yet: until then its groups get the same behavior here, a hovered segment keeps its place and changes only its surface. */
+.ui-segmented-control:not(.is-hover-color) .ui-button.ui-button.ui-button.ui-button.ui-segmented-button:hover:where([data-ui-hover="true"] *):not(:disabled) { transform: none; translate: none; box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 16%, transparent); }
+.ui-segmented-control:not(.is-hover-color) .ui-button.ui-button.ui-button.ui-button.ui-segmented-button:hover:where([data-ui-hover="true"] *):not(:disabled)::after { content: none; }
 /* Every open popup, menu and window dims the page behind it. The layer also takes the outside press, so it only closes the popup. */
 .modal-overlay { background: var(--app-scrim); }
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }

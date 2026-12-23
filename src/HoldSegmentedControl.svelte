@@ -69,7 +69,7 @@
 <svelte:window onpointermovecapture={move} onpointerupcapture={up} onpointercancelcapture={cancel} onblur={reset} />
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The prepared buttons own keyboard activation.) -->
 <div bind:this={host} class="hold-segments" role="presentation" data-hold-action onpointerdown={down} oncontextmenu={event => { if (pointer) event.preventDefault(); }}>
-  <UiSegmentedGroup {label}>
+  <UiSegmentedGroup {label} hover="color">
     {#each options as option, idx (option.value)}
       <UiSegmentedButton data-hold-segment={idx} label={option.label} text={option.caption} active={preview.includes(option.value)} fillWidth onclick={event => {
         if (suppressClick && (event.detail > 0 || event instanceof PointerEvent && event.pointerType)) { suppressClick = false; return; }

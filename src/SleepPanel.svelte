@@ -136,7 +136,7 @@
       <section class="settings-group" aria-labelledby="voice-presentation">
         <h3 id="voice-presentation">{text("How to announce", "Как озвучивать")}</h3>
         {#if languages.length}<div class="setting-row"><span>{text("Language", "Язык")}</span><UiSelect label={text("Language", "Язык")} bind:value={language} onchange={event => { language = event.currentTarget.value; speech.language = language || undefined; if (!language) speech.voice = "system-default"; else { const first = sleepState.voices.find(voice => voice.language.split("-")[0] === language); if (first) speech.voice = first.id; } }}><option value="">{text("Automatic", "Автоматически")}</option>{#each languages as item}<option value={item}>{item}</option>{/each}</UiSelect></div>{/if}
-        <div class="setting-row"><span>{text("Time format", "Формат времени")}</span><UiSegmentedControl fillWidth showLabels label={text("Time format", "Формат времени")} value={String(speech.hourFormat)} options={[{ value: "24", label: text("24 h", "24 ч") }, { value: "12", label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value === "12" ? 12 : 24; edited(); }} /></div>
+        <div class="setting-row"><span>{text("Time format", "Формат времени")}</span><UiSegmentedControl hover="color" fillWidth showLabels label={text("Time format", "Формат времени")} value={String(speech.hourFormat)} options={[{ value: "24", label: text("24 h", "24 ч") }, { value: "12", label: text("12 h", "12 ч") }]} onchange={value => { speech.hourFormat = value === "12" ? 12 : 24; edited(); }} /></div>
           <div class="setting-row">
             <span>{text("Voice", "Голос")}</span>
             <div class="voice-control-row">

@@ -9,7 +9,7 @@
   } = $props();
 </script>
 
-<UiSegmentedGroup {label} class="is-compact">
+<UiSegmentedGroup {label} class="is-compact" hover="color">
   {#each options as option (String(option.value))}
     <UiSegmentedButton {size} labelMode={iconOnly ? "icons" : "all"} label={option.label} title={option.title} text={option.label} path={option.icon ? iconPaths[option.icon] : undefined} active={value === option.value} disabled={disabled || option.disabled} onclick={() => onchange(option.value)} />
   {/each}
