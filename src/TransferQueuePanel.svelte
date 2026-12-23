@@ -9,6 +9,11 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCard from "./RecordingCard.svelte";
+  import DownloadGroupCard from "./DownloadGroupCard.svelte";
+  import DownloadQueueSheet from "./DownloadQueueSheet.svelte";
+  import type { Snippet } from "svelte";
+  import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadGroup, type DownloadMember } from "./download-groups";
+  import { libraryPlaylistIndex } from "./library-playlists";
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import { downloadTransfer } from "./recording-transfer";
   import { iconPaths } from "./icon-paths";
@@ -18,13 +23,45 @@
   import { validTransferLimits, type TransferQueue, type TransferUserCommand, type TransferJob, type TransferLimits } from "./transfer-queue";
   import type { Library } from "./data/model";
 
-  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare }: { cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
+  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare, savedIds, savedMembers, percentFor, onopenplaylist }: { /** Recordings with a finished download, so a playlist card counts them. */ savedIds?: ReadonlySet<string>; savedMembers?: Snippet<[string]>; percentFor?: (job: TransferJob) => number | undefined; onopenplaylist?: (playlistId: string) => unknown; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const gib = 1024 ** 3;
   const cards = $derived(recordingCards(library));
   let failureRetry = $state<() => Promise<void>>();
   let busy = $state(false), failure = $state(""), settingsOpen = $state(false), limitDraft = $state<TransferLimits | null>(null), saving = $state(false), saveFailed = $state(false), shown = $state(20);
   const pendingJobs = $derived(queue.jobs.filter(job => job.status !== "ready" && (!query.trim() || title(job).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))).sort((first, second) => Number(second.status === "running") - Number(first.status === "running") || Number(first.origin === "auto") - Number(second.origin === "auto")));
+  const mediaFor = $derived(mediaByAddress(cards));
+  const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
+  /** A search shows separate recordings; without it all downloads of one playlist are one card. */
+  const entries = $derived(query.trim() ? pendingJobs : groupDownloadRows(pendingJobs, memberships, job => job.request.type === "download" ? mediaFor(job.request.url) : undefined));
+  const jobPercent = (job: TransferJob) => percentFor?.(job) ?? (job.total > 0 ? job.bytes / job.total * 100 : undefined);
+  function groupParts(group: DownloadGroup<TransferJob>): DownloadMember[] {
+    const unfinished = new Set(group.rows.map(job => job.request.type === "download" ? mediaFor(job.request.url) : undefined));
+    return [...group.playlist.mediaIds.filter(mediaId => savedIds?.has(mediaId) && !unfinished.has(mediaId)).map((): DownloadMember => ({ work: "ready" })), ...group.rows.map(job => ({ work: downloadWork(job.status), percent: jobPercent(job) }))];
+  }
+  const movable = $derived(queue.jobs.filter(job => ["queued", "waiting", "paused"].includes(job.status)));
+  const ordered = $derived([...queue.jobs.filter(job => job.status === "running"), ...movable.filter(job => job.origin === "manual"), ...movable.filter(job => job.origin === "auto")]);
+  let orderOpen = $state(false);
+  type JobCommand = Extract<TransferUserCommand, { type: "batch" }>["commands"][number];
+  function batch(commands: JobCommand[]) { return commands.length ? action({ type: "batch", commands }) : Promise.resolve(true); }
+  /** A waiting job leaves the queue at once. The running one stops first and stays as cancelled, so it can be retried. */
+  function cancelJobs(jobs: TransferJob[]) {
+    return batch(jobs.flatMap((job): JobCommand[] => job.status === "running" ? [{ type: "cancel", id: job.id }] : [...(["cancelled", "ready"].includes(job.status) ? [] : [{ type: "cancel" as const, id: job.id }]), { type: "remove", id: job.id }]));
+  }
+  function groupActions(group: DownloadGroup<TransferJob>): RecordingCardAction[] {
+    const ids = new Set(group.rows.map(job => job.id)), moving = group.rows.filter(job => ["queued", "waiting", "paused"].includes(job.status));
+    const others = ordered.filter(job => job.status !== "running" && !ids.has(job.id));
+    const move = (beforeId: string | null) => batch(moving.map(job => ({ type: "move", id: job.id, beforeId })));
+    return [
+      ...(onopenplaylist ? [{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopenplaylist!(group.playlist.id) }] : []),
+      ...(moving.length && others.length ? [
+        { label: text("Download first", "Скачать первым"), path: iconPaths.arrowUp, disabled: disabled || busy, run: () => move(others[0].id) },
+        { label: text("Download last", "Скачать последним"), path: iconPaths.arrowDown, disabled: disabled || busy, run: () => move(null) }] : []),
+      { label: text("Cancel playlist download", "Отменить загрузку плейлиста"), path: iconPaths.close, disabled: disabled || busy, run: () => cancelJobs(group.rows) },
+    ];
+  }
+  const pauseGroup = (group: DownloadGroup<TransferJob>) => batch(group.rows.filter(job => ["queued", "running", "waiting"].includes(job.status)).map(job => ({ type: "pause", id: job.id })));
+  const resumeGroup = (group: DownloadGroup<TransferJob>) => batch(group.rows.flatMap((job): JobCommand[] => job.status === "paused" ? [{ type: "resume", id: job.id }] : ["failed", "interrupted", "cancelled"].includes(job.status) ? [{ type: "retry", id: job.id }] : []));
   const autosave = new EditorAutosave(state => { saving = state.pending > 0; saveFailed = !!state.error; if (state.error) { failure = backgroundFailure(state.error, russian); failureRetry = () => autosave.retry(); } else if (!state.pending) failure = ""; });
   onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (saving || busy) throw new Error(text("Finish the queue change before continuing.", "Завершите изменение очереди перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
@@ -49,7 +86,7 @@
     if (job.status === "waiting" && job.reason) return ({ network: text("Waiting for network", "Ожидание сети"), wifi: text("Waiting for Wi-Fi", "Ожидание Wi-Fi"), storage: text("Storage limit", "Недостаточно места"), "job-limit": text("File size limit", "Лимит размера файла"), "metered-budget": text("Daily traffic limit", "Дневной лимит трафика"), retry: text("Retry scheduled", "Ожидание повтора"), interrupted: text("Resuming later", "Продолжится позже"), transient: text("Retry scheduled", "Ожидание повтора"), permission: text("Folder access needed", "Нужен доступ к папке"), validation: text("Source changed", "Исходный файл изменился"), permanent: text("Cannot transfer", "Передача невозможна") })[job.reason];
     return ({ queued: text("Queued", "В очереди"), running: text("Transferring", "Передача"), paused: text("Paused", "Пауза"), cancelled: text("Cancelled", "Отменено"), failed: text("Failed", "Ошибка"), interrupted: text("Interrupted", "Прервано"), ready: text("Complete", "Готово"), waiting: text("Waiting", "Ожидание") })[job.status];
   }
-  async function action(command: TransferUserCommand) { if (busy || disabled) return; busy = true; failure = ""; try { await oncommand(command); } catch (error) { failure = backgroundFailure(error, russian); failureRetry = () => action(command); } finally { busy = false; } }
+  async function action(command: TransferUserCommand): Promise<boolean> { if (busy || disabled) return false; busy = true; failure = ""; try { await oncommand(command); return true; } catch (error) { failure = backgroundFailure(error, russian); failureRetry = async () => { await action(command); }; return false; } finally { busy = false; } }
   function configure(next: TransferLimits) { limitDraft = next; if (!validTransferLimits(next)) return; const limits = { ...next }; failure = ""; autosave.schedule("limits", () => oncommand({ type: "configure", limits })); }
   function numberField(change: (value: number) => void) { return { required: true, oninput: (event: Event & { currentTarget: HTMLInputElement }) => { if (event.currentTarget.validity.valid) change(event.currentTarget.valueAsNumber); } }; }
   function peers(job: TransferJob) { return queue.jobs.filter(item => item.origin === job.origin && !["ready", "cancelled"].includes(item.status)); }
@@ -80,21 +117,35 @@
 {#snippet transferProgress(job: TransferJob)}<span class="progress-label" role="status">{status(job)}{job.total ? ` · ${Math.floor(job.bytes / job.total * 100)}%` : ""}{job.bytes ? ` · ${(job.bytes / 1e6).toFixed(1)} MB` : ""}</span>{/snippet}
 
 <section class="queue" aria-label={text("Transfer queue", "Очередь передач")}>
-  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {pendingJobs.length}</strong>{#if queue.jobs.some(job => job.status === "running")}<InlineSpinner label={text("Transferring", "Передача")} />{/if}<span class="spacer"></span><UiButton variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
-  {#each pendingJobs.slice(0, shown) as job (job.id)}
+  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {ordered.length}</strong>{#if queue.jobs.some(job => job.status === "running")}<InlineSpinner label={text("Transferring", "Передача")} />{/if}<span class="spacer"></span>{#if ordered.length > 1}<UiButton path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={disabled || busy} onclick={() => { orderOpen = true; }} />{/if}<UiButton variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
+  {#each entries.slice(0, shown) as entry (isDownloadGroup(entry) ? entry.key : entry.id)}
+    {#if isDownloadGroup(entry)}
+      <div class="job-card"><DownloadGroupCard playlist={entry.playlist} parts={groupParts(entry)} {cards} {russian} view={cardView} disabled={disabled || busy} onpause={() => pauseGroup(entry)} onresume={() => resumeGroup(entry)} actions={groupActions(entry)}>
+        {#snippet members(limit)}{#each entry.rows.slice(0, limit) as job (job.id)}{@render transferCard(job)}{/each}{@render savedMembers?.(entry.playlist.id)}{/snippet}
+      </DownloadGroupCard></div>
+    {:else}{@render transferCard(entry)}{/if}
+  {/each}
+  {#if entries.length > shown}<UiButton text={text("More", "Ещё")} label={text("More transfers", "Ещё передачи")} onclick={() => { shown += 20; }} />{/if}
+  <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
+</section>
+
+{#if orderOpen}
+  <DownloadQueueSheet ids={ordered.map(job => job.id)} activeId={ordered[0]?.status === "running" ? ordered[0].id : undefined} {russian} disabled={disabled || busy}
+    describe={id => { const job = queue.jobs.find(item => item.id === id); return job ? jobCard(job) : { title: "", listenedSeconds: 0, resources: [] }; }}
+    onmove={(id, beforeId) => action({ type: "move", id, beforeId })} oncancel={ids => cancelJobs(queue.jobs.filter(job => ids.includes(job.id)))} onclose={() => { orderOpen = false; }} />
+{/if}
+
+{#snippet transferCard(job: TransferJob)}
     {@const data = jobCard(job)}
     {@const primary = transferPrimary(job)}
     <div class="job-card">{#if job.request.type === "download" || job.request.type === "media"}
-      <RecordingCard {data} transfer={job.request.type === "download" ? downloadTransfer({ status: job.status, percent: job.total > 0 ? job.bytes / job.total * 100 : undefined }) : undefined} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+      <RecordingCard {data} transfer={job.request.type === "download" ? downloadTransfer({ status: job.status, percent: jobPercent(job) }) : undefined} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
         edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:disabled || busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
         share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:disabled || busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
         {#snippet footer()}<span>{job.request.type === "download" ? job.request.audioOnly ? text("Audio", "Аудио") : `≤${job.request.quality}p` : job.request.type === "media" ? job.request.direction === "copy" ? text("To folder", "В папку") : text("From folder", "Из папки") : ""}{job.origin === "auto" ? ` · ${text("Auto", "Авто")}` : ""}</span> · {@render transferProgress(job)}{/snippet}
       </RecordingCard>
     {:else}<article class="maintenance-job"><div class="toolbar"><strong>{title(job)}</strong><span class="spacer"></span><UiButton variant="icon" path={primary.path} label={primary.label} disabled={primary.disabled} onclick={() => primary.run()} /></div>{@render transferProgress(job)}<div class="job-actions">{#each transferActions(job) as item}<UiButton variant="icon" path={item.path} label={item.label} disabled={item.disabled} onclick={() => item.run()} />{/each}</div></article>{/if}</div>
-  {/each}
-  {#if pendingJobs.length > shown}<UiButton text={text("More", "Ещё")} label={text("More transfers", "Ещё передачи")} onclick={() => { shown += 20; }} />{/if}
-  <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
-</section>
+{/snippet}
 
 {#if settingsOpen && limitDraft}
 <UiModalDialog title={text("Transfer limits", "Ограничения передач")} layoutKey="transfer-limits" onclose={() => { settingsOpen = false; }}>

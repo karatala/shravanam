@@ -151,7 +151,7 @@ final class BackgroundTransfers {
         } else if ("run".equals(type)) this.enqueue(new JSONObject().put("type", "folder-sync"), "manual");
         else throw new IllegalArgumentException("Unknown background command");
         if ("configure".equals(type) && command.optBoolean("autoMedia", false) && this.folder.tree() != null) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
-        if (userAction && "queue".equals(type) && java.util.Arrays.asList("enqueue", "retry", "resume", "resume-all").contains(command.getJSONObject("command").optString("type"))) this.startQueuedWork();
+        if (userAction && "queue".equals(type) && java.util.Arrays.asList("enqueue", "retry", "resume", "resume-all", "batch").contains(command.getJSONObject("command").optString("type"))) this.startQueuedWork();
         else { this.schedule(); if (userAction && (!"configure".equals(type) || command.optBoolean("autoMedia", false))) BackgroundTransferService.start(this.context); }
     }
     void enqueueDownload(String url, boolean audioOnly, int quality, String retryId, boolean automatic) throws Exception {

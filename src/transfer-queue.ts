@@ -11,7 +11,8 @@ export type TransferUserCommand =
   | { type: "configure"; limits: TransferLimits }
   | { type: "pause" | "resume" | "cancel" | "retry" | "remove"; id: string }
   | { type: "move"; id: string; beforeId: string | null }
-  | { type: "pause-all" | "resume-all" | "clear-completed" };
+  | { type: "pause-all" | "resume-all" | "clear-completed" }
+  | { type: "batch"; commands: Exclude<TransferUserCommand, { type: "batch" }>[] };
 export type TransferQueueCommand = TransferUserCommand
   | { type: "start"; id: string }
   | { type: "progress" | "complete"; id: string; generation: number; bytes: number; total?: number; transferred?: number }
@@ -22,7 +23,7 @@ export type TransferQueueCommand = TransferUserCommand
 const statuses: TransferStatus[] = ["queued", "running", "waiting", "paused", "ready", "cancelled", "failed", "interrupted"];
 const reasons: TransferReason[] = ["network", "wifi", "storage", "job-limit", "metered-budget", "retry", "permission", "validation", "permanent", "transient", "interrupted"];
 const maxBytes = 1024 * 1024 * 1024 * 1024 * 1024;
-export const transferQueueBounds = { jobs: 256, jsonChars: 1024 * 1024, maxJobBytes: 20 * 1024 * 1024 * 1024, retryBaseMs: 5000, retryMaxMs: 30 * 60 * 1000 };
+export const transferQueueBounds = { jobs: 256, batch: 512, jsonChars: 1024 * 1024, maxJobBytes: 20 * 1024 * 1024 * 1024, retryBaseMs: 5000, retryMaxMs: 30 * 60 * 1000 };
 export const defaultTransferLimits: TransferLimits = { storageBytes: 0, maxJobBytes: transferQueueBounds.maxJobBytes, reserveBytes: 64 * 1024 * 1024, wifiOnly: false, meteredBudgetBytes: 0, maxRetries: 3 };
 const integer = (value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -113,6 +114,7 @@ function checkContext(context: TransferContext) {
 export function validTransferCommand(command: unknown): command is TransferQueueCommand {
   if (!object(command)) return false;
   if (["recover", "tick", "pause-all", "resume-all", "clear-completed"].includes(command.type as string)) return exact(command, ["type"]);
+  if (command.type === "batch") return exact(command, ["type", "commands"]) && Array.isArray(command.commands) && command.commands.length > 0 && command.commands.length <= transferQueueBounds.batch && command.commands.every(item => object(item) && item.type !== "batch" && validTransferUserCommand(item));
   if (command.type === "configure") return exact(command, ["type", "limits"]) && validTransferLimits(command.limits);
   if (command.type === "enqueue") {
     if (!exact(command, ["type", "request", "origin"], ["resumePolicy", "requiresNetwork", "total"]) || !["manual", "auto"].includes(command.origin as string) || command.resumePolicy !== undefined && !["automatic", "explicit"].includes(command.resumePolicy as string) || command.requiresNetwork !== undefined && typeof command.requiresNetwork !== "boolean" || command.total !== undefined && !integer(command.total, maxBytes)) return false;
@@ -176,6 +178,17 @@ export function reduceTransferQueue(input: TransferQueue, command: TransferQueue
   const state = readTransferQueue(writeTransferQueue(input));
   const day = Math.floor(context.now / 86400000);
   if (day > state.budget.day) state.budget = { day, bytes: 0 };
+  // One batch is one saved change: either every command applies or the queue keeps its previous state.
+  if (command.type === "batch") {
+    const keys: Record<string, string> = {};
+    for (const job of state.jobs) keys[transferKey(job.request)] = job.id;
+    for (const item of command.commands) applyTransferCommand(state, item, context, keys);
+  } else applyTransferCommand(state, command, context);
+  reconcile(state, context);
+  writeTransferQueue(state);
+  return state;
+}
+function applyTransferCommand(state: TransferQueue, command: Exclude<TransferQueueCommand, { type: "batch" }>, context: TransferContext, keys?: Record<string, string>) {
   if (command.type === "configure") state.limits = { ...command.limits };
   else if (command.type === "clear-completed") state.jobs = state.jobs.filter(job => job.status !== "ready" && job.status !== "cancelled");
   else if (command.type === "pause-all") {
@@ -186,13 +199,14 @@ export function reduceTransferQueue(input: TransferQueue, command: TransferQueue
     for (const job of state.jobs) if (job.status === "running") retryFailure(job, state, context.now, "interrupted");
   } else if (command.type === "enqueue") {
     const request = normalizeRequest(command.request), key = transferKey(request);
-    const existing = state.jobs.find(job => transferKey(job.request) === key);
+    const existing = keys ? state.jobs.find(job => job.id === keys[key]) : state.jobs.find(job => transferKey(job.request) === key);
     if (existing) {
       if (command.origin === "manual") existing.origin = "manual";
       if (request.type === "folder-sync" && existing.status === "ready") { existing.status = "queued"; existing.reason = null; existing.bytes = 0; existing.transferred = 0; existing.total = command.total || 0; existing.retries = 0; existing.retryAt = 0; existing.updatedAt = context.now; }
       // Dedupe cannot undo an explicit pause/cancel or silently retry a failed job.
     } else {
       if (state.jobs.length >= transferQueueBounds.jobs || state.nextId >= 999999999999999) throw fail();
+      if (keys) keys[key] = `t${state.nextId}`;
       state.jobs.push({ id: `t${state.nextId++}`, request, origin: command.origin, resumePolicy: command.resumePolicy || "automatic", requiresNetwork: command.requiresNetwork ?? ["download", "feed"].includes(request.type), status: "queued", reason: null, bytes: 0, total: command.total || 0, transferred: 0, generation: 0, attempts: 0, retries: 0, retryAt: 0, createdAt: context.now, updatedAt: context.now });
     }
   } else if ("id" in command) {
@@ -231,9 +245,6 @@ export function reduceTransferQueue(input: TransferQueue, command: TransferQueue
       }
     }
   }
-  reconcile(state, context);
-  writeTransferQueue(state);
-  return state;
 }
 
 export function transferQueueDispatch(text: string): string {

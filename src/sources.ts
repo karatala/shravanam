@@ -9,14 +9,16 @@ export function playlistAddress(value: string) {
 }
 
 export type SourceScript = { id: string; name: string; matches: string[]; enabled: boolean };
-export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "queued" | "downloading" | "ready" | "interrupted" | "failed"; percent: number; error?: string; insecure?: boolean } & import("./download-facts").DownloadFacts;
+export type DownloadItem = { id: string; url: string; name: string; audioOnly: boolean; quality: number; status: "queued" | "downloading" | "paused" | "ready" | "interrupted" | "failed"; percent: number; error?: string; insecure?: boolean } & import("./download-facts").DownloadFacts;
 export type DownloadPreview = { url: string; audioOnly: boolean; quality: number; bytes?: number; approximate?: boolean; format?: string; height?: number; audioBitrateKbps?: number };
 /** A private user site config. source is the saved JSON text. */
 export type SourceSiteConfig = { id: string; name: string; hosts: string[]; source: string };
 export type SourceState = { browser: { open: boolean; url: string; title: string; insecure?: boolean; reader?: boolean }; scripts: SourceScript[]; siteConfigs?: SourceSiteConfig[]; downloads: DownloadItem[]; browserHistory?: BrowserMediaVisit[]; idRules?: SourceIdRule[]; script?: { id: string; name: string; source: string }; downloadPreview?: DownloadPreview };
-export type SourceCommand = { type: "import-playlist"; url: string; titleLanguage?: string } | { type: "queue-playlist"; id: string; audioOnly: boolean; quality: number } | { type: "source-id-rules"; rules: SourceIdRule[] } | { type: "open-files" | "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "toolbar-overlay"; value: boolean } | { type: "reader-mode"; enabled: boolean } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download" | "preview-download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean } | { type: "import-site-config"; source: string } | { type: "remove-site-config"; id: string };
+export type DownloadsQueueCommand = { type: "downloads-queue"; action: "pause" | "resume" | "cancel" | "move"; ids: string[]; beforeId?: string | null };
+export type SourceCommand = DownloadsQueueCommand | { type: "import-playlist"; url: string; titleLanguage?: string } | { type: "queue-playlist"; id: string; audioOnly: boolean; quality: number } | { type: "source-id-rules"; rules: SourceIdRule[] } | { type: "open-files" | "open-browser" | "close-browser" | "back" | "forward" | "reload" } | { type: "toolbar-overlay"; value: boolean } | { type: "reader-mode"; enabled: boolean } | { type: "navigate"; address: string } | { type: "play"; audioOnly: boolean } | { type: "download" | "preview-download"; url: string; audioOnly: boolean; quality: number } | { type: "open-download" | "cancel-download" | "retry-download" | "read-script"; id: string } | { type: "import-script"; name: string; source: string; id?: string } | { type: "toggle-script"; id: string; enabled: boolean } | { type: "import-site-config"; source: string } | { type: "remove-site-config"; id: string };
 export type SourceBridge = { getState: () => Promise<SourceState>; command: (command: SourceCommand) => Promise<SourceState> };
 
+const downloadId = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export function validSourceCommand(command: SourceCommand): boolean {
   if (!command || typeof command !== "object" || Array.isArray(command)) return false;
   if (command.type === "open-files") return Object.keys(command).length === 1;
@@ -26,6 +28,7 @@ export function validSourceCommand(command: SourceCommand): boolean {
   if (command.type === "navigate") return typeof command.address === "string" && command.address.length > 0 && command.address.length <= 2048;
   if (command.type === "source-id-rules") return validSourceIdRules(command.rules);
   if (command.type === "import-playlist") return typeof command.url === "string" && !!playlistAddress(command.url) && (command.titleLanguage === undefined || feedTitleLanguage(command.titleLanguage) === command.titleLanguage);
+  if (command.type === "downloads-queue") return ["pause", "resume", "cancel", "move"].includes(command.action) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 5000 && command.ids.every(downloadId) && (command.beforeId === undefined || command.action === "move" && (command.beforeId === null || downloadId(command.beforeId)));
   if (command.type === "queue-playlist") return typeof command.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(command.id) && typeof command.audioOnly === "boolean" && [480, 720, 1080].includes(command.quality);
   if (command.type === "play") return typeof command.audioOnly === "boolean";
   if (command.type === "import-script") return typeof command.name === "string" && command.name.length <= 256 && command.name.endsWith(".js") && typeof command.source === "string" && command.source.length <= 128 * 1024 && (command.id === undefined || typeof command.id === "string" && /^[a-f0-9]{64}$/.test(command.id));
@@ -33,7 +36,7 @@ export function validSourceCommand(command: SourceCommand): boolean {
   if (command.type === "remove-site-config") return Object.keys(command).length === 2 && typeof command.id === "string" && /^[a-z][a-z0-9-]{1,39}$/.test(command.id);
   if (command.type === "download" || command.type === "preview-download") return typeof command.url === "string" && command.url.length <= 2048 && typeof command.audioOnly === "boolean" && [480, 720, 1080].includes(command.quality);
   if (["open-download", "cancel-download", "retry-download", "toggle-script", "read-script"].includes(command.type)) {
-    if (!("id" in command) || typeof command.id !== "string" || !/^[a-f0-9]{64}$/.test(command.id)) return false;
+    if (!("id" in command) || !downloadId(command.id)) return false;
     return command.type !== "toggle-script" || typeof command.enabled === "boolean";
   }
   return false;

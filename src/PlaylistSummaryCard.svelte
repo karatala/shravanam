@@ -1,7 +1,8 @@
 <script lang="ts">
   import RecordingCard from "./RecordingCard.svelte";
   import CollectionStack from "./CollectionStack.svelte";
-  import { requestRecordingsAuthor } from "./recording-selection";
+  import { recordingCardContext, requestRecordingsAuthor } from "./recording-selection";
+  import { collectionTransfer } from "./download-groups";
   import { iconPaths } from "./icon-paths";
   import type { PlaylistRow } from "./library-playlists";
   import { playbackCardAction } from "./playback-target";
@@ -22,6 +23,7 @@
   let open = $state(false);
 
   const text = (english: string, translation: string) => russian ? translation : english;
+  const context = recordingCardContext();
   const playlist = $derived(row.playlist);
   const target = $derived(playlist.last?.mediaId ?? playlist.mediaIds[0]);
   const artwork = $derived(cards.get(target));
@@ -34,7 +36,7 @@
 <div class="playlist-group" class:open>
 <CollectionStack count={playlist.mediaIds.length} {open} ontoggle={members ? () => open = !open : undefined}
   countLabel={members ? `${open ? text("Collapse", "Свернуть") : text("Show", "Показать")} · ${text(`${row.members.length} of ${playlist.mediaIds.length} recordings`, `${row.members.length} из ${playlist.mediaIds.length} записей`)}` : text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>
-<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, ...(totals.duration ? { duration: totals.duration } : {}), listenedMark: totals.listened, resources: [] }} {view} {russian}
+<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, ...(totals.duration ? { duration: totals.duration } : {}), listenedMark: totals.listened, resources: [] }} {view} {russian} busy={!!target && !!context.opening?.(target)} transfer={collectionTransfer(playlist.mediaIds, cards, context.transfer)}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) },
     { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(playlist.mediaIds) }]}

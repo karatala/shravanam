@@ -147,3 +147,34 @@ test("a failed queue Play keeps the previous queue position and reports the erro
   expect(media.snapshot().playlistQueue).toEqual(queue);
   expect(media.snapshot().libraryMediaId).toBe(ids[0]);
 }));
+
+test("the next recording is resolved near the end of the current one and starts without a second request", () => fixture(async context => {
+  const { media, requests } = context;
+  const ids = await playlist(context), before = requests.length, engine = context.engine;
+  const next = requests.at(-1).id === second ? first : second;
+  await Bun.sleep(600);
+  expect(requests).toHaveLength(before);
+  engine.state.time = 500;
+  await until(() => requests.length === before + 1);
+  expect(requests.at(-1).id).toBe(next);
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: ids[0], loading: false, openingMediaId: null, preloadNext: true });
+  requests.at(-1).finish();
+  engine.state.time = 600; engine.ended = true;
+  await until(() => media.snapshot().libraryMediaId === ids[1]);
+  expect(requests).toHaveLength(before + 1);
+}));
+
+test("a switched off preload leaves the next recording alone, and the opening one is named", () => fixture(async context => {
+  const { media, requests } = context;
+  const ids = await playlist(context), before = requests.length, engine = context.engine;
+  expect((await media.command({ type: "preload-next", value: false })).preloadNext).toBe(false);
+  engine.state.time = 500;
+  await Bun.sleep(600);
+  expect(requests).toHaveLength(before);
+  engine.ended = true;
+  await until(() => requests.length === before + 1);
+  expect(media.snapshot()).toMatchObject({ libraryMediaId: ids[0], openingMediaId: ids[1] });
+  requests.at(-1).finish();
+  await until(() => media.snapshot().libraryMediaId === ids[1]);
+  expect(media.snapshot().openingMediaId).toBeNull();
+}));

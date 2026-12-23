@@ -104,3 +104,42 @@ test("playlist downloads run sequentially and register source filenames before b
     expect(started).toEqual(urls);
   } finally { if (finish && downloads?.snapshot().some(item => item.status === "downloading")) await finish(); await downloads?.close(); spawning.mockRestore(); discovery.mockRestore(); }
 });
+
+test("queue control changes the order, pauses the running download and keeps the choice after a restart", async () => {
+  const profile = await mkdtemp(join(resolve("tmp"), "download-control-"));
+  const discovery = spyOn(youtube, "findDownloader").mockResolvedValue("mock-downloader");
+  const started = [];
+  const spawning = spyOn(childProcess, "spawn").mockImplementation((_executable, args) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.end = () => child.emit("close", 1);
+    started.push({ url: args.at(-1), child });
+    return child;
+  });
+  const urls = ["dQw4w9WgXcQ", "jNQXAC9IVRw", "vejUfsSFYaM"].map(id => `https://www.youtube.com/watch?v=${id}`);
+  const until = async condition => { for (let attempt = 0; attempt < 150; attempt++) { if (condition()) return; await Bun.sleep(20); } throw new Error("The expected state did not appear"); };
+  let downloads;
+  const states = () => downloads.snapshot().map(item => `${urls.indexOf(item.url)} ${item.status}`);
+  try {
+    downloads = await createDownloads(profile, {});
+    await downloads.playlist(urls, true, 720);
+    await until(() => started.length === 1);
+    const ids = downloads.snapshot().map(item => item.id);
+    await downloads.control("move", [ids[2]], ids[1]);
+    expect(states()).toEqual(["0 downloading", "2 queued", "1 queued"]);
+    await downloads.control("pause", [ids[0], ids[1]]);
+    started[0].child.end();
+    await until(() => started.length === 2);
+    expect(states()).toEqual(["0 paused", "2 downloading", "1 paused"]);
+    await downloads.control("cancel", [ids[2]]);
+    started[1].child.end();
+    await until(() => states()[1] === "2 interrupted");
+    await downloads.close();
+    downloads = await createDownloads(profile, {});
+    expect(states()).toEqual(["0 paused", "2 interrupted", "1 paused"]);
+    await downloads.control("resume", [ids[1]]);
+    await until(() => started.length === 3);
+    expect(started[2].url).toBe(urls[1]);
+  } finally { const closing = downloads?.close(); for (const { child } of started) child.end(); await closing; spawning.mockRestore(); discovery.mockRestore(); }
+});

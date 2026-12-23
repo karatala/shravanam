@@ -257,3 +257,18 @@ test("the actual shared source dispatch runs without DOM, URL, filesystem or cry
   expect(result.next.id).toBe("t1");
   expect(result.stop).toBeNull();
 });
+
+test("a batch is one change: a playlist enters the queue at once or not at all", () => {
+  const adding = (count: number, from = 0): TransferQueueCommand => ({ type: "batch", commands: Array.from({ length: count }, (_value, idx) => ({ type: "enqueue", request: { type: "download", url: `https://www.youtube.com/watch?v=${String(from + idx).padStart(11, "a")}`, audioOnly: true, quality: 0 }, origin: "manual" })) });
+  let state = step(createTransferQueue(), adding(3));
+  state = step(state, adding(3, 1));
+  expect(state.jobs.map(job => job.id)).toEqual(["t1", "t2", "t3", "t4"]);
+  state = start(state);
+  state = step(state, { type: "batch", commands: [{ type: "move", id: "t4", beforeId: "t2" }, { type: "pause", id: "t1" }, { type: "cancel", id: "t3" }, { type: "remove", id: "t3" }] });
+  expect(state.jobs.map(job => `${job.id} ${job.status}`)).toEqual(["t1 paused", "t4 queued", "t2 queued"]);
+  expect(() => step(state, adding(transferQueueBounds.jobs, 10))).toThrow();
+  expect(state.jobs).toHaveLength(3);
+  expect(validTransferUserCommand({ type: "batch", commands: [{ type: "start", id: "t1" }] })).toBe(false);
+  expect(validTransferUserCommand({ type: "batch", commands: [adding(1)] })).toBe(false);
+  expect(validTransferUserCommand({ type: "batch", commands: [] })).toBe(false);
+});

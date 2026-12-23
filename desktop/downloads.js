@@ -83,7 +83,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: ["ready", "failed", "queued"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
   } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
   function persist() {
@@ -186,7 +186,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
         record.error = error.code === "missing-downloader" ? "Cannot download: yt-dlp was not found. Install yt-dlp or update IINA, then retry. / Не удалось скачать: yt-dlp не найден. Установите yt-dlp или обновите IINA и повторите попытку." : sourceFailure(error);
       }
     } finally {
-      if (job.cancelled) record.status = "interrupted";
+      if (job.cancelled) record.status = job.next;
       clearTimeout(job.killTimer);
       try { await persist(); }
       catch { record.status = "failed"; record.error = "Cannot save the download list. Check free space and profile write access, then retry. / Не удалось сохранить список загрузок. Проверьте свободное место и доступ для записи, затем повторите попытку."; }
@@ -204,7 +204,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     record.percent = 0;
     delete record.height; delete record.audioBitrateKbps; delete record.bytes; delete record.duration;
     delete record.error;
-    const job = { cancelled: false, child: null, done: null, killTimer: null, abort: new AbortController() };
+    const job = { record, cancelled: false, next: "interrupted", child: null, done: null, killTimer: null, abort: new AbortController() };
     active = job;
     job.done = run(record, job);
   }
@@ -239,7 +239,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
         const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
         if (existing) {
           if (explicit) existing.explicit = true;
-          if (restart && ["failed", "interrupted"].includes(existing.status)) { restarted.push([existing, existing.status]); existing.status = "queued"; }
+          if (restart && ["failed", "interrupted", "paused"].includes(existing.status)) { restarted.push([existing, existing.status]); existing.status = "queued"; }
           continue;
         }
         const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
@@ -318,7 +318,39 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     snapshot: () => records.map(({ filename, ...record }) => ({ ...record })),
     async enqueueFeed({ url, audioOnly, quality }) { await queueDownloads([url], audioOnly, quality, false); return true; },
     download(url, audioOnly, quality) { return queueDownloads([url], audioOnly, quality, true, true); },
-    playlist(urls, audioOnly, quality) { return queueDownloads(urls, audioOnly, quality, false); },
+    /** The person asked for the whole playlist, so its stopped downloads start again. */
+    playlist(urls, audioOnly, quality) { return queueDownloads(urls, audioOnly, quality, true); },
+    /** Changes the order or the state of several downloads as one saved change. */
+    control(action, ids, beforeId = null) {
+      const next = enqueueWrites.then(async () => {
+        if (closing) throw new Error("Download queue is closing");
+        const previous = records.map(record => [record, record.status]);
+        const chosen = records.filter(record => ids.includes(record.id));
+        if (action === "move") {
+          const moving = chosen.filter(record => ["queued", "paused"].includes(record.status) && record.id !== beforeId);
+          const rest = records.filter(record => !moving.includes(record));
+          const place = beforeId === null ? rest.length : rest.findIndex(record => record.id === beforeId);
+          if (place < 0) return;
+          records = [...rest.slice(0, place), ...moving, ...rest.slice(place)];
+        } else for (const record of chosen) {
+          const stopping = action === "pause" || action === "cancel";
+          // A download that is still stopping takes the last choice of the person when it ends.
+          if (active?.record === record) { if (stopping) { active.next = action === "pause" ? "paused" : "interrupted"; cancel(); } else if (active.cancelled) active.next = "queued"; }
+          else if (action === "pause" && record.status === "queued") record.status = "paused";
+          else if (action === "cancel" && ["queued", "paused"].includes(record.status)) record.status = "interrupted";
+          else if (action === "resume" && ["paused", "failed", "interrupted"].includes(record.status)) record.status = "queued";
+        }
+        try { await persist(); }
+        catch (error) {
+          const added = records.filter(record => !previous.some(([entry]) => entry === record));
+          records = [...previous.map(([record]) => record), ...added];
+          for (const [record, status] of previous) if (active?.record !== record) record.status = status;
+          throw error;
+        }
+      });
+      enqueueWrites = next.catch(() => {});
+      return next.finally(pump);
+    },
     async retry(id) {
       const record = records.find(entry => entry.id === id);
       if (record && ["interrupted", "failed"].includes(record.status)) await queueDownloads([record.url], record.audioOnly, record.quality, true);
@@ -326,7 +358,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     async cancel(id) {
       const record = records.find(entry => entry.id === id);
       if (record?.status === "downloading" && active) cancel();
-      else if (record?.status === "queued") { record.status = "interrupted"; await persist(); }
+      else if (record?.status === "queued" || record?.status === "paused") { record.status = "interrupted"; await persist(); }
     },
     async open(id) {
       const record = records.find(entry => entry.id === id && entry.status === "ready");

@@ -145,6 +145,18 @@ public final class PlaybackService extends MediaSessionService {
     private PlaybackModes modes;
     private String repeat = "off";
     private boolean shuffle;
+    private boolean preloadNext = true;
+    /** The recent file that is opening now, for the interface. YouTube and site links use youtubeSelectionId. */
+    private String openingFileId;
+    private String preloadId;
+    private java.util.concurrent.Future<?> preloadTask;
+    private Runnable preloadTimeout;
+    private volatile PreparedStream preparedStream;
+    /** The stream address of the next queued YouTube recording. It stays in memory only. */
+    private static final class PreparedStream {
+        final String id; final YouTubeResolver.Stream stream; final long at = android.os.SystemClock.elapsedRealtime();
+        PreparedStream(String id, YouTubeResolver.Stream stream) { this.id = id; this.stream = stream; }
+    }
     private JSONObject notificationButtons;
     /** Loop between two points of the current recording, in seconds; it is not saved. */
     private Double abStart, abEnd;
@@ -257,6 +269,7 @@ public final class PlaybackService extends MediaSessionService {
         @Override public void run() {
             PlaybackService.this.saveProgress();
             PlaybackService.this.checkAudioSave();
+            PlaybackService.this.checkPreload();
             PlaybackService.this.handler.postDelayed(this, 5000);
         }
     };
@@ -275,6 +288,7 @@ public final class PlaybackService extends MediaSessionService {
         this.forward = Math.max(1, Math.min(600, this.settings.getInt("forward", 30)));
         if (this.mode(new JSObject().put("type", "repeat").put("value", this.settings.getString("repeat", "off"))) instanceof String) this.repeat = this.settings.getString("repeat", "off");
         this.shuffle = this.settings.getBoolean("shuffle", false);
+        this.preloadNext = this.settings.getBoolean("preload-next", Boolean.TRUE.equals(this.mode(new JSObject().put("type", "default-preload"))));
         try {
             JSONArray saved = new JSONArray(this.settings.getString("recent", "[]"));
             for (int idx = 0; idx < Math.min(20, saved.length()); idx++) {
@@ -1015,6 +1029,7 @@ public final class PlaybackService extends MediaSessionService {
         this.pendingRead = read;
         long version = ++this.selectionVersion;
         this.openingFile = true;
+        this.openingFileId = null;
         this.selectionAutoplay = true;
         this.controls.refresh();
         this.fileWorker.execute(() -> {
@@ -1083,6 +1098,7 @@ public final class PlaybackService extends MediaSessionService {
         MediaFile saved = selected;
         long version = ++this.selectionVersion;
         this.openingFile = true;
+        this.openingFileId = saved.id;
         this.selectionAutoplay = !automatic;
         this.controls.refresh();
         this.fileWorker.execute(() -> {
@@ -1237,6 +1253,50 @@ public final class PlaybackService extends MediaSessionService {
         } catch (Exception | LinkageError failure) { this.audioSaveSiteVersion = -1; PlaybackDiagnostics.record("download.auto.failed", "Site audio save was not started; playback stays available", failure); }
     }
 
+    /** Reads the stream address of the next queued YouTube recording shortly before the current one ends, so it starts without a long wait. A failure is only logged: opening the recording asks again. */
+    private void checkPreload() {
+        if (!this.preloadNext || this.resolvingYouTube || this.openingFile || this.current == null || !this.player.isPlaying() || !this.hasPlaylist() || "one".equals(this.repeat)) return;
+        long duration = this.player.getDuration();
+        if (duration <= 0) return;
+        double remaining = Math.max(0, duration - this.player.getCurrentPosition()) / 1000.0 / Math.max(0.1, this.player.getPlaybackParameters().speed);
+        try {
+            if (!Boolean.TRUE.equals(this.mode(new JSObject().put("type", "preload").put("remaining", remaining)))) return;
+            JSONArray sequence = this.playlistSequence(1);
+            JSONObject item = sequence.length() == 0 ? null : this.playlistItems.optJSONObject(sequence.optInt(0, -1));
+            String url = item == null ? "" : item.optString("url");
+            if (url.isEmpty()) return;
+            YouTubeSource source;
+            try { source = YouTubeSource.parse(url); } catch (IllegalArgumentException site) { return; }
+            if (source.id.equals(this.current.id) || source.id.equals(this.preloadId)) return;
+            this.cancelPreload();
+            this.preloadId = source.id;
+            String processId = "shravanam-preload-" + youtubeJobs.incrementAndGet();
+            this.preloadTask = this.youtubeWorker.submit(() -> {
+                try {
+                    if (OfflineDownloads.get(this).ready(source.id, false, null) != null) return;
+                    this.preparedStream = new PreparedStream(source.id, YouTubeResolver.resolve(this, source, processId));
+                    PlaybackDiagnostics.record("youtube.preload.ready", processId);
+                } catch (Exception failure) { PlaybackDiagnostics.record("youtube.preload.failed", processId, failure); }
+            });
+            java.util.concurrent.Future<?> task = this.preloadTask;
+            this.preloadTimeout = () -> task.cancel(true);
+            this.handler.postDelayed(this.preloadTimeout, 60000);
+        } catch (RuntimeException failure) { PlaybackDiagnostics.record("youtube.preload.failed", "The next recording opens in the usual way", failure); }
+    }
+
+    private void cancelPreload() {
+        if (this.preloadTimeout != null) this.handler.removeCallbacks(this.preloadTimeout);
+        if (this.preloadTask != null) this.preloadTask.cancel(true);
+        this.preloadTimeout = null; this.preloadTask = null; this.preloadId = null; this.preparedStream = null;
+    }
+
+    /** Runs on the YouTube worker, after a preload of the same recording has finished. Returns the prepared stream once. */
+    private YouTubeResolver.Stream takePrepared(String id) {
+        PreparedStream prepared = this.preparedStream;
+        this.preparedStream = null;
+        return prepared != null && prepared.id.equals(id) && android.os.SystemClock.elapsedRealtime() - prepared.at < 30 * 60 * 1000 ? prepared.stream : null;
+    }
+
     private void checkAudioSave() {
         long now = android.os.SystemClock.elapsedRealtime(), elapsed = now - this.audioSaveCheckedAt;
         this.audioSaveCheckedAt = now;
@@ -1269,6 +1329,7 @@ public final class PlaybackService extends MediaSessionService {
         long version = ++this.selectionVersion;
         this.openingFile = false;
         this.resolvingYouTube = true;
+        this.cancelPreload();
         this.selectionAutoplay = autoplay;
         this.error = null;
         this.controls.refresh();
@@ -1362,6 +1423,8 @@ public final class PlaybackService extends MediaSessionService {
         long version = ++this.selectionVersion;
         this.openingFile = false;
         this.resolvingYouTube = true;
+        // The worker runs one job at a time: a preload of another recording must not hold this one back.
+        if (!source.id.equals(this.preloadId)) this.cancelPreload();
         this.youtubeSelectionId = source.id;
         MediaFile shown = this.shownMedia();
         if (shown != null && source.id.equals(shown.id)) this.youtubeSeekPosition = resume;
@@ -1379,12 +1442,14 @@ public final class PlaybackService extends MediaSessionService {
                 catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
                 final OfflineDownloads.Copy local = found;
                 if (preferredDownload != null && local == null) throw new java.io.IOException("The offline file is missing. Download it again.");
-                YouTubeResolver.Stream stream = local == null ? YouTubeResolver.resolve(this, source, processId) : null;
+                YouTubeResolver.Stream prepared = this.takePrepared(source.id);
+                YouTubeResolver.Stream stream = local != null ? null : prepared != null ? prepared : YouTubeResolver.resolve(this, source, processId);
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
                     Long requestedSeek = this.youtubeSeekPosition;
                     this.cancelYouTube();
+                    this.cancelPreload();
                     MediaFile file = MediaFile.youtube(source, local == null ? stream.title : local.title);
                     try {
                         this.saveProgress();
@@ -1547,6 +1612,12 @@ public final class PlaybackService extends MediaSessionService {
                 if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid shuffle value");
                 this.setShuffle(command.getBool("value"));
                 break;
+            case "preload-next":
+                if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid preload value");
+                this.preloadNext = command.getBool("value");
+                this.settings.edit().putBoolean("preload-next", this.preloadNext).apply();
+                if (!this.preloadNext) this.cancelPreload();
+                break;
             case "ab-loop":
                 if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.toggleAbLoop();
                 break;
@@ -1687,6 +1758,7 @@ public final class PlaybackService extends MediaSessionService {
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
+            .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preloadNext)
             .put("repeat", this.repeat).put("shuffle", this.shuffle).put("abLoop", this.abLoop()).put("notificationButtons", this.notificationButtons())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }

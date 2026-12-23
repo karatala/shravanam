@@ -43,6 +43,11 @@ export type PlaybackState = {
   loading: boolean;
   /** A new link is opening while the previous recording is still loaded, so Pause and Seek work. */
   opening?: boolean;
+  /** Private ID (Android) or library ID (desktop) of the recording that is opening now. The interface shows it before its audio is ready. */
+  openingId?: string | null;
+  openingMediaId?: string | null;
+  /** Prepare the next recording of the queue before the current one ends. A host without this function omits the field. */
+  preloadNext?: boolean;
   videoLoading?: boolean;
   videoError?: PlaybackError | null;
   /** The current site recording plays over plain HTTP because its site has no HTTPS. */
@@ -79,7 +84,7 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle"; value: boolean } | { type: "ab-loop"; id: string } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache"; value: number } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache"; value: number } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -105,7 +110,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "select" || command.type === "recent" || command.type === "ab-loop") return typeof command.id === "string";
   if (command.type === "toggle") return true;
   if (command.type === "open-youtube") return typeof command.url === "string" && command.url.length <= 2048 && (command.audioOnly === undefined || typeof command.audioOnly === "boolean");
-  if (command.type === "audio-only" || command.type === "pause" || command.type === "shuffle") return typeof command.value === "boolean";
+  if (command.type === "audio-only" || command.type === "pause" || command.type === "shuffle" || command.type === "preload-next") return typeof command.value === "boolean";
   if (command.type === "mpv-path") return typeof command.value === "string" && command.value.length <= 32768 && !command.value.includes("\0");
   if (command.type === "stream-cache") return Number.isSafeInteger(command.value) && command.value >= 0 && command.value <= 256 * 1024 ** 3;
   if (command.type === "seek") return Number.isFinite(command.time) && command.time >= 0;

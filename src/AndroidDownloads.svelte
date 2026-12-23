@@ -23,10 +23,16 @@
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
   import { previewDownloads, previewTransfer } from "./downloads-preview";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
-  import { canonicalTransferUrl, type TransferJob, type TransferUserCommand } from "./transfer-queue";
+  import { canonicalTransferUrl, transferQueueBounds, type TransferJob, type TransferUserCommand } from "./transfer-queue";
+  import DownloadGroupCard from "./DownloadGroupCard.svelte";
+  import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadProgress } from "./download-groups";
+  import { libraryPlaylistIndex } from "./library-playlists";
+  import { trashedRecordingIds } from "./recording-trash";
 
-  let { preview = false, sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { preview?: boolean; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { preview = false, sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist }: { onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; preview?: boolean; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
+  const mediaFor = $derived(mediaByAddress(cards));
+  const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let registeredIds = "";
@@ -63,6 +69,14 @@
   /** Android lists downloads newest first; the default view also puts running work on top. */
   const groups = $derived(sort === "default" ? runningDownloadsFirst(matchingGroups, group => group.items.some(item => runningDownload(item.status))) : sortLibraryItems(matchingGroups, sort, group => recordingCardData(cards, library, { url: group.items[0]?.url, title: group.title }).title, russian, group => ({bytes:Math.max(...group.items.map(item => item.bytes ?? 0)) || undefined})));
 
+  const pendingJobs = $derived(background?.queue.jobs.filter(job => job.request.type === "download" && job.status !== "ready") ?? []);
+  const jobMedia = (job: TransferJob) => job.request.type === "download" ? mediaFor(job.request.url) : undefined;
+  const savedIds = $derived(new Set(downloads.items.flatMap(item => { const mediaId = item.status === "ready" ? mediaFor(item.url) : undefined; return mediaId ? [mediaId] : []; })));
+  /** A playlist with unfinished downloads is one card in the queue, together with its finished recordings. */
+  const queuedPlaylists = $derived(new Map(query.trim() ? [] : groupDownloadRows(pendingJobs, memberships, jobMedia).flatMap(row => isDownloadGroup(row) ? [[row.playlist.id, new Set(row.playlist.mediaIds)] as const] : [])));
+  const inQueueCard = (group: (typeof groups)[number]) => { const mediaId = mediaFor(group.items[0]?.url ?? ""); return !!mediaId && [...queuedPlaylists.values()].some(ids => ids.has(mediaId)); };
+  const rows = $derived.by(() => { const shown = groups.filter(group => !inQueueCard(group)); return query.trim() ? shown : groupDownloadRows(shown, memberships, group => mediaFor(group.items[0]?.url ?? "")); });
+
   const bytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MiB` : `${Math.round(value / 1024)} KiB`;
   const status = (value: string) => ({ queued: text("Queued", "В очереди"), waiting: text("Waiting", "Ожидание"), paused: text("Paused", "Пауза"), downloading: text("Downloading", "Загрузка"), finishing: text("Preparing file", "Подготовка файла"), cancelling: text("Cancelling", "Отмена"), cancelled: text("Cancelled", "Отменено"), interrupted: text("Interrupted", "Прервано"), ready: text("Available offline", "Доступно без сети"), failed: text("Failed", "Ошибка") })[value] ?? value;
   function downloadActions(item: AndroidDownload): RecordingCardAction[] {
@@ -96,7 +110,7 @@
   // A hidden panel still reads the list every five seconds, so cards show automatic downloads.
   let refreshedAt = 0;
   async function refresh(initial = false) {
-    if (disposed || refreshing || pending || (!initial && (!active && !unfinished.length && Date.now() - refreshedAt < 5000 || document.visibilityState === "hidden"))) return;
+    if (disposed || refreshing || pending || (!initial && (!active && !working && Date.now() - refreshedAt < 5000 || document.visibilityState === "hidden"))) return;
     refreshing = true;
     refreshedAt = Date.now();
     const currentVersion = version;
@@ -108,14 +122,15 @@
     finally { refreshing = false; }
   }
   async function retryRefresh() { error = ""; await refresh(true); }
-  async function queueAction(command: TransferUserCommand) {
+  /** notify: false leaves the error message to the caller. */
+  async function queueAction(command: TransferUserCommand, notify = true) {
     if (pending) return;
     pending = true; error = ""; ++version;
     try {
       if (preview) { if (background) background = previewTransfer(background, command); }
       else { background = await backgroundWork.command({ type: "queue", command }); downloads = await androidPlayer.getDownloads(); }
     }
-    catch (cause) { error = failure(cause); failureRetry = () => queueAction(command); throw cause; }
+    catch (cause) { if (notify) { error = failure(cause); failureRetry = () => queueAction(command); } throw cause; }
     finally { pending = false; }
   }
   function queueTitle(job: TransferJob) { return downloads.items.find(item => matchingDownload(job, item))?.title ?? ""; }
@@ -139,10 +154,58 @@
   export function refreshDownloads() { return refresh(true); }
   export function canDownload() { return loaded && !pending && (!!background || downloads.activeId === null); }
   /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
-  const unfinished = $derived(downloads.items.filter(item => !["ready", "failed", "cancelled", "interrupted"].includes(item.status)));
-  export function downloadProgress() {
-    const item = unfinished.find(entry => entry.id === downloads.activeId) ?? unfinished[0];
-    return item ? { count: unfinished.length, percent: Math.max(0, Math.min(100, Math.floor(item.percent))), title: recordingCardData(cards, library, { url: item.url, title: item.title }).title } : undefined;
+  const unfinished = $derived(downloads.items.filter(item => !["ready", "failed", "cancelled", "interrupted", "waiting", "paused"].includes(item.status)));
+  /** Work that changes by itself soon. A download that waits for the network does not need a read every second. */
+  const working = $derived(unfinished.length > 0 || !background?.queue.paused && pendingJobs.some(job => ["running", "queued"].includes(job.status)));
+  /** The playlist that is being written to the queue now, so the banner answers before the phone does. */
+  let adding = $state.raw<{ title: string; count: number } | null>(null);
+  export function downloadProgress(): DownloadProgress | undefined {
+    if (adding) return { state: "adding", title: adding.title, remaining: adding.count };
+    const entries = background?.supported
+      ? background.queue.paused ? [] : pendingJobs.flatMap(job => ["running", "queued", "waiting"].includes(job.status) && job.request.type === "download" ? [{ status: job.status, url: job.request.url, title: queueTitle(job), percent: jobPercent(job) }] : [])
+      : unfinished.map(item => ({ status: item.id === downloads.activeId ? "running" : item.status, url: item.url, title: item.title, percent: item.total > 0 ? item.percent : undefined }));
+    const entry = entries.find(item => downloadWork(item.status) === "active") ?? entries.find(item => item.status === "queued") ?? entries[0];
+    if (!entry) return undefined;
+    const state = downloadWork(entry.status) === "active" ? "downloading" : entry.status === "waiting" ? "waiting" : "queued";
+    return { state, title: recordingCardData(cards, library, { url: entry.url, title: entry.title }).title, remaining: entries.length, ...(state === "downloading" && entry.percent !== undefined ? { percent: Math.max(0, Math.min(100, Math.floor(entry.percent))) } : {}) };
+  }
+  function jobPercent(job: TransferJob) {
+    const item = downloads.items.find(entry => matchingDownload(job, entry));
+    return item && item.total > 0 ? item.percent : job.total > 0 ? job.bytes / job.total * 100 : undefined;
+  }
+  /** Adds every recording of a playlist that is not saved yet as one queue change. Downloads that stopped start again. */
+  export async function enqueuePlaylist(playlistId: string, choice: DownloadChoice) {
+    const playlist = library?.records.find(record => record.id === playlistId);
+    if (playlist?.kind !== "playlist" || adding) return;
+    if (!background?.supported) throw new Error("Update Shravanam to queue a playlist. / Обновите Shravanam, чтобы скачать плейлист.");
+    const trashed = trashedRecordingIds(library);
+    const urls = [...new Set(playlist.value.mediaIds.flatMap(mediaId => { const source = trashed.has(mediaId) ? undefined : cards.get(mediaId)?.sourceUrl, url = source && browserDownloadUrl(source); return url ? [url] : []; }))];
+    if (!urls.length) throw new Error("No downloadable recordings in this playlist. / В плейлисте нет записей для скачивания.");
+    const quality = choice.audioOnly ? 0 : choice.quality;
+    const wanted = urls.filter(url => !downloads.items.some(item => item.status === "ready" && (browserDownloadUrl(item.url) ?? item.url) === url && item.audioOnly === choice.audioOnly && (choice.audioOnly || item.quality === quality)));
+    if (!wanted.length) throw new Error("All recordings of this playlist are already in Downloads. / Все записи этого плейлиста уже скачаны.");
+    const jobs = background.queue.jobs, finished = jobs.filter(job => ["ready", "cancelled"].includes(job.status));
+    const known = new Map(jobs.flatMap(job => job.request.type === "download" && job.request.audioOnly === choice.audioOnly && job.request.quality === quality ? [[job.request.url, job] as const] : []));
+    const fresh = wanted.filter(url => { const job = known.get(url); return !job || job.status === "ready"; });
+    const clear = finished.length > 0 && jobs.length + fresh.length > transferQueueBounds.jobs;
+    if (jobs.length - (clear ? finished.length : 0) + fresh.length > transferQueueBounds.jobs) throw new Error(`The queue holds up to ${transferQueueBounds.jobs} downloads. Wait for some of them to finish, then add this playlist. / В очереди помещается до ${transferQueueBounds.jobs} загрузок. Дождитесь завершения части из них и добавьте плейлист снова.`);
+    const commands: Extract<TransferUserCommand, { type: "batch" }>["commands"] = clear ? [{ type: "clear-completed" }] : [];
+    for (const url of wanted) {
+      const job = known.get(url), left = job && clear && ["ready", "cancelled"].includes(job.status) ? undefined : job;
+      if (left && ["failed", "interrupted", "cancelled"].includes(left.status)) commands.push({ type: "retry", id: left.id });
+      else if (left?.status === "paused") commands.push({ type: "resume", id: left.id });
+      else if (!left || left.status === "ready" || left.origin === "auto") {
+        // A finished job whose file was deleted would block the same request.
+        if (left?.status === "ready") commands.push({ type: "remove", id: left.id });
+        commands.push({ type: "enqueue", request: { type: "download", url, audioOnly: choice.audioOnly, quality }, origin: "manual" });
+      }
+    }
+    if (!commands.length) return;
+    adding = { title: playlist.value.title, count: wanted.length };
+    try {
+      while (pending) await new Promise(resolve => setTimeout(resolve, 50));
+      await queueAction({ type: "batch", commands }, false);
+    } finally { adding = null; }
   }
   /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
   /** Size, quality and bitrate of the ready download of a web address, for the file facts line of library cards. */
@@ -223,7 +286,9 @@
     </div>
   {/if}
 
-  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} />{/if}
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} {savedIds} percentFor={jobPercent} {onopenplaylist}>
+    {#snippet savedMembers(playlistId)}{#each groups.filter(group => queuedPlaylists.get(playlistId)?.has(mediaFor(group.items[0]?.url ?? "") ?? "")) as group (group.sourceId)}{#each group.items as item (item.id)}{@render downloadCard(group, item)}{/each}{/each}{/snippet}
+  </TransferQueuePanel>{/if}
 
   <ErrorNotice message={error} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   {#if lastDownloadFailure}
@@ -231,21 +296,32 @@
     {#key capture.id}<ErrorNotice message={capture.message} action={{label:text("Retry", "Повторить"),run:() => retryDownloadJob(capture.id)}} />{/key}
   {/if}
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
-  {#each groups as group (group.sourceId)}
-  <ul class="download-cards">{#each group.items as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
-    <li><RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer({ status: item.status, percent: item.total > 0 ? item.percent : undefined })} fileFacts={item.status === "ready" ? downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian) : undefined} view={cardView} {russian} {query} {onread}
+  <div class="download-cards">
+  {#each rows as row (isDownloadGroup(row) ? row.key : row.sourceId)}
+    {#if isDownloadGroup(row)}
+      {@const mediaIds = row.rows.flatMap(group => mediaFor(group.items[0]?.url ?? "") ?? [])}
+      <DownloadGroupCard playlist={row.playlist} parts={row.rows.map(group => { const item = group.items.find(entry => entry.status === "ready") ?? group.items[0]; return { work: downloadWork(item.status), percent: item.total > 0 ? item.percent : undefined }; })} {cards} {russian} view={cardView} disabled={pending}
+        onplay={onplayplaylist ? () => onplayplaylist!(row.playlist.id, row.playlist.mediaIds.find(mediaId => mediaIds.includes(mediaId)) ?? row.playlist.mediaIds[0]) : undefined}
+        actions={onopenplaylist ? [{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopenplaylist!(row.playlist.id) }] : []}>
+        {#snippet members(limit)}{#each row.rows.slice(0, limit) as group (group.sourceId)}{#each group.items as item (item.id)}{@render downloadCard(group, item)}{/each}{/each}{/snippet}
+      </DownloadGroupCard>
+    {:else}{#each row.items as item (item.id)}{@render downloadCard(row, item)}{/each}{/if}
+  {/each}
+  </div>
+</section>
+
+{#snippet downloadCard(group: { title: string }, item: AndroidDownload)}{@const data = recordingCardData(cards, library, { url: item.url, title: group.title })}
+    <div><RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer({ status: item.status, percent: item.total > 0 ? item.percent : undefined })} fileFacts={item.status === "ready" ? downloadFactsLabel({ ...item, bytes: item.bytes ?? item.downloaded }, russian) : undefined} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={pending}
       menuActions={downloadActions(item)}
-      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:preview || pending || playback?.loading,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}
+      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:preview || pending,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:pending,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:pending,run:() => onshare?.(data.mediaId!)} : undefined}>
       {#snippet footer()}{#if item.status !== "ready"}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if active && item.status === "failed" && item.error}<ErrorNotice message={failedDownloadMessage(group.title, issue(item.error).message)} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
-    </li>
-  {/each}</ul>
-  {/each}
-</section>
+    </div>
+{/snippet}
 
 {#if pendingRemoval}
   <UiModalDialog title={text("Delete offline file", "Удалить офлайн-файл")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = undefined; }}>
@@ -260,9 +336,7 @@
 
 <style>
   .management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; }
-  .download-cards + .download-cards { margin-top: 8px; }
-  ul { list-style: none; padding: 0; margin: 0; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
   p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--ui-text); }
 
   p { margin: 8px 0; }

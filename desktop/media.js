@@ -16,7 +16,7 @@ import { createWebDav } from "./webdav.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, pickQueued, queuedRecording, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue.ts";
-import { nextAbLoop, queueSequence, validRepeatMode } from "../src/playback-modes.ts";
+import { defaultPreloadNext, nextAbLoop, queueSequence, shouldPreloadNext, validRepeatMode } from "../src/playback-modes.ts";
 import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -68,7 +68,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let mpvPath = "";
   let activePlaylist = null;
   let savedQueue = null;
-  let repeat = "off", shuffle = false;
+  let repeat = "off", shuffle = false, preloadNext = defaultPreloadNext;
+  /** The next recording of the queue with its stream address, prepared before the current one ends. */
+  let prepared = null;
+  const preparedLifetime = 30 * 60 * 1000;
   /** Loop between two points of the current recording; it is not saved. */
   let abLoop = null;
   let sourceIdRules = [];
@@ -85,6 +88,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (typeof settings.lastId === "string" && /^[a-f0-9]{64}$/.test(settings.lastId)) lastId = settings.lastId;
     if (validRepeatMode(settings.repeat)) repeat = settings.repeat;
     shuffle = settings.shuffle === true;
+    if (typeof settings.preloadNext === "boolean") preloadNext = settings.preloadNext;
     if (lastId) savedQueue = withQueueOrder(savedPlaybackQueue(settings.queue), shuffle);
     if (settings.positions && typeof settings.positions === "object" && !Array.isArray(settings.positions)) positions = Object.fromEntries(Object.entries(settings.positions).filter(([id, time]) => /^[a-f0-9]{64}$/.test(id) && Number.isFinite(time) && time >= 0));
     if (settings.tapeRates && typeof settings.tapeRates === "object" && !Array.isArray(settings.tapeRates)) tapeRates = Object.fromEntries(Object.entries(settings.tapeRates).filter(([id, value]) => /^[a-f0-9]{64}$/.test(id) && validTapeRate(value)));
@@ -163,6 +167,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
       audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects, audioLoop, repeat, shuffle, abLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
+      openingMediaId: opening ? opening.mediaId ?? library.binding(opening.source.id)?.mediaId ?? null : null, preloadNext,
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
@@ -322,13 +327,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
    * outside the queue. The result goes back through the queue and is dropped when a newer selection replaced this one. Until then
    * commands change the current recording, and Pause, Play, Seek and Listen/Watch also change how the new recording starts.
    */
-  function selectLink(source, autoplay = true, position, audioOnly, explicit = false) {
+  function selectLink(source, autoplay = true, position, audioOnly, explicit = false, mediaId = null) {
     speech.stop();
     cancelOpening();
     cancelVideo();
     state.error = null;
     state.insecureSource = false;
-    const request = { source, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: null, restoreQueue: null, done: null };
+    const request = { source, mediaId, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: null, restoreQueue: null, done: null };
     opening = request;
     const signal = AbortSignal.any([resolverAbort.signal, request.abort.signal]);
     const stopped = new Promise(resolve => signal.addEventListener("abort", () => resolve(null), { once: true }));
@@ -342,7 +347,36 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       serial = next;
       return next;
     };
-    request.done = Promise.race([resolveLink(request, signal), stopped]).then(stream => finish(stream), problem => finish(null, problem));
+    request.done = Promise.race([preparedLink(source) ?? resolveLink(request, signal), stopped]).then(stream => finish(stream), problem => finish(null, problem));
+  }
+  /** Resolves the next recording of the queue shortly before the current one ends, so it starts without a wait. The address stays in memory. */
+  function preloadQueued() {
+    if (!preloadNext || opening || !activePlaylist || !player.loaded || player.state.paused || player.state.loading || repeat === "one" || !player.state.duration) return;
+    if (!shouldPreloadNext((player.state.duration - player.state.time) / Math.max(.1, player.state.speed))) return;
+    // One check for each queue state: the timer calls this four times a second and the library can be large.
+    if (prepared?.queue === activePlaylist && Date.now() - prepared.at < preparedLifetime) return;
+    const candidates = queueCandidates();
+    const idx = queueSequence(activePlaylist.mediaIds.length, activePlaylist.idx, activePlaylist.order, repeat).find(index => candidates.has(activePlaylist.mediaIds[index]));
+    const mediaId = idx === undefined || idx === activePlaylist.idx ? null : activePlaylist.mediaIds[idx];
+    if (mediaId && prepared?.mediaId === mediaId && prepared.stream && Date.now() - prepared.at < preparedLifetime) { prepared.queue = activePlaylist; return; }
+    prepared?.abort.abort();
+    const records = primaryRecords(library.snapshot()), record = records.find(item => item.id === mediaId && item.kind === "media");
+    const saved = records.find(item => item.id === record?.value.sourceId && item.kind === "source");
+    const next = prepared = { queue: activePlaylist, mediaId, sourceId: null, at: Date.now(), abort: new AbortController(), stream: null };
+    if (!mediaId || !saved || library.resolve(mediaId)?.path) return;
+    const source = linkSource(saved.value.url);
+    next.sourceId = source.id;
+    next.stream = resolveLink({ source, explicit: false }, AbortSignal.any([resolverAbort.signal, next.abort.signal]));
+    // A failure is not shown: opening the recording asks again and reports its own error.
+    next.stream.catch(error => { next.stream = null; if (!next.abort.signal.aborted) console.warn("Cannot prepare the next recording", error.code ?? error.name); });
+  }
+  /** The prepared stream of this source, once. A different source makes the prepared one useless. */
+  function preparedLink(source) {
+    const next = prepared;
+    prepared = null;
+    if (next?.stream && next.sourceId === source.id && Date.now() - next.at < preparedLifetime) return next.stream;
+    next?.abort.abort();
+    return null;
   }
   async function resolveLink({ source, explicit }, signal) {
     // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
@@ -460,7 +494,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         return select(entry.id, true, position);
       } catch (error) { if (!source) throw error; }
     }
-    if (source) return selectLink(linkSource(source.value.url), true, position, undefined, explicit);
+    if (source) return selectLink(linkSource(source.value.url), true, position, undefined, explicit, mediaId);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
   const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
@@ -490,7 +524,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (heard) pendingHistory = heard;
     const temporary = `${settingsPath}.pending`;
     try {
-      const playback = JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] });
+      const playback = JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, preloadNext, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] });
       if (playback !== savedPlayback) {
         await writeFile(temporary, playback, { mode: 0o600 });
         await rename(temporary, settingsPath);
@@ -544,6 +578,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (opening && (!player.loaded || player.ended)) return;
     await observeSleepActivity();
     await applySleepEffects(await sleep.tick(sleepContext()));
+    try { preloadQueued(); } catch (error) { console.warn("Cannot prepare the next recording", error.code ?? error.name); }
     if (opening || !player.ended || endedHandled || !activePlaylist && repeat === "off") return;
     endedHandled = true;
     if (repeat === "one" || !activePlaylist) { await replayCurrent(); return; }
@@ -947,6 +982,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "repeat") { repeat = command.value; await saveSettings(); }
         if (command.type === "shuffle") { shuffle = command.value; activePlaylist = withQueueOrder(activePlaylist, shuffle); await saveSettings(); }
+        if (command.type === "preload-next") { preloadNext = command.value; if (!preloadNext) { prepared?.abort.abort(); prepared = null; } await saveSettings(); }
         if (command.type === "ab-loop" && command.id === currentId && player.loaded) {
           if (noiseLearning) { noiseMeasurement++; noiseLearning = false; await player.cancelNoiseMeasurement(); }
           audioLoop = null;

@@ -282,6 +282,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
           return url ? [url] : [];
         }) : [];
         if (!addresses.length) throw new Error("No downloadable recordings in this playlist. / В плейлисте нет записей для скачивания.");
+        const saved = new Set(downloads.snapshot().filter(item => item.status === "ready" && item.audioOnly === command.audioOnly && (item.audioOnly || item.quality === command.quality)).map(item => browserDownloadUrl(item.url) ?? item.url));
+        if (addresses.every(address => saved.has(address))) throw new Error("All recordings of this playlist are already in Downloads. / Все записи этого плейлиста уже скачаны.");
         await downloads.playlist(addresses, command.audioOnly, command.quality);
       }
       if (command.type === "preview-download") {
@@ -292,6 +294,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       if (command.type === "open-download") await downloads.open(command.id);
       if (command.type === "cancel-download") await downloads.cancel(command.id);
       if (command.type === "retry-download") await downloads.retry(command.id);
+      if (command.type === "downloads-queue") await downloads.control(command.action, command.ids, command.beforeId ?? null);
       if (command.type === "import-script" || command.type === "toggle-script") {
         const next = scriptQueue.then(async () => {
           if (command.type === "import-script") await scripts.import([{ source: command.source, name: command.name }], command.id);

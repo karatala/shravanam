@@ -21,8 +21,12 @@
   import { playbackCardAction } from "./playback-target";
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
   import { downloadTransfer, type TransferItem } from "./recording-transfer";
-  import { runningDownload, runningDownloadsFirst } from "./offline-downloads";
-  let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh }: { onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  import DownloadGroupCard from "./DownloadGroupCard.svelte";
+  import DownloadQueueSheet from "./DownloadQueueSheet.svelte";
+  import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadGroup, type DownloadProgress } from "./download-groups";
+  import { libraryPlaylistIndex } from "./library-playlists";
+  import type { RecordingCardAction } from "./recording-card";
+  let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist }: { onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -30,12 +34,36 @@
     const title = (item: SourceState["downloads"][number]) => recordingCardData(cards, library, { url:item.url, title:item.name }).title;
     const search = query.trim().toLocaleLowerCase();
     const rows = sources.downloads.filter(item => !search || (title(item) + " " + item.url).toLocaleLowerCase().includes(search));
-    // The host keeps downloads oldest first; the default view shows running work, then the newest.
-    if (sort === "default") return runningDownloadsFirst([...rows].reverse(), item => runningDownload(item.status));
+    // The host works from the start of its list; the default view shows unfinished work in that order, then the newest.
+    if (sort === "default") { const ids = new Set(ordered.map(item => item.id)); return [...ordered.filter(item => rows.includes(item)), ...rows.filter(item => !ids.has(item.id)).reverse()]; }
     return sortLibraryItems(rows, sort, title, russian, item => ({bytes:item.bytes}));
   });
-  const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
   let sources: SourceState = $state({ browser: { open: false, url: "", title: "" }, scripts: [], downloads: [] });
+  type Item = SourceState["downloads"][number];
+  const mediaFor = $derived(mediaByAddress(cards));
+  const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
+  const movable = $derived(sources.downloads.filter(item => ["queued", "paused"].includes(item.status)));
+  /** Unfinished downloads in the order in which the host takes them. */
+  const ordered = $derived([...sources.downloads.filter(item => item.status === "downloading"), ...movable]);
+  const allPaused = $derived(ordered.length > 0 && ordered.every(item => item.status === "paused"));
+  /** A search shows separate recordings; without it all downloads of one playlist are one card. */
+  const entries = $derived(query.trim() ? downloadRows : groupDownloadRows(downloadRows, memberships, item => mediaFor(item.url)));
+  let orderOpen = $state(false);
+  async function control(command: "pause" | "resume" | "cancel" | "move", items: Item[], beforeId?: string | null) {
+    if (items.length) await action({ type: "downloads-queue", action: command, ids: items.map(item => item.id), ...(command === "move" ? { beforeId: beforeId ?? null } : {}) });
+    return !failure;
+  }
+  function groupActions(group: DownloadGroup<Item>): RecordingCardAction[] {
+    const moving = group.rows.filter(item => movable.includes(item)), others = movable.filter(item => !group.rows.includes(item)), pending = group.rows.filter(item => ordered.includes(item));
+    return [
+      ...(onopenplaylist ? [{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopenplaylist!(group.playlist.id) }] : []),
+      ...(moving.length && others.length ? [
+        { label: text("Download first", "Скачать первым"), path: iconPaths.arrowUp, disabled: busy, run: () => control("move", moving, others[0].id) },
+        { label: text("Download last", "Скачать последним"), path: iconPaths.arrowDown, disabled: busy, run: () => control("move", moving) }] : []),
+      ...(pending.length ? [{ label: text("Cancel playlist download", "Отменить загрузку плейлиста"), path: iconPaths.close, disabled: busy, run: () => control("cancel", pending) }] : []),
+    ];
+  }
+  const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
   let ready = $state(false);
   let registeredDownloads = "";
   $effect(() => {
@@ -94,9 +122,9 @@
   export function canDownload() { return ready && !busy; }
   /** Unfinished downloads keep the state polled also when the Downloads page is hidden, so the progress banner stays current. */
   const unfinished = $derived(sources.downloads.filter(item => item.status === "queued" || item.status === "downloading"));
-  export function downloadProgress() {
+  export function downloadProgress(): DownloadProgress | undefined {
     const item = unfinished.find(entry => entry.status === "downloading") ?? unfinished[0];
-    return item ? { count: unfinished.length, percent: item.status === "downloading" ? Math.min(100, Math.floor(item.percent)) : 0, title: recordingCardData(cards, library, { url: item.url, title: item.name }).title } : undefined;
+    return item ? { state: item.status === "downloading" ? "downloading" : "queued", remaining: unfinished.length, ...(item.status === "downloading" ? { percent: Math.min(100, Math.floor(item.percent)) } : {}), title: recordingCardData(cards, library, { url: item.url, title: item.name }).title } : undefined;
   }
   /** Size of the completed download of this web address, for recording cards whose library record has no file size. */
   /** Size, quality and bitrate of the ready download of a web address, for the file facts line of library cards. */
@@ -146,25 +174,39 @@
     const timer = setInterval(() => void refresh(), 1000);
     return () => { mounted = false; clearInterval(timer); };
   });
-  const status = (value: string) => ({ queued: text("Queued", "В очереди"), downloading: text("Downloading", "Скачивается"), ready: text("Ready offline", "Доступно без сети"), interrupted: text("Interrupted", "Прервано"), failed: text("Failed", "Ошибка") })[value] ?? value;
+  const status = (value: string) => ({ queued: text("Queued", "В очереди"), paused: text("Paused", "Пауза"), downloading: text("Downloading", "Скачивается"), ready: text("Ready offline", "Доступно без сети"), interrupted: text("Interrupted", "Прервано"), failed: text("Failed", "Ошибка") })[value] ?? value;
 </script>
 
 <section aria-label={view === "scripts" ? text("Site scripts", "Скрипты сайтов") : text("Downloads", "Загрузки")}>
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
-  {#if downloadRows.length}<ul class="download-cards">{#each downloadRows as item (item.id)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<li>
+  {#if ordered.length}<div class="queue-toolbar"><strong>{allPaused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {ordered.length}</strong><span></span>
+    {#if ordered.length > 1}<UiButton path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={busy} onclick={() => { orderOpen = true; }} />{/if}
+    <UiButton variant="icon" path={iconPaths[allPaused ? "play" : "pause"]} label={allPaused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={busy} onclick={() => control(allPaused ? "resume" : "pause", ordered)} /></div>{/if}
+  {#if entries.length}<div class="download-cards">{#each entries as entry (isDownloadGroup(entry) ? entry.key : entry.id)}
+    {#if isDownloadGroup(entry)}
+      <DownloadGroupCard playlist={entry.playlist} parts={entry.rows.map(item => ({ work: downloadWork(item.status), percent: item.percent }))} {cards} {russian} view={cardView} disabled={busy}
+        onpause={() => control("pause", entry.rows.filter(item => ["queued", "downloading"].includes(item.status)))} onresume={() => control("resume", entry.rows.filter(item => ["paused", "failed", "interrupted"].includes(item.status)))}
+        onplay={onplayplaylist ? () => { const saved = new Set(entry.rows.map(item => mediaFor(item.url))); return onplayplaylist!(entry.playlist.id, entry.playlist.mediaIds.find(mediaId => saved.has(mediaId)) ?? entry.playlist.mediaIds[0]); } : undefined} actions={groupActions(entry)}>
+        {#snippet members(limit)}{#each entry.rows.slice(0, limit) as item (item.id)}{@render downloadCard(item)}{/each}{/snippet}
+      </DownloadGroupCard>
+    {:else}{@render downloadCard(entry)}{/if}
+  {/each}</div>{:else}<p class="empty">{query.trim() ? text("No matching downloads", "Подходящих загрузок нет") : text("No downloads yet", "Загрузок пока нет")}</p>{/if}
+  {#snippet downloadCard(item: Item)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<div>
     <RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer(item)} fileFacts={item.status === "ready" ? downloadFactsLabel(item, russian) : undefined} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={busy}
-      menuActions={item.status === "ready" ? [] : item.status === "downloading" || item.status === "queued"
-        ? [{ label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]
+      menuActions={item.status === "ready" ? [] : item.status === "paused" ? [
+          { label:text("Resume download", "Продолжить загрузку"), path:iconPaths.play, disabled:busy, run:() => control("resume", [item]) },
+          { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => control("cancel", [item]) }] : item.status === "downloading" || item.status === "queued"
+        ? [{ label:text("Pause download", "Приостановить загрузку"), path:iconPaths.pause, disabled:busy, run:() => control("pause", [item]) }, { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]
         : [{ label:text("Retry download", "Повторить загрузку"), path:iconPaths.refresh, disabled:busy, run:() => retryDownload(item.id) }]}
-      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy || playback?.loading,run:() => playDownload(item)} : undefined}
+      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
       {#snippet footer()}{#if item.status !== "ready"}<span title={item.error ? sourceErrorText(new Error(item.error)) : undefined}>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}
     </RecordingCard>
     {#if item.error && !earlierFailures.has(item.id)}<ErrorNotice message={text("Not downloaded", "Не скачано") + `: ${data.title}. ` + sourceErrorText(new Error(item.error))} action={{ label:text("Retry", "Повторить"), run:() => retryDownload(item.id) }} />{/if}
-  </li>{/each}</ul>{:else}<p class="empty">{query.trim() ? text("No matching downloads", "Подходящих загрузок нет") : text("No downloads yet", "Загрузок пока нет")}</p>{/if}
+  </div>{/snippet}
   </div>
   <div hidden={view !== "scripts"}>
     <p class="capabilities">@match · @exclude-match · @run-at · @grant none</p>
@@ -190,6 +232,11 @@
     </ul>
   </div>
 </section>
+{#if orderOpen}
+  <DownloadQueueSheet ids={ordered.map(item => item.id)} activeId={ordered[0]?.status === "downloading" ? ordered[0].id : undefined} {russian} disabled={busy}
+    describe={id => { const item = ordered.find(entry => entry.id === id); return item ? recordingCardData(cards, library, { url: item.url, title: item.name }) : { title: "", listenedSeconds: 0, resources: [] }; }}
+    onmove={(id, beforeId) => control("move", ordered.filter(item => item.id === id), beforeId)} oncancel={ids => control("cancel", ordered.filter(item => ids.includes(item.id)))} onclose={() => { orderOpen = false; }} />
+{/if}
 <style>
   section { min-width: 0; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -200,8 +247,10 @@
   p { margin: 8px 0; }
   ul { list-style: none; padding: 0; margin: 10px 0 0; }
   li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--ui-subtle-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; margin: 0; }
-  .download-cards > li { display: block; padding: 0; margin: 0; background: transparent; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; margin: 0; }
+  .queue-toolbar { display: flex; align-items: center; gap: 4px; margin: 8px 0; }
+  .queue-toolbar span { flex: 1; }
+  .queue-toolbar strong { font-size: var(--ui-font-normal); font-weight: 500; }
   h3 { margin: 16px 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--ui-text-muted); }
   .matches { color: var(--ui-text-muted); overflow-wrap: anywhere; }
   .editor { align-items: stretch; flex-direction: column; gap: 6px; }

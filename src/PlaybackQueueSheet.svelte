@@ -14,18 +14,22 @@
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
-  let { queue, current, paused, shuffled = false, russian, editing, disabled, hiddenIds, describe, onplay, onedit, onclose }: {
+  let { queue, current, paused, shuffled = false, russian, editing, disabled, hiddenIds, downloads = false, describe, onplay, onedit, onclear, onclose }: {
     queue?: PlaybackQueue | null;
     current?: Pick<RecordingCardData, "title" | "album" | "cover" | "video">;
     paused: boolean; shuffled?: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
+    /** The same sheet for the download queue: the rows are downloads and have no Play button. */
+    downloads?: boolean;
     describe: (mediaId: string) => RecordingCardData;
-    onplay: (mediaId?: string, index?: number) => void;
+    onplay?: (mediaId?: string, index?: number) => void;
     onedit: (edit: PlaybackQueueEdit) => Promise<boolean>;
+    /** Removes all upcoming entries in one step. Without it they are removed one by one. */
+    onclear?: () => Promise<unknown>;
     onclose: () => void;
   } = $props();
 
   const text = (english: string, translation: string) => russian ? translation : english;
-  const title = $derived(text("Playback queue", "Очередь воспроизведения"));
+  const title = $derived(downloads ? text("Download queue", "Очередь загрузок") : text("Playback queue", "Очередь воспроизведения"));
   const cursor = $derived(queue?.idx ?? -1);
   const first = $derived(cursor + 1);
   let earlierLimit = $state(75);
@@ -261,7 +265,8 @@
     const queueId = queue.id, entries = later.map(row => ({ index: row.index, mediaId: row.mediaId })).reverse();
     clearOpen = false; clearing = true;
     try {
-      for (const entry of entries) if (queue?.id !== queueId || !await onedit({ queueId, ...entry })) break;
+      if (onclear) await onclear();
+      else for (const entry of entries) if (queue?.id !== queueId || !await onedit({ queueId, ...entry })) break;
       announcement = text("Upcoming recordings removed from the queue", "Следующие записи убраны из очереди");
     } finally { clearing = false; }
   }
@@ -290,8 +295,8 @@
 {#snippet artwork(data: Pick<RecordingCardData, "title" | "cover" | "video">, playing: boolean, action: () => void)}
   <div class="artwork">
     <RecordingCover src={data.cover} video={data.video} />
-    <UiButton label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
-      filled={false} path={iconPaths[playing ? "pause" : "play"]} {disabled} onclick={action} />
+    {#if onplay}<UiButton label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
+      filled={false} path={iconPaths[playing ? "pause" : "play"]} {disabled} onclick={action} />{/if}
   </div>
 {/snippet}
 
@@ -304,7 +309,7 @@
   <header bind:this={header} bind:offsetHeight={headerHeight}>
     <div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
       onpointerupcapture={releaseSheetResize} onpointercancelcapture={cancelSheetResize} onlostpointercapture={cancelSheetResize}>
-      <UiResizeHandle label={text("Playback queue height", "Высота очереди воспроизведения")} value={handleHeight} minimum={minHeight} maximum={maxHeight}
+      <UiResizeHandle label={`${title} · ${text("height", "высота")}`} value={handleHeight} minimum={minHeight} maximum={maxHeight}
         orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
     </div>
     <div class="queue-heading">
@@ -312,7 +317,7 @@
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
           {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
-          <p class="confirm-text">{text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
+          <p class="confirm-text">{downloads ? text(`Cancel all waiting downloads (${later.length})? The current download continues.`, `Отменить все ожидающие загрузки (${later.length})? Текущая загрузка продолжится.`) : text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
           <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
         </UiMiniPopup>
       {/if}
@@ -326,7 +331,7 @@
       {@const data = describe(mediaId)}
       {@const name = recordingTrackTitle(data) || text("Untitled recording", "Запись без названия")}
       <div class="queue-row previous">
-        {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
+        {@render artwork({ ...data, title: name }, false, () => onplay?.(mediaId, index))}
         <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
         <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.check} size={16} /></span>
       </div>
@@ -334,7 +339,7 @@
     {#if current}
       {@const name = recordingTrackTitle(current)}
       <div class="queue-row now" bind:this={currentRow} bind:offsetHeight={currentHeight} aria-current="true">
-        {@render artwork({ ...current, title: name }, !paused, () => onplay())}
+        {@render artwork({ ...current, title: name }, !paused, () => onplay?.())}
         <span class="title track-title" title={name === current.title ? undefined : current.title}>{name}</span>
         <span class="row-position">{text("Now", "Сейчас")}</span>
       </div>
@@ -350,7 +355,7 @@
         <UiSwipeAction label={name} {disabled} path={iconPaths.delete}
           removeLabel={text("Remove from queue", "Убрать из очереди")} onremove={editing ? () => edit(index) : undefined}>
           <div class="queue-row">
-            {@render artwork({ ...data, title: name }, false, () => onplay(mediaId, index))}
+            {@render artwork({ ...data, title: name }, false, () => onplay?.(mediaId, index))}
             <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
             {#if editing}
               <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
@@ -364,7 +369,7 @@
         </div>
       </div>
     {:else}
-      <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
+      <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : downloads ? text("No waiting downloads.", "Нет ожидающих загрузок.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
     {/each}
     {#if later.length > limit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
   </div>

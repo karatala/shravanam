@@ -80,3 +80,9 @@ export function pickFromOrder(order: readonly number[], idx: number, chosen: num
   rest.splice(rest.indexOf(idx) + 1, 0, chosen);
   return rest;
 }
+
+/** The next recording of the queue gets its stream address this many seconds before it starts. */
+export const preloadLeadSeconds = 180;
+export const defaultPreloadNext = true;
+/** remaining: seconds of listening until the end of the current recording; a negative or missing value means that the duration is not known. */
+export const shouldPreloadNext = (remaining: unknown) => typeof remaining === "number" && remaining >= 0 && remaining <= preloadLeadSeconds;

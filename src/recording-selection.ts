@@ -35,6 +35,8 @@ export type RecordingCardContext = {
   downloadedFacts?: (url: string) => DownloadFacts | undefined;
   /** Download or cache state of a canonical web address. It is absent while the state is not known. */
   transfer?: (url: string) => RecordingTransfer | undefined;
+  /** True while this recording is opening in the player. */
+  opening?: (mediaId: string) => boolean;
   edit?: (mediaId: string) => unknown;
   /** Sets the listened mark by hand; null removes it, so playback decides again. */
   markListened?: (mediaId: string, listened: boolean | null) => unknown;

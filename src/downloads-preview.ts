@@ -1,5 +1,6 @@
 import type { AndroidDownload, AndroidDownloadsState } from "./android-player";
 import type { BackgroundWorkState } from "./background-client";
+import type { Library, LibraryRecord } from "./data/model";
 import { createTransferQueue, reduceTransferQueue, type TransferQueueCommand } from "./transfer-queue";
 
 export const previewDownloadUrl = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
@@ -23,5 +24,18 @@ export function previewDownloads(): { downloads: AndroidDownloadsState; backgrou
   const queued = background.queue.jobs[0];
   background = previewTransfer(background, { type: "start", id: queued.id });
   background = previewTransfer(background, { type: "progress", id: queued.id, generation: background.queue.jobs[0].generation, bytes: downloaded, total });
-  return { downloads: { items: [ready, working], activeId: working.id, autoAudio: true, managementSupported: true }, background };
+  // A playlist: two recordings are saved, the first one of the rest is the sample video above, the others wait.
+  const saved = previewTracks.slice(0, 2).map((track): AndroidDownload => ({ ...ready, id: `${track.id}-video-720`, sourceId: track.id, url: track.url, title: track.title, audioOnly: false }));
+  background = previewTransfer(background, { type: "batch", commands: previewTracks.slice(3).map(track => ({ type: "enqueue", request: { type: "download", url: track.url, audioOnly: false, quality: 720 }, origin: "manual" })) });
+  return { downloads: { items: [ready, working, ...saved], activeId: working.id, autoAudio: true, managementSupported: true }, background };
 }
+
+const previewTracks = ["9bZkp7q19f0", "kJQP7kiw5Fk", "dQw4w9WgXcQ", "vejUfsSFYaM", "M7lc1UVf-VE", "aqz-KE-bpKQ"].map((id, idx) => ({ id, url: `https://www.youtube.com/watch?v=${id}`, title: `Sample course - Lesson ${idx + 1}` }));
+/** Sample recordings of one playlist, so the preview shows the playlist card of the download queue. */
+export const previewLibrary: Library = { schemaVersion: 1, records: [
+  ...previewTracks.flatMap((track, idx): LibraryRecord[] => [
+    { id: `source-${idx}`, kind: "source", updatedAt: 1, value: { url: track.url, title: track.title, sourceType: "video" } },
+    { id: `lesson-${idx}`, kind: "media", updatedAt: 1, value: { title: track.title, mediaType: "video", file: null, sourceId: `source-${idx}` } },
+  ]),
+  { id: "sample-course", kind: "playlist", updatedAt: 1, value: { title: "Sample course", mediaIds: previewTracks.map((_track, idx) => `lesson-${idx}`) } },
+] };

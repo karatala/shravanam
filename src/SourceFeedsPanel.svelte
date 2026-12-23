@@ -35,10 +35,14 @@
   import { readDownloadChoice } from "./download-choice";
   import { sourceBridge } from "./source-client";
   import { trashedRecordingIds } from "./recording-trash";
+  import TransferIcon from "./TransferIcon.svelte";
+  import { recordingCardContext } from "./recording-selection";
+  import { collectionTransfer } from "./download-groups";
 
   let { sort = "default", library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, ondownloadsqueued, onqueue, ontrash, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "text", onread, onedit, onshare }: { ontrash?: (mediaId: string) => Promise<void>; ondownloadplaylist?: (playlistId: string) => Promise<void>; ondownloadsqueued?: () => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; sort?: LibrarySort; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
+  const cardContext = recordingCardContext();
   let busy = $state(false);
   let failure = $state("");
   let failureRetry = $state<(() => Promise<void>)>();
@@ -181,8 +185,8 @@
     finally { busy = false; }
   }
   async function play(mediaId: string, playlistId?: string, all = false) {
-    if (busy) return;
-    busy = true; failure = "";
+    // A newer choice replaces the recording that is still opening, so Play does not wait for it.
+    failure = "";
     try {
       const operation = playbackCardAction(playback,{mediaId},library);
       const attachPlaylist = !!playlistId && playback?.playlistQueue?.id !== playlistId;
@@ -190,7 +194,6 @@
       else await onplay(mediaId, playlistId, attachPlaylist && operation !== "open" ? playback?.time : undefined);
     }
     catch { failure = text("Cannot play this recording.", "Не удалось воспроизвести запись."); failureRetry = () => play(mediaId, playlistId, all); }
-    finally { busy = false; }
   }
   async function recordingAction(work: () => unknown) { if (busy) return; busy = true; failure = ""; try { await work(); } catch { failure = text("Cannot open recording tools.", "Не удалось открыть инструменты записи."); failureRetry = () => recordingAction(work); } finally { busy = false; } }
   function playlistItems(ids: string[]) { return ids.filter(mediaId => !trashed.has(mediaId)); }
@@ -261,6 +264,7 @@
       {@const visibleIds = playlistItems(playlist.value.mediaIds)}
       {@const targetId = playlistTarget(playlist.value.mediaIds)}
       {@const totals = collectionTotals(cards, visibleIds)}
+      {@const playlistTransfer = collectionTransfer(visibleIds, cards, cardContext.transfer)}
       {@const playlistPlaying = targetId !== undefined && (!playlistPlayback || playback?.playlistQueue?.id === playlist.id) && playbackCardAction(playback,{mediaId:targetId},library) === "pause"}
       {@const displayIds = editingPlaylist === playlist.id ? visibleIds : sortLibraryItems(visibleIds, sort, id => recordingTrackTitle(cards.get(id) ?? { title: itemTitle(id) }, playlist.value.title), russian)}
       <article class="playlist" class:open={expanded === playlist.id} data-playlist-id={playlist.id}>
@@ -271,12 +275,13 @@
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
             <h3>{playlist.value.title}</h3>
-            {#if targetId}<UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || playback?.loading} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} />{/if}
+            {#if targetId}<BusyButton busy={!!cardContext.opening?.(targetId)} label={text("Opening…", "Открывается…")}><UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || cardContext.opening?.(targetId)} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} /></BusyButton>{/if}
           </div>
           <div class="feed-meta">
             <!-- Total known duration of the playlist, the same chip as on cards; a check when every recording is listened. -->
             {#if totals.duration || totals.listened}<small class="total" title={text("Total duration", "Общая длительность")}>{#if totals.listened}<svg viewBox="0 0 24 24" role="img" aria-label={text("All listened", "Всё прослушано")}><path d={iconPaths.check} /></svg>{/if}{#if totals.duration}<span>{formatTime(totals.duration)}</span>{/if}</small>{/if}
             <span class="spacer"></span>
+            {#if playlistTransfer}<TransferIcon transfer={playlistTransfer} {russian} />{/if}
             {#if source && subscription}
               {@const interval = subscription.enabled ? `${subscription.intervalHours} ${text("h", "ч")}` : text("Off", "Выкл")}
               <UiButton variant="text" filled={false} label={`${text("Subscription settings", "Настройки подписки")} · ${interval}`} text={interval}
@@ -300,7 +305,7 @@
                 {label:text("Move down", "Ниже"), path:iconPaths.arrowDown, disabled:busy || idx === visibleIds.length - 1, run:() => movePlaylistItem(playlist.id, playlist.value.mediaIds.indexOf(mediaId), 1)},
                 {label:text("Remove from playlist", "Убрать из плейлиста"), path:iconPaths.delete, disabled:busy, run:() => savePlaylist(playlist.id, playlist.value.mediaIds.filter(item => item !== mediaId))}
               ] : []} {russian} {query} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
-              primary={{label:(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + data.title,path:iconPaths[pausedAction ? "pause" : "play"],disabled:busy || playback?.loading,run:() => play(mediaId,playlistPlayback ? playlist.id : undefined)}}
+              primary={{label:(pausedAction ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + ": " + data.title,path:iconPaths[pausedAction ? "pause" : "play"],disabled:busy,run:() => play(mediaId,playlistPlayback ? playlist.id : undefined)}}
               edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
               share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} /></li>
           {/each}</ul>

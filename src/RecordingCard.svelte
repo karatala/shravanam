@@ -6,6 +6,7 @@
   import { cardSwipes, recordingSwipeActions } from "./card-swipes";
   import { iconPaths } from "./icon-paths";
   import TransferIcon from "./TransferIcon.svelte";
+  import BusyButton from "./BusyButton.svelte";
   import type { RecordingTransfer } from "./recording-transfer";
   import { browserDownloadUrl } from "./download-choice";
   import { downloadFactsLabel } from "./download-facts";
@@ -17,7 +18,7 @@
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
   let { data, view = "compact", russian = false, query = "", playlistTitle, primary, edit, share, onread, onqueue, ontrash,
-    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer, fileFacts, badge }: {
+    queueDisabled = false, trashDisabled = false, menuActions = [], selection, details, subtitle, footer, children, swipeLeft, swipeRight, trashable = true, transfer, fileFacts, badge, busy = false }: {
     data: RecordingCardData; view?: LibraryView; russian?: boolean; query?: string; playlistTitle?: string;
     primary?: RecordingCardAction; edit?: RecordingCardAction; share?: RecordingCardAction; menuActions?: RecordingCardAction[];
     onread?: (mediaId: string, recordId: string) => unknown; onqueue?: (afterCurrent: boolean) => unknown;
@@ -27,6 +28,8 @@
     swipeLeft?: SwipeCardAction[]; swipeRight?: SwipeCardAction[]; trashable?: boolean;
     /** State of one download row. Other cards take the state of their web address. */
     transfer?: RecordingTransfer;
+    /** The card of a collection has no recording of its own, so its panel says that it is opening. */
+    busy?: boolean;
     /** Size, quality and bitrate of the saved file of a download row. Other cards take the facts of their saved file. */
     fileFacts?: string;
     /** A count badge at the end of the facts line, for example the listening history button. */
@@ -43,6 +46,7 @@
   const size = $derived(data.size ?? savedFacts?.bytes);
   const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
   /** Cards show only work in progress (and a failed download, which offers Retry) beside Play. Saved, cached, stopped and online-only states have no icon: the size already says that a file is saved. */
+  const opening = $derived(busy || !!data.mediaId && !!context.opening?.(data.mediaId));
   const activeTransferStates = new Set(["downloading", "queued", "caching", "failed"]);
   const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found && activeTransferStates.has(found.state) ? found : undefined; });
   let menu = $state<UiContextMenu>();
@@ -120,7 +124,7 @@
   {#if $recordingSelection.active && selectable}<span class="selection-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={selected ? iconPaths.check : ""} /></svg></span>{/if}
   {#if view === "text"}
     <div class="text-row">
-      {#if primary}<UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
+      {#if primary}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}><UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} /></BusyButton>{/if}
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
       {@render transferIcon()}
       {@render factsLine()}
@@ -143,7 +147,7 @@
     {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row" class:beside-menu={items.length > 0}>{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}>~{listenedMinutes} {text("min", "мин")}</small>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
     <div class="recording-actions">
       {@render transferIcon()}
-      {#if primary}<UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled} onclick={() => primary?.run()} />{/if}
+      {#if primary}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}><UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} /></BusyButton>{/if}
       {@render selection?.()}
       {@render more()}
     </div>

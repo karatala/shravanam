@@ -1,5 +1,5 @@
 import { defaultNotificationButtons, validNotificationButtons } from "./notification-buttons";
-import { insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
+import { defaultPreloadNext, insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shouldPreloadNext, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
 
 // Only this bundled entry point runs in the playback service interpreter.
 function run(request: any): unknown {
@@ -15,6 +15,8 @@ function run(request: any): unknown {
     case "pick": return pickFromOrder(request.order, request.idx, request.chosen);
     case "buttons": return validNotificationButtons(request.value) ? request.value : null;
     case "default-buttons": return defaultNotificationButtons;
+    case "default-preload": return defaultPreloadNext;
+    case "preload": return shouldPreloadNext(request.remaining);
   }
   throw new Error("Unknown playback mode request");
 }
