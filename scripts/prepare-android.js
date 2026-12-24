@@ -3,6 +3,7 @@ import { prepareBackgroundAssets } from "./prepare-background.js";
 import { prepareVideoAssets } from "./prepare-video.js";
 import { nativeProfileOptions } from "./native-profile.js";
 import { writeAndroidProfile } from "@karatala/karatala-ts/app-data-folder/prepare";
+import { applyAndroidLaunchScreen } from "@karatala/karatala-ts/android-launch-screen/prepare";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { mediaExtensions, mediaKind, tapeCorrection } from "../src/playback.ts";
@@ -47,6 +48,7 @@ final class TapeCorrection {
   await cp("native/android/MainActivity.java", activity);
   // Launcher icons replace the Capacitor template icons.
   await cp("native/android/app-res", "android/app/src/main/res", { recursive: true });
+  await applyAndroidLaunchScreen("android");
   const entries = [
     ["android/settings.gradle", "// Shravanam native player", "include ':shravanam-player'\nproject(':shravanam-player').projectDir = new File('./shravanam-player/')"],
     ["android/app/build.gradle", "// Shravanam native player", "dependencies { implementation project(':shravanam-player') }"],
