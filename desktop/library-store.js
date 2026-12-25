@@ -213,6 +213,8 @@ export async function createLibraryStore(tables) {
         return bindMedia(draft,entry.key,mediaId,{path:entry.path});
       });
     },
+    /** Changes with each saved change of the recording, also when another device made it. The records in memory can have another time. @param {string} mediaId */
+    changedAt: mediaId => tables.changedAt(mediaId),
     generation: () => store.identity.generation,
     deviceId: () => store.identity.prefix,
     revision: () => store.identity.revision,

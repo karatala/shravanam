@@ -19,9 +19,11 @@ export function createProgressJournal(library, files, libraryInterval) {
     /** A deferred save keeps the library file untouched. */
     async save(deferred) {
       if (deferred && Date.now() - librarySavedAt < libraryInterval) {
-        const text = JSON.stringify({ progress: this.progress, history: pendingHistory });
+        // The position belongs to this state of the recording. After a crash the two must still match. The time of a change can be ahead of the clock, so it is never compared with the clock.
+        const changed = this.progress ? library.changedAt(this.progress.binding.mediaId) : undefined;
+        const text = JSON.stringify({ progress: this.progress, history: pendingHistory, changed });
         if ((this.progress || pendingHistory) && text !== written) {
-          await files.write(fileName, JSON.stringify({ version: 1, savedAt: Date.now(), progress: this.progress, history: pendingHistory, ...(pendingHistory?.id === savedSpan.id ? { savedTo: savedSpan.to } : {}) }));
+          await files.write(fileName, JSON.stringify({ version: 1, changed, progress: this.progress, history: pendingHistory, ...(pendingHistory?.id === savedSpan.id ? { savedTo: savedSpan.to } : {}) }));
           written = text;
         }
         return;
@@ -35,19 +37,15 @@ export function createProgressJournal(library, files, libraryInterval) {
       librarySavedAt = Date.now();
       if (written) { await files.remove(fileName); written = ""; }
     },
-    /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
+    /** Applies a position that a crash left in progress.json, unless the recording changed in the library after it. */
     async restore() {
       let journal;
       try { journal = JSON.parse(await files.read(fileName)); }
       catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved playback position", error.code ?? error.name); return; }
       try {
-        const records = library.snapshot().records, savedAt = journal?.savedAt;
-        if (!Number.isSafeInteger(savedAt)) return;
-        const { progress, history: span } = journal;
+        const records = library.snapshot().records, { progress, history: span, changed } = journal;
         const record = progress && records.find(saved => saved.id === progress.binding?.progressId && saved.kind === "progress");
-        // The time of a progress record is the last opening of the recording. The recording itself has the time of the last saved position.
-        const media = record && records.find(saved => saved.id === record.value.mediaId && saved.kind === "media");
-        if (media && media.updatedAt <= savedAt) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
+        if (record && Number.isSafeInteger(changed) && library.changedAt(record.value.mediaId) === changed) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
         const previous = span && records.find(saved => saved.id === span.id);
         if (span && typeof span.id === "string" && /^h-/.test(span.id) && records.some(saved => saved.id === span.value?.mediaId && saved.kind === "media") && (!previous || previous.kind === "history" && previous.value.endedAt < span.value.endedAt)) {
           // The tables keep only counts, so the part that they already have must not be added again.

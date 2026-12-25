@@ -344,6 +344,8 @@ export async function openLibraryTables(profile) {
     mediaId: row => tables.mediaId(row),
     /** The number of a new file recording. A number is not used again while the application runs. */
     nextMediaId() { lastRow = Math.max(lastRow, tables.lastMediaRow()) + 1; return fileMediaId(lastRow); },
+    /** The time of the last change of a recording in its row. @param {string} mediaId @returns {number | undefined} */
+    changedAt(mediaId) { const row = tables.mediaRow(mediaId); return row === undefined ? undefined : sql.all("SELECT changed FROM media WHERE id = ?", row)[0]?.changed; },
     /** Keeps the place where the person fell asleep. @param {string} mediaId @param {number} seconds */
     addSleep(mediaId, seconds) {
       const row = tables.mediaRow(mediaId);

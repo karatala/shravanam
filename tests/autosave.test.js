@@ -69,6 +69,21 @@ test("while a recording plays the timer keeps the library file and saves the pos
   expect(await exists(files.journal)).toBe(false);
 }));
 
+test("a crash after many quick changes does not lose the position, although the time of the last change is ahead of the clock", () => fixture(async ({ profile, media, engine, open, progress, files }) => {
+  for (let count = 1; count <= 20; count++) { engine.state.time = count; await media.command({ type: "pause", value: count % 2 === 1 }); }
+  const sql = new Database(files.library, { readonly: true });
+  try { expect(sql.query("SELECT changed FROM media").get().changed).toBeGreaterThan(Date.now() / 1000 + 2); } finally { sql.close(); }
+  engine.state.time = 77;
+  await until(async () => await exists(files.journal) && (await json(files.journal)).progress?.position === 77);
+  expect((await progress(profile)).position).toBe(20);
+  const crashed = await mkdtemp(join(tmpdir(), "shravanam-autosave-ahead-"));
+  try {
+    await cp(profile, crashed, { recursive: true });
+    const restarted = await open(crashed);
+    try { expect((await progress(crashed)).position).toBe(77); } finally { await restarted.media.close(); }
+  } finally { await rm(crashed, { recursive: true, force: true }); }
+}));
+
 test("the library gets the position of a playing recording after the longer interval", () => fixture(async ({ profile, engine, progress }) => {
   engine.state.time = 5;
   await until(async () => (await progress(profile)).position === 5);
@@ -78,8 +93,6 @@ test("a saved position that is older than the library is not applied on start", 
   engine.state.time = 7;
   await until(async () => await exists(files.journal) && (await json(files.journal)).progress?.position === 7);
   const journal = await readFile(files.journal, "utf8");
-  // The library keeps the time of a change in seconds.
-  await Bun.sleep(1100);
   engine.state.time = 30;
   await media.command({ type: "pause", value: true });
   const copy = await mkdtemp(join(tmpdir(), "shravanam-autosave-stale-"));
