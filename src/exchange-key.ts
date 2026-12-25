@@ -1,5 +1,6 @@
 import { changePassword, createKeyEnvelope, EncryptionError, resetPassword } from "@karatala/karatala-ts/encryption";
 import type { ExchangeDevice, ExchangeFolder } from "./exchange-device";
+import type { ExchangeKeyStatus } from "./library-exchange";
 import { keyFileId, makeKeyCheck, openKeyFileForDevice, rememberedKey, validKeyFile } from "./library-key";
 
 export const syncKeyPath = "sync/library.key";
@@ -25,7 +26,7 @@ export async function createExchangeKey({ readState, writeState, secrets }: Pick
   const options = iterations ? { iterations } : {};
   let settings: { remember: boolean; check: string | null } = { remember: true, check: null };
   let envelope = await readState(localName), key: CryptoKey | null = null, remembered = false, folder: ExchangeFolder | null = null;
-  let status: "new" | "locked" | "waiting" | "key-damaged" | "open" = "locked";
+  let status: ExchangeKeyStatus = "new";
   try { const text = await readState(settingsName); if (text) { const saved = JSON.parse(new TextDecoder().decode(text)); settings = { remember: saved.remember !== false, check: typeof saved.check === "string" ? saved.check : null }; } }
   catch (error) { console.warn("Cannot read the settings of the folder key", (error as Error).name); }
   if (!validKeyFile(envelope)) envelope = null;
@@ -58,8 +59,8 @@ export async function createExchangeKey({ readState, writeState, secrets }: Pick
     /** Another value means another key: all files of the folder must be written again. */
     get id() { return envelope ? keyFileId(envelope) : null; },
     state: () => ({ remember: settings.remember, rememberSupported: secrets.supported, remembered }),
-    /** Compares the key file of the folder with the copy of this device. Another device could set or change the password. `fits` tells if the key opens the library of another device. Null: there is none. */
-    async attach(place: ExchangeFolder, fits: (key: CryptoKey | null) => Promise<boolean | null>) {
+    /** Compares the key file of the folder with the copy of this device. Another device could set or change the password. `fits` tells if the key opens an encrypted library in the folder. Null: there is none. `needed`: this device encrypts its library. */
+    async attach(place: ExchangeFolder, needed: boolean, fits: (key: CryptoKey | null) => Promise<boolean | null>) {
       folder = place;
       const shared = await place.read(syncKeyPath);
       if (shared) {
@@ -70,7 +71,8 @@ export async function createExchangeKey({ readState, writeState, secrets }: Pick
         return;
       }
       const other = await fits(key);
-      if (!envelope) status = other === null ? "new" : "waiting";
+      // Without encryption the folder needs no key file. A later password makes a new one.
+      if (!envelope || other === null && !needed) status = other === null ? "new" : "waiting";
       else if (!key) status = "locked";
       else if (other === false) status = "waiting";
       else { await place.write(syncKeyPath, envelope); status = "open"; }

@@ -84,6 +84,29 @@ public final class SystemControlsTest {
         }
     }
 
+    @Test public void eachWayToPlaySavesAudioExceptAHeadsetStart() throws Exception {
+        // The worker stays busy, so no stream is opened.
+        ((ExecutorService) ReflectionHelpers.getField(this.service, "youtubeWorker")).submit(() -> { new java.util.concurrent.CountDownLatch(1).await(); return null; });
+        ReflectionHelpers.setField(this.service, "savedQueue", RuntimeEnvironment.getApplication().getSharedPreferences("test.queue", Context.MODE_PRIVATE));
+        String[] ids = { "dQw4w9WgXcQ", "vejUfsSFYaM", "jNQXAC9IVRw" }; org.json.JSONArray items = new org.json.JSONArray();
+        for (String id : ids) items.put(new JSONObject().put("mediaId", "media-" + id.toLowerCase(java.util.Locale.ROOT)).put("url", "https://www.youtube.com/watch?v=" + id));
+        this.service.command(new JSObject().put("type", "open-youtube").put("url", "https://youtu.be/" + ids[2]));
+        assertEquals(ids[2], ReflectionHelpers.getField(this.service, "audioSaveVideoId"));
+        this.service.playLibrary(new JSObject().put("mediaId", "media-1").put("url", "https://www.youtube.com/watch?v=" + ids[0]).put("playlist", new JSONObject().put("id", "list-1").put("items", items).put("idx", 0)));
+        assertEquals(ids[0], ReflectionHelpers.getField(this.service, "audioSaveVideoId"));
+        ReflectionHelpers.callInstanceMethod(this.service, "playQueuedItem", ReflectionHelpers.ClassParameter.from(int.class, 1), ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        assertEquals(ids[1], ReflectionHelpers.getField(this.service, "audioSaveVideoId"));
+        this.service.playLibrary(new JSObject().put("mediaId", "media-site").put("url", "https://audioveda.ru/audio/1"));
+        assertEquals("", ReflectionHelpers.getField(this.service, "audioSaveVideoId"));
+        assertEquals((long) ReflectionHelpers.getField(this.service, "selectionVersion"), (long) ReflectionHelpers.getField(this.service, "audioSaveSiteVersion"));
+        MediaFile saved = MediaFile.youtube(YouTubeSource.parse("https://youtu.be/" + ids[0]), "Saved video");
+        ((java.util.Map<String, MediaFile>) ReflectionHelpers.getField(this.service, "files")).put(saved.id, saved);
+        ReflectionHelpers.setField(this.service, "resuming", saved);
+        ReflectionHelpers.callInstanceMethod(this.service, "openYouTube", ReflectionHelpers.ClassParameter.from(String.class, saved.uri.toString()), ReflectionHelpers.ClassParameter.from(boolean.class, false), ReflectionHelpers.ClassParameter.from(Long.class, 0L));
+        assertEquals("", ReflectionHelpers.getField(this.service, "audioSaveVideoId"));
+        assertEquals(-1L, (long) ReflectionHelpers.getField(this.service, "audioSaveSiteVersion"));
+    }
+
     @Test public void interfaceStartupPublishesLastYouTubePausedWithoutOpeningAStream() throws Exception {
         android.content.SharedPreferences settings = ReflectionHelpers.getField(this.service, "settings");
         settings.edit().clear().commit();

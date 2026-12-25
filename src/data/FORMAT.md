@@ -78,7 +78,7 @@ Android uses a private versioned document for the library, bindings, one previou
 
 ## WebDAV synchronization
 
-The library folder can be on a WebDAV server. Its files are the same as in a folder on the disk (`STORAGE_PLAN.md` section 5): encrypted snapshots, covers, subtitles and media copies, and the readable `sync/<device>.ini`. `../webdav-folder.ts` (desktop) and `DavFolder.java` (Android) own the requests: PROPFIND, GET, PUT, MKCOL, MOVE and DELETE over HTTPS, without redirects. Names from a list are used only as names; the app never opens an address that the server sent.
+The library folder can be on a WebDAV server. Its files are the same as in a folder on the disk (`STORAGE_PLAN.md` section 5): snapshots, covers, subtitles, media copies and `sync/<device>.ini`. All are usual files; only a snapshot can be encrypted. `../webdav-folder.ts` (desktop) and `DavFolder.java` (Android) own the requests: PROPFIND, GET, PUT, MKCOL, MOVE and DELETE over HTTPS, without redirects. Names from a list are used only as names; the app never opens an address that the server sent.
 
 Each device writes only its own snapshot and settings copy. After each write the app asks the server for the size of the file. A media copy goes to `<name>.<device>.pending` and gets the final name after this check. The ETag, or the size and time without it, shows that a file changed.
 

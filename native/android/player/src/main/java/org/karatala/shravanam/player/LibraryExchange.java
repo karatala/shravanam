@@ -8,7 +8,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,7 +36,7 @@ import org.json.JSONObject;
 
 /**
  * Exchange with other devices through the folder that the person chose, the same as desktop/library-exchange.js. STORAGE_PLAN.md section 5 owns the format.
- * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. The settings are plain text without secrets. Everything else is encrypted.
+ * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. All files are usual files that other programs can open, and the settings never hold a secret. Only `sync/<device>.db` is encrypted, when the person wants this on that device. Encrypted covers, subtitles and copies of earlier versions become usual files.
  * All work runs one after another on one thread. Changes of other devices wait while a recording plays.
  */
 final class LibraryExchange {
@@ -69,6 +68,7 @@ final class LibraryExchange {
     private final Player player;
     private final File home;
     private final FolderKey key;
+    private final FolderFiles files;
     private final MediaCopies copies;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final JSONObject saved;
@@ -77,6 +77,8 @@ final class LibraryExchange {
     private final Map<String, String> seen = new HashMap<>(), unread = new HashMap<>();
     private List<String> found = new ArrayList<>();
     private boolean sameName;
+    private volatile List<String> lockedDevices = Collections.emptyList();
+    private volatile int lockedFiles;
     private volatile boolean running, waiting;
     private volatile int merged;
     private volatile long finishedAt, startedAt;
@@ -142,7 +144,7 @@ final class LibraryExchange {
         this.context = context; this.player = player; this.home = ProfileData.home(context); this.key = new FolderKey(new File(this.home, "state"), vault, iterations);
         String text = LibraryFiles.readText(new File(this.home, "state/sync.json")); JSONObject state = new JSONObject();
         if (text != null) try { state = new JSONObject(text); } catch (org.json.JSONException damaged) { PlaybackDiagnostics.record("exchange.state.damaged", "Cannot read the state of the exchange; all files are compared again", damaged); }
-        this.saved = state; this.copies = new MediaCopies(context, player);
+        this.saved = state; this.files = new FolderFiles(state.optJSONObject("plain")); this.copies = new MediaCopies(context, player, this.files);
     }
 
     // Names.
@@ -163,51 +165,60 @@ final class LibraryExchange {
     private static String sameNameProblem(String device) { return "Another device also uses the name \"" + device + "\". Give each device its own name in Settings, Data, for example \"" + DEVICE_EXAMPLE + "\". / Имя «" + device + "» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Данные», например «" + DEVICE_EXAMPLE + "»."; }
     private static String nameProblem(String device) { return "The device name \"" + device + "\" cannot be a file name. Use up to 40 letters, digits, spaces, \"-\", \"_\" or \".\", for example \"" + DEVICE_EXAMPLE + "\". / Имя устройства «" + device + "» не подходит для имени файла. Используйте до 40 букв, цифр, пробелов и знаков \"-\", \"_\", \".\", например «" + DEVICE_EXAMPLE + "»."; }
     private static String filesProblem(List<String> names) { return "Cannot read " + names.size() + " covers or subtitles from the library folder, for example " + names.get(0) + ". Wait until your sync application finishes, then press Sync now. / Не удалось прочитать обложки или субтитры из папки библиотеки: " + names.size() + ", например " + names.get(0) + ". Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас»."; }
+    private static final String PASSWORD_FIRST = "Type the folder password first: press Type… in Settings, Data. Then the library of this device can be encrypted. / Сначала введите пароль папки: кнопка «Ввести…» в Настройках, раздел «Данные». После этого библиотеку этого устройства можно шифровать.";
     private static final String SERVER_FAILED = "The exchange with the WebDAV server did not finish. Check the internet connection and the free space on the server, then press Sync now. / Обмен с сервером WebDAV не завершён. Проверьте интернет и свободное место на сервере, затем нажмите «Обменяться сейчас».";
     private String failed() { return this.folder instanceof DavFolder ? SERVER_FAILED : FAILED; }
     static final String FAILED = "The exchange with the library folder did not finish. Check that the folder is available, that you can write to it and that the device has free space, then press Sync now. / Обмен с папкой библиотеки не завершён. Проверьте, что папка доступна, в неё можно записывать и на устройстве есть место, затем нажмите «Обменяться сейчас».";
 
     // State of the exchange.
-    private void save() throws Exception { LibraryFiles.write(new File(this.home, "state/sync.json"), this.saved.toString().getBytes(StandardCharsets.UTF_8)); }
+    private void save() throws Exception { this.saved.put("plain", this.files.state()); LibraryFiles.write(new File(this.home, "state/sync.json"), this.saved.toString().getBytes(StandardCharsets.UTF_8)); }
     private static String hash(byte[] bytes) { return FolderCrypto.hex(FolderCrypto.sha256(bytes)); }
     private List<String> own() { List<String> result = new ArrayList<>(); JSONArray list = this.saved.optJSONArray("own"); for (int idx = 0; list != null && idx < list.length(); idx++) result.add(list.optString(idx)); return result; }
     private <Result> Result run(Callable<Result> task) throws Exception { try { return this.worker.submit(task).get(); } catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; } }
     JSONObject state() throws Exception {
         JSONObject result = new JSONObject().put("status", this.status).put("running", this.running).put("device", device()).put("minutes", minutes()).put("finishedAt", this.finishedAt == 0 ? JSONObject.NULL : this.finishedAt).put("waitingForPause", this.waiting).put("merged", this.merged).put("problems", new JSONArray(this.problems)).put("media", this.copies.state().put("auto", this.automatic()));
+        result.put("encrypt", encrypts()).put("key", this.key.status()).put("locked", new JSONObject().put("devices", new JSONArray(this.lockedDevices)).put("files", this.lockedFiles + this.copies.locked()));
         this.key.state(result); return result;
     }
+    private static boolean encrypts() { return "1".equals(String.valueOf(ProfileData.values("sync").get("Encrypt"))); }
+    private static void encrypt(boolean value) { ProfileData.edit("sync", false, Collections.singletonMap("Encrypt", value ? 1 : 0)); }
     private boolean automatic() { return "auto".equals(ProfileData.values("sync").get("CopyMedia")); }
 
-    /** Finds the folder and its key. False: the exchange cannot work now. Settings need no key. */
+    private List<String> encryptedSnapshots() throws Exception {
+        List<String> names = new ArrayList<>();
+        for (Map.Entry<String, SharedFolder.Item> file : this.folder.list("sync").entrySet()) if (deviceOf(file.getKey(), ".db") != null && file.getValue().size <= SNAPSHOT_LIMIT && this.files.encrypted(this.folder, "sync", file.getKey(), file.getValue())) names.add(file.getKey());
+        return names;
+    }
+    /** Finds the folder and its key. False: the exchange cannot work now. Only encrypted files need the key. */
     private boolean attach() throws Exception {
-        this.copies.access(null, null, null);
+        this.copies.access(null, null);
         if (this.folder == null) { this.status = "off"; return false; }
         try {
-            this.folder.check();
-            this.key.attach(this.folder, opened -> {
-                Boolean result = null;
-                for (Map.Entry<String, SharedFolder.Item> file : this.folder.list("sync").entrySet()) {
-                    if (deviceOf(file.getKey(), ".db") == null || file.getValue().size > SNAPSHOT_LIMIT) continue;
-                    result = false; if (opened == null) return false;
-                    try { FolderCrypto.decrypt(opened, this.read("sync", file.getKey(), SNAPSHOT_LIMIT), CONTEXT); return true; } catch (IOException incomplete) { /* The next one can be complete. */ }
+            this.folder.check(); String place = this.saved.optString("place");
+            if (!place.equals(this.folder.id())) {
+                // Earlier versions always encrypted and kept the key as the place. An encrypted folder stays encrypted until the person changes this.
+                boolean same = place.matches("[0-9a-f]{64}") && place.equals(FolderKey.idOf(this.folder));
+                if (!encrypts() && (same || !this.encryptedSnapshots().isEmpty())) encrypt(true);
+                this.saved.put("place", this.folder.id()).put("key", same ? place : "");
+                if (!same) {
+                    this.saved.put("device", "").put("own", new JSONArray()).put("library", "").put("files", new JSONObject());
+                    if (this.saved.has("shared")) this.saved.getJSONObject("shared").put("written", "");
+                    this.seen.clear(); this.unread.clear(); this.files.clear(); this.lockedDevices = Collections.emptyList(); this.lockedFiles = 0;
                 }
-                return result;
+                this.save();
+            }
+            this.key.attach(this.folder, encrypts(), opened -> {
+                List<String> others = this.encryptedSnapshots(); if (others.isEmpty()) return this.lockedFiles == 0 ? null : (Boolean) (opened != null);
+                if (opened != null) for (String name : others) try { FolderCrypto.decrypt(opened, this.read("sync", name, SNAPSHOT_LIMIT), CONTEXT); return true; } catch (IOException incomplete) { /* The next one can be complete. */ }
+                return false;
             });
         } catch (DavFolder.SignedOut locked) { this.status = "signed-out"; return false; }
         catch (Exception failure) { this.status = "unavailable"; PlaybackDiagnostics.record("exchange.folder.unavailable", "The library folder is not available", failure); return false; }
-        this.status = this.key.status();
-        if (this.key.key() == null) return false;
-        if (!this.saved.optString("place").equals(this.key.id())) {
-            this.saved.put("place", this.key.id()).put("device", "").put("own", new JSONArray()).put("library", "").put("files", new JSONObject());
-            if (this.saved.has("shared")) this.saved.getJSONObject("shared").put("written", "");
-            this.seen.clear(); this.unread.clear();
-        }
-        this.copies.access(this.folder, this.key.key(), device());
+        this.status = "open"; this.copies.access(this.folder, this.key.key());
         return true;
     }
     private byte[] read(String place, String name, int limit) throws Exception {
-        try (InputStream input = this.folder.open(place, name)) {
-            if (input == null) throw new IOException("The file is not in the folder now");
+        try (InputStream input = FolderFiles.open(this.folder, place, name)) {
             ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] buffer = new byte[65536]; int count;
             while ((count = input.read(buffer)) != -1) { if (output.size() + count > limit) throw new IOException("The file is too large"); output.write(buffer, 0, count); }
             return output.toByteArray();
@@ -217,16 +228,19 @@ final class LibraryExchange {
     /** Joins the libraries of the other devices. A file with the name of this device that this device did not write is joined too: a new installation gets its library back this way. */
     private boolean readDevices(String device) throws Exception {
         String ownName = device.toLowerCase(Locale.ROOT) + ".db"; boolean ownUnknown = false; List<String> names = new ArrayList<>(), devices = new ArrayList<>(); Map<String, String> facts = new HashMap<>(); List<File> files = new ArrayList<>();
-        File incoming = new File(this.home, "incoming"); if (!incoming.isDirectory() && !incoming.mkdirs()) throw new IOException("Cannot create a private folder");
+        List<String> locked = new ArrayList<>(); File incoming = new File(this.home, "incoming"); if (!incoming.isDirectory() && !incoming.mkdirs()) throw new IOException("Cannot create a private folder");
         try {
             for (Map.Entry<String, SharedFolder.Item> file : this.folder.list("sync").entrySet()) {
                 String name = file.getKey(), from = deviceOf(name, ".db"), fact = file.getValue().fact(); boolean isOwn = name.toLowerCase(Locale.ROOT).equals(ownName);
                 if (from == null || fact.equals(this.seen.get(name))) continue;
                 if (file.getValue().size > SNAPSHOT_LIMIT) { this.found.add(largeProblem("sync/" + name)); continue; }
-                byte[] encrypted = this.read("sync", name, SNAPSHOT_LIMIT);
-                if (isOwn && this.own().contains(hash(encrypted))) { this.seen.put(name, fact); continue; }
+                if (this.key.key() == null && ("locked:" + fact).equals(this.unread.get(name))) { locked.add(from); ownUnknown |= isOwn; continue; }
+                byte[] data = this.read("sync", name, SNAPSHOT_LIMIT); boolean encrypted = FolderFiles.encryptedHead(data);
+                if (isOwn && this.own().contains(hash(data))) { this.seen.put(name, fact); continue; }
+                if (encrypted && this.key.key() == null) { this.unread.put(name, "locked:" + fact); locked.add(from); ownUnknown |= isOwn; continue; }
                 try {
-                    byte[] bytes = FolderCrypto.decrypt(this.key.key(), encrypted, CONTEXT); File copy = new File(incoming, files.size() + ".db"); LibraryFiles.write(copy, bytes);
+                    if (!encrypted && !FolderFiles.completeDatabase(data)) throw new FolderCrypto.CryptoException("data");
+                    byte[] bytes = encrypted ? FolderCrypto.decrypt(this.key.key(), data, CONTEXT) : data; File copy = new File(incoming, files.size() + ".db"); LibraryFiles.write(copy, bytes);
                     names.add(name); devices.add(from); files.add(copy); facts.put(name, fact);
                 } catch (FolderCrypto.CryptoException incomplete) {
                     // The same unreadable file for the second time is not a copy in progress, so this device writes its own file again.
@@ -246,25 +260,28 @@ final class LibraryExchange {
             for (int idx = 0; idx < names.size(); idx++) {
                 String name = names.get(idx); boolean isOwn = name.toLowerCase(Locale.ROOT).equals(ownName); Boolean version = problems.get(devices.get(idx));
                 if (version == null) { if (!isOwn) this.seen.put(name, facts.get(name)); continue; }
-                this.found.add(version ? versionProblem(name) : copyProblem(name)); if (isOwn) publish = false;
+                // The same damaged file for the second time, as above.
+                if (isOwn && !version && facts.get(name).equals(this.unread.get(name))) { this.unread.remove(name); continue; }
+                this.found.add(version ? versionProblem(name) : copyProblem(name)); if (isOwn) { this.unread.put(name, facts.get(name)); publish = false; }
             }
             return publish;
-        } finally { for (File file : files) LibraryFiles.remove(file); }
+        } finally { this.lockedDevices = locked; for (File file : files) LibraryFiles.remove(file); }
     }
 
-    /** Writes the library of this device when it changed. */
+    /** Writes the library of this device when it changed. With encryption it waits for the key and never goes to the folder as a plain file. */
     private void publish(String device) throws Exception {
-        String name = device + ".db"; byte[][] snapshot = new byte[1][];
+        boolean encrypts = encrypts(); if (encrypts && this.key.key() == null) return;
+        String keyId = encrypts ? this.key.id() : "", name = device + ".db"; byte[][] snapshot = new byte[1][];
         ProfileData.withLibrary(this.context, false, (database, settings) -> { snapshot[0] = database.snapshot(settings); return new JSONObject(); });
         String library = hash(snapshot[0]), previous = this.saved.optString("device"); Map<String, SharedFolder.Item> files = this.folder.list("sync"); SharedFolder.Item item = files.get(name);
-        if (!library.equals(this.saved.optString("library")) || !device.equals(previous) || item == null || !item.fact().equals(this.seen.get(name))) {
-            byte[] encrypted = FolderCrypto.encrypt(this.key.key(), snapshot[0], CONTEXT); List<String> own = this.own(); own.add(0, hash(encrypted));
+        if (!library.equals(this.saved.optString("library")) || !keyId.equals(this.saved.optString("key")) || !device.equals(previous) || item == null || !item.fact().equals(this.seen.get(name))) {
+            byte[] data = encrypts ? FolderCrypto.encrypt(this.key.key(), snapshot[0], CONTEXT) : snapshot[0]; List<String> own = this.own(); own.add(0, hash(data));
             // The hash is saved first. After a crash between the two steps the file is still known as an own one.
             this.saved.put("own", new JSONArray(own.subList(0, Math.min(3, own.size())))); this.save();
-            this.seen.put(name, this.folder.write("sync", name, encrypted.length, output -> output.write(encrypted)).fact());
+            SharedFolder.Item written = this.folder.write("sync", name, data.length, output -> output.write(data)); this.seen.put(name, written.fact()); if (!encrypts) this.files.plain("sync", name, written);
         }
         if (!previous.isEmpty() && !previous.equalsIgnoreCase(device) && files.containsKey(previous + ".db") && this.own().contains(hash(this.read("sync", previous + ".db", SNAPSHOT_LIMIT)))) { this.folder.remove("sync", previous + ".db"); this.folder.remove("sync", previous + ".ini"); }
-        this.saved.put("library", library).put("device", device); this.save();
+        this.saved.put("library", library).put("key", keyId).put("device", device); this.save();
     }
 
     /** Keeps the time when the common settings changed here. Usual values of a new device are older than any choice. */
@@ -303,12 +320,16 @@ final class LibraryExchange {
         first.put("written", written); this.save();
     }
 
-    // A file of the folder has the time of its last change and its content. No content means that the file was removed.
-    private static String decrypted(byte[] key, byte[] bytes, String id, Incoming target) throws Exception { ByteBuffer data = ByteBuffer.wrap(FolderCrypto.decrypt(key, bytes, id)); if (data.remaining() < 8) throw new IOException("Incomplete file"); target.time = (long) data.getDouble(); target.data = data.hasRemaining() ? Arrays.copyOfRange(data.array(), 8, data.array().length) : null; return id; }
-    private Incoming readShared(String folder, String name) throws Exception { Incoming result = new Incoming(); result.folder = folder; result.name = name; result.id = decrypted(this.key.key(), this.read(folder, name, FILE_LIMIT + 65536), folder + "/" + name, result); return result; }
-    private SharedFolder.Item writeShared(String folder, String name, long time, byte[] data) throws Exception {
-        byte[] encrypted = FolderCrypto.encrypt(this.key.key(), FolderCrypto.join(ByteBuffer.allocate(8).putDouble(time).array(), data == null ? new byte[0] : data), folder + "/" + name);
-        return this.folder.write(folder, name, encrypted.length, output -> output.write(encrypted));
+    private Incoming readShared(String folder, String name, long time) throws Exception {
+        byte[] data = this.read(folder, name, FILE_LIMIT); if (data.length == 0 || FolderFiles.encryptedHead(data)) throw new IOException("Incomplete file");
+        Incoming result = new Incoming(); result.id = folder + "/" + name; result.folder = folder; result.name = name; result.time = time; result.data = Arrays.equals(data, FolderFiles.REMOVED) ? null : data; return result;
+    }
+    /** Data of null: the file was removed. */
+    private SharedFolder.Item writeShared(String folder, String name, byte[] data) throws Exception { byte[] bytes = data == null ? FolderFiles.REMOVED : data; SharedFolder.Item item = this.folder.write(folder, name, bytes.length, output -> output.write(bytes)); this.files.plain(folder, name, item); return item; }
+    /** Makes a usual file from an encrypted one of an earlier version: 8 bytes with the time, then the contents, or nothing for a removed file. */
+    private SharedFolder.Item decryptShared(String folder, String name) throws Exception {
+        byte[] bytes = FolderCrypto.decrypt(this.key.key(), this.read(folder, name, FILE_LIMIT + 65536), folder + "/" + name); if (bytes.length < 8) throw new IOException("Incomplete file");
+        byte[] data = bytes.length > 8 ? Arrays.copyOfRange(bytes, 8, bytes.length) : FolderFiles.REMOVED; return this.files.replace(this.folder, folder, name, data.length, output -> output.write(data), input -> input);
     }
     private Map<String, SharedFolder.Item> local(String folder) {
         Map<String, SharedFolder.Item> result = new LinkedHashMap<>(); File[] files = new File(this.home, folder).listFiles();
@@ -326,17 +347,32 @@ final class LibraryExchange {
         JSONObject codes = ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "media").put("settings", settings))).getJSONObject("codes"), renamed = codes.getJSONObject("renamed");
         Set<String> live = strings(codes.getJSONArray("live")), deleted = strings(codes.getJSONArray("deleted")); List<String> bad = new ArrayList<>(); List<Incoming> incoming = new ArrayList<>(); JSONArray moves = new JSONArray(); Set<String> targets = new HashSet<>();
         JSONObject before = this.saved.optJSONObject("files") == null ? new JSONObject() : this.saved.getJSONObject("files"), records = new JSONObject();
+        this.lockedFiles = 0;
         for (String folder : new String[] { "covers", "subs" }) {
-            Map<String, SharedFolder.Item> here = this.local(folder), there = this.folder.list(folder); Set<String> names = new LinkedHashSet<>(here.keySet()); names.addAll(there.keySet());
+            Map<String, SharedFolder.Item> here = this.local(folder), there = this.folder.list(folder); Set<String> locked = new HashSet<>(); FolderFiles.finish(this.folder, folder, there); this.files.keep(folder, there.keySet());
+            for (String name : new ArrayList<>(there.keySet())) {
+                String id = folder + "/" + name; SharedFolder.Item item = there.get(name);
+                if (ownerCode(folder, name) == null || item.size > FILE_LIMIT || !this.files.encrypted(this.folder, folder, name, item)) continue;
+                if (this.key.key() == null) { locked.add(name); this.lockedFiles++; continue; }
+                try { SharedFolder.Item next = this.decryptShared(folder, name); JSONArray record = before.optJSONArray(id); if (item.fact().equals(saved(record, 1))) before.put(id, record(saved(record, 0), next.fact())); there.put(name, next); this.unread.remove(id); }
+                catch (Exception failure) {
+                    PlaybackDiagnostics.record("exchange.file.plain", "Cannot make a usual file from an encrypted one", failure);
+                    // The same unreadable file for the second time is not a copy in progress. The file of this device replaces it below.
+                    if (item.fact().equals(this.unread.get(id)) && fact(here.get(name)) != null) { before.remove(id); continue; }
+                    this.unread.put(id, item.fact()); bad.add(id); locked.add(name);
+                }
+            }
+            Set<String> names = new LinkedHashSet<>(here.keySet()); names.addAll(there.keySet());
             for (String name : names) {
                 String code = ownerCode(folder, name), next = code == null ? null : renamed.optString(code, null), id = folder + "/" + name;
                 if (code == null || next == null && !deleted.contains(code)) continue;
-                String target = next == null ? null : next + name.substring(code.length());
-                if (target != null && there.containsKey(name) && !there.containsKey(target)) {
-                    try { Incoming file = this.readShared(folder, name); there.put(target, this.writeShared(folder, target, file.time, file.data)); }
+                String target = next == null ? null : next + name.substring(code.length()); boolean waits = target != null && locked.contains(name);
+                // A locked file gets its new name after it becomes a usual one.
+                if (target != null && !waits && there.containsKey(name) && !there.containsKey(target)) {
+                    try { there.put(target, this.writeShared(folder, target, this.readShared(folder, name, 0).data)); }
                     catch (Exception incomplete) { bad.add(id); continue; }
                 }
-                if (there.remove(name) != null) this.folder.remove(folder, name);
+                if (!waits && there.remove(name) != null) this.folder.remove(folder, name);
                 if (here.remove(name) != null) { moves.put(new JSONObject().put("folder", folder).put("name", name).put("to", target == null ? JSONObject.NULL : target)); if (target != null) targets.add(folder + "/" + target); }
             }
             names = new LinkedHashSet<>(here.keySet()); names.addAll(there.keySet()); for (Iterator<String> keys = before.keys(); keys.hasNext();) { String id = keys.next(); if (id.startsWith(folder + "/")) names.add(id.substring(folder.length() + 1)); }
@@ -346,13 +382,14 @@ final class LibraryExchange {
                 if (code == null || !live.contains(code)) { if (record != null && (local != null || shared != null)) records.put(id, record); continue; }
                 // A file that moves to this name in this run is compared in the next one.
                 if (targets.contains(id)) continue;
+                if (locked.contains(name)) { if (record != null) records.put(id, record); continue; }
                 String localFact = fact(local), sharedFact = shared == null ? null : shared.fact(); boolean localChanged = !Objects.equals(localFact, saved(record, 0)), sharedChanged = !Objects.equals(sharedFact, saved(record, 1));
                 if (Math.max(local == null ? 0 : local.size, shared == null ? 0 : shared.size) > FILE_LIMIT) { this.found.add(largeProblem(id)); if (record != null) records.put(id, record); continue; }
                 boolean upload = shared == null ? localFact != null : !sharedChanged && localChanged; Incoming file = null; byte[] own = null;
                 if (shared == null && localFact == null) continue;
                 if (shared != null && !sharedChanged && !localChanged) { records.put(id, record); continue; }
                 if (!upload) {
-                    try { file = this.readShared(folder, name); this.unread.remove(id); }
+                    try { file = this.readShared(folder, name, shared.time); this.unread.remove(id); }
                     catch (Exception incomplete) {
                         // The same unreadable file for the second time is not a copy in progress.
                         if (localFact != null && sharedFact.equals(this.unread.get(id))) { this.unread.remove(id); upload = true; }
@@ -364,7 +401,7 @@ final class LibraryExchange {
                     if (Arrays.equals(own, file.data)) { records.put(id, record(localFact, sharedFact)); continue; }
                     upload = localChanged && local != null && local.time > file.time;
                 }
-                if (upload) { records.put(id, record(localFact, this.writeShared(folder, name, local == null ? System.currentTimeMillis() : local.time, own).fact())); continue; }
+                if (upload) { records.put(id, record(localFact, this.writeShared(folder, name, own).fact())); continue; }
                 file.local = localFact; file.shared = sharedFact; incoming.add(file);
                 if (record != null) records.put(id, record);
             }
@@ -404,17 +441,15 @@ final class LibraryExchange {
         try {
             String device = device(); this.player.collect();
             JSONArray files = this.player.files(); ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "files").put("files", files).put("settings", settings)));
-            boolean open = this.attach();
             // A server without a connection is usual for a phone. The next exchange tries again.
-            if (this.folder == null || this.status.equals("unavailable") || this.status.equals("signed-out")) return this.folder == null || this.folder instanceof DavFolder;
+            if (!this.attach()) return this.folder == null || this.folder instanceof DavFolder;
             if (!validDevice(device)) { this.found.add(nameProblem(device)); return true; }
-            if (open) {
-                if (this.readDevices(device)) this.publish(device);
-                if (this.sameName) this.found.add(sameNameProblem(device));
-                this.exchangeFiles();
-            }
+            if (this.readDevices(device)) this.publish(device);
+            if (this.sameName) this.found.add(sameNameProblem(device));
+            this.exchangeFiles();
             this.exchangeSettings(device);
-            if (open) { this.copies.refresh(); if (this.automatic() && !this.paidNetwork()) this.copies.copyMissing(); if (!this.waiting) this.finishedAt = System.currentTimeMillis(); }
+            this.copies.refresh(); if (!this.paidNetwork()) this.copies.copyMissing(this.automatic());
+            this.save(); if (!this.waiting) this.finishedAt = System.currentTimeMillis();
         } catch (Exception failure) { complete = false; PlaybackDiagnostics.record("exchange.failed", "The exchange with the library folder failed", failure); this.found.add(this.failed()); }
         finally { this.running = false; this.problems = this.found; }
         return complete;
@@ -431,7 +466,7 @@ final class LibraryExchange {
     private void look() { try { this.attach(); if (this.status.equals("open")) this.copies.refresh(); } catch (Exception failure) { PlaybackDiagnostics.record("exchange.server.start", "Cannot read the WebDAV folder", failure); } }
     /** Null disconnects the folder. The files there stay. */
     void setFolder(SharedFolder next) throws Exception { this.copies.cancel(); this.run(() -> { this.folder = next; this.seen.clear(); this.unread.clear(); if (next != null && !ProfileData.values("sync").containsKey("DeviceName")) ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", device())); this.attach(); if (this.status.equals("open")) this.copies.refresh(); return null; }); }
-    /** For a new installation: takes the settings that this phone wrote to the folder earlier. The library follows after the password. False: there is no such copy, or this installation already used an exchange. */
+    /** For a new installation: takes the settings that this phone wrote to the folder earlier. The library follows with the first exchange, after the password when it is encrypted. False: there is no such copy, or this installation already used an exchange. */
     boolean restoreSettings(SharedFolder source) throws Exception { return this.run(() -> {
         if (ProfileData.values("sync").containsKey("DeviceName")) return false;
         String key = ProfileStorage.deviceKey(this.context), device = null; SettingsFile.Copy best = null; long time = -1; this.folder = source; source.check();
@@ -458,7 +493,7 @@ final class LibraryExchange {
             case "remove-media": this.run(() -> { this.copies.remove(command.getString("name")); return null; }); return this.state();
             case "media": case "media-mode":
                 this.run(() -> { if (type.equals("media-mode")) ProfileData.edit("sync", false, Collections.singletonMap("CopyMedia", command.getBoolean("auto") ? "auto" : "manual")); this.copies.refresh(); return null; });
-                if (this.automatic() && !this.paidNetwork()) this.copies.copyMissing();
+                if (!this.paidNetwork()) this.copies.copyMissing(this.automatic());
                 return this.state();
             case "settings":
                 String device = command.getString("device"); int minutes = command.getInt("minutes");
@@ -472,7 +507,9 @@ final class LibraryExchange {
                     recoveryKey = this.run(() -> {
                         this.attach(); String created = null;
                         switch (type) {
-                            case "set-password": created = this.key.create(this.folder, command.getString("password"), command.getBoolean("remember")); break;
+                            case "set-password": created = this.key.create(this.folder, command.getString("password"), command.getBoolean("remember")); encrypt(true); break;
+                            // The next exchange writes the library of this device again.
+                            case "encrypt": if (command.getBoolean("value") && this.key.key() == null) throw new FolderKey.KeyException(PASSWORD_FIRST); encrypt(command.getBoolean("value")); break;
                             case "unlock": this.key.unlock(command.getString("password"), command.getBoolean("remember")); break;
                             case "change-password": this.key.change(this.folder, command.getString("current"), command.getString("next")); break;
                             case "reset-password": this.key.reset(this.folder, command.getString("recoveryKey"), command.getString("password")); break;
@@ -484,7 +521,7 @@ final class LibraryExchange {
                 } catch (FolderKey.KeyException known) { throw known; }
                 catch (Exception failure) { PlaybackDiagnostics.record("exchange.command.failed", "Cannot change the password of the library folder", failure); throw new FolderKey.KeyException(this.failed()); }
         }
-        if (Arrays.asList("settings", "set-password", "unlock", "reset-password").contains(type) && this.status.equals("open")) this.soonSync();
+        if (Arrays.asList("settings", "encrypt", "set-password", "unlock", "reset-password").contains(type) && this.status.equals("open")) this.soonSync();
         JSONObject result = this.state(); return recoveryKey == null ? result : result.put("recoveryKey", recoveryKey);
     }
 }

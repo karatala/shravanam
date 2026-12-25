@@ -48,7 +48,7 @@
 - Causal revisions, deletion markers, and a durable coalesced outgoing queue are retained in local storage. Keep tombstones until an explicit safe compaction protocol exists.
 
 - Archive JSON excludes media bytes. `../media-copies.ts` owns the 20 GiB per-file limit of the media copies.
-- The local library is not encrypted. Snapshots, covers and subtitles that the desktop host writes to the shared folder are encrypted as whole files, and the copy of the settings is plain text (`settingsCopyText` in `db/config.ts`); `desktop/AGENTS.md` owns that contract. A WebDAV server gets the same encrypted files. Exported archives stay plain.
+- The local library is not encrypted. In the shared folder only the snapshot can be encrypted, by the choice of the person and off by default. A plain snapshot has only the synchronized tables, so it must never get a secret or a local path. The copy of the settings is plain text (`settingsCopyText` in `db/config.ts`); `desktop/AGENTS.md` owns that contract. A WebDAV server gets the same files. Exported archives stay plain.
 
 ## Work Guidance
 

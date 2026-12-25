@@ -20,7 +20,7 @@ export const configFields = {
   Hotkeys: { MediaKeys: flag(true), PlayPause: text(), Back: text(), Forward: text(), Open: text() },
   Transcription: { Whisper: text(), Model: text(), Ffmpeg: text(), Language: text("auto") },
   Browser: { PageMode: text("mobile"), DisabledScripts: list() },
-  Sync: { Folder: text(), DeviceName: text(), EveryMin: number(60, 0, 10080), CopyMedia: text("manual"), WebdavUrl: text(), WebdavUser: text() },
+  Sync: { Folder: text(), DeviceName: text(), EveryMin: number(60, 0, 10080), CopyMedia: text("manual"), Encrypt: flag(false), WebdavUrl: text(), WebdavUser: text() },
   Backup: { EveryMin: number(0, 0, 10080), Keep: number(7, 1, 100), MaxAgeDays: number(30, 1, 3650), MaxMb: number(48, 1, 100000) },
   Downloads: { AudioCache: flag(true) },
   Cache: { MaxMb: number(4096, 0, 262144), KeepDays: number(14, 0, 3650) },

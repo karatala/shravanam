@@ -1,5 +1,5 @@
 import { createReadStream, renameSync, statSync, utimesSync } from "node:fs";
-import { mkdir, open, readdir, readFile, realpath, rename, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rename, stat, unlink, utimes } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -50,7 +50,8 @@ const diskFolder = root => ({
   list: directory => listFiles(join(root, directory)),
   stat: async path => { const info = await stat(join(root, path)).catch(missing); return info && factOf(info); },
   read: path => readBytes(join(root, path)),
-  async write(path, data) { await mkdir(join(root, dirname(path)), { recursive: true }); await writeFileAtomic(join(root, path), data); return factOf(await stat(join(root, path))); },
+  async write(path, data, time) { await mkdir(join(root, dirname(path)), { recursive: true }); await writeFileAtomic(join(root, path), data); if (time) await utimes(join(root, path), time / 1000, time / 1000); return factOf(await stat(join(root, path))); },
+  async move(from, to) { await rename(join(root, from), join(root, to)); return factOf(await stat(join(root, to))); },
   async remove(path) { await unlink(join(root, path)).catch(missing); },
   stream: async path => streamFile(join(root, path)),
   create: (path, device) => createPending(join(root, path), `${join(root, path)}.${device}.pending`),

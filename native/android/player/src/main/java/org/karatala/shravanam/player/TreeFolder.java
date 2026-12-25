@@ -32,6 +32,7 @@ final class TreeFolder implements SharedFolder {
     private final Map<String, String> folders = new HashMap<>();
     TreeFolder(Context context, Uri tree) { this.resolver = context.getContentResolver(); this.tree = tree; }
 
+    @Override public String id() { return this.tree.toString(); }
     private Uri uri(String id) { return DocumentsContract.buildDocumentUriUsingTree(this.tree, id); }
     private String root() { return DocumentsContract.getTreeDocumentId(this.tree); }
     @Override public void check() throws Exception {
@@ -92,6 +93,15 @@ final class TreeFolder implements SharedFolder {
             if (done == null) throw new IOException("The library folder changed the name of a file");
             return done.item;
         } finally { Entry rest = this.entries(parent).get(name + PENDING); if (rest != null) DocumentsContract.deleteDocument(this.resolver, this.uri(rest.id)); }
+    }
+    @Override public Item move(String folder, String from, String to) throws Exception {
+        Entry source = this.find(folder, from); if (source == null) throw new IOException("The file is not in the library folder now");
+        this.remove(folder, to);
+        try { DocumentsContract.renameDocument(this.resolver, this.uri(source.id), to); }
+        catch (FileNotFoundException | RuntimeException unsupported) { /* This provider cannot rename. The file is copied below. */ }
+        Entry done = this.find(folder, to); if (done != null) return done.item;
+        Item copied = this.write(folder, to, source.item.size, output -> { try (InputStream input = FolderFiles.open(this, folder, from)) { byte[] buffer = new byte[65536]; int count; while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count); } });
+        this.remove(folder, from); return copied;
     }
     @Override public void remove(String folder, String name) throws Exception { Entry entry = this.find(folder, name); if (entry != null && !DocumentsContract.deleteDocument(this.resolver, this.uri(entry.id))) throw new IOException("Cannot remove a file from the library folder"); }
 }

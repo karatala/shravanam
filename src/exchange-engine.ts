@@ -4,6 +4,7 @@ import { readSettingsCopy, readSharedSettings, settingsCopyText, sharedSettingsT
 import { deviceNameExample, settingsDevice, settingsName, snapshotDevice, snapshotName, validDeviceName } from "./data/db/exchange";
 import type { ExchangeDevice, ExchangeFolder, IncomingFile } from "./exchange-device";
 import { createExchangeKey } from "./exchange-key";
+import { completeDatabase, encryptedHead, finishReplacements, plainPath, readHead, removedMark, type FileKinds } from "./folder-file";
 import type { ExchangeCommand, ExchangeReply, ExchangeStatus } from "./library-exchange";
 import { createMediaCopies, type Access } from "./media-copies";
 
@@ -11,7 +12,8 @@ import { createMediaCopies, type Access } from "./media-copies";
 type FileRecord = [string | null, string | null];
 /** The section [Shared] of config.ini: its text, the time of its last change, and the last copy in the folder after the device name. */
 type SharedRecord = { text: string; changed: number; written: string };
-type ExchangeRecord = { place: string; device: string; own: string[]; library: string; files: Record<string, FileRecord>; shared: SharedRecord | null };
+/** `key`: the key of the last own snapshot, or an empty text for a plain one. `plain`: files of the folder that are not encrypted, with their facts. */
+type ExchangeRecord = { place: string; key: string; device: string; own: string[]; library: string; files: Record<string, FileRecord>; plain: Record<string, string>; shared: SharedRecord | null };
 
 const snapshotLimit = 128 * 1024 * 1024, fileLimit = 8 * 1024 * 1024, settingsLimit = 4 * 1024 * 1024;
 const snapshotContext = "sync/library", folders = ["covers", "subs"] as const, stateName = "sync.json";
@@ -27,6 +29,7 @@ const problem = {
   sameName: (device: string) => `Another device also uses the name "${device}". Give each device its own name in Settings, Data, for example "${deviceNameExample}". / Имя «${device}» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Данные», например «${deviceNameExample}».`,
   name: (device: string) => `The device name "${device}" cannot be a file name. Use up to 40 letters, digits, spaces, "-", "_" or ".", for example "${deviceNameExample}". / Имя устройства «${device}» не подходит для имени файла. Используйте до 40 букв, цифр, пробелов и знаков "-", "_", ".", например «${deviceNameExample}».`,
   files: (names: string[]) => `Cannot read ${names.length} covers or subtitles from the library folder, for example ${names[0]}. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать обложки или субтитры из папки библиотеки: ${names.length}, например ${names[0]}. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас».`,
+  password: "Type the folder password first: press Type… in Settings, Data. Then the library of this device can be encrypted. / Сначала введите пароль папки: кнопка «Ввести…» в Настройках, раздел «Данные». После этого библиотеку этого устройства можно шифровать.",
   server: "The exchange with the WebDAV server did not finish. Check the internet connection and the free space on the server, then press Sync now. / Обмен с сервером WebDAV не завершён. Проверьте интернет и свободное место на сервере, затем нажмите «Обменяться сейчас».",
   failed: "The exchange with the library folder did not finish. Check that the folder is available, that you can write to it and that the disk has free space, then press Sync now. / Обмен с папкой библиотеки не завершён. Проверьте, что папка доступна, в неё можно записывать и на диске есть место, затем нажмите «Обменяться сейчас».",
 };
@@ -41,12 +44,12 @@ const ownerCode = (folder: string, name: string) => folder === "covers" ? /^(.+)
 
 /**
  * Exchange with other devices through the folder that the person chose, on the disk or on a WebDAV server, common for the desktop host and the browser. STORAGE_PLAN.md section 5 owns the format, and `LibraryExchange.java` has the same rules on Android.
- * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. The settings in `sync/<device>.ini` are plain text and never hold a secret. Everything else is encrypted with the key of the folder, and only file names are visible.
+ * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. All files are usual files that other programs can open, and the settings never hold a secret. Only `sync/<device>.db` is encrypted, when the person wants this on that device. Encrypted covers, subtitles and copies of earlier versions become usual files.
  * All work runs one after another. Changes of other devices wait while a recording plays. `iterations` is for tests.
  */
 export async function createExchangeEngine(device: ExchangeDevice, iterations?: number) {
   const key = await createExchangeKey(device, iterations);
-  let saved: ExchangeRecord = { place: "", device: "", own: [], library: "", files: {}, shared: null };
+  let saved: ExchangeRecord = { place: "", key: "", device: "", own: [], library: "", files: {}, plain: {}, shared: null };
   async function readSaved() {
     try { const text = await device.readState(stateName); if (text) saved = { ...saved, ...JSON.parse(new TextDecoder().decode(text)) }; }
     catch (error) { console.warn("Cannot read the state of the exchange; all files are compared again", (error as Error).name); }
@@ -56,9 +59,20 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
   await readSaved(); await readConfig();
   let status: ExchangeStatus = "off", running = false, closed = false, waitingForPause = false, merged = 0, nextRun = 0, sameName = false;
   let finishedAt: number | null = null, problems: string[] = [], found: string[] = [], attached: Access | null = null, serial: Promise<unknown> = Promise.resolve();
-  /** Snapshots that are joined already, and files that could not be read in the last run. */
-  const seen = new Map<string, string>(), unread = new Map<string, string>();
-  const copies = createMediaCopies(device.media, { access: () => closed ? null : attached, auto: () => config.CopyMedia === "auto" });
+  let lockedDevices: string[] = [], lockedFiles = 0;
+  /** Snapshots that are joined already, files that could not be read in the last run, and encrypted files. */
+  const seen = new Map<string, string>(), unread = new Map<string, string>(), coded = new Map<string, string>();
+  const kindsOf = (folder: ExchangeFolder): FileKinds => ({
+    async encrypted(id, { fact, size }) {
+      if (!size || saved.plain[id] === fact) return false;
+      if (coded.get(id) === fact) return true;
+      const found = encryptedHead(await readHead(await folder.stream(id), 4));
+      if (found) coded.set(id, fact); else saved.plain[id] = fact;
+      return found;
+    },
+    plain(id, { fact }) { saved.plain[id] = fact; coded.delete(id); },
+  });
+  const copies = createMediaCopies(device.media, { access: () => closed ? null : attached, auto: () => config.CopyMedia === "auto", kinds: kindsOf });
   /** The WebDAV address, when no folder is chosen. */
   const server = () => config.Folder ? "" : device.webdav ? config.WebdavUrl : "";
   const failed = () => server() ? problem.server : problem.failed;
@@ -74,12 +88,12 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     serial = result.catch(() => {});
     return result;
   }
-  function state(): ExchangeReply { return { status, running, device: name, minutes: config.EveryMin, finishedAt, waitingForPause, merged, problems, media: copies.state(), ...key.state() }; }
+  function state(): ExchangeReply { return { status, running, device: name, minutes: config.EveryMin, finishedAt, waitingForPause, merged, problems, encrypt: config.Encrypt, key: key.status, locked: { devices: lockedDevices, files: lockedFiles + copies.locked() }, media: copies.state(), ...key.state() }; }
 
-  /** Finds the folder and its key. The result is the folder when the exchange can work. */
+  /** Finds the folder and its key. The result is the folder when the exchange can work. Only encrypted files need the key. */
   async function attach() {
     const folder = await findFolder();
-    attached = folder && key.key ? { folder, key: key.key, device: name } : null;
+    attached = folder ? { folder, key: key.key, device: name } : null;
     return folder;
   }
   async function findFolder(): Promise<ExchangeFolder | null> {
@@ -87,31 +101,48 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     const folder = server() ? await device.webdav!.open(server(), config.WebdavUser) : await device.openFolder();
     if (folder === "signed-out") { status = folder; return null; }
     if (!folder) { status = "unavailable"; return null; }
-    await key.attach(folder, async opened => {
-      const others = [...await folder.list("sync")].filter(([file, { size }]) => snapshotDevice(file) && size <= snapshotLimit);
-      if (!others.length) return null;
-      if (opened) for (const [file] of others) try { await decryptChunkedBytes(opened, (await folder.read(`sync/${file}`))! as Uint8Array<ArrayBuffer>, snapshotContext); return true; } catch { /* The next one can be complete. */ }
+    if (saved.place !== folder.id) {
+      // Earlier versions always encrypted and kept the key beside the place. An encrypted folder stays encrypted until the person changes this.
+      const [place, oldKey] = saved.place.split("\0"), same = place === folder.id && Boolean(oldKey);
+      if (!config.Encrypt && (same || (await encryptedSnapshots(folder)).length)) { await device.saveConfig({ Sync: { Encrypt: true } }); await readConfig(); }
+      saved = same ? { ...saved, place, key: oldKey } : { place: folder.id, key: "", device: "", own: [], library: "", files: {}, plain: {}, shared: saved.shared && { ...saved.shared, written: "" } };
+      await save();
+      if (!same) { seen.clear(); unread.clear(); coded.clear(); lockedDevices = []; lockedFiles = 0; }
+    }
+    await key.attach(folder, config.Encrypt, async opened => {
+      const others = await encryptedSnapshots(folder);
+      if (!others.length) return lockedFiles ? opened !== null : null;
+      if (opened) for (const file of others) try { await decryptChunkedBytes(opened, (await folder.read(`sync/${file}`))! as Uint8Array<ArrayBuffer>, snapshotContext); return true; } catch { /* The next one can be complete. */ }
       return false;
     });
-    status = key.status;
-    if (!key.key) return null;
-    const place = `${folder.id}\0${key.id}`;
-    if (saved.place !== place) { saved = { place, device: "", own: [], library: "", files: {}, shared: saved.shared && { ...saved.shared, written: "" } }; seen.clear(); unread.clear(); }
+    status = "open";
     return folder;
+  }
+  async function encryptedSnapshots(folder: ExchangeFolder) {
+    const kinds = kindsOf(folder), names: string[] = [];
+    for (const [file, item] of await folder.list("sync")) if (snapshotDevice(file) && item.size <= snapshotLimit && await kinds.encrypted(`sync/${file}`, item)) names.push(file);
+    return names;
   }
 
   /** Joins the libraries of the other devices. A file with the name of this device that this device did not write is joined too: a new installation gets its library back this way. */
   async function readDevices(folder: ExchangeFolder) {
     const incoming: { device: string; bytes: Uint8Array; file: string; fact: string }[] = [], own = snapshotName(name).toLowerCase();
     let ownUnknown = false;
+    lockedDevices = [];
     for (const [file, { fact, size }] of await folder.list("sync")) {
       const isOwn = file.toLowerCase() === own, from = snapshotDevice(file);
       if (!from || seen.get(file) === fact) continue;
       if (size > snapshotLimit) { found.push(problem.large(`sync/${file}`)); continue; }
-      const encrypted = await folder.read(`sync/${file}`);
-      if (!encrypted) continue;
-      if (isOwn && saved.own.includes(await hash(encrypted))) { seen.set(file, fact); continue; }
-      try { incoming.push({ device: from, bytes: await decrypt(encrypted, snapshotContext), file, fact }); }
+      const locked = () => { lockedDevices.push(from); if (isOwn) ownUnknown = true; };
+      if (!key.key && unread.get(file) === `locked:${fact}`) { locked(); continue; }
+      const bytes = await folder.read(`sync/${file}`);
+      if (!bytes) continue;
+      if (isOwn && saved.own.includes(await hash(bytes))) { seen.set(file, fact); continue; }
+      if (encryptedHead(bytes) && !key.key) { unread.set(file, `locked:${fact}`); locked(); continue; }
+      try {
+        if (!encryptedHead(bytes) && !completeDatabase(bytes)) throw new Error("The file is not complete");
+        incoming.push({ device: from, bytes: encryptedHead(bytes) ? await decrypt(bytes, snapshotContext) : bytes, file, fact });
+      }
       catch {
         // The same unreadable file for the second time is not a copy in progress, so this device writes its own file again.
         if (isOwn && unread.get(file) === fact) { unread.delete(file); continue; }
@@ -127,27 +158,34 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     if (result.changed) merged++;
     for (const { device: from, file, fact } of incoming) {
       const failed = result.failed.find(item => item.device === from);
-      if (!failed) { if (file.toLowerCase() !== own) seen.set(file, fact); }
-      else { found.push(failed.version ? problem.version(file) : problem.copy(file)); if (file.toLowerCase() === own) return false; }
+      const isOwn = file.toLowerCase() === own;
+      if (!failed) { if (!isOwn) seen.set(file, fact); continue; }
+      // The same damaged file for the second time, as above.
+      if (isOwn && !failed.version && unread.get(file) === fact) { unread.delete(file); continue; }
+      found.push(failed.version ? problem.version(file) : problem.copy(file));
+      if (isOwn) { unread.set(file, fact); return false; }
     }
     return true;
   }
 
-  /** Writes the library of this device when it changed. */
+  /** Writes the library of this device when it changed. With encryption it waits for the key and never goes to the folder as a plain file. */
   async function publish(folder: ExchangeFolder) {
-    const file = snapshotName(name), path = `sync/${file}`, bytes = await device.snapshot(), library = await hash(bytes), present = await folder.stat(path);
-    if (saved.library !== library || saved.device !== name || !present || seen.get(file) !== present.fact) {
-      const encrypted = await encrypt(bytes, snapshotContext);
+    if (config.Encrypt && !key.key) return;
+    const keyId = config.Encrypt ? key.id! : "", file = snapshotName(name), path = `sync/${file}`, bytes = await device.snapshot(), library = await hash(bytes), present = await folder.stat(path);
+    if (saved.library !== library || saved.key !== keyId || saved.device !== name || !present || seen.get(file) !== present.fact) {
+      const data = config.Encrypt ? await encrypt(bytes, snapshotContext) : bytes;
       // The hash is saved first. After a crash between the two steps the file is still known as an own one.
-      saved.own = [await hash(encrypted), ...saved.own].slice(0, 3);
+      saved.own = [await hash(data), ...saved.own].slice(0, 3);
       await save();
-      seen.set(file, (await folder.write(path, encrypted)).fact);
+      const written = await folder.write(path, data);
+      seen.set(file, written.fact);
+      if (!config.Encrypt) kindsOf(folder).plain(path, written);
     }
     if (saved.device && saved.device.toLowerCase() !== name.toLowerCase()) {
       const old = `sync/${snapshotName(saved.device)}`, content = await folder.read(old);
       if (content && saved.own.includes(await hash(content))) { await folder.remove(old); await folder.remove(`sync/${settingsName(saved.device)}`); }
     }
-    Object.assign(saved, { library, device: name });
+    Object.assign(saved, { library, key: keyId, device: name });
     await save();
   }
 
@@ -197,34 +235,61 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     await save();
   }
 
-  /** A file of the folder: the time of its last change and its contents. Contents of null mean that the file was removed. */
+  /** The contents of a file in the folder. Null: the file was removed. */
   async function readShared(folder: ExchangeFolder, id: string) {
-    const bytes = await decrypt((await folder.read(id))!, id), time = new DataView(bytes.buffer, bytes.byteOffset).getFloat64(0);
-    return { time, data: bytes.length > 8 ? bytes.slice(8) : null };
+    const bytes = await folder.read(id);
+    if (!bytes?.length || encryptedHead(bytes)) throw new Error("The file is not complete");
+    return sameBytes(bytes, removedMark) ? null : bytes;
   }
   async function writeShared(folder: ExchangeFolder, id: string, time: number, data: Uint8Array | null) {
-    const bytes = new Uint8Array(8 + (data?.length ?? 0));
-    new DataView(bytes.buffer).setFloat64(0, time);
-    if (data) bytes.set(data, 8);
-    return folder.write(id, await encrypt(bytes, id));
+    const written = await folder.write(id, data ?? removedMark, time);
+    kindsOf(folder).plain(id, written);
+    return written;
+  }
+  /** Makes a usual file from an encrypted one of an earlier version: 8 bytes with the time, then the contents, or nothing for a removed file. The new file is read back before it replaces the old one. */
+  async function decryptShared(folder: ExchangeFolder, id: string) {
+    const bytes = await decrypt((await folder.read(id))!, id), time = new DataView(bytes.buffer, bytes.byteOffset).getFloat64(0), data = bytes.length > 8 ? bytes.slice(8) : removedMark, next = plainPath(id);
+    await folder.write(next, data, time);
+    const written = await folder.read(next);
+    if (!written || !sameBytes(written, data)) throw new Error("The new file is not complete");
+    const file = await folder.move(next, id);
+    kindsOf(folder).plain(id, file);
+    return file;
   }
 
   /** Makes `covers` and `subs` of this device and of the folder equal. The later change of a file wins. */
   async function exchangeFiles(shared: ExchangeFolder) {
     const { live, renamed, deleted } = await device.fileCodes(), bad: string[] = [];
     const incoming: { id: string; folder: typeof folders[number]; name: string; time: number; data: Uint8Array | null; local: string | null; shared: string }[] = [];
-    const moves: { folder: typeof folders[number]; name: string; to: string | null }[] = [], records: Record<string, FileRecord> = {};
+    const moves: { folder: typeof folders[number]; name: string; to: string | null }[] = [], records: Record<string, FileRecord> = {}, kinds = kindsOf(shared);
+    lockedFiles = 0;
     for (const folder of folders) {
-      const here = await device.files(folder), there = await shared.list(folder);
+      const here = await device.files(folder), there = await shared.list(folder), locked = new Set<string>();
+      await finishReplacements(shared, folder, there);
+      for (const id of Object.keys(saved.plain)) if (id.startsWith(`${folder}/`) && !there.has(id.slice(folder.length + 1))) delete saved.plain[id];
+      for (const [file, item] of there) {
+        const id = `${folder}/${file}`;
+        if (!ownerCode(folder, file) || item.size > fileLimit || !await kinds.encrypted(id, item)) continue;
+        if (!key.key) { locked.add(file); lockedFiles++; continue; }
+        try { const next = await decryptShared(shared, id); if (saved.files[id]?.[1] === item.fact) saved.files[id][1] = next.fact; there.set(file, next); unread.delete(id); }
+        catch (error) {
+          console.warn("Cannot make a usual file from an encrypted one", (error as Error).name);
+          // The same unreadable file for the second time is not a copy in progress. The file of this device replaces it below.
+          if (unread.get(id) === item.fact && here.get(file)?.size) { delete saved.files[id]; continue; }
+          unread.set(id, item.fact); bad.push(id); locked.add(file);
+        }
+      }
       for (const file of new Set([...here.keys(), ...there.keys()])) {
         const code = ownerCode(folder, file), next = code && renamed.get(code), id = `${folder}/${file}`;
         if (!code || !next && !deleted.has(code)) continue;
         const target = next ? next + file.slice(code.length) : null;
-        if (target && there.has(file) && !there.has(target)) {
-          try { const { time, data } = await readShared(shared, id); there.set(target, await writeShared(shared, `${folder}/${target}`, time, data)); }
+        // A locked file gets its new name after it becomes a usual one.
+        const waits = Boolean(target) && locked.has(file);
+        if (target && !waits && there.has(file) && !there.has(target)) {
+          try { there.set(target, await writeShared(shared, `${folder}/${target}`, there.get(file)!.time, await readShared(shared, id))); }
           catch { bad.push(id); continue; }
         }
-        if (there.delete(file)) await shared.remove(id);
+        if (!waits && there.delete(file)) await shared.remove(id);
         if (here.delete(file)) moves.push({ folder, name: file, to: target });
       }
       const known = Object.keys(saved.files).filter(id => id.startsWith(`${folder}/`)).map(id => id.slice(folder.length + 1));
@@ -234,14 +299,15 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         if (!code || !live.has(code)) { if (record && (here.has(file) || there.has(file))) records[id] = record; continue; }
         // A file that moves to this name in this run is compared in the next one.
         if (moves.some(move => move.folder === folder && move.to === file)) continue;
+        if (locked.has(file)) { if (record) records[id] = record; continue; }
         const local = here.get(file), other = there.get(file), localFact = local?.size ? local.fact : null, otherFact = other?.fact ?? null;
         const localChanged = localFact !== (record?.[0] ?? null), otherChanged = otherFact !== (record?.[1] ?? null);
         const upload = async () => { records[id] = [localFact, (await writeShared(shared, id, local?.time ?? Date.now(), local ? await device.file(id) : null)).fact]; };
         if (Math.max(local?.size ?? 0, other?.size ?? 0) > fileLimit) { found.push(problem.large(id)); if (record) records[id] = record; continue; }
         if (!other) { if (localFact) await upload(); continue; }
         if (!otherChanged) { if (localChanged) await upload(); else records[id] = record; continue; }
-        let content: Awaited<ReturnType<typeof readShared>>;
-        try { content = await readShared(shared, id); unread.delete(id); }
+        let data: Uint8Array | null;
+        try { data = await readShared(shared, id); unread.delete(id); }
         catch {
           // The same unreadable file for the second time is not a copy in progress.
           if (localFact && unread.get(id) === other.fact) { unread.delete(id); await upload(); continue; }
@@ -250,9 +316,9 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
           continue;
         }
         const own = localFact ? await device.file(id) : null;
-        if (own === null && content.data === null || own && content.data && sameBytes(own, content.data)) { records[id] = [localFact, otherFact]; continue; }
-        if (localChanged && local && local.time > content.time) { await upload(); continue; }
-        incoming.push({ id, folder, name: file, ...content, local: localFact, shared: other.fact });
+        if (own === null && data === null || own && data && sameBytes(own, data)) { records[id] = [localFact, otherFact]; continue; }
+        if (localChanged && local && local.time > other.time) { await upload(); continue; }
+        incoming.push({ id, folder, name: file, time: other.time, data, local: localFact, shared: other.fact });
         if (record) records[id] = record;
       }
     }
@@ -353,13 +419,16 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         }
         await attach();
         if (command.type === "set-password") recoveryKey = await key.create(command.password, command.remember);
+        else if (command.type === "encrypt" && command.value && !key.key) throw new Error(problem.password);
         else if (command.type === "unlock") await key.unlock(command.password, command.remember);
         else if (command.type === "change-password") await key.change(command.current, command.next);
         else if (command.type === "reset-password") await key.reset(command.recoveryKey, command.password);
         else if (command.type === "remember") await key.remember(command.value, command.password);
+        // The first password is set to encrypt the library of this device. The next exchange writes it again, also after encryption was turned off.
+        if (command.type === "set-password" || command.type === "encrypt") { await device.saveConfig({ Sync: { Encrypt: command.type === "encrypt" ? command.value : true } }); await readConfig(); }
         await attach();
       }).catch((error: Error) => { if (error.message.includes(" / ")) throw error; throw new Error(failed(), { cause: error }); });
-      if (["settings", "set-password", "unlock", "reset-password"].includes(command.type) && status === "open") later();
+      if (["settings", "encrypt", "set-password", "unlock", "reset-password"].includes(command.type) && status === "open") later();
       return { ...state(), ...(recoveryKey ? { recoveryKey } : {}) };
     },
     /** Writes the last state of the library for the other devices when the person leaves the application. */

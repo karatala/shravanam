@@ -28,7 +28,7 @@ final class DavFolder implements SharedFolder {
     /** The server needs its password. */
     static final class SignedOut extends IOException { SignedOut() { super("The WebDAV server needs its password"); } }
     static final class Refused extends IOException { final int status; Refused(int status) { super("The WebDAV server answered " + status); this.status = status; } }
-    private static final String EXAMPLE = "https://cloud.example.com/remote.php/dav/files/anna/Shravanam/", LARGE = "media", PENDING = ".pending";
+    private static final String EXAMPLE = "https://cloud.example.com/remote.php/dav/files/anna/Shravanam/", LIBRARIES = "sync", PENDING = ".pending";
     private static final String QUESTION = "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>";
     private static final int LIST_LIMIT = 32 * 1024 * 1024;
     private static final OkHttpClient usual = new OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build();
@@ -109,6 +109,7 @@ final class DavFolder implements SharedFolder {
         String name = url.pathSegments().get(last); return name.isEmpty() || name.contains("/") ? null : name;
     }
 
+    @Override public String id() { return "webdav:" + this.url; }
     @Override public void check() throws Exception { this.created.clear(); if (this.password == null) throw new SignedOut(); if (this.properties(this.url, this.url, false) == null) throw new Refused(404); }
     @Override public Map<String, Item> list(String folder) throws Exception { HttpUrl target = this.directory(folder); Map<String, Item> result = this.properties(target, target, true); if (result == null) return new LinkedHashMap<>(); result.keySet().removeIf(name -> name.endsWith(PENDING)); return result; }
     @Override public InputStream open(String folder, String name) throws Exception {
@@ -118,8 +119,8 @@ final class DavFolder implements SharedFolder {
     }
     @Override public Item write(String folder, String name, long size, Content content) throws Exception {
         if (!this.created.contains(folder)) { this.done(this.request(this.directory(folder), "MKCOL", null), 405); this.created.add(folder); }
-        // An interrupted large file must not get the final name. A small one is checked by its encryption.
-        boolean large = folder.equals(LARGE); String saved = large ? name + "." + this.device + PENDING : name; HttpUrl target = this.file(folder, saved);
+        // A library is checked when it is read. Another incomplete file must not get the final name.
+        boolean careful = !folder.equals(LIBRARIES); String saved = careful ? name + "." + this.device + PENDING : name; HttpUrl target = this.file(folder, saved);
         RequestBody body = new RequestBody() {
             @Override public MediaType contentType() { return MediaType.get("application/octet-stream"); }
             @Override public long contentLength() { return size; }
@@ -129,9 +130,14 @@ final class DavFolder implements SharedFolder {
             this.done(this.request(target, "PUT", body));
             Map<String, Item> found = this.properties(target, this.directory(folder), false); Item item = found == null ? null : found.get(saved);
             if (item == null || item.size != size) throw new IOException("The file on the server is not complete");
-            if (large) this.done(this.request(target, "MOVE", null).header("Destination", this.file(folder, name).toString()).header("Overwrite", "T"));
-            return item;
-        } catch (Exception failure) { if (large) try { this.remove(folder, saved); } catch (Exception offline) { failure.addSuppressed(offline); } throw failure; }
+            return careful ? this.move(folder, saved, name) : item;
+        } catch (Exception failure) { if (careful) try { this.remove(folder, saved); } catch (Exception offline) { failure.addSuppressed(offline); } throw failure; }
+    }
+    @Override public Item move(String folder, String from, String to) throws Exception {
+        this.done(this.request(this.file(folder, from), "MOVE", null).header("Destination", this.file(folder, to).toString()).header("Overwrite", "T"));
+        Map<String, Item> found = this.properties(this.file(folder, to), this.directory(folder), false); Item item = found == null ? null : found.get(to);
+        if (item == null) throw new IOException("The server did not keep the file");
+        return item;
     }
     @Override public void remove(String folder, String name) throws Exception { this.done(this.request(this.file(folder, name), "DELETE", null), 404); }
 }

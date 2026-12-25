@@ -2,7 +2,7 @@
 
 This plan separates implemented source from remaining design and verification. Browser, desktop, and Android use archive v1 with checked import, export, and a local recovery copy. Desktop and Android share interface-owned backup schedules and can keep the library folder on a WebDAV server. Android also runs selected-folder publication and queued media work without the interface through packaged shared TypeScript/Rhino. See `src/data/FORMAT.md` for archive v1 and adapter details.
 
-Default `dev` and the native application use one `Shravanam` profile, one at a time. `shravanam.db` owns logical records and progress. It exchanges encrypted snapshots with other desktop, Android and browser devices through the chosen folder (`STORAGE_PLAN.md` section 5, where the later change wins); speed, seek steps and optional encrypted media copies use the same folder. On desktop and Android this folder can be on a WebDAV server. Android has the same tables in its private storage. The browser has the same tables through SQLite WASM. The rules below for JSON archives in the folder describe the older exchange; its code is removed. The Bun host owns writes while the interface is absent. `playback.json` is retained for legacy data, device-local recent files, paths, source aliases, and playback mode. The browser library and its archive tools remain available through `dev:web` and standalone PWA output. These stores and profiles stay separate; switching modes does not migrate or erase them.
+Default `dev` and the native application use one `Shravanam` profile, one at a time. `shravanam.db` owns logical records and progress. It exchanges snapshots with other desktop, Android and browser devices through the chosen folder (`STORAGE_PLAN.md` section 5, where the later change wins); speed, seek steps and optional media copies use the same folder. Encryption of the snapshot is a choice, off by default. On desktop and Android this folder can be on a WebDAV server. Android has the same tables in its private storage. The browser has the same tables through SQLite WASM. The rules below for JSON archives in the folder describe the older exchange; its code is removed. The Bun host owns writes while the interface is absent. `playback.json` is retained for legacy data, device-local recent files, paths, source aliases, and playback mode. The browser library and its archive tools remain available through `dev:web` and standalone PWA output. These stores and profiles stay separate; switching modes does not migrate or erase them.
 
 Desktop migration maps canonical YouTube sources and their downloaded copies to one logical media record. Stable source/media IDs use the canonical source URL; local files use generated IDs and local bindings. Native archives include logical records, notes, subtitles, playlists, chapters, and progress. They exclude media files, paths, URI grants, download indexes, userscripts, website sessions, credentials, and device-local timer/voice settings. Signed stream URLs and headers stay transient.
 
@@ -33,7 +33,7 @@ Android offline copies retain the existing canonical YouTube media ID and servic
 
 ## [ ] Synchronization protocol
 
-On desktop and Android the library folder can be on a WebDAV server (HTTPS only). The address is the folder itself, with the same `sync/`, `covers/`, `subs/` and `media/` as on a disk, the same encryption and the same merge rules. Each device writes only its own snapshot, so no conditional writes are necessary. The app checks the size of each written file on the server. Audio and video go first to a `.pending` name and get the final name after this check. Android sends automatic media copies only through a network without a data limit.
+On desktop and Android the library folder can be on a WebDAV server (HTTPS only). The address is the folder itself, with the same `sync/`, `covers/`, `subs/` and `media/` as on a disk, the same optional encryption of the snapshot and the same merge rules. Each device writes only its own snapshot, so no conditional writes are necessary. The app checks the size of each written file on the server. Covers, subtitles, audio and video go first to a `.pending` name and get the final name after this check. Android sends automatic media copies only through a network without a data limit.
 
 - ✅ Keep stable device identity, independent device files, conditional writes, and canonical duplicate removal for manual retries. The native store's local revision counter is not a causal synchronization revision.
 - ✅ Add bounded vector revisions, immutable change IDs, atomic coalesced outgoing changes and deletion tombstones. Wall clocks do not choose a winner. Publication acknowledges its captured snapshot; later writes remain queued.
@@ -72,7 +72,7 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 - ✅ Choose WebDAV as the first server adapter. Desktop and Android use the same rules.
 - ✅ Use HTTPS and session-only Basic authentication on desktop and Android. The password stays in memory for the host or Android interface session. Store only the address, username, and last-sync time. Do not follow redirects or put credentials in archives or state snapshots.
 - [ ] Select protected credential storage for persistent login and authentication for standalone PWA.
-- ✅ Desktop and Android: the library, covers, subtitles and media copies in the shared folder is encrypted with a folder password. A recovery key is shown one time; without the password and this key the copies in the folder cannot be read, and the local library is not affected.
+- ✅ Desktop, Android and browser: the library file `sync/<device>.db` in the shared folder can be encrypted with a folder password. This is off by default. A recovery key is shown one time; without the password and this key an encrypted library file cannot be read, and the local library is not affected. Covers, subtitles, media copies and settings are never encrypted.
 - [ ] Decide whether local backups and exported archives need encryption.
 
 ## [ ] Portable export and import
@@ -127,7 +127,7 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 
 ## Android data that returns after a new installation
 
-- ✅ Return the Android library, positions, history and settings from the chosen folder after a new installation. The working data is in private storage; the folder has an encrypted library and a plain copy of the settings.
+- ✅ Return the Android library, positions, history and settings from the chosen folder after a new installation. The working data is in private storage; the folder has the library and a plain copy of the settings.
 - ✅ Write the copies after a pause, after the person leaves the app and by schedule.
 - ✅ Move the data of an earlier folder one time and leave its files unchanged.
 - ✅ Show and open the fixed data folder on desktop.

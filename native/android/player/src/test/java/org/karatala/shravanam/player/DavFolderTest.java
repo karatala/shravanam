@@ -94,8 +94,15 @@ public final class DavFolderTest {
         assertThrows(IOException.class, () -> DavFolder.listing("<!DOCTYPE a>" + start + end, parent)); assertThrows(IOException.class, () -> DavFolder.listing("<html>login</html>", parent));
     }
 
-    @Test public void theSizeOfACopyIsKnownBefore() throws Exception {
-        byte[] key = new byte[32]; int chunk = FolderCrypto.MEDIA_CHUNK;
-        for (int size : new int[] { 0, 1, chunk, chunk + 1, chunk * 2 }) { java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream(); FolderCrypto.encrypt(key, new java.io.ByteArrayInputStream(new byte[size]), output, "media", chunk); assertEquals(FolderCrypto.encryptedSize(size, chunk), output.size()); }
+    @Test public void aCoverGetsItsNameOnlyWhenItIsComplete() throws Exception {
+        Server server = new Server(); DavFolder folder = server.folder(server.password); byte[] data = { 1, 2, 3 }; folder.connect();
+        SharedFolder.Item item = folder.write("covers", "yt-1.png", 3, output -> output.write(data)); assertTrue(server.requests.contains("PUT /dav/Shravanam/covers/yt-1.png.phone1.pending")); assertEquals(item.fact(), folder.list("covers").get("yt-1.png").fact());
+        server.cut = 1; assertThrows(IOException.class, () -> folder.write("covers", "yt-1.png", 3, output -> output.write(data))); assertArrayEquals(data, server.files.get("/dav/Shravanam/covers/yt-1.png"));
+        folder.move("covers", "yt-1.png", "yt-2.png"); assertEquals("[yt-2.png]", folder.list("covers").keySet().toString());
+    }
+
+    @Test public void theSizeOfAnEncryptedCopyTellsItsContents() throws Exception {
+        Server server = new Server(); DavFolder folder = server.folder(server.password); folder.connect(); byte[] key = new byte[32]; int chunk = FolderCrypto.MEDIA_CHUNK;
+        for (int size : new int[] { 0, 1, chunk, chunk + 1, chunk * 2 }) { java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream(); FolderCrypto.encrypt(key, new java.io.ByteArrayInputStream(new byte[size]), output, "media", chunk); byte[] data = output.toByteArray(); folder.write("media", "a.mp3", data.length, target -> target.write(data)); assertEquals(size, FolderFiles.decryptedSize(folder, "media", "a.mp3", data.length)); }
     }
 }

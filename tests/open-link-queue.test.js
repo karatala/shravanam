@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openLibraryTables } from "../desktop/library-tables.js";
 import { createMediaPlayer } from "../desktop/media.js";
 import { systemActionCommand } from "../src/system-controls.ts";
 
@@ -9,7 +10,7 @@ const first = "dQw4w9WgXcQ", second = "vejUfsSFYaM", third = "jNQXAC9IVRw";
 const address = id => `https://youtu.be/${id}`;
 async function until(check) { for (let attempt = 0; attempt < 200; attempt++) { if (check()) return; await Bun.sleep(20); } throw new Error("The expected state did not appear"); }
 
-async function fixture(check) {
+async function fixture(check, dependencies = {}) {
   const profile = await mkdtemp(join(tmpdir(), "shravanam-open-link-"));
   const requests = [];
   let engine;
@@ -22,7 +23,7 @@ async function fixture(check) {
     async request(command) { if (command[0] === "set_property" && command[1] === "pause") this.state.paused = command[2]; if (command[0] === "seek") this.state.time = command[1]; }
     async close() {}
   }
-  const media = await createMediaPlayer(profile, { Player, resolveYouTubeVideo: async () => ({ url: "https://video.example.test/track", headers: [] }), resolveYouTube: (source, audioOnly, signal) => new Promise((resolve, reject) => {
+  const media = await createMediaPlayer(profile, { ...dependencies, Player, resolveYouTubeVideo: async () => ({ url: "https://video.example.test/track", headers: [] }), resolveYouTube: (source, audioOnly, signal) => new Promise((resolve, reject) => {
     const stream = { url: `https://audio.example.test/${source.videoId}`, headers: [], audio: null, title: source.videoId, chapters: [] };
     requests.push({ id: source.videoId, signal, finish: () => resolve(stream), fail: () => reject(Object.assign(new Error("No stream"), { code: "youtube" })) });
   }) });
@@ -32,6 +33,32 @@ async function fixture(check) {
   try { await check({ profile, media, requests, open, start, play, get engine() { return engine; } }); }
   finally { await media.close(); await rm(profile, { recursive: true, force: true }); }
 }
+
+test("a link, a card and the next recording use the cache, and the off switch stops it", async () => {
+  const cached = [], mediaCache = { state: () => ({ bytes: 0, limitBytes: 1 }), streams: () => [], remove: async () => {}, close: async () => {}, playable: async (videoId, stream) => { cached.push(videoId); return stream; } };
+  const home = await mkdtemp(join(tmpdir(), "shravanam-open-link-")), tables = await openLibraryTables(home);
+  try {
+    await fixture(async ({ media, engine, requests, play }) => {
+      await play(first);
+      await play(second);
+      expect(cached).toEqual([first, second]);
+      const mediaIds = (await media.libraryRequest({ type: "state" })).library.records.filter(record => record.kind === "media").map(record => record.id);
+      const answer = async (count, done) => { await until(() => requests.length > count); requests.at(-1).finish(); await done; await until(() => !media.snapshot().loading); };
+      const saved = await media.libraryRequest({ type: "command", command: { type: "save", kind: "playlist", value: { title: "Queue", mediaIds } } }), playlistId = saved.library.records.find(record => record.kind === "playlist").id;
+      const card = () => media.libraryRequest({ type: "command", command: { type: "play", mediaId: mediaIds[0], playlistId, time: 0 } });
+      await answer(requests.length, card());
+      expect(cached).toHaveLength(3);
+      const count = requests.length;
+      Object.assign(engine.state, { time: 600, paused: true }); engine.ended = true;
+      await answer(count);
+      expect(cached).toHaveLength(4);
+      expect(new Set(cached.slice(2))).toEqual(new Set([first, second]));
+      await tables.config.save({ Downloads: { AudioCache: false } });
+      await answer(requests.length, card());
+      expect(cached).toHaveLength(4);
+    }, { mediaCache, tables });
+  } finally { await tables.close?.(); await rm(home, { recursive: true, force: true }); }
+});
 
 test("pause and seek reach the current recording while a new link opens", () => fixture(async ({ media, engine, start, play }) => {
   const old = await play(first);

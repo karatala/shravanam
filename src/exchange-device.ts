@@ -15,8 +15,10 @@ export interface ExchangeFolder {
   list(directory: string): Promise<Map<string, FileFact>>;
   stat(path: string): Promise<FileFact | null>;
   read(path: string): Promise<Uint8Array | null>;
-  /** Replaces the file as a whole and creates its directory. */
-  write(path: string, data: Uint8Array | string): Promise<FileFact>;
+  /** Replaces the file as a whole and creates its directory. The file gets `time` where the folder allows this. */
+  write(path: string, data: Uint8Array | string, time?: number): Promise<FileFact>;
+  /** Gives a complete file another name in the same directory and replaces the file that has it. */
+  move(from: string, to: string): Promise<FileFact>;
   remove(path: string): Promise<void>;
   stream(path: string): Promise<ReadableStream<Uint8Array>>;
   /** `device` keeps the pending files of two devices apart. `size` is the exact size of the complete file. */

@@ -17,6 +17,8 @@ interface SharedFolder {
     }
     interface Content { void write(OutputStream output) throws Exception; }
 
+    /** Another value means another folder. */
+    String id();
     /** An error when the folder cannot be used now. */
     void check() throws Exception;
     /** Files of a subfolder by name. A subfolder that does not exist has no files. */
@@ -25,5 +27,7 @@ interface SharedFolder {
     InputStream open(String folder, String name) throws Exception;
     /** Replaces the file after its new content is complete. The content can be asked for two times and has exactly `size` bytes. */
     Item write(String folder, String name, long size, Content content) throws Exception;
+    /** Gives a complete file another name and replaces the file that has it. */
+    Item move(String folder, String from, String to) throws Exception;
     void remove(String folder, String name) throws Exception;
 }

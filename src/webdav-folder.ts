@@ -80,8 +80,13 @@ export function webDavFolder({ url, user, password }: DavLogin, fetcher: DavFetc
     const transfer = watch(); transfer.moved();
     const reply = await send(address(path), "GET", {}, transfer.signal);
     if (!reply.ok || !reply.body) { transfer.end(); await done(reply); throw new DavStatus(reply.status); }
-    return reply.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(part, control) { transfer.moved(); control.enqueue(part); }, flush() { transfer.end(); } }));
+    const reader = reply.body.getReader();
+    return new ReadableStream<Uint8Array>({
+      async pull(control) { try { const part = await reader.read(); if (part.done) { transfer.end(); control.close(); } else { transfer.moved(); control.enqueue(part.value); } } catch (error) { transfer.end(); throw error; } },
+      async cancel() { transfer.stop(); await reader.cancel().catch(() => {}); },
+    }, { highWaterMark: 0 });
   }
+  async function move(from: string, to: string) { await done(await send(address(from), "MOVE", { headers: { Destination: address(to), Overwrite: "T" } })); const fact = await stat(to); if (!fact) throw new Error("The server did not keep the file"); return fact; }
   return {
     id: `webdav:${url}`,
     async check(create) {
@@ -90,7 +95,7 @@ export function webDavFolder({ url, user, password }: DavLogin, fetcher: DavFetc
       await done(await send(url, "MKCOL"));
     },
     async list(name) { const target = `${address(name)}/`, xml = await properties(target, "1"); return xml === null ? new Map() : davListing(xml, target); },
-    stat, remove,
+    stat, remove, move,
     async read(path) {
       try { return new Uint8Array(await new Response(await stream(path)).arrayBuffer()); }
       catch (error) { if (error instanceof DavStatus && error.status === 404) return null; throw error; }
@@ -98,9 +103,14 @@ export function webDavFolder({ url, user, password }: DavLogin, fetcher: DavFetc
     async write(path, data) {
       const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
       await directory(path);
+      // A library is checked when it is read. Another incomplete file must not get the final name.
+      const direct = path.startsWith("sync/"), target = direct ? path : `${path}.${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}.pending`;
       // A slow connection gets one second more for each 16 KiB.
-      await done(await send(address(path), "PUT", { headers: { "Content-Type": "application/octet-stream" }, body: bytes as Uint8Array<ArrayBuffer> }, AbortSignal.timeout(requestLimit + bytes.length / 16)));
-      return saved(path, bytes.length);
+      try {
+        await done(await send(address(target), "PUT", { headers: { "Content-Type": "application/octet-stream" }, body: bytes as Uint8Array<ArrayBuffer> }, AbortSignal.timeout(requestLimit + bytes.length / 16)));
+        const written = await saved(target, bytes.length);
+        return direct ? written : await move(target, path);
+      } catch (error) { if (!direct) await remove(target).catch(() => {}); throw error; }
     },
     stream,
     async create(path, device, size) {
@@ -117,7 +127,7 @@ export function webDavFolder({ url, user, password }: DavLogin, fetcher: DavFetc
         async finish() {
           try {
             await writer.close().catch(() => {}); await sent; await saved(pending, size);
-            await done(await send(address(pending), "MOVE", { headers: { Destination: address(path), Overwrite: "T" } }));
+            await move(pending, path);
           } catch (error) { await output.drop(); throw error; }
           finally { transfer.end(); }
         },

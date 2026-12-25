@@ -56,7 +56,7 @@
   {#if recoveryKey}
     <p><strong>{text("Write this key down or keep it in a password manager. It is shown only now.", "Запишите этот ключ или сохраните его в менеджере паролей. Он показывается только сейчас.")}</strong></p>
     <p class="recovery-key">{recoveryKey}</p>
-    <p>{text("If you forget the password, this key sets a new one. Without the password and without this key nobody can read the copies in the folder.", "Если вы забудете пароль, этот ключ позволит задать новый. Без пароля и без этого ключа копии в папке не прочитает никто.")}</p>
+    <p>{text("If you forget the password, this key sets a new one. Without the password and without this key nobody can read the encrypted library in the folder.", "Если вы забудете пароль, этот ключ позволит задать новый. Без пароля и без этого ключа зашифрованную библиотеку в папке не прочитает никто.")}</p>
     <small class="copy-status" aria-live="polite">{copied ? text("Copied", "Скопировано") : ""}</small>
   {:else}
     {@render children?.()}

@@ -67,6 +67,15 @@ export const browserFolder = (id: string, root: FileSystemDirectoryHandle): Exch
     try { await output.write(typeof data === "string" ? new TextEncoder().encode(data) : data); await output.finish(); } catch (error) { await output.drop(); throw error; }
     return factOf((await openFile(root, path))!);
   },
+  async move(from, to) {
+    // Not every browser can rename a file, so the complete file is copied. The target changes only at the end.
+    const source = await (await fileHandle(root, from)).getFile(), output = await createPending(root, to), reader = source.stream().getReader();
+    try { for (let part = await reader.read(); !part.done; part = await reader.read()) await output.write(part.value); await output.finish(); } catch (error) { await output.drop(); throw error; }
+    const file = (await openFile(root, to))!;
+    if (file.size !== source.size) throw new Error("The file is not complete");
+    await removeFile(root, from);
+    return factOf(file);
+  },
   remove: path => removeFile(root, path),
   stream: async path => (await (await fileHandle(root, path)).getFile()).stream(),
   create: path => createPending(root, path),

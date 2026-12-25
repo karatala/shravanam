@@ -324,25 +324,11 @@ public final class ShravanamPlayerPlugin extends Plugin {
         });
     }
 
-    private void cacheOpenedAudio(PlaybackService service, JSObject command) {
-        try {
-            OfflineDownloads store = OfflineDownloads.get(this.getContext());
-            if (!store.autoAudio() || !MediaCache.enabled(this.getContext())) return;
-            String url = service.audioCacheSource(command);
-            if (url.isEmpty()) return;
-            if (PlaybackService.SITE_AUDIO.equals(url)) { service.armSiteAudioSave(); return; }
-            YouTubeSource source = YouTubeSource.parse(url);
-            if (store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
-            service.armAudioSave(source.url);
-        } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Audio cache was not started; playback stays available", failure); }
-    }
-
     @PluginMethod
     public void playbackCommand(PluginCall call) {
         this.run(call, service -> {
             JSObject command = call.getObject("command");
             service.command(command);
-            this.cacheOpenedAudio(service, command);
             NativeVideoActivity.present(this.getActivity(), service, command);
             call.resolve(service.snapshot());
         });

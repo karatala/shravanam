@@ -13,7 +13,7 @@ import org.json.JSONObject;
  */
 final class FolderKey {
     static final String NAME = "library.key";
-    /** Tells if a key opens the library of another device. Null: there is none. */
+    /** Tells if a key opens an encrypted library in the folder. Null: there is none. */
     interface Fits { Boolean test(byte[] key) throws Exception; }
     static final class KeyException extends Exception { KeyException(String message) { super(message); } }
     private final File file, settings;
@@ -22,7 +22,7 @@ final class FolderKey {
     private byte[] envelope, key;
     private boolean remember = true, remembered;
     /** new, locked, waiting, key-damaged or open. */
-    private String status = "locked";
+    private String status = "new";
 
     FolderKey(File state, KeyVault vault, int iterations) throws Exception {
         this.file = new File(state, "sync.key"); this.settings = new File(state, "sync-key.json"); this.vault = vault; this.iterations = iterations;
@@ -35,6 +35,8 @@ final class FolderKey {
     byte[] key() { return this.status.equals("open") ? this.key : null; }
     /** Another value means another key: all files of the folder must be written again. */
     String id() { return this.envelope == null ? "" : FolderCrypto.keyId(this.envelope); }
+    /** The key of the folder itself. Empty: it has no key file, or a damaged one. */
+    static String idOf(SharedFolder folder) throws Exception { byte[] shared = read(folder); return FolderCrypto.validKeyFile(shared) ? FolderCrypto.keyId(shared) : ""; }
     void state(JSONObject target) throws Exception { target.put("remember", this.remember).put("rememberSupported", true).put("remembered", this.remembered); }
 
     private static KeyException problem(String code) {
@@ -67,8 +69,8 @@ final class FolderKey {
     /** The shared file is first: when this step fails, the old password still works on each device. */
     private void replace(SharedFolder folder, byte[] next) throws Exception { folder.write("sync", NAME, next.length, output -> output.write(next)); LibraryFiles.write(this.file, next); this.envelope = next; }
 
-    /** Compares the key file of the folder with the copy of this device. Another device could set or change the password. */
-    void attach(SharedFolder folder, Fits fits) throws Exception {
+    /** Compares the key file of the folder with the copy of this device. Another device could set or change the password. `needed`: this device encrypts its library. */
+    void attach(SharedFolder folder, boolean needed, Fits fits) throws Exception {
         byte[] shared = read(folder);
         if (shared != null) {
             if (!FolderCrypto.validKeyFile(shared)) { this.status = "key-damaged"; return; }
@@ -78,7 +80,8 @@ final class FolderKey {
             return;
         }
         Boolean other = fits.test(this.key);
-        if (this.envelope == null) this.status = other == null ? "new" : "waiting";
+        // Without encryption the folder needs no key file. A later password makes a new one.
+        if (this.envelope == null || other == null && !needed) this.status = other == null ? "new" : "waiting";
         else if (this.key == null) this.status = "locked";
         else if (Boolean.FALSE.equals(other)) this.status = "waiting";
         else { byte[] own = this.envelope; folder.write("sync", NAME, own.length, output -> output.write(own)); this.status = "open"; }

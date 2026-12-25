@@ -13,6 +13,8 @@ import { loadBrowserSqlite } from "../src/data/browser-database";
 import { connectBrowserLibrary } from "../src/data/browser-store";
 import type { FileIdentity, Library, LibraryRecord } from "../src/data/model";
 import { trashTargets } from "../src/recording-trash";
+import { encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
+import { openKeyFileForDevice } from "../src/library-key";
 import { memoryIndexedDb, memoryLocalStorage } from "./browser-storage";
 
 const names = ["indexedDB", "localStorage"], originals = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name)), sqlite = loadBrowserSqlite(async () => await readFile(wasmFile));
@@ -69,11 +71,11 @@ test("the browser and the desktop exchange recordings, covers, subtitles, positi
   await computer.library.put("text", { targetId: online.mediaId, role: "subtitle", language: "en", original: "1\n00:00:01,000 --> 00:00:02,000\nPrivate words\n", edited: null, cues: [{ start: 1, end: 2, text: "Private words" }] });
   const mine = await page.library.openMedia(book, "audio", 0);
   await page.library.saveProgress(mine, 42, 100, false);
-  expect(await page.sync()).toMatchObject({ status: "new", problems: [], rememberSupported: false });
-  expect(await readdir(shared)).toEqual([]);
+  expect(await page.sync()).toMatchObject({ status: "open", encrypt: false, key: "new", problems: [], rememberSupported: false });
+  expect((await readFile(join(shared, "sync", "browser.db"))).subarray(0, 6).toString()).toBe("SQLite");
   const { recoveryKey } = await page.exchange.request({ type: "set-password", password, remember: true });
   expect(recoveryKey).toMatch(/^[0-9A-Z]{5}(-[0-9A-Z]{5}){10}$/);
-  expect(await page.sync()).toMatchObject({ status: "open", problems: [], device: "browser" });
+  expect(await page.sync()).toMatchObject({ status: "open", encrypt: true, key: "open", problems: [], device: "browser" });
   await computer.sync();
   await computer.exchange.request({ type: "unlock", password, remember: false });
   await computer.sync();
@@ -89,7 +91,8 @@ test("the browser and the desktop exchange recordings, covers, subtitles, positi
     expect(values(library, "progress").map(progress => progress.position)).toContain(42);
   }
   expect(computer.tables.config.read().Shared).toMatchObject({ Speed: 1.5, SeekBack: 10, SeekForward: 20 });
-  // The settings are plain and have nothing except the common values. The library is encrypted.
+  // The settings have nothing except the common values. The page encrypts its library, and all other files are usual ones.
+  expect((await readFile(join(shared, "covers", (await readdir(join(shared, "covers")))[0]))).includes("PNG")).toBe(true);
   expect(await readFile(join(shared, "sync", "browser.ini"), "utf8")).toMatch(/^\[Shared\]\nSpeed=1.5\nSeekBack=10\nSeekForward=20\n\n\[Copy\]\nChanged=\d+\n$/);
   expect((await readFile(join(shared, "sync", "browser.db"))).includes("SQLite")).toBe(false);
   for (const { data } of (page.memory.rows("shravanam", "files") as Map<string, { data: Uint8Array | string }>).values()) { const text = Buffer.from(data as Uint8Array).toString("latin1"); expect(text.includes(password)).toBe(false); expect(text.includes(recoveryKey!)).toBe(false); }
@@ -113,7 +116,7 @@ test("changes wait while a recording plays, and the last state is written when t
   await first.sync();
   const second = await browser(shared, "second");
   await second.sync();
-  expect(second.exchange.state().status).toBe("locked");
+  expect(second.exchange.state().key).toBe("locked");
   await expect(second.exchange.request({ type: "unlock", password: "other words", remember: false })).rejects.toThrow("The password is wrong");
   second.state.busy = true;
   await second.exchange.request({ type: "unlock", password, remember: false });
@@ -147,31 +150,28 @@ test("a page without folder access changes nothing, and a new page asks for the 
   expect(await readFile(join(shared, "sync", "browser.db"))).toEqual(before);
   await page.exchange.close();
   const next = await browser(shared, "browser", page.memory);
-  expect(await next.sync()).toMatchObject({ status: "locked", remembered: false });
+  expect(await next.sync()).toMatchObject({ encrypt: true, key: "locked", remembered: false });
   await next.exchange.request({ type: "unlock", password, remember: true });
   expect(await next.sync()).toMatchObject({ status: "open", problems: [] });
   expect(await readFile(join(shared, "sync", "browser.db"))).not.toEqual(before);
   expect(values(await next.library.snapshot(), "progress")).toMatchObject([{ completed: true }]);
 }, 60_000);
 
-test("an audio file goes to the folder encrypted and opens in another browser", async () => {
+test("an audio file goes to the folder as a usual file and opens in another browser", async () => {
   const shared = await folder(), files = await folder(), first = await browser(shared, "first"), sound = Buffer.from("private sound ".repeat(9000));
   await writeFile(join(files, "Book.mp3"), sound);
   const handle = fileAccess(join(files, "Book.mp3")), file = await handle.getFile(), identity = { name: file.name, size: file.size, lastModified: file.lastModified };
   const mine = await first.library.openMedia(identity, "audio", 0);
   await first.library.rememberRecent([{ id: mine.mediaId, file: identity, kind: "audio", handle: handle as never }], 0);
-  await first.exchange.request({ type: "set-password", password, remember: false });
   await first.sync();
   const settled = async (device: typeof first) => { for (let idx = 0; idx < 200; idx++) { const { media } = await device.exchange.request({ type: "state" }); if (!media.job) return (await device.exchange.request({ type: "media" })).media; await Bun.sleep(20); } throw new Error("The copy did not end"); };
   expect(first.exchange.state().media).toMatchObject({ auto: false, copies: [], available: [{ mediaId: mine.mediaId }] });
   await first.exchange.request({ type: "copy-media", mediaId: mine.mediaId });
   const { copies: [copy], problem } = await settled(first);
   expect(problem).toBe(""); expect(copy).toMatchObject({ here: true });
-  expect((await readFile(join(shared, "media", copy.name))).includes("private")).toBe(false);
+  expect((await readFile(join(shared, "media", copy.name))).equals(sound)).toBe(true);
 
   const second = await browser(shared, "second");
-  await second.sync();
-  await second.exchange.request({ type: "unlock", password, remember: false });
   await second.sync();
   expect(second.exchange.state().media.copies).toMatchObject([{ name: copy.name, here: false }]);
   await second.exchange.request({ type: "restore-media", name: copy.name });
@@ -183,4 +183,17 @@ test("an audio file goes to the folder encrypted and opens in another browser", 
   expect(await second.sync()).toMatchObject({ problems: [] });
   expect(await first.sync()).toMatchObject({ problems: [] });
   for (const { library } of [first, second]) expect(values(await library.snapshot(), "media")).toHaveLength(1);
+}, 60_000);
+
+test("a browser makes usual files from encrypted ones of an earlier version", async () => {
+  const shared = await folder(), page = await browser(shared), online = await page.library.openMedia(book, "audio", 0);
+  await page.exchange.request({ type: "set-password", password, remember: false });
+  await page.sync();
+  const { dataKey } = await openKeyFileForDevice(new Uint8Array(await readFile(join(shared, "sync", "library.key"))), password), image = Buffer.from(cover.split(",")[1], "base64"), code = "file-book-5000";
+  await mkdir(join(shared, "covers"), { recursive: true });
+  await writeFile(join(shared, "covers", `${code}.png`), await encryptChunkedBytes(dataKey as any, new Uint8Array([...new Uint8Array(8), ...image]), `covers/${code}.png`));
+  expect(await page.sync()).toMatchObject({ problems: [], locked: { files: 0 } });
+  expect((await readFile(join(shared, "covers", `${code}.png`))).equals(image)).toBe(true);
+  expect(await readdir(join(shared, "covers"))).toEqual([`${code}.png`]);
+  expect(values(await page.library.snapshot(), "image")).toMatchObject([{ targetId: online.mediaId, dataUrl: cover }]);
 }, 60_000);

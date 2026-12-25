@@ -413,7 +413,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
     const stream = source.site ? await resolveSiteStream(source, signal, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, signal);
     // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
-    return streamCache && !source.site && !signal.aborted ? streamCache.playable(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? resolverAbort.signal)).catch(() => stream) : stream;
+    return streamCache && tables.config.read().Downloads.AudioCache && !source.site && !signal.aborted ? streamCache.playable(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? resolverAbort.signal)).catch(() => stream) : stream;
   }
   async function loadLink(request, stream) {
     const { source } = request;

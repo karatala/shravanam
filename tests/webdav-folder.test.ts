@@ -6,7 +6,7 @@ import { createLibraryExchange } from "../desktop/library-exchange.js";
 import { linkSource, openLibraryTables } from "../desktop/library-tables.js";
 import { createLibraryStore } from "../desktop/library-store.js";
 import type { DeviceSecretStore } from "../src/device-secret";
-import { encryptedSize } from "../src/media-copies";
+import { decryptedSize } from "../src/folder-file";
 import { validExchangeCommand } from "../src/library-exchange";
 import { createWebDavConnection, davAddress, davListing, webDavFolder } from "../src/webdav-folder";
 import { davServer } from "./webdav-server";
@@ -29,16 +29,17 @@ async function device(name: string, server: ReturnType<typeof davServer>, { prof
 }
 const titles = (library: any) => library.snapshot().records.filter((record: any) => record.kind === "media").map((record: any) => record.value.title).sort();
 
-test("two devices exchange their libraries through a WebDAV server and everything except the settings is encrypted", async () => {
+test("two devices exchange their libraries through a WebDAV server, encrypted when the person wants this", async () => {
   const server = start(), first = await device("first", server), second = await device("second", server);
   try {
-    expect(await first.connect()).toMatchObject({ status: "new", problems: [] });
-    expect(server.names()).toEqual([]);
+    expect(await first.connect()).toMatchObject({ status: "open", encrypt: false, key: "new", problems: [] });
+    await first.sync();
+    expect(Buffer.from(server.files.get("/dav/Shravanam/sync/first.db")!.data).subarray(0, 6).toString()).toBe("SQLite");
     await first.exchange.request({ type: "set-password", password: folderPassword, remember: true });
     const online = await first.library.bindSource({ key: linkSource(link)!.id, url: link, title: "Private lecture" });
     await first.library.put("image", { targetId: online.mediaId, role: "cover", dataUrl: `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64")}` });
     expect(await first.sync()).toMatchObject({ status: "open", problems: [] });
-    expect(await second.connect()).toMatchObject({ status: "locked" });
+    expect(await second.connect()).toMatchObject({ status: "open", encrypt: true, key: "locked" });
     await second.exchange.request({ type: "unlock", password: folderPassword, remember: true });
     await second.library.bindSource({ key: linkSource(other)!.id, url: other, title: "Second lecture" });
     expect(await second.sync()).toMatchObject({ status: "open", problems: [] });
@@ -46,7 +47,9 @@ test("two devices exchange their libraries through a WebDAV server and everythin
     for (const { library } of [first, second]) expect(titles(library)).toEqual(["Private lecture", "Second lecture"]);
     expect(second.library.snapshot().records.some((record: any) => record.kind === "image")).toBe(true);
     expect(server.names()).toEqual([expect.stringMatching(/^covers\//), "sync/first.db", "sync/first.ini", "sync/library.key", "sync/second.db", "sync/second.ini"]);
-    for (const [name, { data }] of server.files) if (!name.endsWith(".ini")) for (const word of ["Private", "SQLite", "PNG", folderPassword]) expect(Buffer.from(data).includes(word)).toBe(false);
+    for (const [name, { data }] of server.files) { expect(Buffer.from(data).includes(folderPassword)).toBe(false); if (name.endsWith(".db")) for (const word of ["Private", "SQLite"]) expect(Buffer.from(data).includes(word)).toBe(false); if (name.includes("/covers/")) expect(Buffer.from(data).includes("PNG")).toBe(true); }
+    // A cover gets its name only when it is complete, and a library does not need this.
+    expect(server.requests.filter(({ method, path }) => method === "PUT" && path.includes("/covers/")).every(({ path }) => path.endsWith(".pending"))).toBe(true);
     // Nothing changed, so nothing is written again.
     const before = server.requests.length;
     await first.sync(); await first.sync();
@@ -66,14 +69,14 @@ test("the login is asked again when it is not remembered, is refused or belongs 
   try {
     expect(await again.sync()).toMatchObject({ status: "signed-out", problems: [] });
     expect(again.exchange.webdav()).toEqual({ url: server.url, user: "anna", rememberSupported: true });
-    expect(await again.connect()).toMatchObject({ status: "new" });
+    expect(await again.connect()).toMatchObject({ status: "open" });
     server.state.password = "another";
     expect(await again.sync()).toMatchObject({ status: "signed-out" });
     server.state.password = server.password;
     server.state.offline = true;
     expect(await again.sync()).toMatchObject({ status: "unavailable", problems: [] });
     server.state.offline = false;
-    expect(await again.sync()).toMatchObject({ status: "new" });
+    expect(await again.sync()).toMatchObject({ status: "open" });
   } finally { await again.stop(); }
   const remembered = createWebDavConnection(again.serverSecrets, server.fetch), before = server.requests.length;
   expect(await remembered.open("https://other.test/dav/", "anna")).toBe("signed-out");
@@ -144,5 +147,5 @@ test("the address, the command and the size of a copy are checked", async () => 
   expect(validExchangeCommand({ type: "webdav", url: "https://dav.test/", user: "anna", password: "", remember: true })).toBe(true);
   expect(validExchangeCommand({ type: "webdav", url: "https://dav.test/", user: "anna", password: "" })).toBe(false);
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]) as CryptoKey, chunk = 1024 * 1024;
-  for (const size of [0, 1, chunk, chunk + 1, chunk * 2]) expect((await encryptChunkedBytes(key as any, new Uint8Array(size), "media", { chunkSize: chunk })).length).toBe(encryptedSize(size));
+  for (const size of [0, 1, chunk, chunk + 1, chunk * 2]) { const bytes = await encryptChunkedBytes(key as any, new Uint8Array(size), "media", { chunkSize: chunk }); expect(decryptedSize(bytes.length, bytes.subarray(0, 9))).toBe(size); }
 });
