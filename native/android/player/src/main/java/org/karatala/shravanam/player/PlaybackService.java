@@ -43,9 +43,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.common.audio.AudioProcessor;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.session.CommandButton;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
@@ -63,11 +60,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -77,26 +72,28 @@ import org.json.JSONArray;
 
 @OptIn(markerClass = UnstableApi.class)
 public final class PlaybackService extends MediaSessionService {
-    /** Notification buttons with their own session command; the headset keys keep their Previous/Next rewind. */
-    private static final List<String> SESSION_ACTIONS = ImmutableList.of("bookmark", "previous", "next", "repeat", "shuffle", "ab-loop", "stop");
-    private static SessionCommand sessionCommand(String action) { return new SessionCommand("shravanam." + action, Bundle.EMPTY); }
-    private static final AtomicLong youtubeJobs = new AtomicLong();
+    static final AtomicLong youtubeJobs = new AtomicLong();
     // Accessed only on the main thread. The controller binding owns the UI connection.
     static PlaybackService instance;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService youtubeWorker = Executors.newSingleThreadExecutor();
-    private final ExecutorService coverWorker = Executors.newSingleThreadExecutor();
+    final PlaybackQueue queue = new PlaybackQueue(this);
+    final SessionButtons buttons = new SessionButtons(this);
+    final SessionCover covers = new SessionCover(this);
+    final PlaybackCache caching = new PlaybackCache(this);
+    final StreamPreload preload = new StreamPreload(this);
+    final PlaybackLoops loops = new PlaybackLoops(this);
+    final Handler handler = new Handler(Looper.getMainLooper());
+    final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
+    final ExecutorService youtubeWorker = Executors.newSingleThreadExecutor();
     private final LinkedHashMap<String, MediaFile> files = new LinkedHashMap<>();
     private final ArrayList<MediaFile> recent = new ArrayList<>();
     private final ArrayList<MediaFile> recentLinks = new ArrayList<>();
     private Future<?> youtubeTask;
     private Runnable youtubeTimeout;
-    private boolean resolvingYouTube;
+    boolean resolvingYouTube;
     private String youtubeSelectionId;
     private Long youtubeSeekPosition;
     private boolean selectionAutoplay;
-    private boolean videoRequested;
+    boolean videoRequested;
     private boolean videoLoading;
     private JSObject videoError;
     /** The site recording that plays over plain HTTP because its site has no working HTTPS; the interface shows a warning. */
@@ -104,123 +101,35 @@ public final class PlaybackService extends MediaSessionService {
     private long videoRevision;
     private long videoOwner;
     private long videoOwners;
-    private Player player;
-    private RecordingEffectsProcessor recordingEffects;
+    Player player;
+    RecordingEffectsProcessor recordingEffects;
     private String effectsOwner = "";
-    private Double audioLoopStart, audioLoopEnd;
-    private static final class NoisePreview {
-        final String id; final long version, position; final boolean paused; final Double start, end;
-        NoisePreview(String id, long version, long position, boolean paused, Double start, Double end) { this.id = id; this.version = version; this.position = position; this.paused = paused; this.start = start; this.end = end; }
-    }
-    private NoisePreview noisePreview;
-    private void finishNoisePreview(boolean restore) {
-        NoisePreview previous = this.noisePreview; this.noisePreview = null;
-        if (!restore) this.recordingEffects.cancelLearning();
-        if (previous == null) return;
-        this.handler.removeCallbacks(this.audioLoopPoll);
-        this.audioLoopStart = null; this.audioLoopEnd = null;
-        if (previous.version != this.selectionVersion || this.current == null || !previous.id.equals(this.current.id)) return;
-        if (restore) {
-            this.automaticAction = true;
-            try { this.player.pause(); this.player.seekTo(previous.position); this.audioLoopStart = previous.start; this.audioLoopEnd = previous.end; if (!previous.paused) this.player.play(); }
-            finally { this.automaticAction = false; }
-            if (this.audioLoopStart != null) this.handler.post(this.audioLoopPoll);
-        }
-    }
-    private final Runnable audioLoopPoll = new Runnable() {
-        @Override public void run() {
-            if (PlaybackService.this.noisePreview != null && !PlaybackService.this.recordingEffects.learning() && PlaybackService.this.recordingEffects.learnedDb() != null) {
-                NoisePreview captured = PlaybackService.this.noisePreview;
-                if (captured.version == PlaybackService.this.selectionVersion && PlaybackService.this.current != null && captured.id.equals(PlaybackService.this.current.id)) {
-                    try { JSONObject learned = PlaybackService.this.recordingEffects.completedSettings(PlaybackService.this.audioEffects(PlaybackService.this.current)); if (learned != null) PlaybackService.this.settings.edit().putString("audio-effects." + captured.id, learned.toString()).apply(); }
-                    catch (Exception failure) { PlaybackDiagnostics.record("audio.profile.save.failed", "Cannot retain learned noise profile", failure); }
-                }
-                PlaybackService.this.finishNoisePreview(true); return;
-            }
-            if (PlaybackService.this.destroyed || PlaybackService.this.audioLoopStart == null || PlaybackService.this.audioLoopEnd == null) return;
-            if (PlaybackService.this.player.getCurrentPosition() >= PlaybackService.this.audioLoopEnd * 1000) PlaybackService.this.player.seekTo(Math.round(PlaybackService.this.audioLoopStart * 1000));
-            PlaybackService.this.handler.postDelayed(this, 30);
-        }
-    };
     private PlaybackModes modes;
-    private String repeat = "off";
-    private boolean shuffle;
-    private boolean preloadNext = true;
     /** The recent file that is opening now, for the interface. YouTube and site links use youtubeSelectionId. */
     private String openingFileId;
-    private String preloadId;
-    private java.util.concurrent.Future<?> preloadTask;
-    private Runnable preloadTimeout;
-    private volatile PreparedStream preparedStream;
-    /** The stream address of the next queued YouTube recording. It stays in memory only. */
-    private static final class PreparedStream {
-        final String id; final YouTubeResolver.Stream stream; final long at = android.os.SystemClock.elapsedRealtime();
-        PreparedStream(String id, YouTubeResolver.Stream stream) { this.id = id; this.stream = stream; }
-    }
-    private JSONObject notificationButtons;
-    /** Loop between two points of the current recording, in seconds; it is not saved. */
-    private Double abStart, abEnd;
-    /** The last position that playback reached; a seek past B must not count as reaching it. */
-    private long abPrevious;
-    private final Runnable abLoopPoll = new Runnable() {
-        @Override public void run() {
-            if (PlaybackService.this.destroyed || PlaybackService.this.abEnd == null) return;
-            long position = PlaybackService.this.player.getCurrentPosition(), end = Math.round(PlaybackService.this.abEnd * 1000);
-            if (PlaybackService.this.abPrevious < end && position >= end) {
-                position = Math.round(PlaybackService.this.abStart * 1000);
-                PlaybackService.this.player.seekTo(position);
-            }
-            PlaybackService.this.abPrevious = position;
-            PlaybackService.this.scheduleAbLoop();
-        }
-    };
-    private SessionPlayer controls;
-    /** Cover of the shown recording for the notification and the lock screen. */
-    private String coverId = "";
-    private byte[] cover;
+    SessionPlayer controls;
     private ServiceSleepTimer sleepTimer;
-    private MediaSession session;
-    private SharedPreferences settings;
+    MediaSession session;
+    SharedPreferences settings;
     private SharedPreferences listeningLog;
-    private SharedPreferences savedQueue;
     private volatile boolean playbackRequested;
     private JSONObject types;
-    private MediaFile current;
-    private String offlineDownload = "";
-    // Shared cache state of the opened YouTube or site audio stream. Playback writes to the cache until a download fills the same key.
-    // cacheFillId is the YouTube video ID or the site recording ID that a download marks with MediaCache.filling.
-    private java.util.Map<String, String> cacheHeaders;
-    private String cacheStage = "youtube.audio";
-    private String cacheFillId;
-    private volatile String cacheKey;
-    private boolean cacheWriting;
-    private String audioSaveVideoId = "";
-    private long audioSaveListenedMs;
-    private long audioSaveCheckedAt;
-    /** The selection whose site recording saves its audio after listening, or -1. */
-    private long audioSaveSiteVersion = -1;
-    private JSObject error;
-    private int backward;
-    private int forward;
+    MediaFile current;
+    String offlineDownload = "";
+    JSObject error;
+    int backward;
+    int forward;
     private float listeningSpeed = 1;
-    private boolean destroyed;
-    private boolean changingMedia;
-    private boolean openingFile;
-    private long selectionVersion;
-    private long playlistVersion = -1;
-    private long playlistRevision;
-    private boolean checkingNextRecording;
-    private String playlistId;
-    private JSONArray playlistItems;
-    private int playlistIndex;
-    /** Shuffled play order of indexes into playlistItems, or null for the saved order. */
-    private JSONArray playlistOrder;
+    boolean destroyed;
+    boolean changingMedia;
+    boolean openingFile;
+    long selectionVersion;
 
-    private MediaFile resuming;
+    MediaFile resuming;
     private MediaItem resumeItem;
     private long resumePosition;
     private PlaybackException resumeError;
-    private boolean resumeForeground;
+    boolean resumeForeground;
     private boolean resumePlayRequested;
     private MediaFile resumeNotificationFile;
     private Runnable resumeTimeout;
@@ -228,7 +137,7 @@ public final class PlaybackService extends MediaSessionService {
     private boolean dispatchingPlay;
     private CancellationSignal pendingRead;
     private boolean startupRestored;
-    private boolean automaticAction;
+    boolean automaticAction;
     private String systemVolumes;
     private Boolean systemInteractive;
     private Boolean systemKeyguard;
@@ -268,8 +177,8 @@ public final class PlaybackService extends MediaSessionService {
     private final Runnable checkpoint = new Runnable() {
         @Override public void run() {
             PlaybackService.this.saveProgress();
-            PlaybackService.this.checkAudioSave();
-            PlaybackService.this.checkPreload();
+            PlaybackService.this.caching.checkAudioSave();
+            PlaybackService.this.preload.checkPreload();
             PlaybackService.this.handler.postDelayed(this, 5000);
         }
     };
@@ -283,12 +192,12 @@ public final class PlaybackService extends MediaSessionService {
         if (ProfileData.configured(this) && !ProfileData.ready(this)) { this.error = PlaybackService.failure("storage", null); this.stopSelf(); }
         this.settings = ProfilePreferences.get(this, "shravanam.playback");
         this.listeningLog = ProfilePreferences.get(this, "shravanam.listening");
-        this.savedQueue = ProfilePreferences.get(this, "shravanam.queue");
+        this.queue.savedQueue = ProfilePreferences.get(this, "shravanam.queue");
         this.backward = Math.max(1, Math.min(600, this.settings.getInt("backward", 15)));
         this.forward = Math.max(1, Math.min(600, this.settings.getInt("forward", 30)));
-        if (this.mode(new JSObject().put("type", "repeat").put("value", this.settings.getString("repeat", "off"))) instanceof String) this.repeat = this.settings.getString("repeat", "off");
-        this.shuffle = this.settings.getBoolean("shuffle", false);
-        this.preloadNext = this.settings.getBoolean("preload-next", Boolean.TRUE.equals(this.mode(new JSObject().put("type", "default-preload"))));
+        if (this.mode(new JSObject().put("type", "repeat").put("value", this.settings.getString("repeat", "off"))) instanceof String) this.queue.repeat = this.settings.getString("repeat", "off");
+        this.queue.shuffle = this.settings.getBoolean("shuffle", false);
+        this.preload.preloadNext = this.settings.getBoolean("preload-next", Boolean.TRUE.equals(this.mode(new JSObject().put("type", "default-preload"))));
         try {
             JSONArray saved = new JSONArray(this.settings.getString("recent", "[]"));
             for (int idx = 0; idx < Math.min(20, saved.length()); idx++) {
@@ -338,13 +247,13 @@ public final class PlaybackService extends MediaSessionService {
                     Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
                     Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_GET_AUDIO_ATTRIBUTES, Player.COMMAND_GET_TRACKS).build();
                 SessionCommands.Builder commands = new SessionCommands.Builder();
-                for (String action : SESSION_ACTIONS) commands.add(PlaybackService.sessionCommand(action));
+                for (String action : SessionButtons.SESSION_ACTIONS) commands.add(SessionButtons.sessionCommand(action));
                 return MediaSession.ConnectionResult.accept(commands.build(), allowed);
             }
             @Override public ListenableFuture<SessionResult> onCustomCommand(MediaSession session, MediaSession.ControllerInfo controller, SessionCommand command, Bundle args) {
                 String action = command.customAction.startsWith("shravanam.") ? command.customAction.substring("shravanam.".length()) : "";
-                if (!SESSION_ACTIONS.contains(action)) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
-                PlaybackService.this.sessionAction(action);
+                if (!SessionButtons.SESSION_ACTIONS.contains(action)) return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED));
+                PlaybackService.this.buttons.sessionAction(action);
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             @Override public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(MediaSession session, MediaSession.ControllerInfo controller, boolean isForPlayback) {
@@ -361,7 +270,7 @@ public final class PlaybackService extends MediaSessionService {
         this.setListener(new MediaSessionService.Listener() {
             @Override public void onForegroundServiceStartNotAllowedException() { PlaybackService.this.resumePlayRequested = true; PlaybackService.this.failResumption("play", null); }
         });
-        this.updateButtons();
+        this.buttons.updateButtons();
         this.sampleSystemActivity(false);
         try { this.sleepTimer = new ServiceSleepTimer(this, this.player, this::sleepContext); }
         catch (Exception failure) { PlaybackDiagnostics.record("sleep.init.failed", "Cannot load the packaged timer", failure); }
@@ -401,11 +310,11 @@ public final class PlaybackService extends MediaSessionService {
                     PlaybackService.this.saveProgress(flush);
                 }
                 if (PlaybackService.this.sleepTimer != null && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_VOLUME_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) PlaybackService.this.sleepTimer.tick();
-                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this::playbackEnded);
-                if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.abPrevious = player.getCurrentPosition();
-                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) PlaybackService.this.scheduleAbLoop();
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this.queue::playbackEnded);
+                if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.loops.abPrevious = player.getCurrentPosition();
+                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) PlaybackService.this.loops.scheduleAbLoop();
                 PlaybackService.this.finishResumeNotification();
-                PlaybackService.this.updateCover();
+                PlaybackService.this.covers.updateCover();
             }
         });
         PlaybackService.instance = this;
@@ -429,8 +338,8 @@ public final class PlaybackService extends MediaSessionService {
         }
         if (last == null) return;
         this.startupId = last.id;
-        if (!last.online()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.restoreSavedPlaylist(last); this.refreshSleepContext(); return; }
-        this.restoreSavedPlaylist(last);
+        if (!last.online()) { this.openRecent(last.id, true, SavedPlayback.pausedPosition(this.settings, last)); this.queue.restoreSavedPlaylist(last); this.refreshSleepContext(); return; }
+        this.queue.restoreSavedPlaylist(last);
         this.resuming = last;
         this.resumeItem = new MediaItem.Builder().setMediaId(last.id).setMediaMetadata(this.metadata(last)).build();
         this.resumePosition = SavedPlayback.pausedPosition(this.settings, last);
@@ -514,7 +423,7 @@ public final class PlaybackService extends MediaSessionService {
         int playKey = this.selectionAutoplay ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY;
         int playIcon = new CommandButton.Builder(this.selectionAutoplay ? CommandButton.ICON_PAUSE : CommandButton.ICON_PLAY).setPlayerCommand(Player.COMMAND_PLAY_PAUSE).build().iconResId;
         int stopIcon = new CommandButton.Builder(CommandButton.ICON_STOP).setPlayerCommand(Player.COMMAND_STOP).build().iconResId;
-        android.graphics.Bitmap picture = this.cover == null || file == null || !this.coverId.equals(file.id) ? null : android.graphics.BitmapFactory.decodeByteArray(this.cover, 0, this.cover.length);
+        android.graphics.Bitmap picture = this.covers.cover == null || file == null || !this.covers.coverId.equals(file.id) ? null : android.graphics.BitmapFactory.decodeByteArray(this.covers.cover, 0, this.covers.cover.length);
         return new NotificationCompat.Builder(this, "shravanam.playback").setSmallIcon(R.drawable.shravanam_notification).setLargeIcon(picture)
             .setContentTitle(file == null ? this.getApplicationInfo().loadLabel(this.getPackageManager()) : file.name).setContentText(this.getString(R.string.shravanam_resume_loading))
             .setContentIntent(this.session.getSessionActivity()).setOnlyAlertOnce(true).setOngoing(true).setCategory(NotificationCompat.CATEGORY_TRANSPORT)
@@ -537,10 +446,10 @@ public final class PlaybackService extends MediaSessionService {
         this.resumePosition = this.sleepResumePosition(saved, SavedPlayback.position(this.settings, saved));
         this.resumeError = null;
         this.files.put(saved.id, saved);
-        if (!this.hasPlaylist()) this.restoreSavedPlaylist(saved);
-        boolean preserveQueue = this.hasPlaylist();
+        if (!this.queue.hasPlaylist()) this.queue.restoreSavedPlaylist(saved);
+        boolean preserveQueue = this.queue.hasPlaylist();
         this.openRecent(saved.id, true, this.resumePosition);
-        if (preserveQueue) this.playlistVersion = this.selectionVersion;
+        if (preserveQueue) this.queue.playlistVersion = this.selectionVersion;
         return true;
     }
 
@@ -603,7 +512,7 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     // SimpleBasePlayer keeps command and interval change events consistent with its getters.
-    private final class SessionPlayer extends ForwardingSimpleBasePlayer {
+    final class SessionPlayer extends ForwardingSimpleBasePlayer {
         SessionPlayer() { super(PlaybackService.this.player); }
 
         @Override protected State getState() {
@@ -621,7 +530,7 @@ public final class PlaybackService extends MediaSessionService {
                     .setPlayWhenReady(loading && PlaybackService.this.selectionAutoplay, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST).build();
             }
             MediaItem shown = PlaybackService.this.player.getCurrentMediaItem();
-            if (PlaybackService.this.cover != null && shown != null && PlaybackService.this.coverId.equals(shown.mediaId) && state.currentMetadata != null) result.setPlaylist(state.timeline, state.currentTracks, state.currentMetadata.buildUpon().setArtworkData(PlaybackService.this.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build());
+            if (PlaybackService.this.covers.cover != null && shown != null && PlaybackService.this.covers.coverId.equals(shown.mediaId) && state.currentMetadata != null) result.setPlaylist(state.timeline, state.currentTracks, state.currentMetadata.buildUpon().setArtworkData(PlaybackService.this.covers.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build());
             if (PlaybackService.this.pendingWithoutAudio() || PlaybackService.this.player.getPlaybackState() == STATE_ENDED || PlaybackService.this.player.getPlayerError() != null) result.setPlayWhenReady(!PlaybackService.this.paused(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
             return result.setAvailableCommands(commands.build()).build();
         }
@@ -644,7 +553,7 @@ public final class PlaybackService extends MediaSessionService {
         }
 
         @Override protected ListenableFuture<?> handleSetPlayWhenReady(boolean ready) {
-            if (PlaybackService.this.noisePreview != null) PlaybackService.this.finishNoisePreview(false);
+            if (PlaybackService.this.loops.noisePreview != null) PlaybackService.this.loops.finishNoisePreview(false);
             if (ready && PlaybackService.this.paused() && PlaybackService.this.resuming == null && PlaybackService.this.current != null && !PlaybackService.this.openingFile && !PlaybackService.this.resolvingYouTube) {
                 long previous = Math.max(0, PlaybackService.this.player.getCurrentPosition());
                 long position = PlaybackService.this.sleepResumePosition(PlaybackService.this.current, previous);
@@ -714,172 +623,21 @@ public final class PlaybackService extends MediaSessionService {
             PlaybackService.this.dismissResumption(true);
             return stopped;
         }
-        void refresh() { this.invalidateState(); PlaybackService.this.updateCover(); }
+        void refresh() { this.invalidateState(); PlaybackService.this.covers.updateCover(); }
     }
 
-    private void updateButtons() {
-        this.controls.refresh();
-        if (this.session == null) return;
-        JSONObject chosen = this.notificationButtons();
-        ImmutableList.Builder<CommandButton> buttons = ImmutableList.builder();
-        this.addButton(buttons, chosen.optString("back"), CommandButton.SLOT_BACK);
-        this.addButton(buttons, chosen.optString("forward"), CommandButton.SLOT_FORWARD);
-        this.addButton(buttons, chosen.optString("backSecondary"), CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW);
-        this.addButton(buttons, chosen.optString("forwardSecondary"), CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW);
-        this.session.setMediaButtonPreferences(buttons.build());
-    }
-
-    private void addButton(ImmutableList.Builder<CommandButton> buttons, String action, int... slots) {
-        CommandButton.Builder button;
-        String name;
-        switch (action) {
-            case "seek-back": button = new CommandButton.Builder(this.seekIcon(true, this.backward)); name = this.getString(R.string.shravanam_seek_back, this.backward); break;
-            case "seek-forward": button = new CommandButton.Builder(this.seekIcon(false, this.forward)); name = this.getString(R.string.shravanam_seek_forward, this.forward); break;
-            case "previous": button = new CommandButton.Builder(CommandButton.ICON_PREVIOUS); name = this.getString(R.string.shravanam_previous); break;
-            case "next": button = new CommandButton.Builder(CommandButton.ICON_NEXT); name = this.getString(R.string.shravanam_next); break;
-            case "bookmark": button = new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(R.drawable.shravanam_action_bookmark); name = this.getString(R.string.shravanam_bookmark); break;
-            case "repeat":
-                button = new CommandButton.Builder("one".equals(this.repeat) ? CommandButton.ICON_REPEAT_ONE : "queue".equals(this.repeat) ? CommandButton.ICON_REPEAT_ALL : CommandButton.ICON_REPEAT_OFF);
-                name = this.getString("one".equals(this.repeat) ? R.string.shravanam_repeat_one : "queue".equals(this.repeat) ? R.string.shravanam_repeat_queue : R.string.shravanam_repeat_off);
-                break;
-            case "shuffle":
-                button = new CommandButton.Builder(this.shuffle ? CommandButton.ICON_SHUFFLE_ON : CommandButton.ICON_SHUFFLE_OFF);
-                name = this.getString(this.shuffle ? R.string.shravanam_shuffle_on : R.string.shravanam_shuffle_off);
-                break;
-            case "ab-loop":
-                button = new CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(this.abStart == null ? R.drawable.shravanam_action_ab : this.abEnd == null ? R.drawable.shravanam_action_ab_start : R.drawable.shravanam_action_ab_on);
-                name = this.getString(this.abStart == null ? R.string.shravanam_ab_start : this.abEnd == null ? R.string.shravanam_ab_end : R.string.shravanam_ab_off);
-                break;
-            case "stop": button = new CommandButton.Builder(CommandButton.ICON_STOP); name = this.getString(R.string.shravanam_resume_stop); break;
-            default: return;
-        }
-        if (action.equals("seek-back")) button.setPlayerCommand(Player.COMMAND_SEEK_BACK);
-        else if (action.equals("seek-forward")) button.setPlayerCommand(Player.COMMAND_SEEK_FORWARD);
-        else button.setSessionCommand(PlaybackService.sessionCommand(action));
-        buttons.add(button.setSlots(slots).setDisplayName(name).build());
-    }
-
-    private Object mode(JSObject request) {
+    Object mode(JSObject request) {
         try {
             if (this.modes == null) this.modes = new PlaybackModes(this);
             return this.modes.call(request);
         } catch (Exception failure) { throw new IllegalStateException("Cannot use the packaged playback modes", failure); }
     }
 
-    private JSONObject notificationButtons() {
-        if (this.notificationButtons != null) return this.notificationButtons;
-        Object saved = JSONObject.NULL;
-        try { saved = this.mode(new JSObject().put("type", "buttons").put("value", new JSONObject(this.settings.getString("notification-buttons", "{}")))); }
-        catch (org.json.JSONException failure) { PlaybackDiagnostics.record("notification.buttons.failed", "Using the default notification buttons", failure); }
-        this.notificationButtons = saved instanceof JSONObject ? (JSONObject) saved : (JSONObject) this.mode(new JSObject().put("type", "default-buttons"));
-        return this.notificationButtons;
-    }
-
-    private void sessionAction(String action) {
-        if (action.equals("stop")) { this.controls.stop(); return; }
-        this.userActivity(action.equals("bookmark") ? "bookmark" : "button");
-        switch (action) {
-            case "previous": this.skipRecording(-1); break;
-            case "next": this.skipRecording(1); break;
-            case "repeat": this.setRepeat((String) this.mode(new JSObject().put("type", "next-repeat").put("value", this.repeat))); break;
-            case "shuffle": this.setShuffle(!this.shuffle); break;
-            case "ab-loop": this.toggleAbLoop(); break;
-        }
-    }
-
-    private void setRepeat(String value) {
-        this.repeat = value;
-        this.settings.edit().putString("repeat", value).apply();
-        this.updateButtons();
-    }
-
-    private void setShuffle(boolean value) {
-        this.shuffle = value;
-        this.settings.edit().putBoolean("shuffle", value).apply();
-        if (this.hasPlaylist()) this.setPlaylist(this.playlistId, this.playlistItems, this.playlistIndex);
-        this.updateButtons();
-    }
-
-    private void toggleAbLoop() {
-        if (this.current == null || this.resuming != null || this.player.getPlaybackState() == Player.STATE_IDLE) return;
-        if (this.noisePreview != null) this.finishNoisePreview(false);
-        this.handler.removeCallbacks(this.audioLoopPoll);
-        this.audioLoopStart = null; this.audioLoopEnd = null;
-        Object loop = this.mode(new JSObject().put("type", "ab-loop").put("loop", this.abLoop()).put("time", Math.max(0, this.player.getCurrentPosition()) / 1000.0).put("duration", Math.max(0, this.player.getDuration()) / 1000.0));
-        JSONObject next = loop instanceof JSONObject ? (JSONObject) loop : null;
-        this.abStart = next == null ? null : (Double) next.optDouble("start");
-        this.abEnd = next == null || !next.has("end") ? null : (Double) next.optDouble("end");
-        if (this.abEnd != null) this.player.seekTo(Math.round(this.abStart * 1000));
-        this.abPrevious = this.player.getCurrentPosition();
-        this.scheduleAbLoop();
-        this.updateButtons();
-    }
-
-    private void clearAbLoop() {
-        if (this.abStart == null) return;
-        this.abStart = null; this.abEnd = null;
-        this.handler.removeCallbacks(this.abLoopPoll);
-        this.updateButtons();
-    }
-
-    private Object abLoop() {
-        if (this.abStart == null) return JSONObject.NULL;
-        JSObject loop = new JSObject().put("start", this.abStart);
-        return this.abEnd == null ? loop : loop.put("end", this.abEnd);
-    }
-
-    /** Checks point B only while the recording plays: often near B and at most twice a second before it. */
-    private void scheduleAbLoop() {
-        this.handler.removeCallbacks(this.abLoopPoll);
-        if (this.abEnd == null || !this.player.isPlaying()) return;
-        double remaining = (this.abEnd * 1000 - this.player.getCurrentPosition()) / Math.max(0.1, this.player.getPlaybackParameters().speed);
-        this.handler.postDelayed(this.abLoopPoll, remaining < 0 ? 500 : Math.round(Math.max(20, Math.min(500, remaining))));
-    }
-
-    private int seekIcon(boolean back, int seconds) {
-        switch (seconds) {
-            case 5: return back ? CommandButton.ICON_SKIP_BACK_5 : CommandButton.ICON_SKIP_FORWARD_5;
-            case 10: return back ? CommandButton.ICON_SKIP_BACK_10 : CommandButton.ICON_SKIP_FORWARD_10;
-            case 15: return back ? CommandButton.ICON_SKIP_BACK_15 : CommandButton.ICON_SKIP_FORWARD_15;
-            case 30: return back ? CommandButton.ICON_SKIP_BACK_30 : CommandButton.ICON_SKIP_FORWARD_30;
-            default: return back ? CommandButton.ICON_SKIP_BACK : CommandButton.ICON_SKIP_FORWARD;
-        }
-    }
-
     private MediaMetadata metadata(MediaFile file) {
         String source = file.site ? file.uri.getHost() : this.getString(file.online() ? R.string.shravanam_source_youtube : R.string.shravanam_source_local);
         MediaMetadata.Builder result = new MediaMetadata.Builder().setTitle(file.name).setDisplayTitle(file.name).setSubtitle(source).setArtist(source).setIsPlayable(true);
-        if (this.cover != null && this.coverId.equals(file.id)) result.setArtworkData(this.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+        if (this.covers.cover != null && this.covers.coverId.equals(file.id)) result.setArtworkData(this.covers.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
         return result.build();
-    }
-
-    /** Starts one cover read when the shown recording changes. Playback never waits for it. */
-    private void updateCover() {
-        MediaFile file = this.resuming != null ? this.resuming : this.current;
-        if (this.destroyed || this.session == null || file == null || this.coverId.equals(file.id)) return;
-        this.coverId = file.id;
-        this.cover = null;
-        this.loadCover(file, 3);
-    }
-
-    /** The library can get the cover soon after the first play, and the network can be absent, so a missing cover is read again. */
-    private void loadCover(MediaFile file, int attempts) {
-        this.coverWorker.execute(() -> {
-            byte[] picture = null;
-            try { picture = RecordingCovers.read(this, file); }
-            catch (Exception | OutOfMemoryError failure) { PlaybackDiagnostics.record("cover.load.failed", "The notification stays without a cover", failure); }
-            byte[] loaded = picture;
-            this.handler.post(() -> {
-                if (this.destroyed || !this.coverId.equals(file.id)) return;
-                if (loaded == null) {
-                    if (attempts > 1) this.handler.postDelayed(() -> { if (!this.destroyed && this.coverId.equals(file.id)) this.loadCover(file, attempts - 1); }, 20000);
-                    return;
-                }
-                this.cover = loaded;
-                this.controls.refresh();
-                if (this.resumeForeground) this.triggerNotificationUpdate();
-            });
-        });
     }
 
     private boolean pendingWithoutAudio() {
@@ -910,20 +668,20 @@ public final class PlaybackService extends MediaSessionService {
         return value >= TapeCorrection.MIN && value <= TapeCorrection.MAX ? value : TapeCorrection.NEUTRAL;
     }
 
-    private JSONObject audioEffects(MediaFile file) {
+    JSONObject audioEffects(MediaFile file) {
         if (file == null) return null;
         try { return new JSONObject(this.settings.getString("audio-effects." + file.id, "null")); } catch (Exception failure) { return null; }
     }
-    private void applyAudioRate() {
+    void applyAudioRate() {
         JSONObject effects = this.audioEffects(this.current);
         String owner = this.current == null ? "" : this.current.id;
-        if (!owner.equals(this.effectsOwner)) { this.finishNoisePreview(false); this.audioLoopStart = null; this.audioLoopEnd = null; this.handler.removeCallbacks(this.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; this.clearAbLoop(); }
+        if (!owner.equals(this.effectsOwner)) { this.loops.finishNoisePreview(false); this.loops.audioLoopStart = null; this.loops.audioLoopEnd = null; this.handler.removeCallbacks(this.loops.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; this.loops.clearAbLoop(); }
         try { this.recordingEffects.setSettings(effects); } catch (Exception failure) { PlaybackDiagnostics.record("audio.effects.failed", "Cannot apply saved recording effects", failure); }
         float factor = (float) (effects == null ? this.tapeRate(this.current) : effects.optInt("tapeRate", this.tapeRate(this.current))) / TapeCorrection.NEUTRAL;
         this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
     }
 
-    private void seekTo(long milliseconds) {
+    void seekTo(long milliseconds) {
         MediaFile shown = this.shownMedia();
         if (shown == null) return;
         boolean pendingSource = shown.id.equals(this.youtubeSelectionId);
@@ -955,7 +713,7 @@ public final class PlaybackService extends MediaSessionService {
         this.saveProgress();
     }
 
-    private static JSObject failure(String code, String name) {
+    static JSObject failure(String code, String name) {
         JSObject result = new JSObject().put("code", code);
         if (name != null) result.put("name", name);
         return result;
@@ -1133,7 +891,7 @@ public final class PlaybackService extends MediaSessionService {
             this.player.setMediaItem(item, position);
             this.applyAudioRate();
             this.settings.edit().putString("last-media", file.id).apply();
-            this.forgetSavedPlaylist();
+            this.queue.forgetSavedPlaylist();
             this.player.prepare();
             if (autoplay) this.player.play();
         } finally { this.changingMedia = false; }
@@ -1153,155 +911,18 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private void reopenCurrentYouTube(boolean autoplay, long resume, String offlineCopy) {
-        boolean preserveQueue = this.hasPlaylist();
+        boolean preserveQueue = this.queue.hasPlaylist();
         this.openYouTube(this.current.uri.toString(), autoplay, resume, offlineCopy);
-        if (preserveQueue) this.playlistVersion = this.selectionVersion;
+        if (preserveQueue) this.queue.playlistVersion = this.selectionVersion;
     }
 
     /** Opens an online recording from a link, card, queue or the next recording. Reopening the stream of the same recording does not come here. */
-    private void openYouTube(String input, boolean autoplay, Long resume) { this.openYouTube(input, autoplay, resume, null); this.armAudioSave(input); }
+    private void openYouTube(String input, boolean autoplay, Long resume) { this.openYouTube(input, autoplay, resume, null); this.caching.armAudioSave(input); }
 
     void openDownload(OfflineDownloads.Copy copy, boolean watch) {
         this.dismissResumption(false);
         this.requestVideo(watch && copy.video);
         this.openYouTube(copy.url, true, null, copy.id);
-    }
-
-    private androidx.media3.exoplayer.source.MediaSource cachedAudioSource(MediaItem item, java.util.Map<String, String> headers, String stage, String key, String fillId) {
-        DataSource.Factory upstream = new DefaultDataSource.Factory(this, YouTubeHttp.factory(headers, stage));
-        this.cacheHeaders = headers;
-        this.cacheStage = stage;
-        this.cacheFillId = fillId;
-        this.cacheKey = key;
-        this.cacheWriting = false;
-        if (key != null) {
-            try { this.cacheWriting = !MediaCache.filling(fillId); upstream = MediaCache.factory(this, upstream, this.cacheWriting); }
-            catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.open.failed", "Streaming without the shared cache", failure); this.cacheKey = null; this.cacheWriting = false; }
-        }
-        return new DefaultMediaSourceFactory(this).setDataSourceFactory(upstream).createMediaSource(item);
-    }
-
-    String cacheKey() { return this.cacheKey; }
-    boolean readingCache(String key) { return key.equals(this.cacheKey); }
-
-    // A download fills the key of the opened stream. Reopen playback as a reader at the same position, so only the download writes these bytes.
-    void cacheFillStarted(String fillId) {
-        this.handler.post(() -> {
-            if (this.destroyed || !this.cacheWriting || this.cacheHeaders == null || this.cacheKey == null || this.resolvingYouTube || this.current == null || !this.offlineDownload.isEmpty()) return;
-            MediaItem item = this.player.getCurrentMediaItem();
-            if (item == null || !fillId.equals(this.cacheFillId)) return;
-            long position = Math.max(0, this.player.getCurrentPosition());
-            boolean play = this.player.getPlayWhenReady();
-            this.changingMedia = true;
-            try {
-                ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, this.cacheHeaders, this.cacheStage, this.cacheKey, fillId), position);
-                this.applyAudioRate();
-                this.player.prepare();
-                this.player.setPlayWhenReady(play);
-                PlaybackDiagnostics.record("cache.playback.reader", "Playback reads the shared cache while the download fills it");
-            } catch (RuntimeException failure) { PlaybackDiagnostics.record("cache.playback.reader.failed", "Playback keeps its current source", failure); }
-            finally { this.changingMedia = false; }
-        });
-    }
-
-    // Save Audio starts after real listening, so a recording that was only opened does not start a full download.
-    // A start from a headset or the notification after the app was closed does not save.
-    private void armAudioSave(String url) {
-        boolean saves = this.resuming == null || this.interfaceCommand, site = false; String videoId = "";
-        // The canonical address of a site recording is known only after its page is read.
-        try { videoId = YouTubeSource.parse(url).videoId; } catch (IllegalArgumentException other) { site = this.resolvingYouTube; }
-        this.audioSaveVideoId = saves ? videoId : "";
-        this.audioSaveSiteVersion = saves && site ? this.selectionVersion : -1;
-        this.audioSaveListenedMs = 0;
-        this.audioSaveCheckedAt = android.os.SystemClock.elapsedRealtime();
-    }
-
-    private void checkSiteAudioSave(long elapsed) {
-        try {
-            MediaFile file = this.current;
-            if (this.audioSaveSiteVersion != this.selectionVersion) { this.audioSaveSiteVersion = -1; return; }
-            if (this.resolvingYouTube || file == null || !file.site || !this.player.isPlaying()) return;
-            this.audioSaveListenedMs += Math.max(0, Math.min(elapsed, 10000));
-            if (this.audioSaveListenedMs < MediaCache.saveAfterMs(this)) return;
-            this.audioSaveSiteVersion = -1;
-            if (!this.offlineDownload.isEmpty()) return;
-            String url = file.uri.toString();
-            // The queue reads the site parsers again; keep that work off the playback thread.
-            new Thread(() -> {
-                try {
-                    OfflineDownloads store = OfflineDownloads.get(this);
-                    OfflineDownloads.Source source = OfflineDownloads.Source.of(url);
-                    if (!store.autoAudio() || !MediaCache.enabled(this) || store.ready(source.id, false, null) != null || store.job(source.downloadId(true, 0)) != null) return;
-                    DownloadService.enqueue(this, source.url, true, 0, null, true);
-                    PlaybackDiagnostics.record("download.auto.start", "Site audio save started after listening");
-                } catch (Exception | LinkageError failure) { PlaybackDiagnostics.record("download.auto.failed", "Site audio save was not started; playback stays available", failure); }
-            }, "shravanam-site-audio-save").start();
-        } catch (Exception | LinkageError failure) { this.audioSaveSiteVersion = -1; PlaybackDiagnostics.record("download.auto.failed", "Site audio save was not started; playback stays available", failure); }
-    }
-
-    /** Reads the stream address of the next queued YouTube recording shortly before the current one ends, so it starts without a long wait. A failure is only logged: opening the recording asks again. */
-    private void checkPreload() {
-        if (!this.preloadNext || this.resolvingYouTube || this.openingFile || this.current == null || !this.player.isPlaying() || !this.hasPlaylist() || "one".equals(this.repeat)) return;
-        long duration = this.player.getDuration();
-        if (duration <= 0) return;
-        double remaining = Math.max(0, duration - this.player.getCurrentPosition()) / 1000.0 / Math.max(0.1, this.player.getPlaybackParameters().speed);
-        try {
-            if (!Boolean.TRUE.equals(this.mode(new JSObject().put("type", "preload").put("remaining", remaining)))) return;
-            JSONArray sequence = this.playlistSequence(1);
-            JSONObject item = sequence.length() == 0 ? null : this.playlistItems.optJSONObject(sequence.optInt(0, -1));
-            String url = item == null ? "" : item.optString("url");
-            if (url.isEmpty()) return;
-            YouTubeSource source;
-            try { source = YouTubeSource.parse(url); } catch (IllegalArgumentException site) { return; }
-            if (source.id.equals(this.current.id) || source.id.equals(this.preloadId)) return;
-            this.cancelPreload();
-            this.preloadId = source.id;
-            String processId = "shravanam-preload-" + youtubeJobs.incrementAndGet();
-            this.preloadTask = this.youtubeWorker.submit(() -> {
-                try {
-                    if (OfflineDownloads.get(this).ready(source.id, false, null) != null) return;
-                    this.preparedStream = new PreparedStream(source.id, YouTubeResolver.resolve(this, source, processId));
-                    PlaybackDiagnostics.record("youtube.preload.ready", processId);
-                } catch (Exception failure) { PlaybackDiagnostics.record("youtube.preload.failed", processId, failure); }
-            });
-            java.util.concurrent.Future<?> task = this.preloadTask;
-            this.preloadTimeout = () -> task.cancel(true);
-            this.handler.postDelayed(this.preloadTimeout, 60000);
-        } catch (RuntimeException failure) { PlaybackDiagnostics.record("youtube.preload.failed", "The next recording opens in the usual way", failure); }
-    }
-
-    private void cancelPreload() {
-        if (this.preloadTimeout != null) this.handler.removeCallbacks(this.preloadTimeout);
-        if (this.preloadTask != null) this.preloadTask.cancel(true);
-        this.preloadTimeout = null; this.preloadTask = null; this.preloadId = null; this.preparedStream = null;
-    }
-
-    /** Runs on the YouTube worker, after a preload of the same recording has finished. Returns the prepared stream once. */
-    private YouTubeResolver.Stream takePrepared(String id) {
-        PreparedStream prepared = this.preparedStream;
-        this.preparedStream = null;
-        return prepared != null && prepared.id.equals(id) && android.os.SystemClock.elapsedRealtime() - prepared.at < 30 * 60 * 1000 ? prepared.stream : null;
-    }
-
-    private void checkAudioSave() {
-        long now = android.os.SystemClock.elapsedRealtime(), elapsed = now - this.audioSaveCheckedAt;
-        this.audioSaveCheckedAt = now;
-        if (this.audioSaveSiteVersion >= 0) { this.checkSiteAudioSave(elapsed); return; }
-        if (this.audioSaveVideoId.isEmpty() || this.resolvingYouTube) return;
-        try {
-            YouTubeSource source = this.current == null || !this.current.youtube() ? null : YouTubeSource.parse(this.current.uri.toString());
-            if (source == null || this.videoRequested || !this.audioSaveVideoId.equals(source.videoId)) { this.audioSaveVideoId = ""; return; }
-            if (!this.player.isPlaying()) return;
-            this.audioSaveListenedMs += Math.max(0, Math.min(elapsed, 10000));
-            if (this.audioSaveListenedMs < MediaCache.saveAfterMs(this)) return;
-            String url = source.url;
-            this.audioSaveVideoId = "";
-            if (!this.offlineDownload.isEmpty()) return;
-            OfflineDownloads store = OfflineDownloads.get(this);
-            if (!store.autoAudio() || !MediaCache.enabled(this) || store.ready(source.id, false, null) != null || store.job(source.videoId + "-audio") != null) return;
-            DownloadService.enqueue(this, url, true, 720, null, true);
-            PlaybackDiagnostics.record("download.auto.start", "Audio save started after listening");
-        } catch (Exception | LinkageError failure) { this.audioSaveVideoId = ""; PlaybackDiagnostics.record("download.auto.failed", "Audio save was not started; playback stays available", failure); }
     }
 
     // Site recordings play as audio: a checked downloaded copy first, otherwise the media found on their page.
@@ -1316,7 +937,7 @@ public final class PlaybackService extends MediaSessionService {
         long version = ++this.selectionVersion;
         this.openingFile = false;
         this.resolvingYouTube = true;
-        this.cancelPreload();
+        this.preload.cancelPreload();
         this.selectionAutoplay = autoplay;
         this.error = null;
         this.controls.refresh();
@@ -1353,7 +974,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.player.pause();
                         this.current = file;
                         this.openedDownload(local);
-                        this.cacheHeaders = null; this.cacheFillId = null; this.cacheKey = null; this.cacheWriting = false;
+                        this.caching.cacheHeaders = null; this.caching.cacheFillId = null; this.caching.cacheKey = null; this.caching.cacheWriting = false;
                         this.files.put(file.id, file);
                         // Site audio uses the same shared cache as YouTube: a download of this recording fills the key that playback reads.
                         String key = local == null ? MediaCache.siteKey(found.id) : null;
@@ -1361,13 +982,13 @@ public final class PlaybackService extends MediaSessionService {
                         long start = requestedSeek != null ? requestedSeek : resume != null ? resume : Math.max(0, this.settings.getLong("position." + file.id, 0));
                         if (local != null) this.player.setMediaItem(item, start);
                         else {
-                            ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, stream.headers, "site.audio", key, found.id), start);
+                            ((ExoPlayer) this.player).setMediaSource(this.caching.cachedAudioSource(item, stream.headers, "site.audio", key, found.id), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record("site.audio.prepare", processId + " native source accepted at " + start + "ms");
                         this.player.prepare();
                         this.settings.edit().putString("last-media", file.id).apply();
-                        this.forgetSavedPlaylist();
+                        this.queue.forgetSavedPlaylist();
                         this.remember(java.util.Collections.singletonList(file));
                         if (play) this.player.play();
                         this.acceptedResumption(file);
@@ -1411,7 +1032,7 @@ public final class PlaybackService extends MediaSessionService {
         this.openingFile = false;
         this.resolvingYouTube = true;
         // The worker runs one job at a time: a preload of another recording must not hold this one back.
-        if (!source.id.equals(this.preloadId)) this.cancelPreload();
+        if (!source.id.equals(this.preload.preloadId)) this.preload.cancelPreload();
         this.youtubeSelectionId = source.id;
         MediaFile shown = this.shownMedia();
         if (shown != null && source.id.equals(shown.id)) this.youtubeSeekPosition = resume;
@@ -1429,14 +1050,14 @@ public final class PlaybackService extends MediaSessionService {
                 catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
                 final OfflineDownloads.Copy local = found;
                 if (preferredDownload != null && local == null) throw new java.io.IOException("The offline file is missing. Download it again.");
-                YouTubeResolver.Stream prepared = this.takePrepared(source.id);
+                YouTubeResolver.Stream prepared = this.preload.takePrepared(source.id);
                 YouTubeResolver.Stream stream = local != null ? null : prepared != null ? prepared : YouTubeResolver.resolve(this, source, processId);
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
                     Long requestedSeek = this.youtubeSeekPosition;
                     this.cancelYouTube();
-                    this.cancelPreload();
+                    this.preload.cancelPreload();
                     MediaFile file = MediaFile.youtube(source, local == null ? stream.title : local.title);
                     try {
                         this.saveProgress();
@@ -1449,16 +1070,16 @@ public final class PlaybackService extends MediaSessionService {
                         MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = followCurrentClock ? Math.max(0, this.player.getCurrentPosition()) : position;
                         if (requestedSeek != null) start = requestedSeek;
-                        if (local != null) { this.cacheHeaders = null; this.cacheFillId = null; this.cacheKey = null; this.cacheWriting = false; this.player.setMediaItem(item, start); }
+                        if (local != null) { this.caching.cacheHeaders = null; this.caching.cacheFillId = null; this.caching.cacheKey = null; this.caching.cacheWriting = false; this.player.setMediaItem(item, start); }
                         else {
                             MediaCache.remember(source.videoId, stream);
-                            ((ExoPlayer) this.player).setMediaSource(this.cachedAudioSource(item, stream.headers, "youtube.audio", key, source.videoId), start);
+                            ((ExoPlayer) this.player).setMediaSource(this.caching.cachedAudioSource(item, stream.headers, "youtube.audio", key, source.videoId), start);
                         }
                         this.applyAudioRate();
                         PlaybackDiagnostics.record(local == null ? "youtube.audio.prepare" : "offline.audio.prepare", processId + " native source accepted at " + start + "ms");
                         this.player.prepare();
                         this.settings.edit().putString("last-media", file.id).apply();
-                        this.forgetSavedPlaylist();
+                        this.queue.forgetSavedPlaylist();
                         this.remember(java.util.Collections.singletonList(file));
                         if (play) this.player.play();
                         this.acceptedResumption(file);
@@ -1488,7 +1109,7 @@ public final class PlaybackService extends MediaSessionService {
         this.handler.postDelayed(this.youtubeTimeout, 60000);
     }
 
-    private boolean interfaceCommand;
+    boolean interfaceCommand;
 
     void command(JSObject command) {
         this.interfaceCommand = true;
@@ -1499,7 +1120,7 @@ public final class PlaybackService extends MediaSessionService {
     private void handleInterfaceCommand(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
-        if (this.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "ab-loop", "audio-noise-learn").contains(type)) this.finishNoisePreview(false);
+        if (this.loops.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "ab-loop", "audio-noise-learn").contains(type)) this.loops.finishNoisePreview(false);
         if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
@@ -1565,11 +1186,11 @@ public final class PlaybackService extends MediaSessionService {
                 if (end - start < 0.099 || end - start > 30 || this.player.getDuration() > 0 && end * 1000 > this.player.getDuration()) throw new IllegalArgumentException("Choose a 0.1 to 30 second sample inside the recording");
                 boolean learning = "audio-noise-learn".equals(command.getString("type")), enabled = learning || command.optBoolean("enabled", false);
                 if (!learning && !(command.opt("enabled") instanceof Boolean)) throw new IllegalArgumentException("Invalid loop state");
-                this.handler.removeCallbacks(this.audioLoopPoll);
-                this.clearAbLoop();
-                if (learning) this.noisePreview = new NoisePreview(this.current.id, this.selectionVersion, this.player.getCurrentPosition(), !this.player.getPlayWhenReady(), this.audioLoopStart, this.audioLoopEnd);
-                this.audioLoopStart = enabled ? start : null; this.audioLoopEnd = enabled ? end : null;
-                if (enabled) { this.player.seekTo(Math.round(start * 1000)); if (learning) this.recordingEffects.learn(end - start); this.player.play(); this.handler.post(this.audioLoopPoll); }
+                this.handler.removeCallbacks(this.loops.audioLoopPoll);
+                this.loops.clearAbLoop();
+                if (learning) this.loops.noisePreview = new PlaybackLoops.NoisePreview(this.current.id, this.selectionVersion, this.player.getCurrentPosition(), !this.player.getPlayWhenReady(), this.loops.audioLoopStart, this.loops.audioLoopEnd);
+                this.loops.audioLoopStart = enabled ? start : null; this.loops.audioLoopEnd = enabled ? end : null;
+                if (enabled) { this.player.seekTo(Math.round(start * 1000)); if (learning) this.recordingEffects.learn(end - start); this.player.play(); this.handler.post(this.loops.audioLoopPoll); }
                 break;
             }
             case "tape-rate":
@@ -1588,33 +1209,33 @@ public final class PlaybackService extends MediaSessionService {
                 if (back != Math.rint(back) || next != Math.rint(next)) throw new IllegalArgumentException("Seek intervals must be whole seconds");
                 this.backward = (int) back;
                 this.forward = (int) next;
-                this.updateButtons();
+                this.buttons.updateButtons();
                 break;
             case "repeat": {
                 Object value = this.mode(new JSObject().put("type", "repeat").put("value", command.opt("value")));
                 if (!(value instanceof String)) throw new IllegalArgumentException("Invalid repeat mode");
-                this.setRepeat((String) value);
+                this.queue.setRepeat((String) value);
                 break;
             }
             case "shuffle":
                 if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid shuffle value");
-                this.setShuffle(command.getBool("value"));
+                this.queue.setShuffle(command.getBool("value"));
                 break;
             case "preload-next":
                 if (!(command.opt("value") instanceof Boolean)) throw new IllegalArgumentException("Invalid preload value");
-                this.preloadNext = command.getBool("value");
-                this.settings.edit().putBoolean("preload-next", this.preloadNext).apply();
-                if (!this.preloadNext) this.cancelPreload();
+                this.preload.preloadNext = command.getBool("value");
+                this.settings.edit().putBoolean("preload-next", this.preload.preloadNext).apply();
+                if (!this.preload.preloadNext) this.preload.cancelPreload();
                 break;
             case "ab-loop":
-                if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.toggleAbLoop();
+                if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.loops.toggleAbLoop();
                 break;
             case "notification-buttons": {
                 Object value = this.mode(new JSObject().put("type", "buttons").put("value", command.opt("value")));
                 if (!(value instanceof JSONObject)) throw new IllegalArgumentException("Invalid notification buttons");
-                this.notificationButtons = (JSONObject) value;
+                this.buttons.notificationButtons = (JSONObject) value;
                 this.settings.edit().putString("notification-buttons", value.toString()).apply();
-                this.updateButtons();
+                this.buttons.updateButtons();
                 break;
             }
             default: throw new IllegalArgumentException("Unknown playback command");
@@ -1667,12 +1288,12 @@ public final class PlaybackService extends MediaSessionService {
         this.userActivity(new JSObject().put("type", "activity").put("kind", position < from ? "rewind" : "seek").put("time", Math.max(0, position) / 1000.0).put("from", from / 1000.0));
     }
 
-    private void userActivity(JSObject activity) {
+    void userActivity(JSObject activity) {
         if (this.destroyed || this.automaticAction || this.changingMedia) return;
         if (this.settings != null) this.settings.edit().putLong("activityRevision", this.settings.getLong("activityRevision", 0) + 1).apply();
         if (this.sleepTimer == null || this.sleepTimer.effectsActive()) return;
         String activityKind = activity.optString("kind");
-        if (this.noisePreview != null && ("pause".equals(activityKind) || "seek".equals(activityKind) || "rewind".equals(activityKind))) this.finishNoisePreview(false);
+        if (this.loops.noisePreview != null && ("pause".equals(activityKind) || "seek".equals(activityKind) || "rewind".equals(activityKind))) this.loops.finishNoisePreview(false);
         try {
             this.sleepTimer.command(activity);
             String kind = activity.optString("kind");
@@ -1739,15 +1360,15 @@ public final class PlaybackService extends MediaSessionService {
         for (MediaFile file : this.recentLinks) recentLinks.put(file.snapshot());
         MediaFile shown = this.shownMedia();
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
-        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
-            .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("cachedStreams", MediaCache.streams(this.cacheKey, this.current != null && this.current.online() ? this.current.uri.toString() : "", this.cacheWriting && this.player.isLoading())).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested).put("streamCache", StorageCleanup.cacheState(this)).put("trashDays", StorageCleanup.trashDays())
+        return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.queue.playlistRevision()).put("playlistQueue", this.queue.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
+            .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.loops.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.loops.audioLoopStart).put("end", this.loops.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("cachedStreams", MediaCache.streams(this.caching.cacheKey, this.current != null && this.current.online() ? this.current.uri.toString() : "", this.caching.cacheWriting && this.player.isLoading())).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested).put("streamCache", StorageCleanup.cacheState(this)).put("trashDays", StorageCleanup.trashDays())
             .put("sourceUrl", shown != null && shown.online() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError).put("insecureSource", this.current != null && this.current.id.equals(this.insecureSourceId))
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
-            .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preloadNext)
-            .put("repeat", this.repeat).put("shuffle", this.shuffle).put("abLoop", this.abLoop()).put("notificationButtons", this.notificationButtons())
+            .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preload.preloadNext)
+            .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("notificationButtons", this.buttons.notificationButtons())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }
 
@@ -1755,264 +1376,7 @@ public final class PlaybackService extends MediaSessionService {
     /** Safe to read on any thread. */
     boolean playing() { return this.playbackRequested; }
 
-    private String playlistRevision() { return this.selectionVersion + ":" + this.playlistRevision; }
-
-    private boolean hasPlaylist() { return this.playlistItems != null && this.playlistVersion == this.selectionVersion; }
-
-    private Object playlistSnapshot() {
-        if (!this.hasPlaylist()) return JSONObject.NULL;
-        JSONArray ids = new JSONArray();
-        for (int idx = 0; idx < this.playlistItems.length(); idx++) ids.put(this.playlistItems.optJSONObject(idx).optString("mediaId"));
-        return new JSObject().put("id", this.playlistId).put("mediaIds", ids).put("idx", this.playlistIndex);
-    }
-
-    private boolean endedWhilePlaying() {
-        return !this.destroyed && this.player.getPlaybackState() == Player.STATE_ENDED && this.player.getPlayWhenReady() && !this.openingFile && !this.resolvingYouTube;
-    }
-
-    private boolean canAdvancePlaylist() { return this.hasPlaylist() && this.endedWhilePlaying(); }
-
-    private void playbackEnded() {
-        if ("one".equals(this.repeat) || ("queue".equals(this.repeat) && !this.hasPlaylist())) this.replayCurrent();
-        else this.advancePlaylist();
-    }
-
-    /** Repeat is not an action of the person, so the sleep timer keeps its countdown. */
-    private void replayCurrent() {
-        if (!this.endedWhilePlaying()) return;
-        this.player.seekTo(0);
-        this.saveProgress();
-    }
-
-    private JSONArray playlistSequence(int direction) {
-        return (JSONArray) this.mode(new JSObject().put("type", "sequence").put("length", this.playlistItems.length()).put("idx", this.playlistIndex).put("order", this.playlistOrder == null ? JSONObject.NULL : this.playlistOrder).put("repeat", this.repeat).put("direction", direction));
-    }
-
-    /** The first available entry of the sequence, or -1. */
-    private int playableIndex(JSONArray sequence, Set<String> playable) {
-        for (int place = 0; place < sequence.length(); place++) {
-            int index = sequence.optInt(place, -1);
-            JSONObject item = this.playlistItems.optJSONObject(index);
-            if (item != null && playable.contains(item.optString("mediaId"))) return index;
-        }
-        return -1;
-    }
-
-    /** Previous or Next recording from the notification. Without an earlier recording, Previous returns to the start of the current one. */
-    private void skipRecording(int direction) {
-        if (this.checkingNextRecording) return;
-        if (!this.hasPlaylist() || this.playlistSequence(direction).length() == 0) { if (direction < 0) this.seekTo(0); return; }
-        String revision = this.playlistRevision();
-        this.checkingNextRecording = true;
-        this.fileWorker.execute(() -> {
-            Set<String> playable = null;
-            Exception problem = null;
-            try { playable = this.playableLibraryRecordings(); } catch (Exception failure) { problem = failure; }
-            Set<String> available = playable;
-            Exception readFailure = problem;
-            this.handler.post(() -> {
-                this.checkingNextRecording = false;
-                if (this.destroyed) return;
-                if (available == null) this.failedPlaylistAdvance(readFailure);
-                else if (this.hasPlaylist() && this.playlistRevision().equals(revision)) {
-                    int index = this.playableIndex(this.playlistSequence(direction), available);
-                    try {
-                        if (index >= 0 && index != this.playlistIndex) { this.playQueuedItem(index, false); return; }
-                        if (index >= 0 || direction < 0) { this.seekTo(0); return; }
-                    } catch (Exception failure) { this.failedPlaylistAdvance(failure); return; }
-                }
-                // The recording may have ended while the library was read.
-                this.advancePlaylist();
-            });
-        });
-    }
-
-    private void advancePlaylist() {
-        if (this.checkingNextRecording || !this.canAdvancePlaylist()) return;
-        if (this.playlistSequence(1).length() == 0) { this.setPlaylist("", null, -1); return; }
-        String revision = this.playlistRevision();
-        this.checkingNextRecording = true;
-        this.fileWorker.execute(() -> {
-            try {
-                Set<String> playable = this.playableLibraryRecordings();
-                this.handler.post(() -> {
-                    this.checkingNextRecording = false;
-                    if (!this.canAdvancePlaylist()) return;
-                    if (!this.playlistRevision().equals(revision)) { this.advancePlaylist(); return; }
-                    try {
-                        int index = this.playableIndex(this.playlistSequence(1), playable);
-                        if (index < 0) this.setPlaylist("", null, -1);
-                        else if (index == this.playlistIndex) this.replayCurrent();
-                        else this.playQueuedItem(index, false);
-                    } catch (Exception failure) { this.failedPlaylistAdvance(failure); }
-                });
-            } catch (Exception failure) {
-                this.handler.post(() -> {
-                    this.checkingNextRecording = false;
-                    if (this.canAdvancePlaylist()) {
-                        if (this.playlistRevision().equals(revision)) this.failedPlaylistAdvance(failure);
-                        else this.advancePlaylist();
-                    }
-                });
-            }
-        });
-    }
-
-    private Set<String> playableLibraryRecordings() throws Exception {
-        JSONArray media = ProfileData.ask(this, new JSONObject().put("type", "playable")).getJSONArray("media");
-        Set<String> result = new HashSet<>();
-        for (int index = 0; index < media.length(); index++) result.add(media.getString(index));
-        return result;
-    }
-
-    private void failedPlaylistAdvance(Exception failure) {
-        PlaybackDiagnostics.record("playlist.play.failed", "Cannot start the next recording", failure);
-        this.error = PlaybackService.failure("play", null);
-    }
-
-    void playLibrary(JSObject values) {
-        JSONObject playlist = values.optJSONObject("playlist");
-        JSONArray items = playlist == null ? null : playlist.optJSONArray("items");
-        int idx = playlist == null ? -1 : playlist.optInt("idx", -1);
-        String id = playlist == null ? "" : playlist.optString("id");
-        if (playlist != null && (items == null || items.length() > 20000 || idx < 0 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}"))) throw new IllegalArgumentException("Invalid playlist");
-        if (items != null) this.validatePlaylistTargets(items);
-        this.openLibraryTarget(values);
-        this.setPlaylist(id, items, idx);
-    }
-
-    boolean updatePlaylistQueue(JSObject values) throws org.json.JSONException {
-        if (!this.playlistRevision().equals(values.optString("revision"))) return false;
-        if (values.has("edit")) return this.editPlaylistQueue(values.optJSONObject("edit"));
-        int idx = values.optInt("index", -1);
-        JSONArray previous = this.hasPlaylist() ? this.playlistItems : new JSONArray();
-        if (values.has("mediaId")) {
-            JSONObject item = previous.optJSONObject(idx);
-            if (item == null || !item.optString("mediaId").equals(values.optString("mediaId"))) return false;
-            this.playQueuedItem(idx, true);
-        } else {
-            String id = values.optString("id");
-            JSONArray added = values.optJSONArray("items");
-            int currentIndex = this.hasPlaylist() ? this.playlistIndex : -1;
-            if (added == null || added.length() == 0 || previous.length() + added.length() > 20000 || idx <= currentIndex || idx > previous.length() || !id.matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid playback queue update");
-            this.validatePlaylistTargets(added);
-            JSONArray next = new JSONArray();
-            for (int index = 0; index < idx; index++) next.put(previous.optJSONObject(index));
-            for (int index = 0; index < added.length(); index++) next.put(added.optJSONObject(index));
-            for (int index = idx; index < previous.length(); index++) next.put(previous.optJSONObject(index));
-            if (this.hasPlaylist() && this.playlistOrder != null) this.setPlaylist(id, next, currentIndex, (JSONArray) this.mode(new JSObject().put("type", "insert").put("order", this.playlistOrder).put("idx", currentIndex).put("insertion", idx).put("count", added.length())));
-            else this.setPlaylist(id, next, currentIndex);
-        }
-        return true;
-    }
-
-    private boolean editPlaylistQueue(JSONObject edit) throws org.json.JSONException {
-        if (edit == null || !this.hasPlaylist() || !this.playlistId.equals(edit.optString("queueId"))) return false;
-        int index = this.queuedPosition(edit);
-        if (index < 0) return false;
-        JSObject move = new JSObject().put("type", "move").put("order", this.playlistOrder).put("from", index);
-        JSONArray next = new JSONArray();
-        for (int position = 0; position < this.playlistItems.length(); position++) {
-            if (position != index) next.put(this.playlistItems.getJSONObject(position));
-        }
-        if (edit.has("destination")) {
-            int destination = this.queuedPosition(edit.optJSONObject("destination"));
-            if (destination < 0) return false;
-            JSONObject item = this.playlistItems.getJSONObject(index);
-            for (int position = next.length(); position > destination; position--) next.put(position, next.getJSONObject(position - 1));
-            next.put(destination, item);
-            move.put("to", destination);
-        }
-        if (next.length() == 0) this.setPlaylist(this.playlistId, null, this.playlistIndex);
-        else this.setPlaylist(this.playlistId, next, this.playlistIndex, this.playlistOrder == null ? null : (JSONArray) this.mode(move));
-        return true;
-    }
-
-    private int queuedPosition(JSONObject position) {
-        if (position == null) return -1;
-        int index = position.optInt("index", -1);
-        JSONObject item = this.playlistItems.optJSONObject(index);
-        return index > this.playlistIndex && item != null && item.optString("mediaId").equals(position.optString("mediaId")) ? index : -1;
-    }
-
-    private void validatePlaylistTargets(JSONArray items) {
-        for (int index = 0; index < items.length(); index++) {
-            JSONObject item = items.optJSONObject(index);
-            if (item == null || !item.optString("mediaId").matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid playlist entry");
-            if (item.has("url") && !SiteMedia.storedUrl(item.optString("url"))) YouTubeSource.parse(item.optString("url"));
-            else if (!item.optString("key").matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid playlist entry");
-        }
-    }
-
-    /** picked: the person chose this entry; with shuffle the entries that wait stay after it. */
-    private void playQueuedItem(int index, boolean picked) throws org.json.JSONException {
-        JSONArray order = this.playlistOrder == null || !picked ? this.playlistOrder : (JSONArray) this.mode(new JSObject().put("type", "pick").put("order", this.playlistOrder).put("idx", this.playlistIndex).put("chosen", index));
-        JSObject item = new JSObject(this.playlistItems.optJSONObject(index).toString());
-        item.put("time", 0);
-        this.openLibraryTarget(item);
-        this.setPlaylist(this.playlistId, this.playlistItems, index, order);
-    }
-
-    private void setPlaylist(String id, JSONArray items, int currentIndex) { this.setPlaylist(id, items, currentIndex, this.shuffle && items != null ? this.shuffledOrder(items.length(), currentIndex) : null); }
-
-    private JSONArray shuffledOrder(int length, int currentIndex) { return (JSONArray) this.mode(new JSObject().put("type", "shuffle").put("length", length).put("idx", currentIndex)); }
-
-    private void setPlaylist(String id, JSONArray items, int currentIndex, JSONArray order) {
-        this.playlistOrder = order;
-        this.playlistId = id;
-        this.playlistItems = items;
-        this.playlistIndex = currentIndex;
-        this.playlistVersion = this.selectionVersion;
-        this.playlistRevision++;
-        this.savePlaylist();
-    }
-
-    // The queue outlives the service so startup restores the whole queue around the last recording.
-    private void savePlaylist() {
-        if (this.savedQueue == null) return;
-        if (this.playlistItems == null || this.playlistItems.length() == 0) { this.savedQueue.edit().remove("queue").apply(); return; }
-        try { this.savedQueue.edit().putString("queue", new JSONObject().put("id", this.playlistId).put("idx", this.playlistIndex).put("items", this.playlistItems).put("order", this.playlistOrder).toString()).apply(); }
-        catch (org.json.JSONException failure) { PlaybackDiagnostics.record("playlist.save.failed", "Cannot save the playback queue", failure); }
-    }
-
-    // An explicit selection outside the queue replaces it, including after restart.
-    private void forgetSavedPlaylist() {
-        if (this.savedQueue != null && !this.hasPlaylist()) this.savedQueue.edit().remove("queue").apply();
-    }
-
-    private void restoreSavedPlaylist(MediaFile last) {
-        if (this.savedQueue == null || last == null || !last.id.equals(this.settings.getString("last-media", ""))) return;
-        String saved = this.savedQueue.getString("queue", "");
-        if (saved.isEmpty()) return;
-        try {
-            JSONObject value = new JSONObject(saved);
-            JSONArray items = value.getJSONArray("items");
-            int idx = value.getInt("idx");
-            String id = value.getString("id");
-            if (items.length() == 0 || items.length() > 20000 || idx < -1 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}")) throw new IllegalArgumentException("Invalid saved playback queue");
-            this.validatePlaylistTargets(items);
-            if (idx >= 0 && !last.id.equals(PlaybackService.playlistTargetId(items.getJSONObject(idx)))) { this.savedQueue.edit().remove("queue").apply(); return; }
-            Object order = this.shuffle ? this.mode(new JSObject().put("type", "order").put("order", value.optJSONArray("order")).put("length", items.length())) : JSONObject.NULL;
-            this.playlistOrder = !this.shuffle ? null : order instanceof JSONArray ? (JSONArray) order : this.shuffledOrder(items.length(), idx);
-            this.playlistId = id;
-            this.playlistItems = items;
-            this.playlistIndex = idx;
-            this.playlistVersion = this.selectionVersion;
-            this.playlistRevision++;
-        } catch (Exception failure) {
-            PlaybackDiagnostics.record("playlist.restore.failed", "Cannot restore the playback queue", failure);
-            this.savedQueue.edit().remove("queue").apply();
-        }
-    }
-
-    private static String playlistTargetId(JSONObject item) {
-        if (!item.has("url")) return item.optString("key");
-        String url = item.optString("url");
-        if (!SiteMedia.storedUrl(url)) return YouTubeSource.parse(url).id;
-        try { return SiteMedia.id(url); } catch (Exception failure) { throw new IllegalArgumentException("Invalid playlist entry", failure); }
-    }
-
-    private void openLibraryTarget(JSObject values) {
+    void openLibraryTarget(JSObject values) {
         Long start = values.has("time") ? (long) (number(values, "time", 0, Long.MAX_VALUE / 1000.0) * 1000) : null;
         if (values.has("url")) {
             String requested = values.getString("url", "");
@@ -2088,7 +1452,7 @@ public final class PlaybackService extends MediaSessionService {
             this.backward = this.settings.getInt("backward", 15);
             this.forward = this.settings.getInt("forward", 30);
             this.applyAudioRate();
-            this.updateButtons();
+            this.buttons.updateButtons();
         }
         if (this.current != null && positions.has(this.current.id)) {
             long target = Math.round(positions.getJSONObject(this.current.id).getDouble("position") * 1000);
@@ -2098,7 +1462,7 @@ public final class PlaybackService extends MediaSessionService {
         }
     }
 
-    private void saveProgress(boolean flush) {
+    void saveProgress(boolean flush) {
         SharedPreferences.Editor edit = this.settings.edit().putFloat("speed", this.listeningSpeed).putInt("backward", this.backward).putInt("forward", this.forward);
         if (!this.changingMedia && this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE && this.player.getPlayerError() == null) {
             long position = this.player.getPlaybackState() == Player.STATE_ENDED ? 0 : Math.max(0, this.player.getCurrentPosition());
@@ -2127,7 +1491,7 @@ public final class PlaybackService extends MediaSessionService {
     public void onDestroy() {
         PlaybackDiagnostics.record("audio.service.destroy", "Native audio owner released");
         this.destroyed = true;
-        this.handler.removeCallbacks(this.audioLoopPoll);
+        this.handler.removeCallbacks(this.loops.audioLoopPoll);
         ++this.selectionVersion;
         this.cancelYouTube();
         this.cancelFileRead();
@@ -2138,7 +1502,7 @@ public final class PlaybackService extends MediaSessionService {
         this.handler.removeCallbacksAndMessages(null);
         this.fileWorker.shutdownNow();
         this.youtubeWorker.shutdownNow();
-        this.coverWorker.shutdownNow();
+        this.covers.coverWorker.shutdownNow();
         this.unregisterReceiver(this.noisy);
         this.unregisterReceiver(this.screenActions);
         DisplayManager displays = (DisplayManager) this.getSystemService(Context.DISPLAY_SERVICE);

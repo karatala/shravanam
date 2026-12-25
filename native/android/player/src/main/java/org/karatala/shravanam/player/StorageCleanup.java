@@ -23,7 +23,7 @@ final class StorageCleanup {
         static Playing now() throws Exception {
             return BackgroundPlayback.main(() -> {
                 PlaybackService service = PlaybackService.instance; MediaFile current = service == null ? null : service.currentMedia();
-                return new Playing(service == null ? "" : service.offlineDownload(), current != null && current.online() ? current.id : "", service == null ? null : service.cacheKey());
+                return new Playing(service == null ? "" : service.offlineDownload(), current != null && current.online() ? current.id : "", service == null ? null : service.caching.cacheKey());
             });
         }
     }

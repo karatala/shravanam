@@ -114,12 +114,12 @@ public final class ShravanamPlayerPlugin extends Plugin {
     public void getPlaybackState(PluginCall call) { this.run(call, service -> call.resolve(service.snapshot())); }
 
     @PluginMethod
-    public void playLibrary(PluginCall call) { this.run(call, service -> { service.playLibrary(call.getData()); call.resolve(service.snapshot()); }); }
+    public void playLibrary(PluginCall call) { this.run(call, service -> { service.queue.playLibrary(call.getData()); call.resolve(service.snapshot()); }); }
 
     @PluginMethod
     public void updatePlaylistQueue(PluginCall call) { this.run(call, service -> {
         try {
-            call.resolve(new JSObject().put("applied", service.updatePlaylistQueue(call.getData())));
+            call.resolve(new JSObject().put("applied", service.queue.updatePlaylistQueue(call.getData())));
         } catch (Exception failure) {
             PlaybackDiagnostics.record("playlist.update.failed", "Cannot change the playback queue", failure);
             call.reject("Cannot change the playback queue. Check that the recording is available and retry. / Не удалось изменить очередь. Проверьте доступность записи и повторите.");

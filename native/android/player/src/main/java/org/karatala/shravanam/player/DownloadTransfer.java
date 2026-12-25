@@ -226,7 +226,7 @@ final class DownloadTransfer {
 
     // Playback that writes the same keys reopens as a cache reader, so only this download writes them from now on.
     private void startFill(String fillId, List<Part> parts) throws IOException {
-        if (PlaybackService.instance != null) PlaybackService.instance.cacheFillStarted(fillId);
+        if (PlaybackService.instance != null) PlaybackService.instance.caching.cacheFillStarted(fillId);
         NativeVideoActivity.cacheFillStarted(fillId);
         this.store.title(this.jobId, parts.get(0).stream.title);
         long reused = 0;
@@ -279,7 +279,7 @@ final class DownloadTransfer {
     /** Deletes the cache entry unless playback still reads it; a reading entry stays until the LRU limit evicts it. */
     private void release(String key) {
         PlaybackService playback = PlaybackService.instance;
-        if ((playback == null || !playback.readingCache(key)) && !NativeVideoActivity.readingCache(key)) MediaCache.remove(this.context, key);
+        if ((playback == null || !playback.caching.readingCache(key)) && !NativeVideoActivity.readingCache(key)) MediaCache.remove(this.context, key);
     }
 
     // Combines the exported tracks with the packaged ffmpeg of the extractor runtime. Streams are copied, not re-encoded.
@@ -336,7 +336,7 @@ final class DownloadTransfer {
         if (previousPart.exists() && !previousPart.delete()) PlaybackDiagnostics.record("download.site.cleanup.failed", "Cannot remove the partial file of an earlier version");
         MediaCache.filling(source.id, true);
         try {
-            if (PlaybackService.instance != null) PlaybackService.instance.cacheFillStarted(source.id);
+            if (PlaybackService.instance != null) PlaybackService.instance.caching.cacheFillStarted(source.id);
             long known = MediaCache.length(this.context, key);
             this.store.reused(this.jobId, known > 0 ? MediaCache.cached(this.context, key, known) : 0);
             String[] contentType = { null };
