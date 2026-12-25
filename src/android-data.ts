@@ -1,5 +1,4 @@
 import { registerPlugin } from "@capacitor/core";
-import type { DavTransport } from "./data/webdav";
 import type { FileIdentity, PlaybackSettings, Values } from "./data/model";
 import type { SleepTimelineMarker } from "./sleep";
 
@@ -17,13 +16,7 @@ interface DataBridge {
   saveArchive(options: { archive: string; filename: string }): Promise<{ saved: boolean }>;
   saveDocument(options: { text: string; filename: string; mime: "application/json" | "text/markdown" | "text/vtt" | "application/x-subrip" }): Promise<{ saved: boolean }>;
   sha256(options: { text: string }): Promise<{ hash: string }>;
-  dav(options: { url: string; method: string; headers: Record<string,string>; body: string }): Promise<{status:number; body:string; etag?:string}>;
 }
 export const androidData = registerPlugin<DataBridge>("ShravanamLibrary");
 export const readAndroidData = (name: string) => androidData.read({ name });
 export const writeAndroidData = async (name: string, version: number, data: string) => (await androidData.write({ name, version, data })).version;
-
-export const androidDav: DavTransport = async (url, options) => {
-  const result = await androidData.dav({ url: url.href, method: options.method ?? "GET", headers: Object.fromEntries(new Headers(options.headers)), body: typeof options.body === "string" ? options.body : "" });
-  return new Response([204,205,304].includes(result.status) ? null : result.body, { status: result.status, headers: result.etag ? { etag: result.etag } : {} });
-};

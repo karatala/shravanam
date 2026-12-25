@@ -1,9 +1,9 @@
 /**
  * The protocol between the interface and the desktop host for the exchange with other devices through the shared folder.
- * `off`: no folder. `unavailable`: the folder cannot be read. `new`: no password yet, so nothing is written. `locked`: the password is needed.
+ * `off`: no folder. `unavailable`: the folder cannot be read. `signed-out`: the WebDAV server needs its password. `new`: no password yet, so nothing is written. `locked`: the password is needed.
  * `waiting`: the folder has libraries of other devices, but not their key file yet. `key-damaged`: the key file cannot be used. `open`: the exchange works.
  */
-export type ExchangeStatus = "off" | "unavailable" | "new" | "locked" | "waiting" | "key-damaged" | "open";
+export type ExchangeStatus = "off" | "unavailable" | "signed-out" | "new" | "locked" | "waiting" | "key-damaged" | "open";
 
 /** Encrypted copies of audio and video in the folder. */
 export interface MediaCopies {
@@ -44,12 +44,13 @@ export type ExchangeCommand =
   | { type: "copy-media"; mediaId: string }
   | { type: "restore-media" | "remove-media"; name: string }
   | { type: "settings"; device: string; minutes: number }
+  | { type: "webdav"; url: string; user: string; password: string; remember: boolean }
   | { type: "set-password" | "unlock"; password: string; remember: boolean }
   | { type: "change-password"; current: string; next: string }
   | { type: "reset-password"; recoveryKey: string; password: string }
   | { type: "remember"; value: boolean; password: string };
 
-const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], "copy-media": ["mediaId"], "restore-media": ["name"], "remove-media": ["name"], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
+const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], "copy-media": ["mediaId"], "restore-media": ["name"], "remove-media": ["name"], settings: ["device", "minutes"], webdav: ["password", "remember", "url", "user"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
 export function validExchangeCommand(value: unknown): value is ExchangeCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const command = value as Record<string, unknown>, names = typeof command.type === "string" && Object.hasOwn(fields, command.type) ? fields[command.type as ExchangeCommand["type"]] : null;

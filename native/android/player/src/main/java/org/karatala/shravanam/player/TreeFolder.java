@@ -77,7 +77,7 @@ final class TreeFolder implements SharedFolder {
         try (OutputStream output = this.resolver.openOutputStream(target, "wt"); Counter counter = new Counter(new BufferedOutputStream(output, 65536))) { content.write(counter); counter.flush(); size = counter.count; }
         try (Cursor cursor = this.resolver.query(target, new String[] { Document.COLUMN_SIZE }, null, null, null)) { if (cursor == null || !cursor.moveToFirst() || !cursor.isNull(0) && cursor.getLong(0) != size) throw new IOException("The file in the library folder is not complete"); }
     }
-    @Override public Item write(String folder, String name, Content content) throws Exception {
+    @Override public Item write(String folder, String name, long size, Content content) throws Exception {
         String parent = this.folder(folder, true); Entry left = this.entries(parent).get(name + PENDING);
         if (left != null) DocumentsContract.deleteDocument(this.resolver, this.uri(left.id));
         Uri pending = DocumentsContract.createDocument(this.resolver, this.uri(parent), BINARY, name + PENDING);

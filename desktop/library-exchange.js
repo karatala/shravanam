@@ -9,6 +9,7 @@ import { DatabaseVersionError } from "../src/data/db/schema.ts";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
 import { createExchangeEngine, deviceNameOf } from "../src/exchange-engine.ts";
 import { mediaKind } from "../src/playback.ts";
+import { createWebDavConnection } from "../src/webdav-folder.ts";
 import { stateFolder } from "./library-tables.js";
 
 /** @typedef {import("../src/exchange-device.ts").ExchangeDevice} ExchangeDevice */
@@ -58,9 +59,9 @@ const diskFolder = root => ({
 /**
  * The exchange of a desktop profile with other devices. src/exchange-engine.ts owns the rules; this module gives it the files of the computer.
  * @param {string} profile
- * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary" | "attachCopy">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, iterations?: number }} options
+ * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary" | "attachCopy">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, serverSecrets?: import("../src/device-secret.ts").DeviceSecretStore, fetcher?: import("../src/webdav-folder.ts").DavFetch, iterations?: number }} options `secrets` keeps the key of the folder and `serverSecrets` the WebDAV login.
  */
-export async function createLibraryExchange(profile, { tables, media, secrets = unsupportedDeviceSecrets, iterations }) {
+export async function createLibraryExchange(profile, { tables, media, secrets = unsupportedDeviceSecrets, serverSecrets = unsupportedDeviceSecrets, fetcher, iterations }) {
   const statePath = name => join(profile, stateFolder, name), copyPath = (code, name) => join(profile, "media", code, name);
   const factHere = id => { const info = statSync(join(profile, id), { throwIfNoEntry: false }); return info ? factOf(info).fact : null; };
   /** @type {import("../src/exchange-device.ts").MediaDevice} */
@@ -83,7 +84,7 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
   };
   /** @type {ExchangeDevice} */
   const device = {
-    secrets, media: mediaDevice,
+    secrets, media: mediaDevice, webdav: createWebDavConnection(serverSecrets, fetcher),
     usualName: () => deviceNameOf(hostname()),
     config: () => tables.config.read(),
     saveConfig: async changes => { await tables.config.save(changes); },

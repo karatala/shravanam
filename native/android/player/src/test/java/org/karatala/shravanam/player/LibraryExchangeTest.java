@@ -47,9 +47,9 @@ public final class LibraryExchangeTest {
         @Override public void check() throws Exception { if (!this.root.isDirectory()) throw new java.io.IOException("offline"); }
         @Override public Map<String, Item> list(String folder) { Map<String, Item> result = new LinkedHashMap<>(); File[] files = new File(this.root, folder).listFiles(); if (files != null) for (File file : files) result.put(file.getName(), new Item(file.length(), file.lastModified())); return result; }
         @Override public InputStream open(String folder, String name) throws Exception { File file = this.file(folder, name); return file.isFile() ? new FileInputStream(file) : null; }
-        @Override public Item write(String folder, String name, Content content) throws Exception {
+        @Override public Item write(String folder, String name, long size, Content content) throws Exception {
             File file = this.file(folder, name); file.getParentFile().mkdirs(); try (OutputStream output = new FileOutputStream(file)) { content.write(output); }
-            this.writes++; assertTrue(file.setLastModified(this.clock += 2000)); return new Item(file.length(), file.lastModified());
+            assertEquals(size, file.length()); this.writes++; assertTrue(file.setLastModified(this.clock += 2000)); return new Item(file.length(), file.lastModified());
         }
         @Override public void remove(String folder, String name) { this.file(folder, name).delete(); }
     }
@@ -116,10 +116,10 @@ public final class LibraryExchangeTest {
     private void otherDevice(String name, int recordings) throws Exception {
         try (LibraryDatabase database = new LibraryDatabase(this.context, this.folders.newFolder())) {
             database.call(new JSONObject().put("type", "convert").put("store", LibraryDatabaseTest.library(recordings).toString()).put("sleeps", new JSONObject()).put("tapeRates", new JSONObject()).put("settings", LibraryDatabaseTest.settings()));
-            byte[] encrypted = FolderCrypto.encrypt(this.key(), database.snapshot(LibraryDatabaseTest.settings()), "sync/library"); this.folder.write("sync", name + ".db", output -> output.write(encrypted));
+            byte[] encrypted = FolderCrypto.encrypt(this.key(), database.snapshot(LibraryDatabaseTest.settings()), "sync/library"); this.folder.write("sync", name + ".db", encrypted.length, output -> output.write(encrypted));
         }
     }
-    private void sharedFile(String place, String name, double time, byte[] data) throws Exception { byte[] encrypted = FolderCrypto.encrypt(this.key(), FolderCrypto.join(ByteBuffer.allocate(8).putDouble(time).array(), data), place + "/" + name); this.folder.write(place, name, output -> output.write(encrypted)); }
+    private void sharedFile(String place, String name, double time, byte[] data) throws Exception { byte[] encrypted = FolderCrypto.encrypt(this.key(), FolderCrypto.join(ByteBuffer.allocate(8).putDouble(time).array(), data), place + "/" + name); this.folder.write(place, name, encrypted.length, output -> output.write(encrypted)); }
 
     @Test public void theLibraryIsEncryptedAndTheSettingsAreReadable() throws Exception {
         LibraryExchange exchange = this.opened("phone"); synced(exchange);
@@ -135,6 +135,21 @@ public final class LibraryExchangeTest {
         this.player.paused = true; assertFalse(synced(exchange).getBoolean("waitingForPause")); assertEquals(4, this.media()); assertEquals(1, this.player.projected);
         Files.write(this.folder.file("sync", "tablet.db").toPath(), new byte[] { 1, 2, 3 });
         assertTrue(exchange.request(command("sync")).getJSONArray("problems").getString(0).contains("sync/tablet.db")); assertEquals(4, this.media());
+    }
+
+    @Test public void aWebDavServerIsUsedAsTheFolder() throws Exception {
+        DavFolderTest.Server server = new DavFolderTest.Server(); server.folder(server.password).connect();
+        LibraryExchange exchange = this.exchange(); exchange.setFolder(server.folder(server.password)); exchange.request(command("settings").put("device", "phone").put("minutes", 0));
+        assertEquals("new", exchange.state().getString("status")); exchange.request(command("set-password").put("password", PASSWORD).put("remember", false)); synced(exchange);
+        assertTrue(server.files.keySet().toString(), server.files.keySet().containsAll(java.util.Arrays.asList("/dav/Shravanam/sync/library.key", "/dav/Shravanam/sync/phone.db", "/dav/Shravanam/sync/phone.ini")));
+        for (Map.Entry<String, byte[]> file : server.files.entrySet()) if (!file.getKey().endsWith(".ini")) assertFalse(new String(file.getValue(), StandardCharsets.ISO_8859_1).contains("SQLite"));
+        int before = server.requests.size(); synced(exchange); assertTrue(server.requests.subList(before, server.requests.size()).stream().allMatch(request -> request.startsWith("PROPFIND") || request.startsWith("GET")));
+        // A phone without a connection is usual: no problem is shown, and a background task is complete.
+        server.offline = true; assertTrue(exchange.sync()); assertEquals("unavailable", exchange.state().getString("status")); assertEquals("[]", exchange.state().getJSONArray("problems").toString());
+        server.offline = false; server.password = "another"; assertTrue(exchange.sync()); assertEquals("signed-out", exchange.state().getString("status"));
+        // A new installation gets the settings and then the library from the server.
+        server.password = "app password"; this.install(0); exchange = this.exchange(); assertTrue(exchange.restoreSettings(server.folder(server.password))); exchange.setFolder(server.folder(server.password));
+        exchange.request(command("unlock").put("password", PASSWORD).put("remember", false)); synced(exchange); assertEquals(2, this.media());
     }
 
     @Test public void aNewInstallationGetsEverythingBack() throws Exception {
@@ -154,7 +169,7 @@ public final class LibraryExchangeTest {
 
     @Test public void theLaterChangeOfSpeedAndSeekStepsWins() throws Exception {
         LibraryExchange exchange = this.opened("phone"); synced(exchange); long later = System.currentTimeMillis() + 60000;
-        String other = SettingsFile.copy(SettingsFile.parse("[Shared]\nSpeed=2\nSeekBack=5\nSeekForward=60\n"), "other", later); this.folder.write("sync", "computer.ini", output -> output.write(other.getBytes(StandardCharsets.UTF_8)));
+        String other = SettingsFile.copy(SettingsFile.parse("[Shared]\nSpeed=2\nSeekBack=5\nSeekForward=60\n"), "other", later); this.folder.write("sync", "computer.ini", other.length(), output -> output.write(other.getBytes(StandardCharsets.UTF_8)));
         synced(exchange); assertEquals(2f, ProfilePreferences.get(this.context, "shravanam.playback").getFloat("speed", 0), 0); assertEquals(60, ProfilePreferences.get(this.context, "shravanam.playback").getInt("forward", 0));
         assertTrue(this.text("phone.ini").startsWith("[Shared]\nSpeed=2\nSeekBack=5\nSeekForward=60\n"));
         int writes = this.folder.writes; synced(exchange); assertEquals(writes, this.folder.writes);

@@ -13,6 +13,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import LibraryExchangeSettings from "./LibraryExchangeSettings.svelte";
+  import WebDavDialog from "./WebDavDialog.svelte";
 
   let { active = false, connectionStatus = "", onrefresh }: { active?: boolean; connectionStatus?: string; onrefresh: () => Promise<unknown> } = $props();
   const russian = $derived($localization.language === "ru");
@@ -23,7 +24,7 @@
   // Names the long operation whose button shows the spinner; empty for other actions.
   let busyAction = $state("");
   let failure = $state("");
-  let setup = $state(false);
+  let setup = $state(false), connecting = $state(false);
   onDestroy(registerApplicationWriter(async () => { if (busy || setup) throw new Error(text("Finish the folder operation before continuing.", "Завершите действие с папкой перед продолжением.")); }));
   async function action(operation: () => Promise<void>, key = "") {
     if (busy) return;
@@ -56,6 +57,7 @@
     <UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[
       { title: text("Exchange between devices", "Обмен между устройствами"), text: text("Choose a folder that Google Drive, Syncthing or another sync app keeps equal on your devices. Shravanam writes the library of this device there and reads the libraries of your other devices. The later change of a recording, note or cover wins, a removal is repeated on each device, and listening counts take the larger value. Changes of other devices wait while a recording plays.", "Выберите папку, которую Google Drive, Syncthing или другая программа держит одинаковой на ваших устройствах. Shravanam записывает туда библиотеку этого устройства и читает библиотеки других. Побеждает более позднее изменение записи, заметки или обложки, удаление повторяется на каждом устройстве, а из счётчиков прослушивания берётся больший. Во время воспроизведения изменения других устройств ждут.") },
       { title: text("Password", "Пароль"), text: text("The library, covers, subtitles and copies of recordings in the folder are encrypted with its password; only file names are visible. The copy of the settings is plain text without passwords. The library on this device is not encrypted. Copies of audio and video go to the folder only when you ask for them or turn on Auto.", "Библиотека, обложки, субтитры и копии записей в папке зашифрованы её паролем, видны только имена файлов. Копия настроек - обычный текст без паролей. Библиотека на этом устройстве не шифруется. Копии аудио и видео попадают в папку, только если вы их попросите или включите «Авто».") },
+      ...(folder?.webdav ? [{ title: "WebDAV", text: text("Without a sync app, the folder can be on your WebDAV server, for example Nextcloud or a home NAS with HTTPS. Shravanam then sends and reads the same encrypted files itself. The password of the server is kept only in the protected storage of this device, or until the application ends.", "Без программы синхронизации папка может лежать на вашем сервере WebDAV, например Nextcloud или домашнем NAS с HTTPS. Тогда Shravanam сам отправляет и читает те же зашифрованные файлы. Пароль сервера хранится только в защищённом хранилище этого устройства или до закрытия приложения.") }] : []),
       ...(android ? [{ title: text("New installation", "Новая установка"), text: text("Install Shravanam and choose the same folder. The settings return at once and the application starts again. Then type the folder password, and the library, positions, notes and bookmarks return. Changes made after the last exchange are not in the folder.", "Установите Shravanam и выберите ту же папку. Настройки вернутся сразу, и приложение откроется заново. Затем введите пароль папки - вернутся библиотека, позиции, заметки и закладки. Изменений после последнего обмена в папке нет.") }] : []),
       ...(connectionStatus ? [{title: text("Connection", "Подключение"), text: connectionStatus}] : []),
     ]} />
@@ -63,12 +65,14 @@
   <div class="folder-choice">
     {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
     {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
-    <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
-    {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); })} />{/if}
+    <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured && !folder.webdav?.url ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
+    {#if folder?.webdav}<UiButton path={iconPaths.cloud} label={text("Use a folder on a WebDAV server", "Использовать папку на сервере WebDAV")} text="WebDAV…" disabled={busy} onclick={() => { connecting = true; }} />{/if}
+    {#if folder?.configured}<UiButton label={folder.webdav?.url ? text("Disconnect the server and keep its files", "Отключить сервер и сохранить файлы на нём") : text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={folder.webdav?.url ? text("Disconnect", "Отключить") : text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); })} />{/if}
   </div>
 </section>
 {/if}
-{#if folder?.database}<LibraryExchangeSettings {active} folder={folder.label} {russian} {onrefresh} />{/if}
+{#if folder?.database}<LibraryExchangeSettings {active} folder={folder.label} server={Boolean(folder.webdav?.url)} {russian} {onrefresh} onsignin={() => { connecting = true; }} />{/if}
+{#if connecting && folder?.webdav}<WebDavDialog server={folder.webdav} {russian} onclose={() => { connecting = false; }} ondone={() => { connecting = false; void action(async () => { folder = await dataFolder.state(); }); }} />{/if}
 <ErrorNotice message={failure} />
 {#if setup}
 <UiModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
@@ -86,6 +90,7 @@
   .folder-choice > small { flex: 1 1 90px; min-width: 0; }
   .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   p { margin: 6px 0; font-size: var(--ui-font-normal); line-height: 1.5; }
+  .folder-choice > .location { flex-basis: 100%; }
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   h3 { margin: 0; }
   small { color: var(--karatala-color-muted); }

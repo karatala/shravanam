@@ -30,7 +30,7 @@ export function createLinuxDeviceSecrets(profile) {
       if (!tool) return null;
       try {
         const text = (await run(tool, ["lookup", ...selected])).trim();
-        return /^[0-9a-f]{64}$/.test(text) ? Uint8Array.from(Buffer.from(text, "hex")) : null;
+        return /^(?:[0-9a-f]{2})+$/.test(text) ? Uint8Array.from(Buffer.from(text, "hex")) : null;
       } catch { return null; }
     },
     async store(secret) {

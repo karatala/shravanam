@@ -78,11 +78,11 @@ Android uses a private versioned document for the library, bindings, one previou
 
 ## WebDAV synchronization
 
-WebDAV is the first selected synchronization adapter, implemented on desktop and Android. The adapter creates `shravanam-v1/` under an HTTPS folder and uses `<deviceId>.json` for each device's archive. Preview reads at most 128 owned device filenames from a listing no larger than 1 MiB. Archive and record limits still apply. Only same-origin files in that folder are read; redirects are rejected.
+The library folder can be on a WebDAV server. Its files are the same as in a folder on the disk (`STORAGE_PLAN.md` section 5): encrypted snapshots, covers, subtitles and media copies, and the readable `sync/<device>.ini`. `../webdav-folder.ts` (desktop) and `DavFolder.java` (Android) own the requests: PROPFIND, GET, PUT, MKCOL, MOVE and DELETE over HTTPS, without redirects. Names from a list are used only as names; the app never opens an address that the server sent.
 
-Apply uploads the merged library to this device's file before importing incoming records locally. Existing files require a strong ETag and `If-Match`; a new file uses `If-None-Match: *`. A conditional-write conflict leaves local records unchanged and requires a new preview. Reads and checksum/schema validation must complete before any incoming records are imported. Repeating the same merge does not duplicate exact records. Both text variants and separate device progress remain available; the shared merge uses causal revisions and deletion markers, while preserving separate device progress.
+Each device writes only its own snapshot and settings copy. After each write the app asks the server for the size of the file. A media copy goes to `<name>.<device>.pending` and gets the final name after this check. The ETag, or the size and time without it, shows that a file changed.
 
-The password stays in the desktop host or Android interface session. Private device settings store only folder address, username, and last successful sync time. Disconnect clears the session password and preview without clearing library records. HTTPS protects transport; the app does not encrypt archive contents on the server. Real server permissions, strong ETags, and multi-device behavior still require a device check.
+`config.ini` keeps only the address and the user name. The password is in memory, or in the protected storage of the operating system when the person allows it. Disconnect removes it and leaves the files on the server. A real server still requires a check.
 
 ## Browser migration and file matching
 
@@ -114,7 +114,7 @@ Copying defaults to manual. Optional automatic copying is device-local and runs 
 
 The chosen folder has one subfolder for each device, for example `Shravanam-Pixel 8`. Its marker `shravanam-profile.json` names the profile and the device. The app reads and writes these files directly:
 
-- `library.json`, `webdav.json`, `backup.json`, `schedule.json`: the Android library documents. No passwords.
+- `library.json`, `backup.json`, `schedule.json`: the Android library documents. No passwords.
 - `player/playback.json`, `listening.json`, `queue.json`, `sleep.json`, `interface.json`, `video-captions.json`, `site-configs.json`: `{version: 1, values}`. Each value has its Android type and text: `{"position.abc": {"type": "long", "value": "1000"}}`. The list of local files with Android access is not there.
 - `device.json`: `{version: 1, device}`. Data from another device gets a new library device ID.
 - `state.json`: only from the first test version. It had all player files in one; the app reads it when the `player` files are missing.

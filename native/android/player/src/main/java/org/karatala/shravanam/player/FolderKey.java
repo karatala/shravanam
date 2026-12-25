@@ -65,7 +65,7 @@ final class FolderKey {
         catch (Exception failure) { PlaybackDiagnostics.record("exchange.key.store", "Android did not save the key of the library folder; the password is needed after a restart", failure); }
     }
     /** The shared file is first: when this step fails, the old password still works on each device. */
-    private void replace(SharedFolder folder, byte[] next) throws Exception { folder.write("sync", NAME, output -> output.write(next)); LibraryFiles.write(this.file, next); this.envelope = next; }
+    private void replace(SharedFolder folder, byte[] next) throws Exception { folder.write("sync", NAME, next.length, output -> output.write(next)); LibraryFiles.write(this.file, next); this.envelope = next; }
 
     /** Compares the key file of the folder with the copy of this device. Another device could set or change the password. */
     void attach(SharedFolder folder, Fits fits) throws Exception {
@@ -81,7 +81,7 @@ final class FolderKey {
         if (this.envelope == null) this.status = other == null ? "new" : "waiting";
         else if (this.key == null) this.status = "locked";
         else if (Boolean.FALSE.equals(other)) this.status = "waiting";
-        else { byte[] own = this.envelope; folder.write("sync", NAME, output -> output.write(own)); this.status = "open"; }
+        else { byte[] own = this.envelope; folder.write("sync", NAME, own.length, output -> output.write(own)); this.status = "open"; }
     }
     private void need(boolean allowed) throws KeyException { if (!allowed) throw problem("state"); }
     /** Sets the first password. The result is the recovery key: it is shown one time and not saved. */
@@ -89,7 +89,7 @@ final class FolderKey {
         this.need(this.status.equals("new") && read(folder) == null);
         try {
             FolderCrypto.NewKey created = FolderCrypto.create(password, this.iterations);
-            folder.write("sync", NAME, output -> output.write(created.file)); this.accept(created.file, created.raw, remember);
+            folder.write("sync", NAME, created.file.length, output -> output.write(created.file)); this.accept(created.file, created.raw, remember);
             return created.recoveryKey;
         } catch (Exception failure) { throw shown(failure); }
     }

@@ -1,5 +1,6 @@
 import type { Config, ConfigChanges } from "./data/db/config";
 import type { DeviceSecretStore } from "./device-secret";
+import type { WebDavConnection } from "./webdav-folder";
 
 /** What a platform gives to the common exchange with the library folder (exchange-engine.ts) and to the media copies (media-copies.ts). */
 
@@ -18,8 +19,8 @@ export interface ExchangeFolder {
   write(path: string, data: Uint8Array | string): Promise<FileFact>;
   remove(path: string): Promise<void>;
   stream(path: string): Promise<ReadableStream<Uint8Array>>;
-  /** `device` keeps the pending files of two devices apart. */
-  create(path: string, device: string): Promise<PendingFile>;
+  /** `device` keeps the pending files of two devices apart. `size` is the exact size of the complete file. */
+  create(path: string, device: string, size: number): Promise<PendingFile>;
 }
 
 export type LibraryFolder = "covers" | "subs";
@@ -70,6 +71,8 @@ export interface ExchangeDevice {
   join<Result extends { changed: boolean }>(action: (library: JoinedLibrary, openId?: string) => Result | Promise<Result>): Promise<Result | null>;
   media: MediaDevice;
   secrets: DeviceSecretStore;
+  /** The library folder on a WebDAV server. A browser page has none: servers refuse requests from another site. */
+  webdav?: WebDavConnection;
   /** Several windows can work with one library. Only one of them exchanges at a time. */
   exclusive?<Result>(task: () => Promise<Result>): Promise<Result>;
 }

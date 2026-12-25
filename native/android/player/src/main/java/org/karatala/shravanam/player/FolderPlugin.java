@@ -24,7 +24,7 @@ public final class FolderPlugin extends Plugin {
     private final ExecutorService operations = Executors.newSingleThreadExecutor(), exchanges = Executors.newCachedThreadPool();
     private boolean choosing;
     private interface Operation { void run() throws Exception; }
-    private SharedPreferences preferences() { return this.getContext().getSharedPreferences("shravanam.folder", android.content.Context.MODE_PRIVATE); }
+    private SharedPreferences preferences() { return LibraryExchange.choice(this.getContext()); }
     private Uri tree() { String value = this.preferences().getString("tree", ""); return value.isEmpty() ? null : Uri.parse(value); }
     private Uri root(Uri tree) { return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)); }
     private void run(PluginCall call, Operation operation) {
@@ -48,10 +48,10 @@ public final class FolderPlugin extends Plugin {
     }
     private JSObject snapshot() {
         Uri tree = this.tree();
-        String label = this.preferences().getString("label", "");
-        boolean available = false;
-        try { available = tree != null && this.granted(tree) && this.label(tree) != null; } catch (Exception ignored) { /* Keep configured selection for retry. */ }
-        return new JSObject().put("supported", true).put("database", true).put("configured", tree != null).put("prompted", this.preferences().getBoolean("prompted", false)).put("label", label.isEmpty() ? JSONObject.NULL : label).put("available", available);
+        String server = tree == null ? this.preferences().getString("server", "") : "", label = server.isEmpty() ? this.preferences().getString("label", "") : server;
+        boolean available = !server.isEmpty();
+        try { if (tree != null) available = this.granted(tree) && this.label(tree) != null; } catch (Exception ignored) { /* Keep configured selection for retry. */ }
+        return new JSObject().put("supported", true).put("database", true).put("configured", tree != null || !server.isEmpty()).put("webdav", new JSObject().put("url", server).put("user", server.isEmpty() ? "" : this.preferences().getString("user", "")).put("rememberSupported", true)).put("prompted", this.preferences().getBoolean("prompted", false)).put("label", label.isEmpty() ? JSONObject.NULL : label).put("available", available);
     }
     @PluginMethod public void state(PluginCall call) { this.run(call, () -> call.resolve(this.snapshot())); }
     @PluginMethod public void dismissSetup(PluginCall call) { this.run(call, () -> { if (!this.preferences().edit().putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save setup choice"); call.resolve(this.snapshot()); }); }
@@ -80,7 +80,8 @@ public final class FolderPlugin extends Plugin {
                 BackgroundTransfers.get(this.getContext()).folderChanged();
                 LibraryExchange exchange = LibraryExchange.get(this.getContext()); SharedFolder folder = new TreeFolder(this.getContext(), selected);
                 restored = exchange.restoreSettings(folder) || EarlierProfile.take(this.getContext(), selected);
-                if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection");
+                if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).remove("server").remove("user").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection");
+                LibraryExchange.forgetServer(this.getContext());
                 if (!restored) { exchange.setFolder(folder); exchange.soonSync(); BackgroundTransfers.scheduleAsync(this.getContext()); }
             } catch (Exception failure) {
                 int added = flags & ~existing;
@@ -96,18 +97,27 @@ public final class FolderPlugin extends Plugin {
     @PluginMethod public void disconnect(PluginCall call) { this.run(call, () -> {
         BackgroundTransfers.get(this.getContext()).folderChanged();
         Uri previous = this.tree();
-        if (!this.preferences().edit().remove("tree").remove("label").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot clear folder choice");
+        if (!this.preferences().edit().remove("tree").remove("label").remove("server").remove("user").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot clear folder choice");
+        LibraryExchange.forgetServer(this.getContext());
         LibraryExchange.get(this.getContext()).setFolder(null);
         if (previous != null) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Read grants keep already linked media playable after disconnect. */ }
         call.resolve(this.snapshot());
     }); }
+    private void connect(JSObject command) throws Exception {
+        Uri previous = this.tree(); BackgroundTransfers.get(this.getContext()).folderChanged();
+        boolean restored = LibraryExchange.get(this.getContext()).connect(command.getString("url", ""), command.getString("user", ""), command.getString("password", ""), command.getBoolean("remember"));
+        if (previous != null) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Read grants keep already linked media playable. */ }
+        if (restored) this.restart(); else BackgroundTransfers.scheduleAsync(this.getContext());
+    }
     private void restart() {
         Intent launch = this.getContext().getPackageManager().getLaunchIntentForPackage(this.getContext().getPackageName());
         this.getActivity().startActivity(Intent.makeRestartActivityTask(launch.getComponent())); Runtime.getRuntime().exit(0);
     }
     @PluginMethod public void exchange(PluginCall call) { this.exchanges.execute(() -> {
         try {
-            JSObject command = call.getObject("command"); JSObject reply = JSObject.fromJSONObject(LibraryExchange.get(this.getContext()).request(command));
+            JSObject command = call.getObject("command");
+            if ("webdav".equals(command.getString("type"))) { this.connect(command); call.resolve(JSObject.fromJSONObject(LibraryExchange.get(this.getContext()).state())); return; }
+            JSObject reply = JSObject.fromJSONObject(LibraryExchange.get(this.getContext()).request(command));
             if ("settings".equals(command.getString("type"))) BackgroundTransfers.scheduleAsync(this.getContext());
             call.resolve(reply);
         } catch (FolderKey.KeyException known) { call.reject(known.getMessage()); }

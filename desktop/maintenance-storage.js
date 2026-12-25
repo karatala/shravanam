@@ -15,7 +15,7 @@ export function maintenanceStorage(profile, files = createLibraryFiles(profile),
     return join(profile, name + ".json");
   };
   async function read(name) {
-    if (config && name === "schedule") { const { EveryMin, Keep, MaxAgeDays } = config.read().Backup; return { version: 1, data: JSON.stringify({ sync: 0, backup: nearest(backupMinutes, EveryMin), count: nearest(backupCounts, Keep), days: nearest(backupDays, MaxAgeDays) }) }; }
+    if (config && name === "schedule") { const { EveryMin, Keep, MaxAgeDays } = config.read().Backup; return { version: 1, data: JSON.stringify({ backup: nearest(backupMinutes, EveryMin), count: nearest(backupCounts, Keep), days: nearest(backupDays, MaxAgeDays) }) }; }
     try {
       const path = file(name);
       const stored = JSON.parse(name === "backup" ? await files.read("backup.json") : await readFile(path, "utf8"));

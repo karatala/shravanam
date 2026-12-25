@@ -1216,7 +1216,7 @@
     <StorageSettings {playback} {russian} {command} />
     <AppDataFolderSettings active={panel === "settings" && settingsPage === "data"} />
     <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} onrefresh={refreshLibrary} />
-    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
+    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} onrefresh={refreshLibrary} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
   </div>

@@ -1,4 +1,4 @@
-import { readFile, unlink } from "node:fs/promises";
+import { mkdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 
@@ -44,7 +44,7 @@ export function createWindowsDeviceSecrets(profile) {
       try { stored = await readFile(path); } catch { return null; }
       try { return await transform("CryptUnprotectData", stored); } catch { return null; }
     },
-    async store(secret) { await writeFileAtomic(path, await transform("CryptProtectData", secret)); },
+    async store(secret) { await mkdir(profile, { recursive: true, mode: 0o700 }); await writeFileAtomic(path, await transform("CryptProtectData", secret)); },
     async remove() { await unlink(path).catch(error => { if (error.code !== "ENOENT") throw error; }); },
   };
 }

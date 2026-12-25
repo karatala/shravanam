@@ -69,6 +69,8 @@ final class FolderCrypto {
     static byte[] encrypt(byte[] key, byte[] data, String context) throws IOException { ByteArrayOutputStream output = new ByteArrayOutputStream(data.length + 256); encrypt(key, new ByteArrayInputStream(data), output, context, CHUNK); return output.toByteArray(); }
     static byte[] decrypt(byte[] key, byte[] data, String context) throws IOException { ByteArrayOutputStream output = new ByteArrayOutputStream(data.length); decrypt(key, new ByteArrayInputStream(data), output, context); return output.toByteArray(); }
     /** The caller closes the streams. */
+    /** The exact size of encrypted data: a header, and a mark after each part. */
+    static long encryptedSize(long size, int chunk) { return 69 + size + 16 * Math.max(1, (size + chunk - 1) / chunk); }
     static void encrypt(byte[] key, InputStream input, OutputStream output, String context, int chunk) throws IOException {
         byte[] fixed = join(STREAM_MAGIC, ByteBuffer.allocate(4).putInt(chunk).array()), nonce = random(NONCE), item = random(KEY);
         output.write(fixed); output.write(nonce); output.write(seal(key, nonce, join(fixed, context.getBytes(StandardCharsets.UTF_8)), item, 0, KEY));

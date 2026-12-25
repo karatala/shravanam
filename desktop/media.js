@@ -13,12 +13,11 @@ import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { stateFolder } from "./library-tables.js";
 import { bindRestoredMedia } from "./media-folder.js";
-import { createWebDav } from "./webdav.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, pickQueued, queuedRecording, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue.ts";
 import { defaultPreloadNext, nextAbLoop, queueSequence, shouldPreloadNext, validRepeatMode } from "../src/playback-modes.ts";
-import { decodeArchive, mergeLibraries } from "../src/data/archive.ts";
+import { decodeArchive } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
 import { createSpeechService } from "./speech.js";
@@ -38,8 +37,6 @@ import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
-
-const noExchange = () => new Error("WebDAV is off in this version. Use the library folder in Settings, Data to exchange the library with other devices. / WebDAV в этой версии отключён. Для обмена библиотекой с другими устройствами используйте папку библиотеки в Настройках, раздел «Данные».");
 
 /** With `dependencies.tables` the library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. */
 export async function createMediaPlayer(profile, dependencies = {}) {
@@ -169,7 +166,6 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   await library.migrateLegacy({ recent, links: [...links.values()], positions, sourceBindings, speed: state.speed, backward: state.backward, forward: state.forward });
   const portableSettings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
   if (portableSettings) { state.speed = portableSettings.speed; state.backward = portableSettings.backward; state.forward = portableSettings.forward; }
-  const webdav = await createWebDav(profile, library, dependencies.fetch);
   const sleep = await createSleepController(profile, files, tables);
   const speech = createSpeechService(dependencies.speech);
   const notificationAudio = createNotificationAudio(profile, dependencies.notificationAudio);
@@ -536,7 +532,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     if (source) return selectLink(linkSource(source.value.url), true, position, undefined, explicit, mediaId);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
-  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges(), ...(library.database ? { disabled: true } : {}) }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, webdav: webdav.state(), playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
+  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
   /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
   async function restoreProgressJournal() {
     let journal;
@@ -696,34 +692,13 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   async function runLibraryRequest(request) {
     if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
     if (request.type === "state") return libraryState();
-    if (library.database && ["folder-merge", "sync-configure", "sync-preview", "sync-apply"].includes(request.type)) throw noExchange();
-    if (library.database && request.type === "sync-apply-idle") return { applied: false };
     if (request.type === "media-bind") { await bindRestoredMedia(library, request); return libraryState(); }
     if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
     if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
-    if (request.type === "folder-merge") {
-      if (opening || player.state.loading || currentId && !player.state.paused) throw new DataError("changed");
-      if (!await saveSettings()) throw new DataError("storage");
-      const local = library.snapshot();
-      if (request.expected !== createHash("sha256").update(canonical(local)).digest("hex")) throw new DataError("changed");
-      const incoming = (await decodeArchive(request.archive)).payload;
-      if (mergeLibraries(local, incoming).conflicts) throw new DataError("changed");
-      await library.importLibrary(incoming, false);
-      rememberedProgress = null; rememberPosition();
-      await applyLibrarySettings();
-      return libraryState();
-    }
     if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile, files, tables?.config ?? null), request.command, async () => {
       if (!await saveSettings()) throw new DataError("storage");
       return library.exportArchive();
     });
-    if (request.type === "sync-apply-idle") {
-      const preview = webdav.state().preview;
-      if (!preview || request.token !== preview.token || preview.autoConflicts || opening || player.state.loading || currentId && !player.state.paused) return { applied: false };
-      await webdav.apply(false, true);
-      await applyLibrarySettings();
-      return { applied: true };
-    }
     if (request.type === "export") { if (!await saveSettings()) throw new DataError("storage"); return { archive: await library.exportArchive() }; }
     if (request.type === "preview-import") {
       const archive = await decodeArchive(request.archive);
@@ -742,11 +717,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       await pauseForDataChange();
       await library.restorePrevious(request.expected);
       await applyLibrarySettings();
-    } else if (request.type === "sync-configure") await webdav.configure(request);
-    else if (request.type === "sync-preview") { if (!await saveSettings()) throw new DataError("storage"); await webdav.inspect(); }
-    else if (request.type === "sync-apply") { if (!webdav.state().preview || request.token !== webdav.state().preview?.token) throw new DataError("changed"); await pauseForDataChange(); await webdav.apply(request.preferIncoming === true); await applyLibrarySettings(); }
-    else if (request.type === "sync-disconnect") webdav.disconnect();
-    else if (request.type === "command" && validLibraryCommand(request.command)) {
+    } else if (request.type === "command" && validLibraryCommand(request.command)) {
       const command = request.command;
       if (command.type === "save") {
         if (!validLibrarySave(library.snapshot(), command)) throw new DataError("changed");
@@ -878,11 +849,6 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
           for (const detail of (payload.diagnostics ?? []).slice(0, 4)) diagnostics.add("warning", "materials.subtitles", detail);
           return {...libraryState(), materials: payload.acquisition};
         }).catch(problem => { diagnostics.add("error", "materials.acquire", `${problem.message ?? "Metadata acquisition failed"}${problem.diagnostic ? ": " + problem.diagnostic : ""}`); throw problem; });
-      }
-      if (request.type === "sync-preview" && !library.database) {
-        const prepared = serial.then(async () => { if (!await saveSettings()) throw new DataError("storage"); });
-        serial = prepared.catch(() => {});
-        return prepared.then(() => webdav.inspect()).then(libraryState);
       }
       let started = null, failure = null;
       const result = serial.then(async () => {

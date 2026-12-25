@@ -116,9 +116,6 @@ test("the player keeps position, recent files, settings and sleep in the new fil
     await second.media.command({ type: "pause", value: true });
     expect(played((await second.media.libraryRequest({ type: "state" })).library)).toBe(before);
     expect(restored.sleep.settings.firstMinutes).toBe(33);
-    const library = await second.media.libraryRequest({ type: "state" });
-    expect(library.sync.disabled).toBe(true);
-    await expect(second.media.libraryRequest({ type: "sync-configure", url: "https://example.com/", username: "name", password: "word" })).rejects.toThrow("WebDAV is off");
     await second.media.libraryRequest({ type: "maintenance", command: { type: "state" } });
   } finally { await second.media.close(); }
 });

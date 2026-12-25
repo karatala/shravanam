@@ -27,6 +27,7 @@ const problem = {
   sameName: (device: string) => `Another device also uses the name "${device}". Give each device its own name in Settings, Data, for example "${deviceNameExample}". / Имя «${device}» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Данные», например «${deviceNameExample}».`,
   name: (device: string) => `The device name "${device}" cannot be a file name. Use up to 40 letters, digits, spaces, "-", "_" or ".", for example "${deviceNameExample}". / Имя устройства «${device}» не подходит для имени файла. Используйте до 40 букв, цифр, пробелов и знаков "-", "_", ".", например «${deviceNameExample}».`,
   files: (names: string[]) => `Cannot read ${names.length} covers or subtitles from the library folder, for example ${names[0]}. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать обложки или субтитры из папки библиотеки: ${names.length}, например ${names[0]}. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас».`,
+  server: "The exchange with the WebDAV server did not finish. Check the internet connection and the free space on the server, then press Sync now. / Обмен с сервером WebDAV не завершён. Проверьте интернет и свободное место на сервере, затем нажмите «Обменяться сейчас».",
   failed: "The exchange with the library folder did not finish. Check that the folder is available, that you can write to it and that the disk has free space, then press Sync now. / Обмен с папкой библиотеки не завершён. Проверьте, что папка доступна, в неё можно записывать и на диске есть место, затем нажмите «Обменяться сейчас».",
 };
 
@@ -39,7 +40,7 @@ export function deviceNameOf(text: string) {
 const ownerCode = (folder: string, name: string) => folder === "covers" ? /^(.+)\.(?:jpg|png|webp)$/.exec(name)?.[1] : parseSubtitleFileName(name)?.code;
 
 /**
- * Exchange with other devices through the folder that the person chose, common for the desktop host and the browser. STORAGE_PLAN.md section 5 owns the format, and `LibraryExchange.java` has the same rules on Android.
+ * Exchange with other devices through the folder that the person chose, on the disk or on a WebDAV server, common for the desktop host and the browser. STORAGE_PLAN.md section 5 owns the format, and `LibraryExchange.java` has the same rules on Android.
  * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. The settings in `sync/<device>.ini` are plain text and never hold a secret. Everything else is encrypted with the key of the folder, and only file names are visible.
  * All work runs one after another. Changes of other devices wait while a recording plays. `iterations` is for tests.
  */
@@ -58,6 +59,9 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
   /** Snapshots that are joined already, and files that could not be read in the last run. */
   const seen = new Map<string, string>(), unread = new Map<string, string>();
   const copies = createMediaCopies(device.media, { access: () => closed ? null : attached, auto: () => config.CopyMedia === "auto" });
+  /** The WebDAV address, when no folder is chosen. */
+  const server = () => config.Folder ? "" : device.webdav ? config.WebdavUrl : "";
+  const failed = () => server() ? problem.server : problem.failed;
   const save = () => device.writeState(stateName, JSON.stringify(saved));
   const encrypt = (bytes: Uint8Array, context: string) => encryptChunkedBytes(key.key!, bytes as Uint8Array<ArrayBuffer>, context);
   const decrypt = (bytes: Uint8Array, context: string) => decryptChunkedBytes(key.key!, bytes as Uint8Array<ArrayBuffer>, context);
@@ -79,8 +83,9 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     return folder;
   }
   async function findFolder(): Promise<ExchangeFolder | null> {
-    if (!config.Folder) { status = "off"; return null; }
-    const folder = await device.openFolder();
+    if (!config.Folder && !server()) { status = "off"; return null; }
+    const folder = server() ? await device.webdav!.open(server(), config.WebdavUser) : await device.openFolder();
+    if (folder === "signed-out") { status = folder; return null; }
     if (!folder) { status = "unavailable"; return null; }
     await key.attach(folder, async opened => {
       const others = [...await folder.list("sync")].filter(([file, { size }]) => snapshotDevice(file) && size <= snapshotLimit);
@@ -290,7 +295,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
       await copies.refresh();
       copies.copyMissing();
       if (!waitingForPause) finishedAt = Date.now();
-    } catch (error) { console.error("The exchange with the library folder failed", error); found.push(problem.failed); }
+    } catch (error) { console.error("The exchange with the library folder failed", error); found.push(failed()); }
     finally { running = false; problems = found; }
   }
   const later = () => { void run(() => exchange()).catch(error => console.error("The exchange did not start", error)); };
@@ -302,12 +307,19 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     void run(noteShared).catch(error => console.error("Cannot save the state of the exchange", error));
     if (waitingForPause || config.EveryMin > 0 && Date.now() >= nextRun) later();
   }, tick);
+  /** Uses another place for the exchange. The files of the earlier one stay. */
+  async function moveTo(place: { Folder: string; WebdavUrl: string; WebdavUser: string }) {
+    await device.saveConfig({ Sync: { ...place, ...((place.Folder || place.WebdavUrl) && !config.DeviceName ? { DeviceName: device.usualName() } : {}) } });
+    await readConfig(); await attach(); await copies.refresh();
+  }
   return {
     state,
+    /** The server of config.ini. Undefined: this host cannot use one. */
+    webdav: () => device.webdav && { url: server(), user: server() && config.WebdavUser, rememberSupported: device.webdav.rememberSupported },
     /** The first exchange. The player must have its last recording open already. */
     start() { return run(async () => { if (config.EveryMin) await exchange(); else { await attach(); await copies.refresh(); } }); },
     /** An empty text disconnects the folder. The files there stay. */
-    async setFolder(folder: string) { copies.cancel(); await run(async () => { await device.saveConfig({ Sync: { Folder: folder, ...(folder && !config.DeviceName ? { DeviceName: device.usualName() } : {}) } }); await readConfig(); await attach(); await copies.refresh(); }); if (status === "open") later(); },
+    async setFolder(folder: string) { copies.cancel(); await run(async () => { await device.webdav?.forget(); await moveTo({ Folder: folder, WebdavUrl: "", WebdavUser: "" }); }); if (status === "open") later(); },
     async request(command: ExchangeCommand): Promise<ExchangeReply> {
       if (command.type === "state") { await readConfig(); return state(); }
       if (command.type === "sync") { await run(() => exchange()); return state(); }
@@ -318,6 +330,16 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
       if (command.type === "media" || command.type === "media-mode") {
         await run(async () => { if (command.type === "media-mode") { await device.saveConfig({ Sync: { CopyMedia: command.auto ? "auto" : "manual" } }); await readConfig(); } await copies.refresh(); });
         copies.copyMissing();
+        return state();
+      }
+      if (command.type === "webdav") {
+        await run(async () => {
+          if (!device.webdav) throw new Error("This host cannot use a WebDAV server");
+          const url = await device.webdav.connect({ url: command.url, user: command.user, password: command.password }, command.remember);
+          copies.cancel();
+          await moveTo({ Folder: "", WebdavUrl: url, WebdavUser: command.user.trim() });
+        });
+        if (status === "open") later();
         return state();
       }
       let recoveryKey: string | undefined;
@@ -336,7 +358,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         else if (command.type === "reset-password") await key.reset(command.recoveryKey, command.password);
         else if (command.type === "remember") await key.remember(command.value, command.password);
         await attach();
-      }).catch((error: Error) => { if (error.message.includes(" / ")) throw error; throw new Error(problem.failed, { cause: error }); });
+      }).catch((error: Error) => { if (error.message.includes(" / ")) throw error; throw new Error(failed(), { cause: error }); });
       if (["settings", "set-password", "unlock", "reset-password"].includes(command.type) && status === "open") later();
       return { ...state(), ...(recoveryKey ? { recoveryKey } : {}) };
     },

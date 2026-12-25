@@ -9,6 +9,8 @@ export type Access = { folder: ExchangeFolder; key: CryptoKey; device: string };
 
 // The name of a file is not a part of its encryption, so a recording that gets a new code does not need a new copy.
 const context = "media", chunkSize = 1024 * 1024;
+/** The size of an encrypted copy: a header, and a mark after each part. */
+export const encryptedSize = (size: number) => 69 + size + 16 * Math.max(1, Math.ceil(size / chunkSize));
 const problem = {
   copy: (title: string) => `Cannot copy "${title}" to the library folder. Check that its file opens, that the folder is available and that its disk has free space, then copy it again. / Не удалось скопировать «${title}» в папку библиотеки. Проверьте, что файл записи открывается, папка доступна и на её диске есть место, затем скопируйте снова.`,
   restore: (title: string) => `Cannot use the copy of "${title}" from the library folder. Wait until your sync application finishes, check the free space on this computer, then try again. / Не удалось взять копию «${title}» из папки библиотеки. Дождитесь окончания синхронизации папки, проверьте свободное место на этом компьютере и повторите.`,
@@ -73,7 +75,7 @@ export function createMediaCopies(media: MediaDevice, { access, auto }: { access
     const target = `media/${item.code}${file.extension.toLowerCase()}`;
     if (job) job.total = file.size;
     if ((await folder.stat(target))?.size) return;
-    const output = await folder.create(target, device);
+    const output = await folder.create(target, device, encryptedSize(file.size));
     await transfer(file.stream(), output, createEncryptionStream(key, context, { chunkSize }) as unknown as TransformStream<Uint8Array, Uint8Array>);
     if (!await file.unchanged()) { await output.drop(); throw new Error("The file changed"); }
     // Another device wrote the same copy in the meantime.

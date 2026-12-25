@@ -97,7 +97,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     else window.setWindowIcon(Buffer.from(icon));
     let systemControls;
     const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
-    const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: createDeviceSecrets(join(profile, stateFolder)) }); });
+    const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: createDeviceSecrets(join(profile, stateFolder)), serverSecrets: createDeviceSecrets(join(profile, stateFolder, "webdav")) }); });
     void exchangeReady.catch(() => {});
     let closing = false;
     let content = null;

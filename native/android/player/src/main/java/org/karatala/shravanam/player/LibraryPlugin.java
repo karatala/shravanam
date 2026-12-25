@@ -17,19 +17,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.Iterator;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
 import org.json.JSONObject;
 
 @CapacitorPlugin(name = "ShravanamLibrary")
@@ -37,8 +28,7 @@ public final class LibraryPlugin extends Plugin {
     private static final int MAX_ARCHIVE = 16 * 1024 * 1024;
     static final int MAX_STORE = 52 * 1024 * 1024;
     static final Object fileLock = new Object();
-    private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private final OkHttpClient client = new OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+    private final ExecutorService files = Executors.newSingleThreadExecutor();
     private boolean saving;
     private boolean choosingRelink;
     private int relinkSequence;
@@ -121,36 +111,6 @@ public final class LibraryPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void dav(PluginCall call) {
-        this.network.execute(() -> {
-            try {
-                URI uri = new URI(call.getString("url", ""));
-                String method = call.getString("method", "");
-                if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null || uri.getRawQuery() != null) throw new IOException("Invalid destination");
-                boolean folder = uri.getRawPath().endsWith("/shravanam-v1/");
-                boolean snapshot = uri.getRawPath().matches(".*/shravanam-v1/d[a-f0-9]{32}\\.json");
-                if (!(folder && method.matches("MKCOL|PROPFIND") || snapshot && method.matches("PUT|GET"))) throw new IOException("Invalid WebDAV request");
-                Request.Builder request = new Request.Builder().url(uri.toString());
-                JSObject headers = call.getObject("headers", new JSObject());
-                for (Iterator<String> keys = headers.keys(); keys.hasNext();) {
-                    String name = keys.next();
-                    if (!name.toLowerCase(Locale.ROOT).matches("authorization|depth|if-match|if-none-match|content-type")) throw new IOException("Invalid header");
-                    request.header(name, headers.getString(name));
-                }
-                byte[] bytes = call.getString("body", "").getBytes(StandardCharsets.UTF_8);
-                if (bytes.length > MAX_ARCHIVE) throw new IOException("Data too large");
-                RequestBody body = method.equals("GET") ? null : RequestBody.create(bytes, (MediaType) null);
-                try (Response response = this.client.newCall(request.method(method, body).build()).execute()) {
-                    int limit = method.equals("PROPFIND") ? 1024 * 1024 : MAX_ARCHIVE;
-                    String content = "";
-                    if (response.isSuccessful() && response.body() != null && (method.equals("PROPFIND") || method.equals("GET"))) content = new String(readBounded(response.body().byteStream(), limit), StandardCharsets.UTF_8);
-                    call.resolve(new JSObject().put("status", response.code()).put("etag", response.header("etag")).put("body", content));
-                }
-            } catch (Exception failure) { call.reject("WebDAV connection failed"); }
-        });
-    }
-
-    @PluginMethod
     public void saveArchive(PluginCall call) {
         this.prepareDocument(call, call.getString("archive", "").getBytes(StandardCharsets.UTF_8), "application/json", call.getString("filename", "shravanam-library.json"));
     }
@@ -226,7 +186,7 @@ public final class LibraryPlugin extends Plugin {
         Uri uri = result.getData() == null ? null : result.getData().getData();
         if(result.getResultCode() != Activity.RESULT_OK || uri == null) {call.resolve(new JSObject().put("cancelled",true));return;}
         try {this.getContext().getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);} catch(SecurityException failure) { /* The selected document may have a temporary grant. */ }
-        this.network.execute(() -> {
+        this.files.execute(() -> {
             try {
                 JSONObject types;
                 try(InputStream input=this.getContext().getResources().openRawResource(R.raw.shravanam_media_types)) {types=new JSONObject(new String(readBounded(input,128*1024),StandardCharsets.UTF_8));}
@@ -270,8 +230,7 @@ public final class LibraryPlugin extends Plugin {
 
     @Override protected void handleOnDestroy() {
         this.documents.shutdown();
-        this.client.dispatcher().cancelAll();
-        this.network.shutdownNow();
+        this.files.shutdownNow();
         super.handleOnDestroy();
     }
 }

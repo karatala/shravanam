@@ -48,8 +48,8 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
   async function state() {
     let available = false;
     try { await directory(); available = true; } catch { /* Keep the user's folder selection for retry. */ }
-    const path = selected();
-    return { supported: true, configured: Boolean(path), label: path, prompted: config.prompted || Boolean(path), available, ...(exchange() ? { database: true } : {}) };
+    const webdav = exchange()?.webdav(), path = selected() || webdav?.url || null;
+    return { supported: true, configured: Boolean(path), label: path, ...(webdav ? { webdav } : {}), prompted: config.prompted || Boolean(path), available, ...(exchange() ? { database: true } : {}) };
   }
   /** @returns {Promise<any>} */
   async function perform(request) {

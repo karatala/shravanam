@@ -2,7 +2,7 @@
 
 ## Purpose
 
-- Own the shared record model, archive codec, WebDAV protocol, backup retention, Android playback projection and browser storage.
+- Own the shared record model, archive codec, backup retention, Android playback projection and browser storage.
 
 ## Ownership
 
@@ -15,10 +15,10 @@
 - `browser-store.ts` owns the browser library. The IndexedDB database `shravanam` has two stores: `files` (`shravanam.db`, `config.ini`, `covers/`, `subs/`, private `state/`) and `meta` (`device` with recent file handles, and `positions`). Each step is synchronous inside one IndexedDB transaction, so several tabs can work with one library and an error saves nothing. The row rules are the same `AndroidTables` as on Android. `AndroidTables` keeps the records of the last save when a merge, import or check gives no new `store`, because loading the tables again gives other IDs to new lists and notes.
 - `browser-database.ts` opens SQLite WASM in memory. Give it the module through `instantiateWasm`: the browser variant of the package ignores `wasmBinary` and looks for its file under another name, but the Node variant that tests use does not show this. Check a change of it in a real browser.
 - `browser-migration.ts` reads the earlier IndexedDB `shravanam-library` or the localStorage keys of the first version, one time and without changes in them.
-- `../../desktop/library-store.js` owns the desktop library (`shravanam.db` through `../../desktop/library-tables.js` and `db/records.ts`), stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`. `webdav.ts` owns the shared snapshot protocol. Desktop and Android supply transport and storage.
+- `../../desktop/library-store.js` owns the desktop library (`shravanam.db` through `../../desktop/library-tables.js` and `db/records.ts`), stable device identity, local bindings, legacy playback migration, atomic writes, and recovery under `desktop/AGENTS.md`.
 - `android-records.ts` maps native descriptors, progress and history to portable records through one synchronous core shared by the UI and headless service. Map notification bookmarks to deterministic portable bookmark IDs so repeated service snapshots cannot duplicate them. Keep pause/rewind/sleep-event history in the timer owner's local timelineMarkers. Commit before acknowledging service history. Pending playback values carry the native activity revision outside archives; only a matching paused service can accept them. New user activity clears an old projection and records the user's actual position as a new local change.
 - `android-background.ts` owns synchronous collect, archive planning/validation, publication, captured acknowledgement, conflict-free merge and checked media binding. The native host owns versioned private-file transactions, bounded folder I/O, SHA-256, URL parsing and playback capture/projection. It commits collection before acknowledging history, performs external I/O outside the library lock, and re-reads current data before acknowledgement or merge. Merge requires a paused service and an absent interface; conflicts stay in checked external copies for explicit review. The archive codec exposes synchronous functions with a supplied hash primitive while keeping the same public asynchronous format and validation. `utf8.ts` supplies identical UTF-8 bytes/limits without browser globals.
-- `library-maintenance.ts` verifies and rotates device-local backup archives by count, age and byte limit, independent of WebDAV.
+- `library-maintenance.ts` verifies and rotates device-local backup archives by count, age and byte limit.
 - `db/` owns the agreed storage format of `../../STORAGE_PLAN.md`. `schema.ts` holds the tables, flags and numbers behind the small `Sql` interface that each platform supplies. `codes.ts` and `identity.ts` make the natural key, readable code and file names. `listening.ts` and `effects.ts` own the compact values. `ini.ts` and `config.ts` own `config.ini`. `convert.ts` converts old library records and reports each record without a place in `skipped`. Desktop uses `ini.ts` and `config.ts` now; the tables are not the active library store yet.
 - `FORMAT.md` documents archive v1, record fields, merge priority, limits, and remaining platform work.
 
@@ -45,10 +45,10 @@
 - Desktop online and downloaded copies share a canonical source identity. Local file relinking requires one matching filename/size/modification-time tuple; this is metadata matching, not content verification. Android uses the same unique match when the provider reports complete metadata. Explicit local-file relinking verifies streaming SHA-256, captures the reviewed media/generation and preserves logical IDs, notes and positions. Never infer a content match from title or metadata. Device-local paths, handles and Android grants remain outside archives. A different or previously unhashed file requires explicit confirmation.
 - Desktop progress IDs identify device and media. Preserve other device positions and intentional rewinds; a new device must not select a resume position by maximum time or wall-clock order.
 - The Bun host caches stable player progress and saves it after engine disconnect. Export/import/restore and synchronization must flush progress first. A failed flush blocks the data action and keeps active progress ownership.
-- Desktop and Android WebDAV publish separate device archives with conditional ETag writes and preserve record variants. A visible-interface schedule can apply a conflict-free preview while playback is paused. Causal revisions, deletion markers, and a durable coalesced outgoing queue are retained in local storage. Keep tombstones until an explicit safe compaction protocol exists. Session passwords stay outside the library and exports.
+- Causal revisions, deletion markers, and a durable coalesced outgoing queue are retained in local storage. Keep tombstones until an explicit safe compaction protocol exists.
 
 - `media-folder.ts` owns the sidecars of the older JSON media copies, which only `../../desktop/media-folder.js` and tests use, and the 20 GiB per-file limit that all copies use. Archive JSON excludes media bytes.
-- The local library is not encrypted. Snapshots, covers and subtitles that the desktop host writes to the shared folder are encrypted as whole files, and the copy of the settings is plain text (`settingsCopyText` in `db/config.ts`); `desktop/AGENTS.md` owns that contract. Exported archives, JSON folder publications and WebDAV copies stay plain.
+- The local library is not encrypted. Snapshots, covers and subtitles that the desktop host writes to the shared folder are encrypted as whole files, and the copy of the settings is plain text (`settingsCopyText` in `db/config.ts`); `desktop/AGENTS.md` owns that contract. A WebDAV server gets the same encrypted files. Exported archives stay plain.
 
 ## Work Guidance
 
@@ -58,7 +58,7 @@
 
 - `tests/causal-sync.test.ts` checks sequential/concurrent edits, delete/edit review, stale snapshot deletion safety, restored descendants, malformed immutable changes, durable coalesced publication queues and exact per-record review. `ConflictReview.svelte` uses prepared controls and the same guarded resolution on every record kind.
 
-- `bun test tests/library-store.test.js tests/webdav.test.js tests/media-library.test.js tests/media-library-review.test.js` checks desktop data migration, archive privacy, conflicts, recovery, per-device progress, manual synchronization, and playback snapshot boundaries.
+- `bun test tests/library-store.test.js tests/media-library.test.js tests/media-library-review.test.js` checks desktop data migration, archive privacy, conflicts, recovery, per-device progress, and playback snapshot boundaries.
 - `bun test tests/audio-effects.test.ts` checks effect validation/references, real PCM equalizer/compression/limiting/noise-gate behavior, learned RMS and the packaged Android coefficient function. Native PCM and MPV filter execution still need device checks.
 - `bun test tests/youtube-library.test.ts` checks cover bounds/signatures, offline archive round trips, language-attempt markers, English fallback identity, duplicate prevention and retained local text edits.
 - `tests/recording-trash.test.ts` checks persisted trash/restore, guarded permanent deletion, shared references, causal tombstones, scrubbed recovery and Android collection after deletion. It also checks noncanonical IDs in import/recovery and the ES5 bundled background runtime without producing native assets. `tests/saved-items.test.ts` checks automatic-description counts, manual-copy priority, safe matched excerpts and edited subtitle source times.

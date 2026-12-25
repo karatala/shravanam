@@ -2,12 +2,11 @@ import {compareContent} from "./data/content-identity";
 import { stampLocalChanges, newSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "./data/causal";
 import { recordingAudioEffects, defaultAudioEffects } from "./audio-effects";
 import { androidPlayer } from "./android-player";
-import { androidData, androidDav, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
+import { androidData, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
-import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./data/archive";
+import { decodeArchive, encodeArchive, hashText } from "./data/archive";
 import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { currentAndroidRecords } from "./data/android-records-read";
-import { webDavSession, type DavSettings } from "./data/webdav";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
 import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
@@ -78,13 +77,11 @@ async function localChapters(mediaId: string, requestId: string) {
       if (payload.key !== target.key || !media || canonical(media) !== target.expected || store.bindings[target.key]?.mediaId !== mediaId || !file || canonical(file.file ?? null) !== target.file) throw new DataError("changed");
       const records = importLocalChapterRecords(store.library, mediaId, payload.chapters, target.duration);
       if (records.length) { store.library = validateLibrary({ ...store.library, records: [...store.library.records, ...records] }); await persist(); }
-      await session(); return { ...state(), importedChapters: records.length };
+      return { ...state(), importedChapters: records.length };
     });
   } catch (error) { if (task.cancelled) return { cancelled: true }; throw error; }
   finally { if (chapterTask === task) chapterTask = null; }
 }
-let dav: ReturnType<typeof webDavSession> | undefined;
-let idleSignature: string | null = null;
 let importPreview: { token: string; library: Library } | null = null;
 
 async function persist(local = true, unchangedSinceRead = false) {
@@ -140,40 +137,14 @@ async function replaceLibrary(next: Library, local = false) {
   await projectPlayback();
 }
 
-async function session() {
-  if (dav) return dav;
-  const doc = await readAndroidData("webdav");
-  let savedVersion = doc.version;
-  const settings: DavSettings = doc.data ? JSON.parse(doc.data) : { url: "", username: "", lastSync: null };
-  dav = webDavSession(settings, async value => {
-    savedVersion = await writeAndroidData("webdav", savedVersion, JSON.stringify(value));
-  }, {
-    snapshot: () => store.library,
-    deviceId: () => store.deviceId,
-    pendingChanges: () => store.sync?.pending.length ?? 0,
-    acknowledge: async changes => { if (store.sync) acknowledgeChanges(store.sync, changes); await persist(false); },
-    importLibrary: async (incoming, preferIncoming, exact) => {
-      // Playback and other interfaces can advance while WebDAV is responding.
-      await load();
-      if (idleSignature !== null) {
-        const player = await androidPlayer.getPlaybackState();
-        if (!player.paused || player.loading || idleSignature !== canonical(store.library)) throw new DataError("changed");
-      }
-      await replaceLibrary(exact ? incoming : mergeLibraries(store.library, incoming, preferIncoming).library);
-    }
-  }, androidDav);
-  return dav;
-}
-
 function state(): NativeLibraryState {
   const mediaId = facts.currentId && store.bindings[facts.currentId]?.mediaId;
-  return { sync: {deviceId:store.deviceId,pending:store.sync?.pending.length ?? 0,disabled:true}, library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null, webdav: dav!.state() };
+  return { sync: {deviceId:store.deviceId,pending:store.sync?.pending.length ?? 0}, library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null };
 }
 
 async function dispatch(request: LibraryRequest) {
   if (!validLibraryRequest(request)) throw new DataError("format");
   await load(request.type === "media-bind");
-  const sync = await session();
   switch (request.type) {
     case "state": break;
     case "register-offline-recordings": {
@@ -231,14 +202,6 @@ async function dispatch(request: LibraryRequest) {
       putPrimary(store.library,{...media,value:{...media.value,file:selected.file},updatedAt:Date.now()});
       await persist(); await projectPlayback(); relinkCandidate = null; return {saved:true};
     }
-    case "folder-merge": {
-      const player = await androidPlayer.getPlaybackState();
-      if (!player.paused || player.loading || await hashText(canonical(store.library)) !== request.expected) throw new DataError("changed");
-      const incoming = (await decodeArchive(request.archive)).payload;
-      const merged = mergeLibraries(store.library, incoming);
-      if (merged.conflicts) throw new DataError("changed");
-      await replaceLibrary(merged.library); break;
-    }
     case "acknowledge": if (store.sync) acknowledgeChanges(store.sync, request.changes); await persist(false); break;
     case "export": return { archive: await encodeArchive(store.library) };
     case "youtube-comments": {
@@ -265,22 +228,6 @@ async function dispatch(request: LibraryRequest) {
     case "restore":
       if (!store.previous || canonical(store.previous) !== request.expected) throw new DataError("changed");
       await replaceLibrary(store.previous.library, true);
-      break;
-    case "sync-configure": throw new Error("WebDAV is off in this version. Use the library folder in Settings, Data to exchange the library with other devices. / WebDAV в этой версии отключён. Для обмена библиотекой с другими устройствами используйте папку библиотеки в Настройках, раздел «Данные».");
-    case "sync-disconnect": sync.disconnect(); break;
-    case "sync-preview": await sync.inspect(); break;
-    case "sync-apply-idle": {
-      const player = await androidPlayer.getPlaybackState();
-      const preview = sync.state().preview;
-      if (!player.paused || player.loading || !preview || preview.autoConflicts || preview.token !== request.token) return { applied: false };
-      idleSignature = canonical(store.library);
-      try { await sync.apply(false, true); }
-      finally { idleSignature = null; }
-      return { applied: true };
-    }
-    case "sync-apply":
-      if (sync.state().preview?.token !== request.token) throw new DataError("changed");
-      await sync.apply(request.preferIncoming);
       break;
     case "command": {
       const command = request.command;

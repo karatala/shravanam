@@ -36,7 +36,7 @@ export function createBrowserHost(origin, options = {}) {
   const themeFiles = createThemeFiles(profile);
   let systemControls;
   const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
-  const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: secretsOf(join(profile, stateFolder)) }); });
+  const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: secretsOf(join(profile, stateFolder)), serverSecrets: options.secrets ? undefined : createDeviceSecrets(join(profile, stateFolder, "webdav")) }); });
   let mediaInstance;
   let application;
   let sourcesInstance;

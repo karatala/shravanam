@@ -3,7 +3,7 @@ import { validExchangeCommand, type ExchangeCommand } from "../library-exchange"
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./archive";
 import { canonical, DataError, MAX_BYTES, type Library } from "./model";
 
-export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean; /** This device exchanges database snapshots, not JSON archives. library-exchange.ts has the protocol. */ database?: boolean };
+export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean; /** This device exchanges database snapshots, not JSON archives. library-exchange.ts has the protocol. */ database?: boolean; /** The WebDAV server that this device exchanges with. An empty address: none. */ webdav?: { url: string; user: string; rememberSupported: boolean } };
 export type FolderFile = { name: string; size: number };
 export type FolderRequest = { type: "exchange"; command: ExchangeCommand } | {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" | "profile" | "open-profile" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
 export type FolderBridge = { state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; list(): Promise<{ files: FolderFile[] }>; read(input: { name: string }): Promise<{ text: string }>; write(input: { name: string; text: string }): Promise<unknown>; remove(input:{deviceId:string;names:string[]}):Promise<unknown> };

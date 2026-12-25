@@ -4,8 +4,6 @@ import { join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 import { youtubeCommentRecord } from "../src/youtube-library.ts";
-import { hashText } from "../src/data/archive.ts";
-import { canonical } from "../src/data/model.ts";
 
 async function fixture(check, dependencies = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -199,24 +197,6 @@ test("a different window cannot replace an archive that is already being reviewe
   expect(media.snapshot().currentId).toBe(currentId);
   await media.libraryRequest({ type: "import", preferIncoming: true, token: second.token });
   expect(media.snapshot().speed).toBe(2);
-}));
-
-test("folder merge keeps a paused loaded recording and refreshes its progress binding", () => fixture(async ({ media, paths, engine }) => {
-  await media.openPaths(paths);
-  const currentId = media.snapshot().currentId;
-  let current = await media.libraryRequest({ type: "state" });
-  const incoming = structuredClone(current.library);
-  incoming.records.push({ id: "folder-note", kind: "note", updatedAt: 1, value: { targetId: current.mediaId, time: null, text: "From another device" } });
-  await expect(media.libraryRequest({ type: "folder-merge", expected: await hashText(canonical(current.library)), archive: await encodeArchive(incoming) })).rejects.toMatchObject({ code: "changed" });
-  await media.command({ type: "toggle" });
-  await media.command({ type: "seek", time: 40 });
-  current = await media.libraryRequest({ type: "state" });
-  const result = await media.libraryRequest({ type: "folder-merge", expected: await hashText(canonical(current.library)), archive: await encodeArchive(incoming) });
-  expect(result.library.records.some(record => record.id === "folder-note")).toBe(true);
-  expect(media.snapshot().currentId).toBe(currentId); expect(engine.state.paused).toBe(true); expect(engine.state.time).toBe(40);
-  await media.command({ type: "seek", time: 30 });
-  const exported = await media.libraryRequest({ type: "export" });
-  expect((await decodeArchive(exported.archive)).payload.records.some(record => record.kind === "progress" && record.value.position === 30)).toBe(true);
 }));
 
 test("local transcription continues independently of playback and captures its source", async () => {

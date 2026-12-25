@@ -114,7 +114,7 @@ final class MediaCopies {
             LocalFile file = this.localFile(item.getJSONArray("files")); if (file == null) break;
             this.total = file.size; String name = entry.getKey() + "." + file.extension;
             if (place.list("media").containsKey(name)) return;
-            place.write("media", name, output -> {
+            place.write("media", name, FolderCrypto.encryptedSize(file.size, FolderCrypto.MEDIA_CHUNK), output -> {
                 this.bytes = 0;
                 try (InputStream input = new Input(this.open(file.path))) { FolderCrypto.encrypt(key, input, output, CONTEXT, FolderCrypto.MEDIA_CHUNK); }
                 LocalFile after = this.localFile(item.getJSONArray("files"));

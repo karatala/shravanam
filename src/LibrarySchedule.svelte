@@ -10,13 +10,10 @@
   import SegmentedControl from "./SegmentedControl.svelte";
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
-  import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
-  import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, syncMinutes, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
+  import { libraryFailure, requestLibrary } from "./library-client";
+  import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
 
-  let { view, blocked, playing, webdav, onbusy, onrefresh, onrestore }: {
-    view: string; blocked: boolean; playing: boolean; webdav: NativeLibraryState["webdav"];
-    onbusy: (value: boolean) => void; onrefresh: () => Promise<void>; onrestore: (archive: string) => Promise<void>;
-  } = $props();
+  let { blocked, onbusy, onrestore }: { blocked: boolean; onbusy: (value: boolean) => void; onrestore: (archive: string) => Promise<void> } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let stored = $state.raw<MaintenanceState | null>(null);
@@ -25,9 +22,6 @@
   let workingAction = $state("");
   let selected = $state("");
   let failure = $state("");
-  let needsReview = $state(false);
-  let nextSyncAttempt = 0;
-  let ownPreview = "";
   let nextBackupAttempt = 0;
   let mounted = false;
   let checkingSchedule = false;
@@ -66,35 +60,15 @@
       return;
     } finally { checkingSchedule = false; }
     const now = Date.now();
-    const backupDue = now >= nextBackupAttempt && due(stored.settings.backup, stored.checkedAt, now);
-    const syncDue = !playing && webdav.connected && navigator.onLine !== false && now >= nextSyncAttempt && due(stored.settings.sync, webdav.lastSync, now);
-    if (!backupDue && !syncDue) return;
-    void run(async () => {
-      if (backupDue) { nextBackupAttempt = now + 300000; await update({ type: "create" }); }
-      if (!syncDue || playing || !mounted || document.hidden) return;
-      nextSyncAttempt = now + 300000;
-      let preview = webdav.preview;
-      if (preview && preview.token !== ownPreview) return; // A manual review is open.
-      if (!preview) {
-        const inspected: NativeLibraryState = await requestLibrary({ type: "sync-preview" });
-        preview = inspected.webdav.preview;
-        ownPreview = preview?.token ?? "";
-      }
-      needsReview = !!preview?.autoConflicts;
-      if (preview && !needsReview && mounted && !playing && !document.hidden) {
-        const { applied } = await requestLibrary({ type: "sync-apply-idle", token: preview.token });
-        if (applied) ownPreview = "";
-      }
-      await onrefresh();
-    });
+    if (now < nextBackupAttempt || !due(stored.settings.backup, stored.checkedAt, now)) return;
+    void run(async () => { nextBackupAttempt = now + 300000; await update({ type: "create" }); });
   }
   onMount(() => {
     mounted = true;
     void run(() => update({ type: "state" })).then(tick);
     const interval = setInterval(tick, 30000);
     document.addEventListener("visibilitychange", tick);
-    window.addEventListener("online", tick);
-    return () => { mounted = false; clearInterval(interval); document.removeEventListener("visibilitychange", tick); window.removeEventListener("online", tick); };
+    return () => { mounted = false; clearInterval(interval); document.removeEventListener("visibilitychange", tick); };
   });
 
   function intervalLabel(minutes: number) {
@@ -106,28 +80,23 @@
 </script>
 
 {#if stored}
-  {#if view === "backup"}
-    <section class="schedule" aria-label={text("Local backups", "Локальные копии")}>
-      <div class="heading">
-        <h3>{text("Local backups", "Локальные копии")}</h3>
-        <BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>
-      </div>
-      <div class="settings">
-        <div class="setting-row wide"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
-        <div class="setting-row wide"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
-        <div class="setting-row wide"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
-      </div>
+  <section class="schedule" aria-label={text("Local backups", "Локальные копии")}>
+    <div class="heading">
+      <h3>{text("Local backups", "Локальные копии")}</h3>
+      <BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>
+    </div>
+    <div class="settings">
+      <div class="setting-row wide"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
+      <div class="setting-row wide"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
+      <div class="setting-row wide"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
+    </div>
     {#if stored.backups.length}
-      <div class="versions">
-        <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
-        <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
-      </div>
+    <div class="versions">
+      <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
+      <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
+    </div>
     {/if}
-    </section>
-  {:else}
-    <div class="schedule setting-row wide"><span>{text("Automatic synchronization", "Автосинхронизация")}</span><SegmentedControl label={text("Automatic synchronization", "Автосинхронизация")} disabled={blocked || working} value={stored.settings.sync} options={syncMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("sync", value)} /></div>
-  {/if}
-  <ErrorNotice message={view === "sync" && needsReview && webdav.preview?.autoConflicts ? text("Conflicting edits found. Select Review synchronization.", "Есть разные версии записей. Нажмите «Проверить синхронизацию».") : ""} />
+  </section>
 {/if}
 <ErrorNotice message={failure} action={!stored ? {label: text("Reload settings", "Повторить загрузку"), run: () => run(() => update({ type: "state" })).then(tick)} : undefined} />
 

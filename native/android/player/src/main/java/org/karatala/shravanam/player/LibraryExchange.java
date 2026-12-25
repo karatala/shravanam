@@ -1,6 +1,8 @@
 package org.karatala.shravanam.player;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -29,6 +31,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import okhttp3.HttpUrl;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -83,15 +86,47 @@ final class LibraryExchange {
     static synchronized LibraryExchange get(Context context) throws Exception {
         if (instance == null) {
             Context application = context.getApplicationContext(); if (!ProfileData.ready(application)) throw new IllegalStateException("Open Shravanam once to prepare its data");
-            LibraryExchange next = new LibraryExchange(application, new LibraryPlayer(application), new KeyVault.Device(new File(ProfileData.home(application), "state/sync-secret")), FolderCrypto.ITERATIONS);
-            next.setFolder(chosen(application)); instance = next;
+            LibraryExchange next = new LibraryExchange(application, new LibraryPlayer(application), new KeyVault.Device(new File(ProfileData.home(application), "state/sync-secret"), "shravanam-library-folder"), FolderCrypto.ITERATIONS);
+            SharedFolder folder = chosen(application);
+            // A server can answer late. The first exchange waits for it, not the interface.
+            if (folder instanceof DavFolder) { next.folder = folder; next.worker.execute(() -> next.look()); } else next.setFolder(folder);
+            instance = next;
         }
         return instance;
     }
-    private static SharedFolder chosen(Context context) { String tree = context.getSharedPreferences("shravanam.folder", Context.MODE_PRIVATE).getString("tree", ""); return tree.isEmpty() ? null : new TreeFolder(context, Uri.parse(tree)); }
+    static SharedPreferences choice(Context context) { return context.getSharedPreferences("shravanam.folder", Context.MODE_PRIVATE); }
+    private static SharedFolder chosen(Context context) throws Exception {
+        String tree = choice(context).getString("tree", ""), server = choice(context).getString("server", ""), user = choice(context).getString("user", "");
+        if (!tree.isEmpty()) return new TreeFolder(context, Uri.parse(tree));
+        return server.isEmpty() ? null : new DavFolder(HttpUrl.get(server), user, serverPassword(context, server, user), pendingName(context));
+    }
+    private static boolean connected(Context context) { return !choice(context).getString("tree", "").isEmpty() || !choice(context).getString("server", "").isEmpty(); }
+    private static String pendingName(Context context) throws Exception { return ProfileStorage.deviceKey(context).replaceAll("[^A-Za-z0-9]", "").substring(0, 8); }
+
+    // The login of the server: in memory, and in the protected storage when the person allows it.
+    private static JSONObject login;
+    private static KeyVault serverVault(Context context) { return new KeyVault.Device(new File(ProfileData.home(context), "state/webdav-secret"), "shravanam-webdav"); }
+    /** Null: the person must type it. A password goes only to the address and the user that it was typed for. */
+    private static synchronized String serverPassword(Context context, String server, String user) {
+        if (login == null) { byte[] saved = serverVault(context).read(); if (saved != null) try { login = new JSONObject(new String(saved, StandardCharsets.UTF_8)); } catch (org.json.JSONException damaged) { PlaybackDiagnostics.record("exchange.server.login", "Cannot read the saved WebDAV login; the password is needed", damaged); } }
+        return login != null && server.equals(login.optString("url")) && user.equals(login.optString("user")) ? login.optString("password") : null;
+    }
+    static synchronized void forgetServer(Context context) { login = null; serverVault(context).remove(); }
+    /** Uses a folder on a WebDAV server. True: the settings of this phone came back from it, so the application must start again. */
+    boolean connect(String address, String user, String password, boolean remember) throws Exception {
+        DavFolder next = new DavFolder(DavFolder.address(address), user.trim(), password, pendingName(this.context)); next.connect();
+        this.copies.cancel(); boolean restored = this.restoreSettings(next);
+        synchronized (LibraryExchange.class) {
+            login = new JSONObject().put("url", next.url.toString()).put("user", next.user).put("password", password);
+            if (remember) serverVault(this.context).store(login.toString().getBytes(StandardCharsets.UTF_8)); else serverVault(this.context).remove();
+        }
+        if (!choice(this.context).edit().remove("tree").remove("label").putString("server", next.url.toString()).putString("user", next.user).putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save the server");
+        if (!restored) { this.setFolder(next); this.soonSync(); }
+        return restored;
+    }
     /** Minutes between automatic exchanges. 0: no folder, or only by the button. */
-    static int minutes(Context context) { return chosen(context) == null || !ProfileData.ready(context) ? 0 : minutes(); }
-    static boolean copiesMedia(Context context) { return chosen(context) != null && ProfileData.ready(context) && "auto".equals(ProfileData.values("sync").get("CopyMedia")); }
+    static int minutes(Context context) { return !connected(context) || !ProfileData.ready(context) ? 0 : minutes(); }
+    static boolean copiesMedia(Context context) { return connected(context) && ProfileData.ready(context) && "auto".equals(ProfileData.values("sync").get("CopyMedia")); }
     private static int minutes() { Object saved = ProfileData.values("sync").get("EveryMin"); return saved != null && saved.toString().matches("\\d{1,5}") ? Integer.parseInt(saved.toString()) : USUAL_MINUTES; }
     /** Playback stopped or the person left the application. The copies in the folder are written at most one time in a minute. */
     static void soon(Context context) {
@@ -128,6 +163,8 @@ final class LibraryExchange {
     private static String sameNameProblem(String device) { return "Another device also uses the name \"" + device + "\". Give each device its own name in Settings, Data, for example \"" + DEVICE_EXAMPLE + "\". / Имя «" + device + "» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Данные», например «" + DEVICE_EXAMPLE + "»."; }
     private static String nameProblem(String device) { return "The device name \"" + device + "\" cannot be a file name. Use up to 40 letters, digits, spaces, \"-\", \"_\" or \".\", for example \"" + DEVICE_EXAMPLE + "\". / Имя устройства «" + device + "» не подходит для имени файла. Используйте до 40 букв, цифр, пробелов и знаков \"-\", \"_\", \".\", например «" + DEVICE_EXAMPLE + "»."; }
     private static String filesProblem(List<String> names) { return "Cannot read " + names.size() + " covers or subtitles from the library folder, for example " + names.get(0) + ". Wait until your sync application finishes, then press Sync now. / Не удалось прочитать обложки или субтитры из папки библиотеки: " + names.size() + ", например " + names.get(0) + ". Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас»."; }
+    private static final String SERVER_FAILED = "The exchange with the WebDAV server did not finish. Check the internet connection and the free space on the server, then press Sync now. / Обмен с сервером WebDAV не завершён. Проверьте интернет и свободное место на сервере, затем нажмите «Обменяться сейчас».";
+    private String failed() { return this.folder instanceof DavFolder ? SERVER_FAILED : FAILED; }
     static final String FAILED = "The exchange with the library folder did not finish. Check that the folder is available, that you can write to it and that the device has free space, then press Sync now. / Обмен с папкой библиотеки не завершён. Проверьте, что папка доступна, в неё можно записывать и на устройстве есть место, затем нажмите «Обменяться сейчас».";
 
     // State of the exchange.
@@ -156,7 +193,8 @@ final class LibraryExchange {
                 }
                 return result;
             });
-        } catch (Exception failure) { this.status = "unavailable"; PlaybackDiagnostics.record("exchange.folder.unavailable", "The library folder is not available", failure); return false; }
+        } catch (DavFolder.SignedOut locked) { this.status = "signed-out"; return false; }
+        catch (Exception failure) { this.status = "unavailable"; PlaybackDiagnostics.record("exchange.folder.unavailable", "The library folder is not available", failure); return false; }
         this.status = this.key.status();
         if (this.key.key() == null) return false;
         if (!this.saved.optString("place").equals(this.key.id())) {
@@ -223,7 +261,7 @@ final class LibraryExchange {
             byte[] encrypted = FolderCrypto.encrypt(this.key.key(), snapshot[0], CONTEXT); List<String> own = this.own(); own.add(0, hash(encrypted));
             // The hash is saved first. After a crash between the two steps the file is still known as an own one.
             this.saved.put("own", new JSONArray(own.subList(0, Math.min(3, own.size())))); this.save();
-            this.seen.put(name, this.folder.write("sync", name, output -> output.write(encrypted)).fact());
+            this.seen.put(name, this.folder.write("sync", name, encrypted.length, output -> output.write(encrypted)).fact());
         }
         if (!previous.isEmpty() && !previous.equalsIgnoreCase(device) && files.containsKey(previous + ".db") && this.own().contains(hash(this.read("sync", previous + ".db", SNAPSHOT_LIMIT)))) { this.folder.remove("sync", previous + ".db"); this.folder.remove("sync", previous + ".ini"); }
         this.saved.put("library", library).put("device", device); this.save();
@@ -261,7 +299,7 @@ final class LibraryExchange {
         if (blocked) return;
         String copy = SettingsFile.copy(ProfileData.settings(), ProfileStorage.deviceKey(this.context), changed), written = hash((device + "\n" + copy).getBytes(StandardCharsets.UTF_8));
         if (written.equals(first.optString("written")) && this.folder.list("sync").containsKey(device + ".ini")) return;
-        this.seen.put(device + ".ini", this.folder.write("sync", device + ".ini", output -> output.write(copy.getBytes(StandardCharsets.UTF_8))).fact());
+        this.seen.put(device + ".ini", this.folder.write("sync", device + ".ini", copy.getBytes(StandardCharsets.UTF_8).length, output -> output.write(copy.getBytes(StandardCharsets.UTF_8))).fact());
         first.put("written", written); this.save();
     }
 
@@ -270,7 +308,7 @@ final class LibraryExchange {
     private Incoming readShared(String folder, String name) throws Exception { Incoming result = new Incoming(); result.folder = folder; result.name = name; result.id = decrypted(this.key.key(), this.read(folder, name, FILE_LIMIT + 65536), folder + "/" + name, result); return result; }
     private SharedFolder.Item writeShared(String folder, String name, long time, byte[] data) throws Exception {
         byte[] encrypted = FolderCrypto.encrypt(this.key.key(), FolderCrypto.join(ByteBuffer.allocate(8).putDouble(time).array(), data == null ? new byte[0] : data), folder + "/" + name);
-        return this.folder.write(folder, name, output -> output.write(encrypted));
+        return this.folder.write(folder, name, encrypted.length, output -> output.write(encrypted));
     }
     private Map<String, SharedFolder.Item> local(String folder) {
         Map<String, SharedFolder.Item> result = new LinkedHashMap<>(); File[] files = new File(this.home, folder).listFiles();
@@ -367,7 +405,8 @@ final class LibraryExchange {
             String device = device(); this.player.collect();
             JSONArray files = this.player.files(); ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "files").put("files", files).put("settings", settings)));
             boolean open = this.attach();
-            if (this.folder == null || this.status.equals("unavailable")) return this.folder == null;
+            // A server without a connection is usual for a phone. The next exchange tries again.
+            if (this.folder == null || this.status.equals("unavailable") || this.status.equals("signed-out")) return this.folder == null || this.folder instanceof DavFolder;
             if (!validDevice(device)) { this.found.add(nameProblem(device)); return true; }
             if (open) {
                 if (this.readDevices(device)) this.publish(device);
@@ -375,8 +414,8 @@ final class LibraryExchange {
                 this.exchangeFiles();
             }
             this.exchangeSettings(device);
-            if (open) { this.copies.refresh(); if (this.automatic()) this.copies.copyMissing(); if (!this.waiting) this.finishedAt = System.currentTimeMillis(); }
-        } catch (Exception failure) { complete = false; PlaybackDiagnostics.record("exchange.failed", "The exchange with the library folder failed", failure); this.found.add(FAILED); }
+            if (open) { this.copies.refresh(); if (this.automatic() && !this.paidNetwork()) this.copies.copyMissing(); if (!this.waiting) this.finishedAt = System.currentTimeMillis(); }
+        } catch (Exception failure) { complete = false; PlaybackDiagnostics.record("exchange.failed", "The exchange with the library folder failed", failure); this.found.add(this.failed()); }
         finally { this.running = false; this.problems = this.found; }
         return complete;
     }
@@ -386,6 +425,10 @@ final class LibraryExchange {
     void waitForCopies() throws Exception { this.copies.await(); }
     void cancelCopies() { this.copies.cancel(); }
 
+    /** Automatic copies of audio and video go to a server only through a network without a data limit. */
+    private boolean paidNetwork() { return this.folder instanceof DavFolder && this.context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered(); }
+    /** Finds the folder at the start of the application. */
+    private void look() { try { this.attach(); if (this.status.equals("open")) this.copies.refresh(); } catch (Exception failure) { PlaybackDiagnostics.record("exchange.server.start", "Cannot read the WebDAV folder", failure); } }
     /** Null disconnects the folder. The files there stay. */
     void setFolder(SharedFolder next) throws Exception { this.copies.cancel(); this.run(() -> { this.folder = next; this.seen.clear(); this.unread.clear(); if (next != null && !ProfileData.values("sync").containsKey("DeviceName")) ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", device())); this.attach(); if (this.status.equals("open")) this.copies.refresh(); return null; }); }
     /** For a new installation: takes the settings that this phone wrote to the folder earlier. The library follows after the password. False: there is no such copy, or this installation already used an exchange. */
@@ -415,7 +458,7 @@ final class LibraryExchange {
             case "remove-media": this.run(() -> { this.copies.remove(command.getString("name")); return null; }); return this.state();
             case "media": case "media-mode":
                 this.run(() -> { if (type.equals("media-mode")) ProfileData.edit("sync", false, Collections.singletonMap("CopyMedia", command.getBoolean("auto") ? "auto" : "manual")); this.copies.refresh(); return null; });
-                if (this.automatic()) this.copies.copyMissing();
+                if (this.automatic() && !this.paidNetwork()) this.copies.copyMissing();
                 return this.state();
             case "settings":
                 String device = command.getString("device"); int minutes = command.getInt("minutes");
@@ -439,7 +482,7 @@ final class LibraryExchange {
                         this.attach(); return created;
                     });
                 } catch (FolderKey.KeyException known) { throw known; }
-                catch (Exception failure) { PlaybackDiagnostics.record("exchange.command.failed", "Cannot change the password of the library folder", failure); throw new FolderKey.KeyException(FAILED); }
+                catch (Exception failure) { PlaybackDiagnostics.record("exchange.command.failed", "Cannot change the password of the library folder", failure); throw new FolderKey.KeyException(this.failed()); }
         }
         if (Arrays.asList("settings", "set-password", "unlock", "reset-password").contains(type) && this.status.equals("open")) this.soonSync();
         JSONObject result = this.state(); return recoveryKey == null ? result : result.put("recoveryKey", recoveryKey);
