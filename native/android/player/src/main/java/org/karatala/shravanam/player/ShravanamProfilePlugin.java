@@ -16,12 +16,24 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "NativeProfile")
 public final class ShravanamProfilePlugin extends NativeProfilePlugin {
     private final ProfileData.FailureListener failures = message -> this.notifyListeners("saveFailure", new JSObject().put("message", message));
-    @Override public void load() { ProfileData.listen(this.failures); }
+    @Override public void load() { PlaybackDiagnostics.initialize(this.getContext()); ProfileData.listen(this.failures); }
     @Override protected void handleOnDestroy() { ProfileData.unlisten(this.failures); super.handleOnDestroy(); }
 
-    @Override protected void opened(ProfileStorage profile) throws Exception { ProfileData.open(this.getContext(), profile); }
+    @Override protected void opened(ProfileStorage profile) throws Exception { this.open(profile); }
+    /** The page shows texts of this application as they are. Other texts can contain data, so the page gets only the facts of the failure, and the report keeps them. */
+    private void open(ProfileStorage profile) throws Exception {
+        try { ProfileData.open(this.getContext(), profile); }
+        catch (Exception error) {
+            String facts = ErrorFacts.describe(error);
+            PlaybackDiagnostics.record("profile.open.failed", "Cannot open the application data: " + facts);
+            if (ErrorFacts.ownMessage(error) != null) throw error;
+            throw new Exception(openFailure + facts, error);
+        }
+    }
+    /** The start of the message that src/app-data-folder.ts recognizes. */
+    static final String openFailure = "Cannot open the application data. Facts: ";
     @Override protected JSObject status() throws Exception {
-        if (!ProfileData.ready(this.getContext())) { if (ProfileStorage.configured(this.getContext())) super.status(); else ProfileData.open(this.getContext(), null); }
+        if (!ProfileData.ready(this.getContext())) { if (ProfileStorage.configured(this.getContext())) super.status(); else this.open(null); }
         return new JSObject().put("ready", true).put("configured", true).put("internal", true);
     }
 

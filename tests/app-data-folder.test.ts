@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { applySettings, dataFolderError, dataFolderText, synchronizedSettings, watchSettings } from "../src/app-data-folder";
+import { applySettings, dataFolderError, dataFolderText, failureFacts, synchronizedSettings, watchSettings } from "../src/app-data-folder";
 
 function storage(values: Record<string, string>): Storage {
   const entries = new Map(Object.entries(values));
@@ -36,5 +36,16 @@ test("each settings change is reported once, device data and equal values are no
 });
 test("folder errors have Russian text and never show an unknown technical message", () => {
   expect(dataFolderText(true, "Cannot save your data on this device. Free some space and try again.")).toContain("Освободите");
-  expect(dataFolderError(false, "java.lang.SecurityException: no grant")).toContain("Check access to the folder");
+  const shown = dataFolderError(false, "java.lang.SecurityException: no grant");
+  expect(shown).toContain("copy the report");
+  expect(shown).not.toContain("access to the folder");
+  expect(shown).not.toContain("SecurityException");
+  expect(dataFolderError(true, "java.lang.SecurityException: no grant")).toContain("скопируйте отчёт");
+});
+test("the report gets only the facts that Android made, never other text of an error", () => {
+  expect(failureFacts("Cannot open the application data. Facts: org.json.JSONException at ProfileData.convert:160")).toBe("org.json.JSONException at ProfileData.convert:160");
+  expect(failureFacts("Error: Cannot open the application data. Facts: java.lang.Exception: Unknown value type")).toBe("java.lang.Exception: Unknown value type");
+  const raw = "Value Private Book Title at deviceId of type java.lang.String cannot be converted";
+  expect(failureFacts(raw)).toBe(`Unknown error text (${raw.length} characters)`);
+  expect(failureFacts(raw)).not.toContain("Private");
 });

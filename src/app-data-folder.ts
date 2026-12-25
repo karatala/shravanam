@@ -30,12 +30,16 @@ export function applySettings(storage: Storage, saved: Values): boolean {
   return changed;
 }
 
+// The general text when Android gave an error that this file does not know. It does not name a cause, because the cause is unknown here.
+const unknownFailure = "Cannot open your data. Try again. If this happens again, copy the report with the Copy button.";
+// ShravanamProfilePlugin.openFailure: the facts of the failure follow it.
+const nativeFacts = "Cannot open the application data. Facts: ";
 const extraRussian: Values = {
   "Cannot read the saved player data. In the data folder rename the player folder to player-damaged, then select the folder again.": "Не удалось прочитать сохранённые данные плеера. В папке данных переименуйте папку player в player-damaged и выберите папку снова.",
   "Cannot read library.json in the data folder. Wait until your cloud application finishes downloading, or rename the newest library.json.shravanam-old file to library.json.": "Не удалось прочитать library.json в папке данных. Дождитесь, пока облачное приложение закончит загрузку, или переименуйте самый новый файл library.json.shravanam-old в library.json.",
   "Cannot prepare your data on this device. Free some space and try again.": "Не удалось подготовить данные на устройстве. Освободите место и попробуйте снова.",
   "Cannot remember the selected folder. Free some space and try again.": "Не удалось запомнить выбранную папку. Освободите место и попробуйте снова.",
-  "Cannot open your data. Check access to the folder and try again.": "Не удалось открыть данные. Проверьте доступ к папке и попробуйте снова.",
+  [unknownFailure]: "Не удалось открыть данные. Попробуйте снова. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».",
   "Cannot save your data on this device. Free some space and try again.": "Не удалось сохранить данные на устройстве. Освободите место и попробуйте снова.",
 };
 /** Text for the data folder screens. Unknown errors from Android get one clear message instead of a technical one. */
@@ -46,7 +50,13 @@ export function dataFolderText(russian: boolean, text: string, values?: Record<s
 }
 export function dataFolderError(russian: boolean, text: string): string {
   const known = extraRussian[text] ?? dataFolderRussian(text, "Shravanam");
-  return dataFolderText(russian, known ? text : "Cannot open your data. Check access to the folder and try again.");
+  if (!known) recordLog("error", "data-folder.open", new Error(failureFacts(text)));
+  return dataFolderText(russian, known ? text : unknownFailure);
+}
+/** The part of an unknown Android error that can go into the report: the facts that ShravanamProfilePlugin made. Other text is left out, because it can contain names, values or paths. */
+export function failureFacts(text: string): string {
+  const start = text.indexOf(nativeFacts);
+  return start >= 0 ? text.slice(start + nativeFacts.length).slice(0, 2000) : `Unknown error text (${text.length} characters)`;
 }
 
 let bridge: AppProfileBridge | undefined;
