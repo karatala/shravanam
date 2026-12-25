@@ -20,7 +20,8 @@ final class BackgroundRuntime {
         @Override protected void observeInstructionCount(Context runtime, int count) { if (Thread.currentThread().isInterrupted() || android.os.SystemClock.elapsedRealtime() > BackgroundRuntime.this.deadline) throw new IllegalStateException("Background policy stopped: time limit"); }
     };
     private final ScriptableObject scope;
-    private final BaseFunction host = new BaseFunction() {
+    private final BaseFunction host = primitives();
+    static BaseFunction primitives() { return new BaseFunction() {
         @Override public Object call(Context runtime, Scriptable scope, Scriptable self, Object[] arguments) {
             try {
                 String operation = Context.toString(arguments[0]), value = Context.toString(arguments[1]);
@@ -29,7 +30,7 @@ final class BackgroundRuntime {
                 throw new IllegalArgumentException("Unknown host operation");
             } catch (Exception failure) { throw new IllegalArgumentException("Invalid background primitive", failure); }
         }
-    };
+    }; }
     BackgroundRuntime(android.content.Context application) throws Exception {
         this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
         this.scope = this.factory.call(runtime -> {

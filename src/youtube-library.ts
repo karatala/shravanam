@@ -40,8 +40,10 @@ export function youtubeCommentPreview(payload: YouTubeLibraryMetadata, limit = 5
   }
   return { videoId: payload.videoId, comments };
 }
+/** The interpreter of the Android background work does not know Unicode classes, so it takes each character of a handle. */
+const authorLine = (() => { try { return new RegExp("^(@[\\p{L}\\p{M}\\p{N}_.-]+)[\\t ]*\\r?\\n", "u"); } catch { return /^(@[^\s@]+)[\t ]*\r?\n/; } })();
 export function savedCommentEditorText(original: string, value: string) {
-  const author = /^(@[\p{L}\p{M}\p{N}_.-]+)[\t ]*\r?\n/u.exec(original);
+  const author = authorLine.exec(original);
   if (!author || !value.startsWith(author[0])) return { prefix:"", body:value };
   return { author:author[1], prefix:author[0], body:value.slice(author[0].length) };
 }

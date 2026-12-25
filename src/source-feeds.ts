@@ -1,5 +1,4 @@
-import { ContentHash } from "./data/content-identity";
-import { utf8Bytes } from "./data/utf8";
+import { textHash } from "./data/content-identity";
 import { canonical, DataError, maxMediaDuration, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { defaultFeedSubscription, feedPageSize, feedRecordId, maxFeedItems, maxSourceFeeds, validFeedSubscription, type FeedSubscription, type SourceFeed } from "./source-feed-types";
 import { hostOf, providerForFeed, providerForItem, siteProviders, type FeedAddress, type FeedPage, type FeedRequest } from "./sites/index";
@@ -13,7 +12,7 @@ export type FeedCheck = { attemptedAt: number; checkedAt: number | null; nextOff
 export type FeedDownload = { sourceId: string; url: string; audioOnly: boolean; quality: number };
 export type FeedLocalState = { version: 1; sequence: number; operation: FeedOperation | null; checks: Record<string, FeedCheck>; pending: FeedDownload[] };
 export const newFeedLocalState = (): FeedLocalState => ({ version: 1, sequence: 0, operation: null, checks: {}, pending: [] });
-export const feedDigest = (value: string) => { const hash = new ContentHash(); hash.update(utf8Bytes(value)); return hash.digest(); };
+export const feedDigest = (value: string) => textHash.digest(value);
 export function isCollectionLink(input: string): boolean {
   return typeof input === "string" && siteProviders().some(provider => provider.isCollectionLink(input));
 }

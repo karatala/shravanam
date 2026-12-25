@@ -5,6 +5,17 @@ ext {
     androidxAppCompatVersion = rootProject.ext.has('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.1'
     androidxCoreVersion = rootProject.ext.has('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
     androidxWebkitVersion = rootProject.ext.has('androidxWebkitVersion') ? rootProject.ext.androidxWebkitVersion : '1.14.0'
+    sqliteBundledVersion = '2.7.1'
+}
+
+// Unit tests run on the computer, so they need the SQLite library of the computer. The application gets the one of the Android package.
+configurations { desktopSqlite { transitive = false } }
+tasks.register('desktopSqlite', Copy) {
+    from configurations.desktopSqlite.elements.map { files -> files.collect { zipTree(it) } }
+    include "natives/${org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'windows_x64' : org.gradle.internal.os.OperatingSystem.current().isMacOsX() ? 'osx_arm64' : 'linux_x64'}/*"
+    eachFile { path = name }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('desktop-sqlite')
 }
 
 android {
@@ -20,6 +31,8 @@ android {
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
+            dependsOn 'desktopSqlite'
+            systemProperty 'java.library.path', layout.buildDirectory.dir('desktop-sqlite').get().asFile.absolutePath
             systemProperty 'shravanam.effectsRuntime', project.file('src/main/res/raw/shravanam_sleep.js').absolutePath
             jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED', '--add-opens=java.base/java.util=ALL-UNNAMED',
                 '--add-opens=java.base/java.io=ALL-UNNAMED', '--add-opens=java.base/java.net=ALL-UNNAMED',
@@ -37,6 +50,7 @@ android {
 dependencies {
     implementation project(':capacitor-android')
     implementation 'org.mozilla:rhino:1.7.15.1'
+    implementation "androidx.sqlite:sqlite-bundled:$sqliteBundledVersion"
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation "androidx.activity:activity:$androidxActivityVersion"
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
@@ -50,6 +64,7 @@ dependencies {
     implementation 'androidx.media3:media3-inspector:1.11.1'
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
     implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+    desktopSqlite "androidx.sqlite:sqlite-bundled-jvm:$sqliteBundledVersion"
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
     testImplementation 'androidx.media3:media3-test-utils:1.11.1'

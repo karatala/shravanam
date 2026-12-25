@@ -2,7 +2,7 @@ import { backgroundRequest, type BackgroundRequest } from "./data/android-backgr
 import { utf8Bytes } from "./data/utf8";
 
 export type BackgroundHost = (operation: "sha256" | "url", value: string) => string;
-function prepareRuntime(host: BackgroundHost) {
+export function prepareRuntime(host: BackgroundHost) {
   const target = globalThis as any;
   if (!target.structuredClone) target.structuredClone = (value: unknown) => JSON.parse(JSON.stringify(value));
   if (!Object.hasOwn) Object.hasOwn = (value: object, key: PropertyKey) => Object.prototype.hasOwnProperty.call(value, key);

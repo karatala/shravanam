@@ -6,12 +6,13 @@ import { providerIds, subtitleOrigins, type Sql } from "./schema";
 export const itemCode = (provider: string, ext: string) => `${provider}-${ext}`;
 export const itemUrl = (template: string | null, ext: string) => template === null ? null : template.replace("{ext}", () => ext);
 
-const unsafeInFileName = /[\p{Cc}<>:"/\\|?*]+/gu;
+// These patterns have no Unicode classes, because the interpreter of the Android background work does not know them.
+const unsafeInFileName = /[\u0000-\u001f\u007f-\u009f<>:"/\\|?*]+/g;
 const firstChars = (value: string, count: number) => [...value].slice(0, count).join("");
 
 const nameExt = (name: string, size: number) => `${firstChars(name.normalize("NFC").toLowerCase().trim().replace(/\s+/g, "_").replace(unsafeInFileName, "_"), 60)}-${size}`;
 /** ext of a file that no rule recognized: its lowercase name without the extension, and its size. The same file has the same ext on each device. */
-export const fileExt = (name: string, size: number) => nameExt(name.replace(/(.)\.[^.\s]{1,8}$/u, "$1"), size);
+export const fileExt = (name: string, size: number) => nameExt(name.replace(/(.)\.(?:[\ud800-\udbff][\udc00-\udfff]|[^.\s]){1,8}$/, "$1"), size);
 /** ext of a recording that has neither a file nor an address. */
 export const titleExt = (title: string) => nameExt(title, 0);
 

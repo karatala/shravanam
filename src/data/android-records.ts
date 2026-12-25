@@ -10,7 +10,7 @@ import { tombstonedRecordings } from "../recording-trash";
 type Binding = { mediaId: string; progressId: string };
 type Progress = Omit<Values["progress"], "mediaId">;
 export type PlayerValues = { positions: Record<string, Progress>; settings?: Values["settings"]; expectedRevision?: string };
-export type AndroidRecords = { preferred?: Record<string,string>; sync?: SyncState; deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: Record<string, Binding>; pending: PlayerValues | null; omitted: Record<string, string> };
+export type AndroidRecords = { preferred?: Record<string,string>; sync?: SyncState; deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: Record<string, Binding>; pending: PlayerValues | null; omitted: Record<string, string>; markers?: string[] };
 
 export function newAndroidRecords(providedId?: string): AndroidRecords {
   const deviceId = providedId ?? "d" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
@@ -98,12 +98,15 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
   const inFeed = (id: string) => (feedIds ??= feedRecordingIds(store.library)).has(id);
   for (const { file, marker } of facts.bookmarks ?? []) {
     if (marker.kind !== "bookmark" || typeof marker.id !== "string" || marker.id.length > 128 || !Number.isFinite(marker.time) || marker.time < 0 || !Number.isSafeInteger(marker.createdAt) || marker.createdAt < 0) throw new DataError("format");
-    if (purgedFile(file)) continue;
+    // A bookmark that was taken before stays as the person left it: its record can have another ID now, or the person removed it.
+    if (store.markers?.includes(marker.id) || purgedFile(file)) continue;
     const { mediaId } = bind(store, file, now, hash, rules, inFeed);
     const id = "b-" + hash(store.deviceId + ":" + marker.id);
     const existing = store.library.records.find(record => record.id === id);
     if (!existing && !store.library.tombstones?.some(marker => marker.id === id)) putPrimary(store.library, { id, kind: "bookmark", updatedAt: marker.createdAt, value: { mediaId, time: marker.time, label: "" } });
+    (store.markers ??= []).push(marker.id);
   }
+  if (facts.bookmarks && store.markers) { const present = new Set(facts.bookmarks.map(({ marker }) => marker.id)); store.markers = store.markers.filter(id => present.has(id)); }
   // Consume queued service sessions first. The latest descriptor for an open recording is authoritative.
   for (const span of facts.history) {
     if (span.file.id !== span.value.mediaId || !/^h-android-[a-z0-9-]+$/.test(span.id)) throw new DataError("identity");

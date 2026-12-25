@@ -1,8 +1,3 @@
-import { ContentHash } from "./content-identity";
-import { utf8Bytes } from "./utf8";
+import { textHash } from "./content-identity";
 
-export function recordingStateId(mediaId: string) {
-  const hash = new ContentHash();
-  hash.update(utf8Bytes(mediaId));
-  return `rs-${hash.digest()}`;
-}
+export const recordingStateId = (mediaId: string) => `rs-${textHash.digest(mediaId)}`;

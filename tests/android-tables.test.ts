@@ -1,0 +1,90 @@
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { expect, test } from "bun:test";
+import { AndroidTables, type StoredRecords, type TableFiles, type TableFolder } from "../src/data/android-tables";
+import { collectPlaybackSync, newAndroidRecords } from "../src/data/android-records";
+import type { NativeFile, PlaybackFacts } from "../src/android-data";
+import type { Sql, SqlValue } from "../src/data/db/schema";
+import type { LibraryRecord } from "../src/data/model";
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex"), settings = { speed: 1.25, backward: 15, forward: 30 };
+const deviceId = `d${"a".repeat(32)}`, cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+function connection(database: Database): Sql { return { exec: text => { database.exec(text); }, run: (text, ...values) => { database.query(text).run(...values as SqlValue[]); }, all: <Row>(text: string, ...values: SqlValue[]) => database.query(text).all(...values) as Row[] }; }
+function memoryFiles() {
+  const saved = new Map<string, Uint8Array | string>(), path = (folder: TableFolder, name: string) => `${folder}/${name}`;
+  const files: TableFiles = { list: folder => [...saved.keys()].filter(key => key.startsWith(`${folder}/`)).map(key => key.slice(folder.length + 1)), bytes: (folder, name) => saved.get(path(folder, name)) as Uint8Array, text: (folder, name) => String(saved.get(path(folder, name))), write: (folder, name, data) => { saved.set(path(folder, name), data); }, remove: (folder, name) => { saved.delete(path(folder, name)); } };
+  return { saved, files };
+}
+const youtube: NativeFile = { id: "1".repeat(64), name: "Video", kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", position: 61, duration: 600, completed: false };
+const local: NativeFile = { id: "2".repeat(64), name: "Book.mp3", kind: "audio", file: { name: "Book.mp3", size: 1000, lastModified: 5 }, position: 30.5, duration: 300, completed: false };
+const bookmark = { file: local, marker: { id: "marker-1", kind: "bookmark" as const, time: 12, createdAt: 1700000000000 } };
+const facts = (files: NativeFile[]): PlaybackFacts => ({ currentId: files[0]?.id ?? null, files, history: [], settings, bookmarks: [bookmark] as PlaybackFacts["bookmarks"] });
+function oldLibrary() {
+  const store: StoredRecords = newAndroidRecords(deviceId);
+  collectPlaybackSync(store, facts([youtube, local]), 1700000001000, hash);
+  store.library.records.push({ id: "i-cover", kind: "image", updatedAt: 1, value: { targetId: store.bindings[youtube.id].mediaId, role: "cover", dataUrl: cover } }, { id: "n-1", kind: "note", updatedAt: 1700000000000, value: { targetId: store.bindings[local.id].mediaId, text: "A note", time: 12 } });
+  return store;
+}
+function device() {
+  const database = new Database(":memory:"), { saved, files } = memoryFiles(), sql = connection(database);
+  return { database, sql, saved, files, tables: new AndroidTables(sql, files, hash) };
+}
+const kinds = (store: StoredRecords, kind: LibraryRecord["kind"]) => store.library.records.filter(record => record.kind === kind);
+
+test("The old library moves into the tables and opens again with the same data", () => {
+  const phone = device(), converted = phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: { [local.id]: [100] }, tapeRates: { [local.id]: 95 } }, settings), store = JSON.parse(converted.store) as StoredRecords;
+  expect(converted.skipped).toBe(0);
+  expect(kinds(store, "media").map(record => record.kind === "media" && record.value.title).sort()).toEqual(["Book.mp3", "Video"]);
+  expect(kinds(store, "note")).toHaveLength(1);
+  expect(phone.saved.has("covers/yt-dQw4w9WgXcQ.png")).toBe(true);
+  expect(Object.keys(store.bindings).sort()).toEqual([youtube.id, local.id]);
+  const position = store.library.records.find(record => record.id === store.bindings[local.id].progressId);
+  expect(position?.kind === "progress" && position.value.position).toBe(30.5);
+  const opened = JSON.parse(new AndroidTables(phone.sql, phone.files, hash).open(converted, deviceId, settings)) as StoredRecords;
+  expect(opened.library.records).toEqual(store.library.records);
+  expect(opened.bindings).toEqual(store.bindings);
+});
+
+test("A bookmark of the player is taken one time, also after a restart and after its removal", () => {
+  const phone = device(), store = JSON.parse(phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings).store) as StoredRecords;
+  collectPlaybackSync(store, facts([youtube, local]), 1700000002000, hash);
+  expect(kinds(store, "bookmark")).toHaveLength(1);
+  store.library.records = store.library.records.filter(record => record.kind !== "bookmark");
+  const saved = phone.tables.save(JSON.stringify(store)), opened = JSON.parse(new AndroidTables(phone.sql, phone.files, hash).open(saved, deviceId, settings)) as StoredRecords;
+  collectPlaybackSync(opened, facts([youtube, local]), 1700000003000, hash);
+  expect(kinds(opened, "bookmark")).toHaveLength(0);
+});
+
+test("A recording that the person removed for all time does not return from the list of opened files", () => {
+  const phone = device(), store = JSON.parse(phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings).store) as StoredRecords, { mediaId } = store.bindings[local.id];
+  store.library.records = store.library.records.filter(record => record.id !== mediaId && !("mediaId" in record.value && record.value.mediaId === mediaId) && !("targetId" in record.value && record.value.targetId === mediaId));
+  const saved = phone.tables.save(JSON.stringify(store)), opened = JSON.parse(new AndroidTables(phone.sql, phone.files, hash).open(saved, deviceId, settings)) as StoredRecords;
+  collectPlaybackSync(opened, facts([youtube, local]), 1700000003000, hash);
+  expect(kinds(opened, "media")).toHaveLength(1);
+});
+
+test("A new position of another device goes to the player, and the files of this device stay", () => {
+  const phone = device(), computer = device(), converted = phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings);
+  phone.tables.saveFiles([{ key: "x", url: youtube.url, title: "Video", kind: "downloaded", video: true, quality: 720, status: "ready", path: "downloads/a.mp4", size: 5000, used: 1 }]);
+  computer.tables.open(null, deviceId, settings);
+  const copy = (from: ReturnType<typeof device>) => { from.sql.exec("ATTACH ':memory:' AS snapshot"); from.tables.snapshot(); const bytes = from.database.serialize("snapshot"); from.sql.exec("DETACH snapshot"); return connection(Database.deserialize(bytes)); };
+  const joined = computer.tables.merge([{ device: "phone", open: () => copy(phone), close() {} }], null, settings);
+  expect(joined.changed).toBe(true);
+  computer.sql.run("UPDATE media SET pos = 1200, changed = changed + 100 WHERE ext = ?", "dQw4w9WgXcQ");
+  const result = phone.tables.merge([{ device: "computer", open: () => copy(computer), close() {} }, { device: "damaged", open: () => connection(new Database(":memory:")), close() {} }], youtube.id, settings, "r5");
+  expect(result.failed).toEqual([{ device: "damaged", version: false }]);
+  const store = JSON.parse(result.store!) as StoredRecords;
+  expect(store.pending).toEqual({ positions: { [youtube.id]: { position: 120, duration: 600, completed: false } }, expectedRevision: "r5" });
+  expect(phone.tables.mediaFiles().find(item => item.name === "yt-dQw4w9WgXcQ")?.files).toEqual([{ path: "downloads/a.mp4", size: 5000, video: true }]);
+  expect(phone.tables.merge([{ device: "computer", open: () => copy(computer), close() {} }], null, settings).changed).toBe(false);
+  expect(converted.store.length).toBeGreaterThan(0);
+});
+
+test("Covers and subtitles of another device are checked before they are taken", () => {
+  const phone = device();
+  phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings);
+  phone.saved.set("incoming-subs/yt-dQw4w9WgXcQ.en.yt.srt", "1\n00:00:01,000 --> 00:00:02,000\nHello\n");
+  const result = phone.tables.accept([{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt" }], settings);
+  expect(result.accepted).toEqual([{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt" }]);
+  expect(kinds(JSON.parse(result.store!) as StoredRecords, "text")).toHaveLength(1);
+});

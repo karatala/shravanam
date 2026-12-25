@@ -7,6 +7,7 @@ import { youtubeAddress } from "../../youtube-address";
 import { youtubeCommentRecord } from "../../youtube-library";
 import { canonical, DataError, validFile, validImageDataUrl, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
 import { recordingStateId } from "../recording-state-id";
+import { byteText } from "./bytes";
 import { codeFileName, coverFileName, fileExt, identityKey, itemCode, itemUrl, languageBit, languageId, parseSubtitleFileName, renameMedia, titleExt, type Key } from "./codes";
 import { commentRow, descriptionRow, grouped, imageFile, newest, subtitleFiles, unixSeconds, wholeSeconds, type ConvertedFile, type RecordOf } from "./convert";
 import { effectRows, effectSettings, type EffectRow } from "./effects";
@@ -55,7 +56,6 @@ function fileFromExt(ext: string, video: boolean): FileIdentity | null {
   const match = /^(.+)-(\d+)$/.exec(ext), file = match && { name: `${match[1]}.${video ? "video" : "audio"}`, size: Number(match[2]), lastModified: 0 };
   return file && file.size > 0 && validFile(file) ? file : null;
 }
-const base64 = (data: Uint8Array) => { let text = ""; for (let idx = 0; idx < data.length; idx += 8192) text += String.fromCharCode(...data.subarray(idx, idx + 8192)); return btoa(text); };
 function cuesOf(text: string) { try { return parseSubtitles(text); } catch { return []; } }
 
 /** Heat has counts without dates, so each heard part of a recording becomes one span with its complete listening time. */
@@ -175,7 +175,7 @@ export class LibraryTables {
     for (const { name, data } of parts.covers) {
       const match = /^(.+)\.(jpg|png|webp)$/.exec(name), owner = match && owners.get(match[1]);
       if (!owner) continue;
-      const id = `${owner.prefix ?? `i-${feedDigest(owner.id).slice(0, 24)}`}-cover`, dataUrl = `data:image/${match[2] === "jpg" ? "jpeg" : match[2]};base64,${base64(data)}`;
+      const id = `${owner.prefix ?? `i-${feedDigest(owner.id).slice(0, 24)}`}-cover`, dataUrl = `data:image/${match[2] === "jpg" ? "jpeg" : match[2]};base64,${byteText.encode(data)}`;
       if (places.files.has(id) || !validImageDataUrl(dataUrl)) continue;
       places.files.set(id, [{ folder: "covers", name }]);
       records.push({ id, kind: "image", updatedAt: owner.row ? recordingOf(owner.row).millis : 0, value: { targetId: owner.id, role: "cover", dataUrl } });

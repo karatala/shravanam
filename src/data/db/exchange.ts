@@ -6,7 +6,8 @@ import { databaseVersion, deletedKinds, mediaFileKinds, mediaFlags, syncedTables
 export const deviceNameExample = "home-pc";
 /** The device name is a file name on each system. */
 export function validDeviceName(value: unknown): value is string {
-  return typeof value === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,39}$/u.test(value) && !/[ .]$/.test(value) && !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(value);
+  // The interpreter of the Android background work cannot read this pattern. Java checks the names there.
+  return typeof value === "string" && new RegExp("^[\\p{L}\\p{N}][\\p{L}\\p{N} _.-]{0,39}$", "u").test(value) && !/[ .]$/.test(value) && !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(value);
 }
 export const snapshotName = (device: string) => `${device}.db`;
 /** The section [Shared] of config.ini of one device. */

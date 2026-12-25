@@ -2,6 +2,7 @@ import { recordingAudioEffects, type AudioEffectsSettings, defaultAudioEffects }
 import { cuesToSrt, parseSubtitles } from "../../timed-text";
 import { savedCommentEditorText } from "../../youtube-library";
 import { canonical, maxMediaDuration, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
+import { byteText } from "./bytes";
 import { coverFileName, fileExt, identityKey, itemCode, languageBit, languageId, providerId, subtitleFileName, titleExt, type CoverType, type Key } from "./codes";
 import { effectRows } from "./effects";
 import { collectionIdentity, recordingIdentity, type Identity } from "./identity";
@@ -31,7 +32,7 @@ const visibleText = (record: RecordOf<"text">) => record.value.edited ?? record.
 
 export function imageFile(dataUrl: string): { type: CoverType; data: Uint8Array } {
   const [, type, base64] = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl)!;
-  return { type: type === "jpeg" ? "jpg" : type as CoverType, data: Uint8Array.from(atob(base64), char => char.charCodeAt(0)) };
+  return { type: type === "jpeg" ? "jpg" : type as CoverType, data: byteText.decode(base64) };
 }
 /** Subtitles that the site supplied, that the person imported, or that whisper.cpp made. The old record IDs are the only sign of this. */
 export function subtitleOrigin(record: RecordOf<"text">) {
