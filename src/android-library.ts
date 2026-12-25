@@ -21,6 +21,13 @@ import { purgeRecordingData, tombstonedRecordings, trashedRecordingIds, verifyTr
 import { feedDigest } from "./source-feeds";
 import { boundPlaybackMediaId } from "./playback-target";
 
+/** The tables compare addresses and files, because another device has other IDs for the same recordings. */
+async function addArchive(library: Library, preferIncoming: boolean, check: boolean) {
+  const { failed, added, conflicts, duplicates } = await androidData.importLibrary({ library: JSON.stringify(library), prefer: preferIncoming ? "incoming" : "saved", check, ...(facts.revision ? { revision: facts.revision } : {}) });
+  if (failed) throw new DataError(failed as DataError["code"]);
+  return { added, conflicts, duplicates };
+}
+
 let store: AndroidRecords;
 let facts: PlaybackFacts;
 let version = 0;
@@ -242,7 +249,7 @@ async function dispatch(request: LibraryRequest) {
     }
     case "preview-import": {
       const archive = await decodeArchive(request.archive);
-      const { added, conflicts, duplicates } = mergeLibraries(store.library, archive.payload);
+      const { added, conflicts, duplicates } = await addArchive(archive.payload, true, true);
       const token = await hashText(request.archive);
       importPreview = { token, library: archive.payload };
       return { added, conflicts, duplicates, token, createdAt: archive.createdAt };
@@ -250,8 +257,8 @@ async function dispatch(request: LibraryRequest) {
     case "import":
     case "restore-archive": {
       if (!importPreview || request.token !== importPreview.token) throw new DataError("changed");
-      const next = request.type === "restore-archive" ? importPreview.library : mergeLibraries(store.library, importPreview.library, "preferIncoming" in request && request.preferIncoming).library;
-      await replaceLibrary(next, request.type === "restore-archive");
+      if (request.type === "restore-archive") await replaceLibrary(importPreview.library, true);
+      else { await addArchive(importPreview.library, "preferIncoming" in request && request.preferIncoming === true, false); await load(); }
       importPreview = null;
       break;
     }

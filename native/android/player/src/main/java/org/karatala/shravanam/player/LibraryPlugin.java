@@ -95,6 +95,20 @@ public final class LibraryPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void importLibrary(PluginCall call) {
+      this.documents.execute(() -> {
+        try {
+            boolean check = Boolean.TRUE.equals(call.getBoolean("check", false));
+            JSONObject request = new JSONObject().put("type", "import").put("library", call.getString("library", "")).put("prefer", call.getString("prefer", "saved")).put("check", check).putOpt("revision", call.getString("revision"));
+            JSONObject result = ProfileData.withLibrary(this.getContext(), !check, (database, settings) -> database.call(request.put("settings", settings)));
+            JSObject answer = new JSObject();
+            for (String name : new String[] { "added", "conflicts", "duplicates", "failed" }) answer.put(name, result.opt(name));
+            call.resolve(answer);
+        } catch (Exception failure) { PlaybackDiagnostics.record("library.import.failed", "Cannot import the archive", failure); call.reject("Cannot save library file", "storage"); }
+      });
+    }
+
+    @PluginMethod
     public void sha256(PluginCall call) {
         try {
             byte[] bytes = call.getString("text", "").getBytes(StandardCharsets.UTF_8);

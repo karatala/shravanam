@@ -12,6 +12,8 @@ interface DataBridge {
   acceptRelink(options:{token:string}): Promise<{saved:boolean}>;
   read(options: { name: string }): Promise<Document>;
   write(options: { name: string; version: number; data: string }): Promise<{ version: number }>;
+  /** Adds the records of an archive to the tables. `check` only counts them. */
+  importLibrary(options: { library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }): Promise<{ added: number; conflicts: number; duplicates: number; failed?: string }>;
   saveArchive(options: { archive: string; filename: string }): Promise<{ saved: boolean }>;
   saveDocument(options: { text: string; filename: string; mime: "application/json" | "text/markdown" | "text/vtt" | "application/x-subrip" }): Promise<{ saved: boolean }>;
   sha256(options: { text: string }): Promise<{ hash: string }>;

@@ -65,6 +65,16 @@ public final class LibraryDatabaseTest {
         }
     }
 
+    @Test public void anArchiveIsAddedToTheTables() throws Exception {
+        try (LibraryDatabase database = this.open(this.folders.newFolder())) {
+            convert(database, 1); String archive = library(3).getJSONObject("library").toString();
+            JSONObject request = new JSONObject().put("type", "import").put("library", archive).put("prefer", "saved").put("settings", settings());
+            JSONObject checked = database.call(request.put("check", true)); assertTrue(checked.isNull("store")); assertTrue(checked.getInt("added") > 0);
+            assertEquals(3, count(database.call(request.put("check", false)).getString("store"), "media"));
+            assertTrue(database.call(request).isNull("store"));
+        }
+    }
+
     @Test public void aLargeLibraryIsSavedInUsableTime() throws Exception {
         int size = Integer.getInteger("shravanam.librarySize", 200);
         try (LibraryDatabase database = this.open(this.folders.newFolder())) {

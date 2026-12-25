@@ -3,7 +3,7 @@ import { AndroidTables, type DeviceFile, type TableFiles, type TableState } from
 import { textHash } from "./data/content-identity";
 import { byteText } from "./data/db/bytes";
 import type { Sql, SqlValue } from "./data/db/schema";
-import type { PlaybackSettings } from "./data/model";
+import { DataError, type Library, type PlaybackSettings } from "./data/model";
 
 /** Native work for the tables. `database` 0 is the library, 1 is the opened snapshot of another device. */
 export type LibraryHost = {
@@ -24,6 +24,7 @@ export type LibraryRequest = { settings: PlaybackSettings } & (
   | { type: "files"; files: DeviceFile[] }
   | { type: "snapshot" }
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
+  | { type: "import"; library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }
   | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[] }
   | { type: "media" }
 );
@@ -45,6 +46,9 @@ export function runLibrary(raw: string, host: LibraryHost): string {
     case "files": tables.saveFiles(request.files); return "{}";
     case "snapshot": tables.snapshot(); return "{}";
     case "merge": return JSON.stringify(tables.merge(request.devices.map((device, idx) => ({ device, open: () => { host.openSnapshot(idx); return connection(1); }, close: () => host.closeSnapshot() })), request.open, settings, request.revision));
+    case "import":
+      try { return JSON.stringify(tables.importLibrary(JSON.parse(request.library) as Library, request.prefer, settings, request.check, request.revision)); }
+      catch (error) { if (error instanceof DataError) return JSON.stringify({ failed: error.code, store: null }); throw error; }
     case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings));
     case "media": return JSON.stringify({ media: tables.mediaFiles(), codes: tables.codes() });
   }

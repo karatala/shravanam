@@ -68,6 +68,14 @@ export class AndroidTables {
     return { deviceId: state.deviceId, library: this.library, previous: this.previous, bindings, preferred, pending: state.pending, omitted: { ...state.omitted }, markers: [...state.markers], sync: newSyncState(), ...(state.operations ? { sourceFeeds: state.operations } : {}) };
   }
 
+  /** Work that reads the tables again. The caller keeps its records when the result has no new `store`, so the IDs of these records stay valid for the next save. */
+  private reread<Result extends { store: string | null }>(settings: PlaybackSettings, work: (before: StoredRecords) => Result): Result {
+    const { tables, library } = this; let result: Result | undefined;
+    this.tables = new LibraryTables(this.sql);
+    try { return result = work(this.load(settings)); }
+    finally { if (!result?.store) { this.tables = tables; this.library = library; } }
+  }
+
   private write(files: ConvertedFile[]) { for (const { folder, name, data } of files) this.files.write(folder, name, data); }
   private saved(): TableState { return { state: JSON.stringify(this.state), previous: JSON.stringify(this.previous) }; }
 
@@ -123,8 +131,11 @@ export class AndroidTables {
    * Adds the library of an archive. Another device has other IDs for the same recordings, so the tables compare addresses and files. The result has the settings only when the archive is preferred.
    * With `check` nothing is saved and only the counts are correct.
    */
-  importLibrary(incoming: Library, prefer: "saved" | "incoming", settings: PlaybackSettings, check = false): { added: number; conflicts: number; duplicates: number; settings: PlaybackSettings | null; store: string | null } & Partial<TableState> {
-    const before = this.load(settings), { sql, files } = this, saved = (["covers", "subs"] as const).flatMap(folder => files.list(folder).map(name => ({ folder, name })));
+  importLibrary(incoming: Library, prefer: "saved" | "incoming", settings: PlaybackSettings, check = false, revision?: string): { added: number; conflicts: number; duplicates: number; settings: PlaybackSettings | null; store: string | null } & Partial<TableState> {
+    return this.reread(settings, before => this.addLibrary(before, incoming, prefer, settings, check, revision));
+  }
+  private addLibrary(before: StoredRecords, incoming: Library, prefer: "saved" | "incoming", settings: PlaybackSettings, check: boolean, revision?: string): ReturnType<AndroidTables["importLibrary"]> {
+    const { sql, files } = this, saved = (["covers", "subs"] as const).flatMap(folder => files.list(folder).map(name => ({ folder, name })));
     let result: ReturnType<typeof convertLibrary>, changes: ReturnType<typeof joinedFiles>, counts: ReturnType<typeof importCounts>;
     sql.exec("BEGIN IMMEDIATE");
     try {
@@ -141,7 +152,7 @@ export class AndroidTables {
     const known = new Set(this.state.other.map(record => record.id));
     this.state.other = [...this.state.other, ...homelessRecords(incoming, target => result.media.has(target)).filter(record => !known.has(record.id))];
     this.previous = { createdAt: Date.now(), library: before.library };
-    return { ...counts, settings: prefer === "incoming" ? result.settings : null, store: this.reload(before, settings), ...this.saved() };
+    return { ...counts, settings: prefer === "incoming" ? result.settings : null, store: this.reload(before, prefer === "incoming" && result.settings || settings, revision), ...this.saved() };
   }
 
   /** The files of this device. The Java owners of opened files, downloads and the cache keep the working state; the table gives it to the common rules. */
@@ -175,7 +186,10 @@ export class AndroidTables {
    * `open` is the native key of the recording that is open in the player: its removal waits.
    */
   merge(snapshots: OtherSnapshot[], open: string | null, settings: PlaybackSettings, revision?: string): { changed: boolean; failed: { device: string; version: boolean }[]; store: string | null } & Partial<TableState> {
-    const failed: { device: string; version: boolean }[] = [], before = this.load(settings), keep = open === null ? undefined : this.state.bindings[open];
+    return this.reread(settings, before => this.join(before, snapshots, open, settings, revision));
+  }
+  private join(before: StoredRecords, snapshots: OtherSnapshot[], open: string | null, settings: PlaybackSettings, revision?: string): ReturnType<AndroidTables["merge"]> {
+    const failed: { device: string; version: boolean }[] = [], keep = open === null ? undefined : this.state.bindings[open];
     let changed = false;
     for (const snapshot of snapshots) {
       try {
@@ -202,7 +216,10 @@ export class AndroidTables {
 
   /** Takes checked covers and subtitles of other devices from the incoming folders. A file that would break the library is left out. `moves` are files that get the new code of their recording, or are removed when `to` is null. */
   accept(names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings): { accepted: { folder: string; name: string }[]; store: string | null } & Partial<TableState> {
-    const before = this.load(settings), files = names.map(({ folder, name }): ConvertedFile => ({ folder, name, data: folder === "covers" ? this.files.bytes("incoming-covers", name) : this.files.text("incoming-subs", name) }));
+    return this.reread(settings, before => this.take(before, names, moves, settings));
+  }
+  private take(before: StoredRecords, names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings): ReturnType<AndroidTables["accept"]> {
+    const files = names.map(({ folder, name }): ConvertedFile => ({ folder, name, data: folder === "covers" ? this.files.bytes("incoming-covers", name) : this.files.text("incoming-subs", name) }));
     const take = (group: ConvertedFile[]): ConvertedFile[] => {
       if (!group.length) return [];
       try { validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings, group)))); }

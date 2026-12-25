@@ -92,3 +92,33 @@ test("Covers and subtitles of another device are checked before they are taken",
   expect(kinds(JSON.parse(moved.store!) as StoredRecords, "text")).toHaveLength(1);
   expect(kinds(JSON.parse(phone.tables.accept([], [{ folder: "subs", name: "yt-dQw4w9WgXcQ.de.yt.srt", to: null }], settings).store!) as StoredRecords, "text")).toHaveLength(0);
 });
+
+test("A new list stays the same list when an exchange or a check of an archive changes nothing", () => {
+  for (const step of ["merge", "check"] as const) {
+    const phone = device(), store = JSON.parse(phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings).store) as StoredRecords;
+    store.library.records.push({ id: `r-${"1".repeat(32)}`, kind: "playlist", updatedAt: 1700000004000, value: { title: "Evening", mediaIds: [store.bindings[local.id].mediaId] } });
+    phone.tables.save(JSON.stringify(store));
+    const lists = () => phone.sql.all("SELECT id, title, changed FROM playlist"), before = lists();
+    if (step === "merge") expect(phone.tables.merge([], null, settings).store).toBeNull(); else phone.tables.importLibrary({ schemaVersion: 1, records: [] }, "saved", settings, true);
+    store.library.records.push({ id: "n-2", kind: "note", updatedAt: 1700000005000, value: { targetId: store.bindings[local.id].mediaId, text: "Later", time: 20 } });
+    phone.tables.save(JSON.stringify(store));
+    expect(lists()).toEqual(before);
+    expect(phone.sql.all("SELECT * FROM deleted")).toEqual([]);
+  }
+});
+test("An archive of another device does not mix file recordings that have the same number", () => {
+  const phone = device(), computer = device(), other: NativeFile = { ...local, id: "3".repeat(64), name: "Other.mp3", file: { name: "Other.mp3", size: 2000, lastModified: 6 }, position: 77 };
+  const phoneStore: StoredRecords = newAndroidRecords(deviceId), otherStore: StoredRecords = newAndroidRecords(deviceId);
+  collectPlaybackSync(phoneStore, { ...facts([local]), bookmarks: [] }, 1700000001000, hash); collectPlaybackSync(otherStore, { ...facts([other]), bookmarks: [] }, 1700000001000, hash);
+  const mine = JSON.parse(phone.tables.convert(JSON.stringify(phoneStore), { sleeps: {}, tapeRates: {} }, settings).store) as StoredRecords, archive = JSON.parse(computer.tables.convert(JSON.stringify(otherStore), { sleeps: {}, tapeRates: {} }, { ...settings, speed: 2 }).store) as StoredRecords;
+  expect(archive.bindings[other.id].mediaId).toBe(mine.bindings[local.id].mediaId);
+  expect(phone.tables.importLibrary(archive.library, "incoming", settings, true).store).toBeNull();
+  expect(phone.sql.all("SELECT id FROM media")).toHaveLength(1);
+  const result = phone.tables.importLibrary(archive.library, "incoming", settings, false, "r7"), store = JSON.parse(result.store!) as StoredRecords;
+  expect(kinds(store, "media").map(record => record.kind === "media" && record.value.title).sort()).toEqual(["Book.mp3", "Other.mp3"]);
+  const position = store.library.records.find(record => record.id === store.bindings[local.id].progressId);
+  expect(position?.kind === "progress" && position.value.position).toBe(30.5);
+  expect(store.pending).toEqual({ positions: {}, settings: { ...settings, speed: 2 }, expectedRevision: "r7" });
+  expect(JSON.parse(result.previous!).library.records).toHaveLength(mine.library.records.length);
+  expect(phone.tables.importLibrary(archive.library, "saved", { ...settings, speed: 2 }).store).toBeNull();
+});
