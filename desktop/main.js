@@ -11,6 +11,9 @@ import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { createSystemControls } from "./system-controls.js";
 import { createDataFolder, startFolderPublishing } from "./data-folder.js";
 import { createThemeFiles } from "./theme-files.js";
+import { createLibraryFiles } from "./library-files.js";
+import { createLibraryEncryption } from "./library-encryption.js";
+import { createDeviceSecrets } from "./device-secret.js";
 
 export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
@@ -65,7 +68,12 @@ export async function runDesktop(assets, { development = false } = {}) {
   }
   try {
     await mkdir(profile, { recursive: true, mode: 0o700 });
-    const folder = await createDataFolder(profile);
+    // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the window.
+    const files = createLibraryFiles(profile);
+    const encryption = await createLibraryEncryption(profile, { files, secrets: createDeviceSecrets(profile) });
+    let libraryOpen = false;
+    const libraryReady = encryption.whenOpen().then(() => { libraryOpen = true; });
+    const folder = await createDataFolder(profile, undefined, undefined, files);
     await writeFile(sessionPath, JSON.stringify({ token }), { mode: 0o600 });
     const windowState = await createWindowState(profile);
     const { Application } = await import("@webviewjs/webview");
@@ -77,7 +85,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     else window.setWindowIcon(Buffer.from(icon));
     let systemControls;
     let stopFolderPublishing = async () => {};
-    const mediaReady = createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() });
+    const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, screenLocked: () => systemControls?.screenLocked() }));
     void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
     let closing = false;
     let content = null;
@@ -107,9 +115,10 @@ export async function runDesktop(assets, { development = false } = {}) {
       await windowState.flush(window);
       tray?.dispose();
       await systemControls?.close();
-      try { await (await sourcesReady).close(); }
+      // A locked library has no player and no sources yet, and they will not start: do not wait for them.
+      try { if (libraryOpen) await (await sourcesReady).close(); }
       catch (error) { console.error("Could not close sources", error); }
-      try { await (await mediaReady).close(); }
+      try { if (libraryOpen) await (await mediaReady).close(); }
       catch (error) { console.error("Could not save playback on close", error); }
       finally {
         try { disposeContent(); } catch (error) { console.error("Could not close the interface", error); }
@@ -155,6 +164,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       },
       async dataFolderRequest(request) { return folder.request(request); },
       themeRequest: createThemeFiles(profile),
+      encryptionRequest: request => encryption.request(request),
     };
     function createContent() {
       if (content || closing) return;
@@ -210,8 +220,10 @@ export async function runDesktop(assets, { development = false } = {}) {
     for (const paths of pendingBatches) if (paths.length) acceptPaths(paths);
     if (!pendingBatches.some(paths => paths.length)) void mediaReady.then(media => media.restoreLast()).catch(error => console.error("Could not restore last media", error));
     app.on("application-close-requested", () => { void requestWindowClose(); });
-    const media = await mediaReady;
-    process.once("exit", () => { if (!closing) void stopFolderPublishing().catch(error=>console.error("Cannot finish folder publication",error)); systemControls?.terminate(); sources?.terminate(); media.terminate(); });
+    // An open library starts the player before the window loop, as before. A locked library starts it later, after the password.
+    let media = libraryOpen ? await mediaReady : null;
+    if (!media) void mediaReady.then(value => { media = value; }).catch(error => console.error("Cannot start the player", error));
+    process.once("exit", () => { if (!closing) void stopFolderPublishing().catch(error=>console.error("Cannot finish folder publication",error)); systemControls?.terminate(); sources?.terminate(); media?.terminate(); });
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void requestWindowClose().finally(() => process.exit(0)); });
     app.run();
   } catch (error) {

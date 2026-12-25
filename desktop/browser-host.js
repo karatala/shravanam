@@ -13,15 +13,23 @@ import { execFile } from "node:child_process";
 import { createDataFolder, startFolderPublishing } from "./data-folder.js";
 import { validFolderRequest } from "../src/data/folder-sync.ts";
 import { createThemeFiles } from "./theme-files.js";
+import { createLibraryFiles } from "./library-files.js";
+import { createLibraryEncryption } from "./library-encryption.js";
+import { createDeviceSecrets } from "./device-secret.js";
 
 export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
   const profile = options.profile ?? desktopProfile("Shravanam-dev");
-  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder));
+  // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the page.
+  const files = createLibraryFiles(profile);
+  const encryptionReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createLibraryEncryption(profile, { files, secrets: options.secrets ?? createDeviceSecrets(profile) }));
+  let libraryOpen = false;
+  const libraryReady = encryptionReady.then(encryption => encryption.whenOpen()).then(() => { libraryOpen = true; });
+  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, files));
   const themeFiles = createThemeFiles(profile);
   let systemControls;
   let stopFolderPublishing = async () => {};
-  const mediaReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createMediaPlayer(profile, { screenLocked: () => systemControls?.screenLocked() }));
+  const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, screenLocked: () => systemControls?.screenLocked() }));
   let mediaInstance;
   let application;
   let sourcesInstance;
@@ -67,6 +75,11 @@ export function createBrowserHost(origin, options = {}) {
           try { return json(await themeFiles(body.request)); }
           catch (error) { return json({ error: error.message }, 400); }
         }
+        if (body.method === "encryption") {
+          // The request can hold a password. Log only that it failed, never the request or the error text of another layer.
+          try { return json(await (await encryptionReady).request(body.request)); }
+          catch (error) { return json({ error: error.message }, 400); }
+        }
         const media = await mediaReady;
         if (body.method === "library" && validLibraryRequest(body.request)) {
           try { return json(await media.libraryRequest(body.request)); }
@@ -95,6 +108,8 @@ export function createBrowserHost(origin, options = {}) {
     async close() {
       closing = true; await stopFolderPublishing(); pickerAbort.abort();
       await systemControls?.close();
+      // A locked library has no player and no sources yet, and they will not start: do not wait for them.
+      if (!libraryOpen) { application?.exit(); return; }
       try { await (await sourcesReady).close(); } finally { application?.exit(); await (await mediaReady).close(); }
     },
     terminate() { closing = true; stopFolderPublishing(); pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
