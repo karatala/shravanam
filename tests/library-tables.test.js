@@ -109,6 +109,12 @@ test("the player keeps position, recent files, settings and sleep in the new fil
     const restored = second.media.snapshot();
     expect(restored).toMatchObject({ speed: 1.25, backward: 15, forward: 45, paused: true, time: 42, libraryMediaId: state.libraryMediaId });
     expect(restored.recent.map(item => item.name)).toEqual(state.recent.map(item => item.name));
+    // The tables round the position, so the same place after a restart is not a new listening.
+    const played = values => values.records.find(record => record.kind === "progress" && record.value.mediaId === state.libraryMediaId).updatedAt;
+    const before = played((await second.media.libraryRequest({ type: "state" })).library);
+    second.engine.state.time = 42.003;
+    await second.media.command({ type: "pause", value: true });
+    expect(played((await second.media.libraryRequest({ type: "state" })).library)).toBe(before);
     expect(restored.sleep.settings.firstMinutes).toBe(33);
     const library = await second.media.libraryRequest({ type: "state" });
     expect(library.sync.disabled).toBe(true);

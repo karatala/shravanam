@@ -94,7 +94,7 @@ The desktop implementation uses a separate mpv process controlled by Bun through
 | PWA | Browser player and browser-supported media controls | Record actual background and control support per browser; do not promise native parity |
 
 - ✅ Use mpv for desktop local playback and Media3 1.11.1 for Android local audio. Keep format, resource, packaging, and license validation open before distribution.
-- ✅ Store desktop progress and settings through the native shared-library adapter, outside the WebView. Keep playback.json and local bindings for device access and migration. Development control mode uses a separate Shravanam-dev profile; standalone PWA progress uses IndexedDB.
+- ✅ Store desktop progress and settings through the native shared-library adapter, outside the WebView. Keep playback.json and local bindings for device access and migration. Development control mode uses the same Shravanam profile; standalone PWA progress uses IndexedDB.
 - ✅ Store manual desktop downloads in private profile-owned directories with a checked download index. Keep media out of the shell cache. Cross-device media backup and automatic cache policies remain pending.
 - ✅ Define shared select, play/pause, seek, speed, and interval commands and playback state in `src/playback.ts`. Android maps the existing commands to its service. Desktop has host-owned sleep commands and tray controls. Android runs the shared timer rules in its playback service.
 - ✅ Start with local files: MP3, M4A/M4B, AAC, FLAC, OGG/Opus, WAV, MP4/M4V, WebM, MKV, MOV. Browser codec support varies. Recorded YouTube links have desktop and Android audio resolvers. Generic URLs, other sites, and PWA links remain pending.

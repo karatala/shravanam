@@ -298,3 +298,12 @@ test("the local host answers encryption requests while the library is locked and
     for (const name of await readdir(directory)) if (libraryFileNames.includes(name)) expect(await kind(join(directory, name))).toBe("chunked");
   } finally { await host.close(); }
 });
+
+test("a library in shravanam.db gets no offer, and encryption is refused without a change", async () => {
+  const directory = await profile();
+  await writeFile(join(directory, "shravanam.db"), "");
+  const { encryption } = await start(directory);
+  expect(encryption.state()).toMatchObject({ status: "off", offer: false });
+  await expect(encryption.request({ type: "enable", password: "one two three", remember: false })).rejects.toThrow("shravanam.db has no encryption yet");
+  expect(await readdir(directory)).toEqual(["shravanam.db"]);
+});

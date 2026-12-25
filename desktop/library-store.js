@@ -123,10 +123,16 @@ function advanceGeneration(store) {
   }
 }
 
-/** A record that one recording can have only one time at one place. */
-function oneForEachSecond(records) {
-  const taken = new Set();
-  return records.map(tableRecord).filter(record => {
+/**
+ * Records as the tables keep them. One recording can have only one chapter at one place.
+ * A record that differs only by the part that the tables round off keeps its date: opening a recording is not listening to it.
+ */
+function asTables(records, saved) {
+  const taken = new Set(), before = new Map(saved.map(record => [record.id, record]));
+  return records.map(record => {
+    const next = tableRecord(record), previous = before.get(record.id);
+    return previous && previous.updatedAt !== next.updatedAt && canonical(previous.value) === canonical(next.value) ? previous : next;
+  }).filter(record => {
     if (record.kind !== "chapter") return true;
     const place = `${record.value.mediaId}@${record.value.start}`;
     return !taken.has(place) && taken.add(place);
@@ -173,7 +179,7 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       const draft = clone(store);
       if (tables) tablesOf.set(draft.identity, tables);
       const value = await action(draft);
-      if (tables) draft.library.records = oneForEachSecond(draft.library.records);
+      if (tables) draft.library.records = asTables(draft.library.records, store.library.records);
       else if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
       validateStore(draft);
       if (canonical(draft) !== canonical(store)) {

@@ -398,6 +398,7 @@ export function clearLibrary(sql: Sql) {
 /** Values in the steps that the tables keep, so a record is the same before and after the library is opened again. */
 export function tableRecord(record: LibraryRecord): LibraryRecord {
   switch (record.kind) {
+    case "progress": return { ...record, value: { ...record.value, position: Math.round(record.value.position * 10) / 10, duration: Math.round(record.value.duration) } };
     case "bookmark": return { ...record, value: { ...record.value, time: wholeSeconds(record.value.time) } };
     case "chapter": return { ...record, value: { ...record.value, start: wholeSeconds(record.value.start), end: Math.max(wholeSeconds(record.value.start), record.value.end) } };
     case "note": return { ...record, value: { ...record.value, time: record.value.time === null ? null : wholeSeconds(record.value.time) } };

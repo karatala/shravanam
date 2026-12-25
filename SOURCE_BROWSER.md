@@ -39,7 +39,7 @@ Use **Download** in the source toolbar, or open **Library → Downloads** and pa
 
 The first version runs one manual download at a time. Cancel stops it and retains partial files for retry. A download is ready only after the extractor finishes and the output media file is checked. **Play offline** opens that saved file and shares the online video's position. The last local file can restore paused after restart without fetching YouTube.
 
-Closing Browser releases its WebViews and keeps playback and downloads active. Debug Desktop returns to the previous app screen. In modes with a separate source window, the host hides and retains the empty window until exit. Exiting the host cancels the download and saves its interrupted state. Files and the download index live in the current native profile; `Shravanam-dev` and `Shravanam` stay separate. Browser data export does not back them up yet.
+Closing Browser releases its WebViews and keeps playback and downloads active. Debug Desktop returns to the previous app screen. In modes with a separate source window, the host hides and retains the empty window until exit. Exiting the host cancels the download and saves its interrupted state. Files and the download list live in the native profile. Files that the old `Shravanam-dev` profile downloaded stay in its folder. Browser data export does not back them up yet.
 
 ## Site parsers and sign-in
 

@@ -38,6 +38,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
   }
   async function perform(request) {
     if (!validFolderRequest(request)) throw failure();
+    if (request.type === "media" && exchangeOff()) return { supported: false, availableIds: [], job: null };
     if (request.type === "media") return mediaFolder.request(request.command);
     if (request.type === "state") return state();
     if (request.type === "profile") return { path: profile };
