@@ -34,6 +34,8 @@ android {
             dependsOn 'desktopSqlite'
             systemProperty 'java.library.path', layout.buildDirectory.dir('desktop-sqlite').get().asFile.absolutePath
             systemProperty 'shravanam.effectsRuntime', project.file('src/main/res/raw/shravanam_sleep.js').absolutePath
+            systemProperty 'shravanam.fixtures', rootProject.file('../tests/fixtures').absolutePath
+            if (project.hasProperty('cryptoOutput')) systemProperty 'shravanam.cryptoOutput', project.property('cryptoOutput')
             jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED', '--add-opens=java.base/java.util=ALL-UNNAMED',
                 '--add-opens=java.base/java.io=ALL-UNNAMED', '--add-opens=java.base/java.net=ALL-UNNAMED',
                 '--add-opens=java.base/java.security=ALL-UNNAMED', '--add-opens=java.base/java.text=ALL-UNNAMED',
