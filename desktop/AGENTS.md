@@ -105,7 +105,7 @@
 - `device-secret.js` selects the adapter of the `DeviceSecretStore` interface in `src/device-secret.ts` for "remember on this device". The remembered secret is the raw data key, never the password. `device-secret-windows.js` protects it with DPAPI for the current Windows user through `bun:ffi` and keeps the result in `library.key.device`. `device-secret-linux.js` uses `secret-tool` when it is installed and gives the secret on standard input. macOS reports unsupported, because the `security` tool takes the secret on the command line. `library-key.js` reads the raw key from the key file only for this storage. The host accepts a remembered key only when its check token (`state/sync-key.json`, or `encryption.json` of an old library) verifies against the current key file.
 - [ ] Run the Linux `secret-tool` adapter on a real Linux desktop. It was written without a run.
 - [ ] Check in the native desktop window and in a packaged build: the password of an old encrypted library, the folder password, restart with and without the remembered key, and the message when the profile is in use.
-- [ ] Android does not have `shravanam.db` and its exchange yet, so desktop and Android do not exchange data.
+- [ ] Check the exchange between a real phone and this computer through a real sync application. `LibraryExchange.java` on Android has the same rules as `library-exchange.js`; change both together.
 
 ## Work Guidance
 
