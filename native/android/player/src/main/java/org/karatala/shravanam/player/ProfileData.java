@@ -29,6 +29,7 @@ import org.json.JSONObject;
 /**
  * Owns the data of the application in one private folder: the library in `shravanam.db`, the settings in `config.ini`, the state of the player in `player` and small documents in `documents`.
  * Memory holds the open values. The library has the form of one text document for the interface and the background work; LibraryDatabase saves its changes into the tables.
+ * This text is large, so it stays in memory only while somebody uses it. Without use it goes to the private file `state/library.text` until the next read; a new start does not use that file. `ask` answers a small question without the text.
  * LibraryExchange makes the copies in the folder that the person selected. Earlier versions kept the working files there: `open` reads them one time and does not change them.
  */
 final class ProfileData {
@@ -48,16 +49,19 @@ final class ProfileData {
     static final List<String> stores = Arrays.asList("shravanam.playback", "shravanam.listening", "shravanam.queue", "shravanam.sleep", "shravanam-interface", "video-captions", "site-configs");
     /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
     private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
-    private static final int retrySeconds = 60;
+    private static final int retrySeconds = 60, idleSeconds = 60;
+    private static final String releasedPath = "state/library.text";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;
     private static File home;
     private static String savedSettings = "";
     private static long versions;
-    private static boolean settingsUnsaved, exclusive, retryPlanned, closed;
+    private static boolean settingsUnsaved, exclusive, retryPlanned, releasePlanned, closed;
+    private static long libraryUsed, releasedVersion;
     private static Future<?> opening;
     private static LibraryDatabase database;
+    /** Digests of the saved files in `state`. */
     private static final Map<String, String> savedFacts = new HashMap<>();
     private static String storeFailure = "", libraryFailure = "";
     private static FailureListener listener;
@@ -207,14 +211,18 @@ final class ProfileData {
             byte[] id = new byte[16]; new SecureRandom().nextBytes(id);
             JSONObject saved = state == null ? null : new JSONObject().put("state", state).put("previous", previous == null ? "null" : previous);
             String store = next.call(new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("settings", playerSettings())).getString("store");
-            savedFacts.put("state", state); savedFacts.put("previous", previous);
-            synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(store); entry.version = ++versions; database = next; }
+            savedFacts.put("state", digest(state)); savedFacts.put("previous", digest(previous));
+            synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(store); entry.version = ++versions; database = next; useLibrary(); }
         } catch (Exception failure) { next.close(); throw failure; }
     }
+    private static String digest(String text) throws Exception { return text == null ? "" : FolderCrypto.hex(FolderCrypto.sha256(utf8(text))); }
     /** The library opens after the player data, because it takes longer. */
     private static void waitForLibrary() throws Exception {
         Future<?> work; synchronized (lock) { work = opening; }
-        try { work.get(); }
+        result(work);
+    }
+    private static <Value> Value result(Future<Value> work) throws Exception {
+        try { return work.get(); }
         catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; }
     }
     /** The exchange continues in the folder that had the working data. */
@@ -237,9 +245,19 @@ final class ProfileData {
     // Documents.
     static JSObject read(Context context, String name) throws Exception {
         if (!configured(context)) { byte[] old = legacyDocument(context, name); return new JSObject().put("version", old == null ? 0 : 1).put("data", old == null ? JSONObject.NULL : new String(old, StandardCharsets.UTF_8)); }
-        require(context); if (name.equals("library")) waitForLibrary();
+        require(context); boolean library = name.equals("library"); if (library) waitForLibrary();
         byte[] bytes; long version;
-        synchronized (lock) { Entry entry = entries.get(name); bytes = entry.bytes; version = entry.version; }
+        for (;;) {
+            synchronized (lock) { Entry entry = entries.get(name); bytes = entry.bytes; version = entry.version; if (library && bytes != null) useLibrary(); }
+            if (!library || bytes != null) break;
+            byte[] text = bytes(released(context));
+            synchronized (lock) {
+                Entry entry = entries.get(name); if (entry.bytes != null || entry.version != version) continue;
+                // An empty answer would look like a new library, and the interface could save it.
+                if (text == null) throw new IOException("Cannot read the library. Close Shravanam and open it again. / Не удалось прочитать библиотеку. Закройте Shravanam и откройте снова.");
+                entry.bytes = text;
+            }
+        }
         return new JSObject().put("version", version).put("data", bytes == null ? JSONObject.NULL : new String(bytes, StandardCharsets.UTF_8));
     }
     static long version(Context context, String name) throws Exception {
@@ -256,10 +274,36 @@ final class ProfileData {
             while (library && exclusive) lock.wait();
             Entry entry = entries.get(name);
             if (entry.version != expected) throw new LibraryChanged("Library changed");
-            entry.bytes = bytes; entry.version = version = ++versions; entry.unsaved = true;
+            entry.bytes = bytes; entry.version = version = ++versions; entry.unsaved = true; if (library) useLibrary();
         }
         if (library) libraryWorker.execute(ProfileData::saveLibrary); else flushSoon();
         return version;
+    }
+
+    // The text of the library.
+    /** Call it with the lock. */
+    private static void useLibrary() { libraryUsed = System.nanoTime(); if (!releasePlanned) { releasePlanned = true; timer.schedule(ProfileData::releaseSoon, idleSeconds, TimeUnit.SECONDS); } }
+    private static void releaseIdleLibrary() {
+        long idle; synchronized (lock) { releasePlanned = false; idle = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - libraryUsed); }
+        if (idle >= idleSeconds && releaseLibrary()) return;
+        synchronized (lock) { if (!releasePlanned) { releasePlanned = true; timer.schedule(ProfileData::releaseSoon, Math.max(1, idleSeconds - idle), TimeUnit.SECONDS); } }
+    }
+    /** The library thread writes the file, so it cannot write while adopt changes the folder. */
+    private static void releaseSoon() { libraryWorker.execute(ProfileData::releaseIdleLibrary); }
+    private static File released(Context context) { return new File(home(context), releasedPath); }
+    /** False when the text must stay: a change waits for its save, somebody changed it now, or the file cannot be written. */
+    static boolean releaseLibrary() {
+        byte[] bytes; long version; File folder;
+        synchronized (lock) { if (entries == null || entries.get("library").bytes == null) return true; Entry entry = entries.get("library"); if (entry.unsaved || closed) return false; bytes = entry.bytes; version = entry.version; folder = home; }
+        try { if (releasedVersion != version) { write(new File(folder, releasedPath), bytes); releasedVersion = version; } }
+        catch (IOException failure) { PlaybackDiagnostics.record("library.release.failed", "The library stays in memory", failure); return false; }
+        synchronized (lock) { Entry entry = entries == null ? null : entries.get("library"); if (entry == null || entry.version != version || entry.unsaved) return false; entry.bytes = null; return true; }
+    }
+    static boolean holdsLibrary() { synchronized (lock) { return entries != null && entries.get("library").bytes != null; } }
+    /** One small question to the library. */
+    static JSONObject ask(Context context, JSONObject request) throws Exception {
+        require(context); waitForLibrary();
+        return result(libraryWorker.submit(() -> { saveLibrary(); LibraryDatabase target; synchronized (lock) { target = database; } return target.call(request); }));
     }
 
     // Player stores. ProfilePreferences gives them the usual Android preferences interface.
@@ -334,7 +378,7 @@ final class ProfileData {
     }
     private static void saveFacts(JSONObject result) throws Exception {
         File folder; synchronized (lock) { folder = home; }
-        for (String[] fact : new String[][] { { "state", "state/library.json" }, { "previous", "state/previous.json" } }) if (result.has(fact[0]) && !result.getString(fact[0]).equals(savedFacts.get(fact[0]))) { write(new File(folder, fact[1]), utf8(result.getString(fact[0]))); savedFacts.put(fact[0], result.getString(fact[0])); }
+        for (String[] fact : new String[][] { { "state", "state/library.json" }, { "previous", "state/previous.json" } }) if (result.has(fact[0])) { String text = result.getString(fact[0]), digest = digest(text); if (!digest.equals(savedFacts.get(fact[0]))) { write(new File(folder, fact[1]), utf8(text)); savedFacts.put(fact[0], digest); } }
     }
     /**
      * Work with the tables, after all changes are saved. A result with a new `store` replaces the library in memory.
@@ -348,12 +392,11 @@ final class ProfileData {
                 saveLibrary();
                 LibraryDatabase target; synchronized (lock) { if (entries.get("library").unsaved) throw new IOException("The library is not saved"); target = database; }
                 JSONObject result = task.run(target, playerSettings());
-                if (changes && !result.isNull("store")) { saveFacts(result); synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(result.getString("store")); entry.version = ++versions; } }
+                if (changes && !result.isNull("store")) { saveFacts(result); synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(result.getString("store")); entry.version = ++versions; useLibrary(); } }
                 return result;
             } finally { if (changes) synchronized (lock) { exclusive = false; lock.notifyAll(); } }
         });
-        try { return work.get(); }
-        catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; }
+        return result(work);
     }
 
     private static void retryLater() {

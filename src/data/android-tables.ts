@@ -8,6 +8,8 @@ import { recordingIdentity } from "./db/identity";
 import { importCounts, joinedFiles } from "./db/import";
 import { addressMediaId, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
+import { recordingCover, recordingMediaId } from "../recording-cover";
+import { trashedRecordingIds } from "../recording-trash";
 import { canonical, DataError, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
 
 export type TableFolder = "covers" | "subs" | "incoming-covers" | "incoming-subs";
@@ -24,14 +26,20 @@ type DeviceState = {
 export type TableState = { state: string; previous: string };
 export type OtherSnapshot = { device: string; open(): Sql; close(): void };
 
-/** The library of the Android application in `shravanam.db`, `covers` and `subs`. The Java owner keeps the loaded records in memory and saves each new state here. */
+/**
+ * The library of the Android application in `shravanam.db`, `covers` and `subs`. The Java owner saves each new state here.
+ * After `rest` the contents of covers and subtitles and the copy before the last replacement are only in their files.
+ */
 export class AndroidTables {
   private tables: LibraryTables;
   private library: Library = { schemaVersion: 1, records: [] };
   private state: DeviceState = { deviceId: "", bindings: {}, preferred: [], purged: [], omitted: {}, pending: null, markers: [], files: [], items: {}, other: [] };
-  private previous: AndroidRecords["previous"] = null;
+  /** undefined: only the file of the owner has it. */
+  private previous: AndroidRecords["previous"] | undefined = null;
+  private bindings: StoredRecords["bindings"] = {};
+  private waiting: StoredRecords["pending"] = null;
 
-  constructor(private sql: Sql, private files: TableFiles, private hash: (text: string) => string) { openSchema(sql); this.tables = new LibraryTables(sql); }
+  constructor(private sql: Sql, private files: TableFiles, private hash: (text: string) => string, private savedPrevious: () => string = () => "null") { openSchema(sql); this.tables = new LibraryTables(sql); }
 
   /** Opens the saved library. `saved` is null when the device facts are lost: the library itself is then still complete. */
   open(saved: TableState | null, deviceId: string, settings: PlaybackSettings): string {
@@ -42,6 +50,27 @@ export class AndroidTables {
     }
     return JSON.stringify(this.load(settings));
   }
+
+  private recovery() { return this.previous === undefined ? this.previous = JSON.parse(this.savedPrevious()) as AndroidRecords["previous"] : this.previous; }
+  private keep(store: StoredRecords) { this.library = store.library; this.bindings = store.bindings; this.waiting = store.pending; }
+
+  /** Leaves in memory only what has no file. The owner calls it after its files have the last state. */
+  rest() { this.library = { ...this.library, records: this.library.records.map(record => this.tables.light(record)) }; this.previous = undefined; }
+  /** Records of one recording with the complete texts or covers. */
+  private recording(mediaId: string, kind: "text" | "image"): Library {
+    const media = this.library.records.find(record => record.id === mediaId && record.kind === "media"), ids = media?.kind === "media" ? [mediaId, media.value.sourceId] : [];
+    return { schemaVersion: 1, records: this.library.records.flatMap(record => ids.includes(record.id) || record.kind === kind && ids.includes(record.value.targetId) ? [this.tables.full(record, this.files)] : []) };
+  }
+  /** The saved cover of a recording, or the public address of its YouTube picture. `key` is the native key of the recording. */
+  cover(key: string, url?: string): string | null {
+    const mediaId = recordingMediaId(this.library, { mediaId: this.bindings[key]?.mediaId, url });
+    return recordingCover(mediaId ? this.recording(mediaId, "image") : null, { mediaId, url }) ?? null;
+  }
+  captions(key: string) { const mediaId = this.bindings[key]?.mediaId ?? ""; return { mediaId, library: this.recording(mediaId, "text") }; }
+  /** Recordings that the queue can play: all without the ones in Trash. */
+  playable(): string[] { const trashed = trashedRecordingIds(this.library); return this.library.records.flatMap(record => record.kind === "media" && !trashed.has(record.id) ? [record.id] : []); }
+  /** Positions of other devices that wait for the player. */
+  pending() { return this.waiting; }
 
   private parts(settings: PlaybackSettings, added: ConvertedFile[] = []) {
     const { files } = this, read = (folder: "covers" | "subs") => files.list(folder).filter(name => !added.some(file => file.folder === folder && file.name === name));
@@ -65,19 +94,21 @@ export class AndroidTables {
     const ids = new Map(this.library.records.flatMap(record => { const row = record.kind === "media" ? tables.mediaRow(record.id) : undefined; return row === undefined ? [] : [[row, record.id] as const]; }));
     for (const [key, row] of Object.entries(state.bindings)) { const mediaId = ids.get(row); if (mediaId) bindings[key] = { mediaId, progressId: tableProgressId(mediaId) }; }
     for (const [row, key] of state.preferred) { const mediaId = ids.get(row); if (mediaId) preferred[mediaId] = key; }
-    return { deviceId: state.deviceId, library: this.library, previous: this.previous, bindings, preferred, pending: state.pending, omitted: { ...state.omitted }, markers: [...state.markers], sync: newSyncState(), ...(state.operations ? { sourceFeeds: state.operations } : {}) };
+    const store: StoredRecords = { deviceId: state.deviceId, library: this.library, previous: this.recovery(), bindings, preferred, pending: state.pending, omitted: { ...state.omitted }, markers: [...state.markers], sync: newSyncState(), ...(state.operations ? { sourceFeeds: state.operations } : {}) };
+    this.keep(store);
+    return store;
   }
 
   /** Work that reads the tables again. The caller keeps its records when the result has no new `store`, so the IDs of these records stay valid for the next save. */
   private reread<Result extends { store: string | null }>(settings: PlaybackSettings, work: (before: StoredRecords) => Result): Result {
-    const { tables, library } = this; let result: Result | undefined;
+    const { tables, library, bindings, waiting } = this; let result: Result | undefined;
     this.tables = new LibraryTables(this.sql);
     try { return result = work(this.load(settings)); }
-    finally { if (!result?.store) { this.tables = tables; this.library = library; } }
+    finally { if (!result?.store) { this.tables = tables; this.library = library; this.bindings = bindings; this.waiting = waiting; } }
   }
 
   private write(files: ConvertedFile[]) { for (const { folder, name, data } of files) this.files.write(folder, name, data); }
-  private saved(): TableState { return { state: JSON.stringify(this.state), previous: JSON.stringify(this.previous) }; }
+  private saved(): TableState { return { state: JSON.stringify(this.state), previous: JSON.stringify(this.recovery()) }; }
 
   /** Device facts of a state of the records. A binding without a row is a recording that the person removed for all time. */
   private remember(store: StoredRecords, rowOf: (mediaId: string) => number | undefined, items: DeviceState["items"], other: LibraryRecord[]) {
@@ -104,7 +135,7 @@ export class AndroidTables {
     const changes = this.tables.save(this.library, store.library, (result, mediaRow) => { this.write(result.write); this.savePlayed(played, mediaRow); });
     for (const { folder, name } of changes.remove) this.files.remove(folder, name);
     this.remember(store, rowOf, changes.feedItems, changes.other);
-    this.library = store.library;
+    this.keep(store);
     return this.saved();
   }
 
@@ -210,7 +241,7 @@ export class AndroidTables {
     const removed = Object.keys(this.state.bindings).filter(key => !store.bindings[key]);
     if (removed.length) { for (const key of removed) delete this.state.bindings[key]; this.state.purged = [...new Set([...this.state.purged, ...removed])]; store = this.load(settings); }
     const next = playerChanges(store, before.library, store.library, revision);
-    if (next) store.pending = this.state.pending = { ...next, positions: { ...store.pending?.positions, ...next.positions } };
+    if (next) { store.pending = this.state.pending = { ...next, positions: { ...store.pending?.positions, ...next.positions } }; this.keep(store); }
     return JSON.stringify(store);
   }
 

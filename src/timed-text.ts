@@ -6,15 +6,21 @@ export class TimedTextError extends Error {
 export function parseTime(value: string): number {
   const source = value.trim();
   if (!/^\d+(?::\d{1,2}){0,2}(?:[.,]\d{1,3})?$/.test(source)) throw new TimedTextError("time", source.slice(0, 80));
-  const parts = source.replace(",", ".").split(":").map(Number);
-  if (parts.slice(1).some(part => part >= 60)) throw new TimedTextError("time", source.slice(0, 80));
-  const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+  // Plain loop: a long subtitle file has thousands of times, and small functions are slow in the packaged Android engine.
+  const parts = source.replace(",", ".").split(":");
+  let seconds = 0;
+  for (let idx = 0; idx < parts.length; idx++) {
+    const part = Number(parts[idx]);
+    if (idx > 0 && part >= 60) throw new TimedTextError("time", source.slice(0, 80));
+    seconds = seconds * 60 + part;
+  }
   if (!Number.isFinite(seconds) || seconds > Number.MAX_SAFE_INTEGER) throw new TimedTextError("time", source.slice(0, 80));
   return seconds;
 }
 
 export function parseSubtitles(source: string): SubtitleCue[] {
-  if (new TextEncoder().encode(source).length > 1000000) throw new TimedTextError("size");
+  // A character has at most 3 bytes, so a shorter text needs no count. The count is slow in the packaged Android engine.
+  if (source.length * 3 > 1000000 && new TextEncoder().encode(source).length > 1000000) throw new TimedTextError("size");
   const normalized = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
   const webvtt = /^WEBVTT(?:[ \t].*)?(?:\n|$)/.test(normalized);
   const blocks = normalized.split(/\n[ \t]*\n/);

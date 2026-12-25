@@ -5,6 +5,7 @@ import { feedIntervals, type SourceFeed } from "../../source-feed-types";
 import { cuesToSrt, parseSubtitles } from "../../timed-text";
 import { youtubeAddress } from "../../youtube-address";
 import { youtubeCommentRecord } from "../../youtube-library";
+import { textHash } from "../content-identity";
 import { canonical, DataError, validFile, validImageDataUrl, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
 import { recordingStateId } from "../recording-state-id";
 import { byteText } from "./bytes";
@@ -56,6 +57,17 @@ function fileFromExt(ext: string, video: boolean): FileIdentity | null {
   const match = /^(.+)-(\d+)$/.exec(ext), file = match && { name: `${match[1]}.${video ? "video" : "audio"}`, size: Number(match[2]), lastModified: 0 };
   return file && file.size > 0 && validFile(file) ? file : null;
 }
+/** The value of a subtitle record from its files. */
+function subtitleText(original: string | null, edited: string | null) { const source = original ?? edited!; return { original: source, edited: original === null ? null : edited, cues: cuesOf(edited ?? source) }; }
+const coverUrl = (name: string, data: Uint8Array) => { const type = name.slice(name.lastIndexOf(".") + 1); return `data:image/${type === "jpg" ? "jpeg" : type};base64,${byteText.encode(data)}`; };
+/** The same value with a digest in place of the content that is in a file. */
+function lightValue(record: RecordOf<"image"> | RecordOf<"text">): Record<string, unknown> {
+  if (record.kind === "image") { const { dataUrl, ...value } = record.value; return { ...value, digest: textHash.digest(dataUrl) }; }
+  const { original, edited, cues, ...value } = record.value;
+  return { ...value, digest: textHash.digest(JSON.stringify([original, edited, cues])) };
+}
+const isLight = (record: LibraryRecord) => "digest" in record.value;
+function sameValue(saved: LibraryRecord, record: LibraryRecord) { return canonical(saved.value) === canonical(isLight(saved) && (record.kind === "image" || record.kind === "text") ? lightValue(record) : record.value); }
 function cuesOf(text: string) { try { return parseSubtitles(text); } catch { return []; } }
 
 /** Heat has counts without dates, so each heard part of a recording becomes one span with its complete listening time. */
@@ -145,10 +157,9 @@ export class LibraryTables {
       const whisper = origin === subtitleOrigins.whisper, supplied = !whisper && origin !== subtitleOrigins.import && owner.prefix !== null, role = whisper || supplied && owner.site ? "transcript" : "subtitle";
       const id = supplied ? `${owner.prefix}-${owner.site ? "transcript" : "sub"}-${language.toLowerCase()}` : `${whisper ? "w" : "t"}-${short(owner.row)}-${language.toLowerCase()}`;
       if (places.files.has(id)) continue;
-      const source = original ?? edited!, visible = edited ?? source;
       places.files.set(id, names.map(name => ({ folder: "subs", name })));
       if (!subtitleOf.has(owner.id)) subtitleOf.set(owner.id, id);
-      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, original: source, edited: original === null ? null : edited, cues: cuesOf(visible) } });
+      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, ...subtitleText(original, edited) } });
     }
     for (const row of sql.all<{ id: number; media: number; time: number | null; text: string; quote: string | null; added: number; changed: number }>("SELECT * FROM note ORDER BY id")) {
       const id = `n-${short(row.id)}`, { mediaId } = recordingOf(row.media), textId = subtitleOf.get(mediaId);
@@ -175,7 +186,7 @@ export class LibraryTables {
     for (const { name, data } of parts.covers) {
       const match = /^(.+)\.(jpg|png|webp)$/.exec(name), owner = match && owners.get(match[1]);
       if (!owner) continue;
-      const id = `${owner.prefix ?? `i-${feedDigest(owner.id).slice(0, 24)}`}-cover`, dataUrl = `data:image/${match[2] === "jpg" ? "jpeg" : match[2]};base64,${byteText.encode(data)}`;
+      const id = `${owner.prefix ?? `i-${feedDigest(owner.id).slice(0, 24)}`}-cover`, dataUrl = coverUrl(name, data);
       if (places.files.has(id) || !validImageDataUrl(dataUrl)) continue;
       places.files.set(id, [{ folder: "covers", name }]);
       records.push({ id, kind: "image", updatedAt: owner.row ? recordingOf(owner.row).millis : 0, value: { targetId: owner.id, role: "cover", dataUrl } });
@@ -184,6 +195,20 @@ export class LibraryTables {
     for (const record of parts.other ?? []) if (!present.has(record.id) && (record.kind === "note" || record.kind === "text") && present.has(record.value.targetId)) records.push(record);
     this.places = places;
     return { schemaVersion: 1, records };
+  }
+
+  /** A cover or a subtitle without its content. Only a record that has a file becomes light. */
+  light(record: LibraryRecord): LibraryRecord {
+    if (record.kind !== "image" && record.kind !== "text" || isLight(record) || !this.places.files.has(record.id)) return record;
+    return { ...record, value: lightValue(record) } as unknown as LibraryRecord;
+  }
+  /** Reads the content of a light record from its files again. */
+  full(record: LibraryRecord, files: { bytes(folder: "covers", name: string): Uint8Array; text(folder: "subs", name: string): string }): LibraryRecord {
+    if (!isLight(record)) return record;
+    const { digest, ...value } = record.value as unknown as Record<string, unknown>, names = this.places.files.get(record.id)!.map(file => file.name);
+    if (record.kind === "image") return { ...record, value: { ...value, dataUrl: coverUrl(names[0], files.bytes("covers", names[0])) } } as LibraryRecord;
+    const read = (edited: boolean) => { const name = names.find(item => parseSubtitleFileName(item)?.edited === edited); return name === undefined ? null : files.text("subs", name); };
+    return { ...record, value: { ...value, ...subtitleText(read(false), read(true)) } } as LibraryRecord;
   }
 
   /** IDs of recordings and lists that the person removed for all time. A followed list does not add them again. */
@@ -209,7 +234,7 @@ export class LibraryTables {
     const { sql } = this, places: Places = { media: new Map(this.places.media), playlists: new Map(this.places.playlists), added: new Map(this.places.added), quotes: new Map(this.places.quotes), files: new Map(this.places.files) };
     const first = (library: Library) => { const map = new Map<string, LibraryRecord>(); for (const record of library.records) if (!map.has(record.id)) map.set(record.id, record); return map; };
     const old = first(before), now = first(after), records = [...now.values()];
-    const changed = records.filter(record => { const saved = old.get(record.id); return !saved || canonical(saved.value) !== canonical(record.value); }), removed = [...old.values()].filter(record => !now.has(record.id));
+    const changed = records.filter(record => { const saved = old.get(record.id); return !saved || !sameValue(saved, record); }), removed = [...old.values()].filter(record => !now.has(record.id));
     const result: LibraryChanges = { write: [], remove: [], feedItems: {}, other: [] };
     const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind);
     const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;

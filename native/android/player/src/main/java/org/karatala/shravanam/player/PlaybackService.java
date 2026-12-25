@@ -1859,20 +1859,10 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private Set<String> playableLibraryRecordings() throws Exception {
-        JSONArray records = LibraryPlugin.portableLibrary(this).getJSONObject("library").getJSONArray("records");
-        Set<String> media = new HashSet<>(), trashed = new HashSet<>(), states = new HashSet<>();
-        for (int index = 0; index < records.length(); index++) {
-            JSONObject record = records.optJSONObject(index);
-            if (record == null) continue;
-            String kind = record.optString("kind");
-            if (kind.equals("media")) media.add(record.optString("id"));
-            if (kind.equals("recording-state") && states.add(record.optString("id"))) {
-                JSONObject value = record.optJSONObject("value");
-                if (value != null && value.optBoolean("trashed")) trashed.add(value.optString("mediaId"));
-            }
-        }
-        media.removeAll(trashed);
-        return media;
+        JSONArray media = ProfileData.ask(this, new JSONObject().put("type", "playable")).getJSONArray("media");
+        Set<String> result = new HashSet<>();
+        for (int index = 0; index < media.length(); index++) result.add(media.getString(index));
+        return result;
     }
 
     private void failedPlaylistAdvance(Exception failure) {

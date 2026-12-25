@@ -63,6 +63,33 @@ test("A recording that the person removed for all time does not return from the 
   expect(kinds(opened, "media")).toHaveLength(1);
 });
 
+test("Contents of covers and subtitles stay in their files between the saves, and the complete text is the same", () => {
+  const phone = device(), first = oldLibrary(), { mediaId } = first.bindings[youtube.id], srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n", record = (store: StoredRecords, kind: "text" | "image") => kinds(store, kind)[0];
+  first.library.records.push({ id: "yt-sub", kind: "text", updatedAt: 1700000000000, value: { targetId: mediaId, role: "subtitle", language: "en", original: srt, edited: srt.replace("Hello", "Hi"), cues: [] } });
+  first.previous = { library: { schemaVersion: 1, records: [] }, replacedAt: 5 } as unknown as StoredRecords["previous"];
+  let previous = "null";
+  const tables = new AndroidTables(phone.sql, phone.files, hash, () => previous), converted = tables.convert(JSON.stringify(first), { sleeps: {}, tapeRates: {} }, settings);
+  previous = converted.previous!; tables.rest();
+  const held = JSON.stringify((tables as unknown as { library: unknown }).library);
+  expect(held).not.toContain("base64"); expect(held).not.toContain("Hello");
+  expect(tables.cover(youtube.id)).toBe(cover); expect(tables.cover("unknown", youtube.url)).toBe(cover); expect(tables.cover(local.id)).toBeNull();
+  expect(tables.captions(youtube.id).library.records.filter(item => item.kind === "text")).toEqual([record(JSON.parse(converted.store), "text")]);
+  expect(tables.playable().sort()).toEqual(Object.values(first.bindings).map(() => expect.any(String)));
+
+  // A save of the same state writes no file. A changed text replaces only its own file.
+  const written: string[] = [], write = phone.files.write; phone.files.write = (folder, name, data) => { written.push(name); write(folder, name, data); };
+  tables.save(converted.store); tables.rest(); expect(written).toEqual([]);
+  const changed = JSON.parse(converted.store) as StoredRecords, text = record(changed, "text"); if (text.kind !== "text") throw new Error("No subtitle");
+  // The file of a subtitle keeps no empty lines at the end.
+  text.value.edited = text.value.edited!.replace("Hi", "Bye"); text.value.cues[0].text = "Bye";
+  tables.save(JSON.stringify(changed)); tables.rest();
+  expect(written.some(name => name.endsWith(".edited.srt"))).toBe(true); expect(written.some(name => name.endsWith(".png"))).toBe(false);
+  expect(tables.captions(youtube.id).library.records.filter(item => item.kind === "text")).toEqual([text]);
+  changed.library.records = changed.library.records.filter(item => item.kind !== "image");
+  tables.save(JSON.stringify(changed)); tables.rest();
+  expect(phone.saved.has("covers/yt-dQw4w9WgXcQ.png")).toBe(false); expect(tables.cover(youtube.id)).toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+});
+
 test("A new position of another device goes to the player, and the files of this device stay", () => {
   const phone = device(), computer = device(), converted = phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings);
   phone.tables.saveFiles([{ key: "x", url: youtube.url, title: "Video", kind: "downloaded", video: true, quality: 720, status: "ready", path: "downloads/a.mp4", size: 5000, used: 1 }]);

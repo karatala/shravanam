@@ -36,7 +36,7 @@ final class BackgroundLibrary {
         throw new LibraryChanged("Playback changed during background collection");
     }
     /** Gives the player the positions that wait in the library. */
-    void project(BackgroundPlayback.Sample playback) throws Exception { String store = data(LibraryPlugin.readDocument(this.context, "library")); if (store != null) this.project(new JSONObject(store).optJSONObject("pending"), playback); }
+    void project(BackgroundPlayback.Sample playback) throws Exception { this.project(ProfileData.ask(this.context, new JSONObject().put("type", "pending")).optJSONObject("pending"), playback); }
     private void project(JSONObject pending, BackgroundPlayback.Sample playback) throws Exception {
         this.check();
         if (pending == null || !playback.paused || !BackgroundPlayback.project(this.context, pending, playback)) return;

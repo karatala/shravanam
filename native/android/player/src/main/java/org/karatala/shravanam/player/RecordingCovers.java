@@ -9,11 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Cover for the notification and the lock screen with the rules of src/recording-cover.ts: the saved cover of the recording or its source, then the public YouTube picture. Never matches by title. */
@@ -24,46 +19,13 @@ final class RecordingCovers {
 
     /** Reads the library and may use the network, so call it on a worker thread. Returns a small JPEG or null. */
     static byte[] read(Context context, MediaFile file) throws Exception {
-        String videoId = file.youtube() ? YouTubeSource.parse(file.uri.toString()).videoId : null;
+        String address = file.youtube() ? "https://i.ytimg.com/vi/" + YouTubeSource.parse(file.uri.toString()).videoId + "/hqdefault.jpg" : null;
         try {
-            JSONObject store = LibraryPlugin.portableLibrary(context), bindings = store.optJSONObject("bindings"), binding = bindings == null ? null : bindings.optJSONObject(file.id);
-            JSONArray records = store.getJSONObject("library").getJSONArray("records");
-            Set<String> seen = new HashSet<>();
-            Map<String, String> sources = new HashMap<>(), media = new HashMap<>(), covers = new HashMap<>();
-            for (int idx = 0; idx < records.length(); idx++) {
-                JSONObject record = records.optJSONObject(idx), value = record == null ? null : record.optJSONObject("value");
-                if (value == null || !seen.add(record.optString("id"))) continue;
-                String kind = record.optString("kind");
-                if (kind.equals("source")) sources.put(record.optString("id"), value.optString("url"));
-                else if (kind.equals("media")) media.put(record.optString("id"), value.isNull("sourceId") ? "" : value.optString("sourceId"));
-                else if (kind.equals("image") && value.optString("role").equals("cover")) covers.putIfAbsent(value.optString("targetId"), value.optString("dataUrl"));
-            }
-            String mediaId = binding == null ? "" : binding.optString("mediaId");
-            if (!media.containsKey(mediaId)) mediaId = file.online() ? RecordingCovers.bySource(media, sources, RecordingCovers.key(file.uri.toString())) : "";
-            String sourceId = media.getOrDefault(mediaId, ""), saved = covers.containsKey(mediaId) ? covers.get(mediaId) : covers.get(sourceId);
-            byte[] picture = saved == null ? null : RecordingCovers.scaled(Base64.decode(saved.substring(saved.indexOf(',') + 1), Base64.DEFAULT), false);
-            if (picture != null) return picture;
-            if (videoId == null && sources.containsKey(sourceId)) {
-                try { videoId = YouTubeSource.parse(sources.get(sourceId)).videoId; } catch (IllegalArgumentException notYouTube) { /* Other sites have no public picture address. */ }
-            }
+            String found = ProfileData.ask(context, new JSONObject().put("type", "cover").put("key", file.id).putOpt("url", file.online() ? file.uri.toString() : null)).optString("cover", "");
+            if (found.startsWith("data:")) { byte[] picture = RecordingCovers.scaled(Base64.decode(found.substring(found.indexOf(',') + 1), Base64.DEFAULT), false); if (picture != null) return picture; }
+            else if (found.startsWith("https://i.ytimg.com/vi/")) address = found;
         } catch (Exception failure) { PlaybackDiagnostics.record("cover.library.failed", "Cannot read the saved cover", failure); }
-        return videoId == null ? null : RecordingCovers.scaled(RecordingCovers.download("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"), true);
-    }
-
-    private static String bySource(Map<String, String> media, Map<String, String> sources, String key) {
-        String found = "";
-        for (Map.Entry<String, String> entry : media.entrySet()) {
-            String url = sources.get(entry.getValue());
-            if (url == null || !key.equals(RecordingCovers.key(url))) continue;
-            if (!found.isEmpty()) return "";
-            found = entry.getKey();
-        }
-        return found;
-    }
-
-    private static String key(String url) {
-        try { return "youtube:" + YouTubeSource.parse(url).videoId; }
-        catch (IllegalArgumentException notYouTube) { return url.split("#", 2)[0]; }
+        return address == null ? null : RecordingCovers.scaled(RecordingCovers.download(address), true);
     }
 
     private static byte[] download(String address) throws IOException {

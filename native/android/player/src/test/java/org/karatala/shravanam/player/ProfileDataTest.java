@@ -82,6 +82,22 @@ public final class ProfileDataTest {
         assertTrue(new File(ProfileData.home(this.context), "shravanam.db").isFile());
     }
 
+    @Test public void theTextOfTheLibraryIsInMemoryOnlyWhileItIsUsed() throws Exception {
+        ProfileData.open(this.context, earlier(), "profile-1"); String before = LibraryPlugin.readDocument(this.context, "library").getString("data"); long version = LibraryPlugin.documentVersion(this.context, "library");
+        assertTrue(ProfileData.releaseLibrary()); assertFalse(ProfileData.holdsLibrary());
+        assertEquals(2, ProfileData.ask(this.context, new JSONObject().put("type", "playable")).getJSONArray("media").length());
+        assertTrue(ProfileData.ask(this.context, new JSONObject().put("type", "cover").put("key", KEY)).getString("cover").startsWith("data:image/png;base64,"));
+        assertTrue(ProfileData.ask(this.context, new JSONObject().put("type", "pending")).isNull("pending"));
+        assertFalse(ProfileData.holdsLibrary());
+        assertEquals(before, LibraryPlugin.readDocument(this.context, "library").getString("data")); assertEquals(version, LibraryPlugin.documentVersion(this.context, "library")); assertTrue(ProfileData.holdsLibrary());
+        assertTrue(ProfileData.releaseLibrary()); JSONObject changed = new JSONObject(before); firstTitle(changed).put("title", "New title");
+        LibraryPlugin.writeDocument(this.context, "library", version, changed.toString()); assertFalse(ProfileData.releaseLibrary());
+        ProfileData.ask(this.context, new JSONObject().put("type", "pending")); assertTrue(ProfileData.releaseLibrary());
+        assertEquals("New title", firstTitle(this.library()).getString("title"));
+        assertTrue(ProfileData.releaseLibrary()); remove(new File(ProfileData.home(this.context), "state/library.text")); assertThrows(java.io.IOException.class, this::library);
+        this.restart(); assertEquals("New title", firstTitle(this.library()).getString("title"));
+    }
+
     @Test public void aFolderWithoutAccessOrWithADamagedLibraryIsNotOpenedAsAnEmptyOne() throws Exception {
         EarlierFolder folder = earlier(); folder.offline = true;
         assertThrows(Exception.class, () -> ProfileData.open(this.context, folder, "profile-1"));

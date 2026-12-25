@@ -111,6 +111,7 @@ final class LibraryDatabase implements AutoCloseable {
             this.add(files, "text", (current, scope, arguments) -> new String(LibraryFiles.read(this.file(arguments)), StandardCharsets.UTF_8));
             this.add(files, "write", (current, scope, arguments) -> { LibraryFiles.write(this.file(arguments), arguments[2] instanceof CharSequence ? arguments[2].toString().getBytes(StandardCharsets.UTF_8) : bytes(arguments[2])); return Undefined.instance; });
             this.add(files, "remove", (current, scope, arguments) -> { LibraryFiles.remove(this.file(arguments)); return Undefined.instance; });
+            this.add(host, "previous", (current, scope, arguments) -> { String text = LibraryFiles.readText(new File(this.folder, "state/previous.json")); return text == null ? "null" : text; });
             host.put("files", host, files);
             return host;
         });

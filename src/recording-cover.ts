@@ -1,6 +1,7 @@
 import type { Library } from "./data/model";
 import { youtubeCover } from "./youtube-library";
 import { browserDownloadUrl } from "./download-choice";
+import { youtubeAddress } from "./youtube-address";
 
 function linkKey(value: string) {
   const youtube = browserDownloadUrl(value);
@@ -28,6 +29,6 @@ export function recordingCover(library: Library | null | undefined, target: Reco
   const source = media?.kind === "media" ? library?.records.find(record => record.kind === "source" && record.id === media.value.sourceId) : undefined;
   const sourceCover = source && library ? youtubeCover(library, source.id) : undefined;
   if (sourceCover) return sourceCover;
-  const youtube = browserDownloadUrl(media ? source?.kind === "source" ? source.value.url : "" : target.url ?? "");
-  return youtube ? `https://i.ytimg.com/vi/${new URL(youtube).searchParams.get("v")}/hqdefault.jpg` : undefined;
+  const youtube = youtubeAddress(media ? source?.kind === "source" ? source.value.url : "" : target.url ?? "");
+  return youtube ? `https://i.ytimg.com/vi/${youtube.videoId}/hqdefault.jpg` : undefined;
 }

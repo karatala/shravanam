@@ -63,12 +63,9 @@ final class VideoCaptions implements AutoCloseable {
                 String preferred = this.preferences.getString("languages", "[]");
                 long latest = refresh ? LibraryPlugin.documentVersion(this.activity, "library") : version;
                 if (latest != version || !preferred.equals(this.preferenceSignature)) {
-                    JSONObject doc = LibraryPlugin.readDocument(this.activity, "library"); version = doc.getLong("version");
-                    if (!doc.isNull("data")) {
-                        JSONObject store = new JSONObject(doc.getString("data")), binding = store.optJSONObject("bindings"); binding = binding == null ? null : binding.optJSONObject(capturedKey); logical = binding == null ? "" : binding.optString("mediaId");
-                        JSONArray languages = new JSONArray(preferred); languages.put(this.activity.getResources().getConfiguration().getLocales().get(0).getLanguage()).put("en");
-                        JSONObject prepared = this.runtime.call(new JSONObject().put("type", "tracks").put("library", store.getJSONObject("library")).put("mediaId", logical).put("selected", this.preferences.getString(logical, null)).put("languages", languages)); available = prepared.getJSONArray("tracks"); chosen = prepared.getString("selected");
-                    } else { available = new JSONArray(); chosen = "off"; this.runtime.call(new JSONObject().put("type", "select").put("id", "off")); }
+                    version = LibraryPlugin.documentVersion(this.activity, "library"); JSONObject saved = ProfileData.ask(this.activity, new JSONObject().put("type", "captions").put("key", capturedKey)); logical = saved.getString("mediaId");
+                    JSONArray languages = new JSONArray(preferred); languages.put(this.activity.getResources().getConfiguration().getLocales().get(0).getLanguage()).put("en");
+                    JSONObject prepared = this.runtime.call(new JSONObject().put("type", "tracks").put("library", saved.getJSONObject("library")).put("mediaId", logical).put("selected", this.preferences.getString(logical, null)).put("languages", languages)); available = prepared.getJSONArray("tracks"); chosen = prepared.getString("selected");
                 }
                 String text = show ? this.runtime.call(new JSONObject().put("type", "cue").put("seconds", Math.max(0, position) / 1000.0)).getString("text") : "";
                 JSONArray updated = available; String updatedChoice = chosen, updatedMedia = logical; long updatedVersion = version;
