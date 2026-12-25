@@ -70,12 +70,13 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
+  import MiniPlayer from "./MiniPlayer.svelte";
   import BusyButton from "./BusyButton.svelte";
   import { onMount, tick, untrack } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
-  import { formatTime, initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
+  import { initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library } from "./data/model";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
@@ -1245,31 +1246,8 @@
 
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && playerShown}
-  <div aria-hidden="true" style:height={`${miniHeight + 6 + bannerSpace}px`}></div>
-  <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${miniHeight + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
-  <div data-ui-owner="Player" class="mini-player" bind:clientHeight={miniHeight}>
-    <div class="mini-artwork">
-      <RecordingCover src={playerCover} video={openingCard ? openingCard.video : current?.kind === "video"} />
-      <div class="mini-actions">
-        <UiButton label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || !!openingCard} onclick={() => seekBy(-playback.backward)} variant="icon"><SeekIcon seconds={playback.backward} /></UiButton>
-        <UiButton label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening && !openingCard} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-      </div>
-    </div>
-    <div class="mini-info">
-      <UiButton label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={() => navigate("player")}>
-        <span class="mini-title" title={currentTitle}>{#if openingCard || playback.loading}<InlineSpinner label={playbackStatus} />{/if} {currentTrackTitle ?? current?.name}</span>
-      </UiButton>
-    </div>
-    {#if queueSupported || playlistQueue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} /></div>{/if}
-    <div class="mini-timeline">
-      {#if openingCard}<small class="mini-position">{text("Opening…", "Открывается…")}</small>
-      {:else}<small class="mini-position" class:seek-preview={seekPending}>{formatTime(displayedTime)}</small>{/if}
-      {#if !openingCard && playback.duration > 0}
-        <progress class="mini-progress" aria-label={text("Playback progress", "Прогресс воспроизведения")} aria-valuetext={`${formatTime(displayedTime)} / ${formatTime(playback.duration)}`} max={playback.duration} value={Math.max(0, Math.min(displayedTime, playback.duration))}></progress>
-        <small class="mini-duration">{formatTime(playback.duration)}</small>
-      {/if}
-    </div>
-  </div>
+  <MiniPlayer bind:height={miniHeight} {bannerSpace} {russian} {playback} cover={playerCover} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} video={openingCard ? openingCard.video : current?.kind === "video"} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
+    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} />
 {/if}
 <style>
   .player, .workspace { padding: 0; }
@@ -1366,30 +1344,6 @@
   .page-nav::before { content: ""; position: absolute; inset-block: 0; left: calc(-1 * max(var(--app-page-inset), var(--app-safe-left))); right: calc(-1 * max(var(--app-page-inset), var(--app-safe-right))); z-index: -1; background: var(--karatala-color-background); pointer-events: none; }
   .nav-tabs { width: auto; }
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
-
-  .mini-info > :global(.ui-button) { display: grid; width: 100%; justify-items: start; height: auto; gap: 0; padding: 0; white-space: normal; text-align: start; }
-  /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
-  .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--karatala-color-background); pointer-events: none; }
-  /* The mini player is a dock: full width, down to the bottom edge (its padding covers the safe area), with a shadow only above it. */
-  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
-  .mini-artwork { position: relative; min-width: 0; }
-  .mini-artwork :global(.recording-cover) { width: 100%; }
-  /* Without a cover image the buttons stand on a plain surface, not over the media icon. */
-  .mini-artwork :global(.recording-cover svg) { display: none; }
-  /* The cover buttons are white at full strength, not the muted icon of other ghost buttons. */
-  .mini-actions :global(.ui-button.ui-button.is-icon svg) { opacity: 1; }
-  .mini-actions { --karatala-color-text: var(--app-on-cover); --karatala-color-muted: var(--app-on-cover); --karatala-color-focus: var(--app-on-cover); --karatala-color-on-neutral: var(--app-on-cover); background: linear-gradient(transparent, var(--app-cover-shade)); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0; filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
-  .mini-info { min-width: 0; }
-  .mini-queue { display: flex; }
-  .mini-title { display: block; overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.3; }
-  .mini-position.seek-preview { color: var(--karatala-color-focus); }
-  .mini-timeline { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .mini-position, .mini-duration { flex: none; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mini-duration { color: var(--karatala-color-muted); }
-  .mini-progress { flex: 1; display: block; min-width: 0; height: 5px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--karatala-color-neutral); accent-color: var(--karatala-color-accent); }
-  .mini-progress::-webkit-progress-bar { background: var(--karatala-color-neutral); }
-  .mini-progress::-webkit-progress-value { background: var(--karatala-color-accent); }
-  .mini-progress::-moz-progress-bar { background: var(--karatala-color-accent); }
   .workspace-panel { min-width: 0; }
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
   .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: 4px; }

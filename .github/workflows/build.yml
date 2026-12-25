@@ -122,6 +122,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - run: bun install --frozen-lockfile
+      - name: Check that large files do not grow
+        run: bun run lines --strict
       - run: bun run check
       - name: Check notification placement
         run: bun test tests/notice-boundary.test.ts tests/notices.test.ts

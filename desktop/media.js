@@ -29,12 +29,15 @@ import { createTranscription } from "./transcription.js";
 import { createRelinker } from "./relink.js";
 import { createConfigFile } from "./config-file.js";
 import { createSourceFeeds } from "./source-feeds.js";
-import { siteSource, isSiteSource, resolveSite } from "./site-media.js";
+import { resolveSite } from "./site-media.js";
 import { importSiteMaterials } from "../src/sites/materials.ts";
 import { typedRecordingUrl } from "../src/source-feeds.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
+import { linkSource, recordOf, recordsOf, savedLinks } from "./library-links.js";
+import { createProgressJournal } from "./progress-journal.js";
+import { createQueuePreload } from "./queue-preload.js";
 
 /** The library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. `dependencies.tables` gives them already open. */
 export async function createMediaPlayer(profile, dependencies = {}) {
@@ -47,28 +50,6 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const resolveVideo = dependencies.resolveYouTubeVideo ?? resolveYouTubeVideo;
   const resolveSiteStream = dependencies.resolveSite ?? resolveSite;
   // A recording link is a YouTube video or a page or media file of another site.
-  /** @typedef {import("../src/data/model.ts").LibraryRecord} LibraryRecord */
-/**
- * Gives the records of one kind. The result has the value type of that kind.
- * @template {LibraryRecord["kind"]} Kind
- * @param {LibraryRecord[]} records
- * @param {Kind} kind
- * @returns {Extract<LibraryRecord, { kind: Kind }>[]}
- */
-function recordsOf(records, kind) {
-  /** @param {LibraryRecord} record @returns {record is Extract<LibraryRecord, { kind: Kind }>} */
-  const wanted = record => record.kind === kind;
-  return records.filter(wanted);
-}
-/**
- * Finds the record of one kind that has this id.
- * @template {LibraryRecord["kind"]} Kind
- * @param {LibraryRecord[]} records
- * @param {Kind} kind
- * @param {string | null | undefined} id
- */
-const recordOf = (records, kind, id) => recordsOf(records, kind).find(record => record.id === id);
-const linkSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
   let videoGeneration = 0;
   let videoAbort = null;
   let videoLoading = false;
@@ -95,15 +76,12 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   let activePlaylist = null;
   let savedQueue = null;
   let repeat = /** @type {import("../src/playback-modes.ts").RepeatMode} */ ("off"), shuffle = false, preloadNext = defaultPreloadNext;
-  /** The next recording of the queue with its stream address, prepared before the current one ends. */
-  let prepared = null;
-  const preparedLifetime = 30 * 60 * 1000;
+  const preload = createQueuePreload();
   /** Loop between two points of the current recording; it is not saved. */
   let abLoop = null;
   let sourceIdRules = [];
   let endedHandled = false;
   let importPreview = null;
-  let rememberedProgress = null;
   // User site configs must be in place before the library and the subscription checks read addresses.
   await siteConfigStore(profile);
   const library = await createLibraryStore(tables);
@@ -121,24 +99,17 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     if (lastId) savedQueue = withQueueOrder(savedPlaybackQueue(settings.queue), shuffle);
     if (settings.sourceBindings && typeof settings.sourceBindings === "object" && !Array.isArray(settings.sourceBindings)) sourceBindings = Object.fromEntries(Object.entries(settings.sourceBindings).filter(([id, sourceId]) => /^[a-f0-9]{64}$/.test(id) && typeof sourceId === "string" && /^[a-f0-9]{64}$/.test(sourceId)));
     if (Array.isArray(settings.recent)) recent = settings.recent.filter(entry => entry && /^[a-f0-9]{64}$/.test(entry.id) && typeof entry.path === "string" && isAbsolute(entry.path) && !entry.path.includes("\0") && typeof entry.name === "string" && mediaKind(entry.name) === entry.kind).slice(0, 20);
-    for (const saved of Array.isArray(settings.links) ? settings.links.slice(0, 20) : []) {
-      try {
-        const source = linkSource(saved.url);
-        links.set(source.id, { ...source, name: typeof saved.name === "string" ? saved.name.slice(0, 300) : ("videoId" in source ? source.videoId : undefined) ?? source.url, kind: "site" in source ? source.mediaType : "video" });
-      } catch { /* Ignore invalid saved links without removing local files. */ }
-    }
+    for (const entry of savedLinks(settings.links)) links.set(entry.id, entry);
   } catch (error) { console.error(error); state.error = { code: "storage" }; }
   try {
     const saved = settingsFile.read().Player.MpvPath;
     if (!validPlaybackCommand({ type: "mpv-path", value: saved })) throw new Error("Invalid player settings");
     mpvPath = saved;
   } catch (error) { console.error(error); state.error = { code: "player-settings" }; }
-  // While a recording plays, the position and the listening span go to the small file progress.json; the library gets them on pause, stop, change or once a minute.
   const autosave = { interval: 5000, libraryInterval: 60000, ...dependencies.autosave };
-  let savedPlayback = "", savedJournal = "", librarySavedAt = 0;
-  /** The end of the listening span that the library already has. */
-  let savedSpan = { id: "", to: 0 };
-  await restoreProgressJournal();
+  let savedPlayback = "";
+  const journal = createProgressJournal(library, files, autosave.libraryInterval);
+  await journal.restore();
   // Saved site sign-in must be in place before subscription checks read pages.
   await siteSessionStore(profile);
   const feeds = await createSourceFeeds({ library, ...dependencies.sourceFeeds }).catch(error => {
@@ -149,12 +120,11 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     };
   });
   // One private byte store serves YouTube audio playback and audio downloads. Test hosts with a fake player pass their own store or none.
-  const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, prepared?.sourceId].includes(id); };
+  const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, preload.sourceId()].includes(id); };
   const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
-  let pendingHistory = null;
   let trashDays = tables.config.read().Trash.KeepDays;
   /** Files of the application that belong to recordings which were just deleted for ever. @type {{ urls: string[], copies: string[] } | null} */
   let ownedFiles = null;
@@ -378,36 +348,19 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       serial = next;
       return next;
     };
-    request.done = Promise.race([preparedLink(source) ?? resolveLink(request, signal), stopped]).then(stream => finish(stream), problem => finish(null, problem));
+    request.done = Promise.race([preload.take(source) ?? resolveLink(request, signal), stopped]).then(stream => finish(stream), problem => finish(null, problem));
   }
   /** Resolves the next recording of the queue shortly before the current one ends, so it starts without a wait. The address stays in memory. */
   function preloadQueued() {
     if (!preloadNext || opening || !activePlaylist || !player.loaded || player.state.paused || player.state.loading || repeat === "one" || !player.state.duration) return;
     if (!shouldPreloadNext((player.state.duration - player.state.time) / Math.max(.1, player.state.speed))) return;
-    // One check for each queue state: the timer calls this four times a second and the library can be large.
-    if (prepared?.queue === activePlaylist && Date.now() - prepared.at < preparedLifetime) return;
-    const candidates = queueCandidates();
-    const idx = queueSequence(activePlaylist.mediaIds.length, activePlaylist.idx, activePlaylist.order, repeat).find(index => candidates.has(activePlaylist.mediaIds[index]));
-    const mediaId = idx === undefined || idx === activePlaylist.idx ? null : activePlaylist.mediaIds[idx];
-    if (mediaId && prepared?.mediaId === mediaId && prepared.stream && Date.now() - prepared.at < preparedLifetime) { prepared.queue = activePlaylist; return; }
-    prepared?.abort.abort();
-    const records = primaryRecords(library.snapshot()), record = recordOf(records, "media", mediaId);
-    const saved = record?.value.sourceId ? recordOf(records, "source", record.value.sourceId) : undefined;
-    const next = prepared = { queue: activePlaylist, mediaId, sourceId: /** @type {string | null} */ (null), at: Date.now(), abort: new AbortController(), stream: /** @type {Promise<unknown> | null} */ (null) };
-    if (!mediaId || !saved || library.resolve(mediaId)?.path) return;
-    const source = linkSource(saved.value.url);
-    next.sourceId = source.id;
-    next.stream = resolveLink({ source, explicit: false }, AbortSignal.any([resolverAbort.signal, next.abort.signal]));
-    // A failure is not shown: opening the recording asks again and reports its own error.
-    next.stream.catch(error => { next.stream = null; if (!next.abort.signal.aborted) console.warn("Cannot prepare the next recording", error.code ?? error.name); });
-  }
-  /** The prepared stream of this source, once. A different source makes the prepared one useless. */
-  function preparedLink(source) {
-    const next = prepared;
-    prepared = null;
-    if (next?.stream && next.sourceId === source.id && Date.now() - next.at < preparedLifetime) return next.stream;
-    next?.abort.abort();
-    return null;
+    preload.check(activePlaylist, queue => {
+      const candidates = queueCandidates(), idx = queueSequence(queue.mediaIds.length, queue.idx, queue.order, repeat).find(index => candidates.has(queue.mediaIds[index]));
+      return idx === undefined || idx === queue.idx ? null : queue.mediaIds[idx];
+    }, mediaId => {
+      const records = primaryRecords(library.snapshot()), record = recordOf(records, "media", mediaId), saved = record?.value.sourceId ? recordOf(records, "source", record.value.sourceId) : undefined;
+      return saved && !library.resolve(mediaId)?.path ? linkSource(saved.value.url) : null;
+    }, (source, signal) => resolveLink({ source, explicit: false }, AbortSignal.any([resolverAbort.signal, signal])));
   }
   async function resolveLink({ source, explicit }, signal) {
     // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
@@ -459,7 +412,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       const completed = player.state.duration > 0 && player.state.time >= player.state.duration;
       positions[sourceBindings[currentId] ?? currentId] = completed ? 0 : player.state.time;
       const binding = library.binding(currentId);
-      if (binding) rememberedProgress = { binding, position: player.state.time, duration: player.state.duration, completed };
+      if (binding) journal.progress = { binding, position: player.state.time, duration: player.state.duration, completed };
     }
   }
   async function readChapters(mediaId, supplied) {
@@ -494,7 +447,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     if (!await saveSettings()) throw new DataError("storage");
     currentId = null;
     abLoop = null;
-    rememberedProgress = null;
+    journal.progress = null;
     state.paused = true;
     state.time = 0;
     state.duration = 0;
@@ -529,36 +482,12 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
   const libraryState = () => ({ library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
-  /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
-  async function restoreProgressJournal() {
-    let journal;
-    try { journal = JSON.parse(await files.read("progress.json")); }
-    catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved playback position", error.code ?? error.name); return; }
-    try {
-      const records = library.snapshot().records, savedAt = journal?.savedAt;
-      if (!Number.isSafeInteger(savedAt)) return;
-      const { progress, history: span } = journal;
-      const record = progress && records.find(saved => saved.id === progress.binding?.progressId && saved.kind === "progress");
-      // The time of a progress record is the last opening of the recording. The recording itself has the time of the last saved position.
-      const media = record && records.find(saved => saved.id === record.value.mediaId && saved.kind === "media");
-      if (media && media.updatedAt <= savedAt) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
-      const previous = span && records.find(saved => saved.id === span.id);
-      if (span && typeof span.id === "string" && /^h-/.test(span.id) && records.some(saved => saved.id === span.value?.mediaId && saved.kind === "media") && (!previous || previous.kind === "history" && previous.value.endedAt < span.value.endedAt)) {
-        // The tables keep only counts, so the part that they already have must not be added again.
-        const from = Number.isFinite(journal.savedTo) ? Math.max(span.value.from, journal.savedTo) : span.value.from;
-        if (from < span.value.to) await library.put("history", { ...span.value, from }, span.id);
-      }
-    } catch (error) { console.warn("Cannot restore the saved playback position", error.code ?? error.name); }
-    finally { await files.remove("progress.json").catch(() => {}); }
-  }
   /** Saves playback settings and progress. A deferred save, used by the timer, keeps the library file untouched while the recording plays. */
   async function saveSettings(deferred = false) {
     rememberPosition();
     const binding = library.binding(currentId);
     const heard = history.sample(binding && player.loaded && !player.state.loading ? { mediaId: binding.mediaId, position: player.state.time, playing: !player.state.paused, now: Date.now() } : null);
-    // An earlier listening span that is not in the library yet must get there before a new one replaces it.
-    const earlier = heard && pendingHistory && pendingHistory.id !== heard.id ? pendingHistory : null;
-    if (heard) pendingHistory = heard;
+    const earlier = journal.hear(heard);
     try {
       const value = { speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, preloadNext, queue: activePlaylist ?? (currentId ? null : savedQueue), sourceBindings, recent, links: [...links.values()] };
       const playback = JSON.stringify(value);
@@ -567,22 +496,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         savedPlayback = playback;
       }
       if (earlier) await library.put("history", earlier.value, earlier.id);
-      if (deferred && player.loaded && !player.state.paused && !player.state.loading && Date.now() - librarySavedAt < autosave.libraryInterval) {
-        const journal = JSON.stringify({ progress: rememberedProgress, history: pendingHistory });
-        if ((rememberedProgress || pendingHistory) && journal !== savedJournal) {
-          await files.write("progress.json", JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory, ...(pendingHistory?.id === savedSpan.id ? { savedTo: savedSpan.to } : {}) }));
-          savedJournal = journal;
-        }
-      } else {
-        if (rememberedProgress) await library.saveProgress(rememberedProgress.binding, rememberedProgress.position, rememberedProgress.duration, rememberedProgress.completed);
-        if (pendingHistory) {
-          await library.put("history", pendingHistory.value, pendingHistory.id);
-          savedSpan = { id: pendingHistory.id, to: pendingHistory.value.to };
-          pendingHistory = null;
-        }
-        librarySavedAt = Date.now();
-        if (savedJournal) { await files.remove("progress.json"); savedJournal = ""; }
-      }
+      await journal.save(deferred && player.loaded && !player.state.paused && !player.state.loading);
       await library.put("settings", { speed: state.speed, backward: state.backward, forward: state.forward });
       if (state.error?.code === "storage") state.error = null;
       return true;
@@ -668,7 +582,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     if (!result.changed) return result;
     const present = mediaIds();
     forgetRecordings(new Set(known.filter(key => !library.binding(key))), new Set([...before].filter(id => !present.has(id))));
-    rememberedProgress = null;
+    journal.progress = null;
     // The open recording moves to the later position of another device. Without this step the old position would replace it at the next save.
     const binding = library.binding(currentId), progress = binding && library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value;
     const time = progress && (progress.completed && progress.duration > 0 ? progress.duration : progress.position);
@@ -727,8 +641,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         const sources = new Set(before.flatMap(record => record.kind === "media" && ids.has(record.id) && record.value.sourceId ? [record.value.sourceId] : [])), kept = new Set(library.snapshot().records.flatMap(record => record.kind === "media" ? [record.value.sourceId] : []));
         ownedFiles = { copies, urls: before.flatMap(record => record.kind === "source" && sources.has(record.id) && !kept.has(record.id) ? [record.value.url] : []) };
         if (opening && purgedKeys.has(opening.source.id)) cancelOpening();
-        if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
-        if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
+        journal.forget(ids);
         if (purgedKeys.has(lastId)) lastId = null;
         forgetRecordings(purgedKeys, ids);
       }
@@ -1066,7 +979,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         }
         if (command.type === "repeat") { repeat = command.value; await saveSettings(); }
         if (command.type === "shuffle") { shuffle = command.value; activePlaylist = withQueueOrder(activePlaylist, shuffle); await saveSettings(); }
-        if (command.type === "preload-next") { preloadNext = command.value; if (!preloadNext) { prepared?.abort.abort(); prepared = null; } await saveSettings(); }
+        if (command.type === "preload-next") { preloadNext = command.value; if (!preloadNext) preload.cancel(); await saveSettings(); }
         if (command.type === "ab-loop" && command.id === currentId && player.loaded) {
           if (noiseLearning) { noiseMeasurement++; noiseLearning = false; await player.cancelNoiseMeasurement(); }
           audioLoop = null;

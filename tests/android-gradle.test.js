@@ -36,6 +36,9 @@ test("Android CI configures the cache and keeps web and desktop builds paused", 
   const prepare = steps.findIndex(step => step.run === "bun run prepare:android");
   const build = steps.findIndex(step => step.run === "bun scripts/android-gradle.js");
   const notices = steps.findIndex(step => step.run === "bun test tests/notice-boundary.test.ts tests/notices.test.ts");
+  const lines = steps.findIndex(step => step.run === "bun run lines --strict");
+  expect(lines).toBeGreaterThan(steps.findIndex(step => step.run === "bun install --frozen-lockfile"));
+  expect(lines).toBeLessThan(prepare);
   expect(notices).toBeGreaterThan(-1);
   expect(notices).toBeLessThan(prepare);
   expect(cache).toBeGreaterThan(-1);
