@@ -12,6 +12,16 @@
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
     },
     {
+      "label": "Shravanam: Check (file sizes)",
+      "group": "build",
+      "type": "process",
+      "command": "bun",
+      "args": ["run", "lines"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true }
+    },
+    {
       "label": "Shravanam: Dev (desktop)",
       "group": "build",
       "type": "process",

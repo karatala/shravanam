@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "setup": "bun scripts/setup.ts",
+    "lines": "bun scripts/line-limits.ts",
     "dev": "bun scripts/serve.js",
     "dev:web": "bun scripts/serve.js --web",
     "dev:desktop": "bun scripts/dev-desktop.js",
