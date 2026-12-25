@@ -1,6 +1,6 @@
 import { DataError } from "../model";
 import type { Identity } from "./identity";
-import { providerIds, subtitleOrigins, transaction, type Sql } from "./schema";
+import { providerIds, subtitleOrigins, type Sql } from "./schema";
 
 /** Readable code of a recording or source, for example yt-dQw4w9WgXcQ. It is computed and never stored. */
 export const itemCode = (provider: string, ext: string) => `${provider}-${ext}`;
@@ -66,17 +66,15 @@ export const languageBit = (id: number) => 2 ** (id - 1);
 
 /**
  * Gives a recording its new provider and ext, for example after a file was recognized. The row and all links to it stay, and `renamed` tells other devices.
- * The caller renames the cover and subtitle files. A recording that already has the new identity is an error: the caller must join the two recordings first.
+ * The caller owns the transaction and renames the cover and subtitle files. A recording that already has the new identity is an error: the caller must join the two recordings first.
  */
 export function renameMedia(sql: Sql, media: number, provider: number, ext: string, now: number) {
-  transaction(sql, () => {
-    const previous = sql.all<{ provider: number; ext: string }>("SELECT provider, ext FROM media WHERE id = ?", media)[0];
-    if (!previous) throw new DataError("reference");
-    if (previous.provider === provider && previous.ext === ext) return;
-    if (sql.all("SELECT id FROM media WHERE provider = ? AND ext = ?", provider, ext).length) throw new DataError("identity");
-    sql.run("UPDATE media SET provider = ?, ext = ?, changed = ? WHERE id = ?", provider, ext, now, media);
-    sql.run("UPDATE renamed SET new_provider = ?, new_ext = ? WHERE new_provider = ? AND new_ext = ?", provider, ext, previous.provider, previous.ext);
-    sql.run("INSERT OR REPLACE INTO renamed VALUES (?, ?, ?, ?)", previous.provider, previous.ext, provider, ext);
-    sql.run("DELETE FROM renamed WHERE old_provider = new_provider AND old_ext = new_ext");
-  });
+  const previous = sql.all<{ provider: number; ext: string }>("SELECT provider, ext FROM media WHERE id = ?", media)[0];
+  if (!previous) throw new DataError("reference");
+  if (previous.provider === provider && previous.ext === ext) return;
+  if (sql.all("SELECT id FROM media WHERE provider = ? AND ext = ?", provider, ext).length) throw new DataError("identity");
+  sql.run("UPDATE media SET provider = ?, ext = ?, changed = ? WHERE id = ?", provider, ext, now, media);
+  sql.run("UPDATE renamed SET new_provider = ?, new_ext = ? WHERE new_provider = ? AND new_ext = ?", provider, ext, previous.provider, previous.ext);
+  sql.run("INSERT OR REPLACE INTO renamed VALUES (?, ?, ?, ?)", previous.provider, previous.ext, provider, ext);
+  sql.run("DELETE FROM renamed WHERE old_provider = new_provider AND old_ext = new_ext");
 }

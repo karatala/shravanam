@@ -14,14 +14,14 @@ const list = (...value: string[]): ListField => ({ type: "list", default: value 
 /** Every setting of config.ini. Only [Shared] travels to other devices. STORAGE_PLAN.md section 4 owns the names. */
 export const configFields = {
   Shared: { Speed: number(1, 0.25, 3), SeekBack: number(15, 1, 600), SeekForward: number(30, 1, 600) },
-  Player: { Mode: text("listen"), MpvPath: text(), VideoCaptionSize: number(18, 8, 96) },
+  Player: { Mode: text("listen"), Repeat: text("off"), Shuffle: flag(false), PreloadNext: flag(true), MpvPath: text(), VideoCaptionSize: number(18, 8, 96) },
   Window: { X: number(0, -1e6, 1e6), Y: number(0, -1e6, 1e6), Width: number(0, 0, 1e6), Height: number(0, 0, 1e6), Maximized: flag(false) },
   Sleep: { Enabled: flag(false), FirstDelayMin: number(15, 1, 240), Voice: text() },
   Hotkeys: { MediaKeys: flag(true), PlayPause: text(), Back: text(), Forward: text(), Open: text() },
   Transcription: { Whisper: text(), Model: text(), Ffmpeg: text(), Language: text("auto") },
   Browser: { PageMode: text("mobile"), DisabledScripts: list() },
   Sync: { Folder: text(), DeviceName: text(), EveryMin: number(60, 0, 10080), CopyMedia: text("manual"), WebdavUrl: text(), WebdavUser: text() },
-  Backup: { Keep: number(7, 1, 100), MaxAgeDays: number(30, 1, 3650), MaxMb: number(48, 1, 100000) },
+  Backup: { EveryMin: number(0, 0, 10080), Keep: number(7, 1, 100), MaxAgeDays: number(30, 1, 3650), MaxMb: number(48, 1, 100000) },
   Downloads: { AudioCache: flag(true) },
   Cache: { MaxMb: number(4096, 0, 262144), KeepDays: number(14, 0, 3650) },
   Trash: { KeepDays: number(0, 0, 3650) },

@@ -9,33 +9,53 @@ import { addHeat, encodeSleeps, mergeHeat, mergeSleeps } from "./listening";
 import { deletedKinds, mediaFlags, sourceFlags, sourceKinds, subtitleOrigins, type Sql } from "./schema";
 
 /** Facts of this device that the library records do not contain. All keys are recording IDs of the library. */
-export type ConvertOptions = { previous?: Library | null; progressIds?: ReadonlySet<string>; sleeps?: Record<string, number[]>; tapeRates?: Record<string, number> };
+/** `prefer` selects the side that wins for a recording that both sides have. Without it the later change wins. */
+export type ConvertOptions = { previous?: Library | null; progressIds?: ReadonlySet<string>; sleeps?: Record<string, number[]>; tapeRates?: Record<string, number>; prefer?: "saved" | "incoming" };
 export type ConvertedFile = { folder: "covers" | "subs"; name: string; data: Uint8Array | string };
 export type SkippedRecord = { id: string; kind: RecordKind; reason: "variant" | "no-place" | "no-key" | "damaged-text" | "same-name" };
 export type ConvertResult = { media: Map<string, number>; settings: PlaybackSettings | null; files: ConvertedFile[]; skipped: SkippedRecord[] };
 
-type RecordOf<Kind extends RecordKind> = Extract<LibraryRecord, { kind: Kind }>;
+export type RecordOf<Kind extends RecordKind> = Extract<LibraryRecord, { kind: Kind }>;
 type MediaRow = { id: number; title: string; album: string | null; author: string | null; duration: number; flags: number; chain: number | null; pos: number; changed: number };
 
-const unixSeconds = (millis: number) => Math.floor(millis / 1000);
+export const unixSeconds = (millis: number) => Math.floor(millis / 1000);
 /** Whole seconds of a position. The small margin keeps 609.98 at 610. */
-const wholeSeconds = (value: number) => Math.floor(Math.min(value, maxMediaDuration) + 0.05);
-const newest = <Kind extends RecordKind>(records: RecordOf<Kind>[]) => records.reduce<RecordOf<Kind> | undefined>((best, record) => !best || record.updatedAt > best.updatedAt ? record : best, undefined);
-function grouped<Item>(items: Item[], key: (item: Item) => string) {
+export const wholeSeconds = (value: number) => Math.floor(Math.min(value, maxMediaDuration) + 0.05);
+export const newest = <Kind extends RecordKind>(records: RecordOf<Kind>[]) => records.reduce<RecordOf<Kind> | undefined>((best, record) => !best || record.updatedAt > best.updatedAt ? record : best, undefined);
+export function grouped<Item>(items: Item[], key: (item: Item) => string) {
   const groups = new Map<string, Item[]>();
   for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
   return groups;
 }
 const visibleText = (record: RecordOf<"text">) => record.value.edited ?? record.value.original;
 
-function imageFile(dataUrl: string): { type: CoverType; data: Uint8Array } {
+export function imageFile(dataUrl: string): { type: CoverType; data: Uint8Array } {
   const [, type, base64] = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl)!;
   return { type: type === "jpeg" ? "jpg" : type as CoverType, data: Uint8Array.from(atob(base64), char => char.charCodeAt(0)) };
 }
 /** Subtitles that the site supplied, that the person imported, or that whisper.cpp made. The old record IDs are the only sign of this. */
-function subtitleOrigin(record: RecordOf<"text">) {
+export function subtitleOrigin(record: RecordOf<"text">) {
   if (/^(?:yt|site)-/.test(record.id)) return subtitleOrigins.source;
   return record.value.role === "transcript" ? subtitleOrigins.whisper : subtitleOrigins.import;
+}
+/** One description row for all description records of a recording. */
+export function descriptionRow(items: RecordOf<"text">[]) {
+  // The old library can hold the same description two times, one of them edited. The unedited copy then adds nothing.
+  const replaced = new Set(items.filter(item => item.value.edited !== null).map(item => item.value.original));
+  const visible = [...new Set(items.filter(item => item.value.edited !== null || !replaced.has(item.value.original)).map(visibleText))];
+  return { original: items[0].value.original, edited: visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null, changed: unixSeconds(Math.max(...items.map(item => item.updatedAt))) };
+}
+export function commentRow(record: RecordOf<"text">) {
+  const address = /\n\n(https:\/\/\S+)$/, url = address.exec(record.value.original)?.[1];
+  const body = visibleText(record).replace(address, ""), { author, body: text } = savedCommentEditorText(body, body);
+  return { ext: url ? new URL(url).searchParams.get("lc") : null, author: author ?? "", text };
+}
+/** Files of one subtitle record: the source text, and the text that the person edited. A second record of the same language gets a number, so no text is lost. */
+export function subtitleFiles(record: RecordOf<"text">, key: Key, taken: (name: string) => boolean): ConvertedFile[] {
+  const language = /^[A-Za-z0-9-]+$/.test(record.value.language) ? record.value.language : "und", origin = subtitleOrigin(record);
+  let used = language;
+  for (let idx = 2; [false, true].some(edited => taken(subtitleFileName(key.code, key.ext, used, origin, edited))); idx++) used = `${language}-${idx}`;
+  return [record.value.original, record.value.edited].flatMap((source, idx) => source === null ? [] : [{ folder: "subs" as const, name: subtitleFileName(key.code, key.ext, used, origin, idx === 1), data: cuesToSrt(parseSubtitles(source)) }]);
 }
 
 /**
@@ -51,6 +71,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   for (const record of library.records) { if (byId.has(record.id)) { skip(record, "variant"); continue; } byId.set(record.id, record); records.push(record); }
   const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind);
   const keys = new Map<string, Key>();
+  const wins = (incoming: number, saved: number) => saved === 0 || (options.prefer ? options.prefer === "incoming" : incoming > saved);
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
 
   const resolveKey = (identity: Identity) => identityKey(sql, identity);
@@ -86,7 +107,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     const saved = sql.all<MediaRow>("SELECT id, title, album, author, duration, flags, chain, pos, changed FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
     const rows = settings ? effectRows(settings) : [];
     let chain = saved?.chain ?? null;
-    if (rows.length && (chain === null || next.changed > saved.changed)) {
+    if (rows.length && (chain === null || wins(next.changed, saved.changed))) {
       if (chain !== null) sql.run("DELETE FROM effect_chain WHERE id = ? AND name IS NULL", chain);
       sql.run("INSERT INTO effect_chain (name, changed) VALUES (NULL, ?)", unixSeconds(effect?.updatedAt ?? media.updatedAt));
       chain = rowId();
@@ -96,7 +117,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
       sql.run("INSERT INTO media (provider, ext, title, album, author, duration, flags, chain, pos, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key.provider, key.ext, next.title, next.album, next.author, next.duration, next.flags, chain, next.pos, next.changed);
       result.media.set(media.id, rowId());
     } else {
-      const [chosen, other] = next.changed > saved.changed ? [next, saved] : [saved, next];
+      const [chosen, other] = wins(next.changed, saved.changed) ? [next, saved] : [saved, next];
       sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, chain = ?, pos = ?, changed = ? WHERE id = ?", chosen.title, chosen.album ?? other.album, chosen.author ?? other.author, chosen.duration || other.duration, chosen.flags, chain, chosen.pos, chosen.changed, saved.id);
       result.media.set(media.id, saved.id);
     }
@@ -138,7 +159,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     if (!key) continue;
     const feed = source.value.feed, subscription = feed?.subscription, changed = unixSeconds(source.updatedAt);
     const saved = sql.all<{ changed: number }>("SELECT changed FROM source WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
-    if (saved && saved.changed >= changed) continue;
+    if (saved && !wins(changed, saved.changed)) continue;
     const flags = (subscription && subscription.autoDownload !== "off" ? sourceFlags.autoDownload : 0) | (subscription?.autoDownload === "video" ? sourceFlags.video : 0) | (subscription?.enabled ? sourceFlags.subscribed : 0);
     sql.run("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", key.provider, key.ext, collectionKind(source), source.value.title, flags, subscription?.intervalHours ?? 24, subscription?.quality ?? 720, feed ? playlists.get(feed.playlistId) ?? null : null, changed);
   }
@@ -168,32 +189,21 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   for (const [targetId, items] of descriptions) {
     const media = result.media.get(targetId);
     if (media === undefined) { items.forEach(item => skip(item, "no-place")); continue; }
-    // The old library can hold the same description two times, one of them edited. The unedited copy then adds nothing.
-    const replaced = new Set(items.filter(item => item.value.edited !== null).map(item => item.value.original));
-    const visible = [...new Set(items.filter(item => item.value.edited !== null || !replaced.has(item.value.original)).map(visibleText))], edited = visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null, changed = unixSeconds(Math.max(...items.map(item => item.updatedAt)));
-    sql.run("INSERT INTO description VALUES (?, ?, ?, ?) ON CONFLICT (media) DO UPDATE SET original = excluded.original, edited = excluded.edited, changed = excluded.changed WHERE excluded.changed > changed", media, items[0].value.original, edited, changed);
+    const row = descriptionRow(items), saved = sql.all<{ changed: number }>("SELECT changed FROM description WHERE media = ?", media)[0];
+    if (!saved || wins(row.changed, saved.changed)) sql.run("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", media, row.original, row.edited, row.changed);
   }
   for (const record of texts.filter(text => text.value.role === "comment")) {
     const media = result.media.get(record.value.targetId);
     if (media === undefined) { skip(record, "no-place"); continue; }
-    const address = /\n\n(https:\/\/\S+)$/, url = address.exec(record.value.original)?.[1], ext = url ? new URL(url).searchParams.get("lc") : null;
-    const body = visibleText(record).replace(address, ""), { author, body: text } = savedCommentEditorText(body, body);
+    const { ext, author, text } = commentRow(record);
     if (sql.all("SELECT id FROM comment WHERE media = ? AND (ext = ? OR text = ?)", media, ext, text).length) continue;
-    sql.run("INSERT INTO comment (media, ext, author, text, posted) VALUES (?, ?, ?, ?, NULL)", media, ext, author ?? "", text);
-  }
-  function addFile(record: LibraryRecord, folder: ConvertedFile["folder"], name: string, data: ConvertedFile["data"]) {
-    if (names.has(name)) { skip(record, "same-name"); return; }
-    names.add(name); result.files.push({ folder, name, data });
+    sql.run("INSERT INTO comment (media, ext, author, text, posted) VALUES (?, ?, ?, ?, NULL)", media, ext, author, text);
   }
   for (const record of texts.filter(text => text.value.role === "subtitle" || text.value.role === "transcript")) {
     const key = keys.get(record.value.targetId);
     if (!key || !result.media.has(record.value.targetId)) { skip(record, "no-place"); continue; }
-    for (const edited of [false, true]) {
-      const source = edited ? record.value.edited : record.value.original;
-      if (source === null) continue;
-      try { addFile(record, "subs", subtitleFileName(key.code, key.ext, record.value.language, subtitleOrigin(record), edited), cuesToSrt(parseSubtitles(source))); }
-      catch { skip(record, "damaged-text"); }
-    }
+    try { for (const file of subtitleFiles(record, key, name => names.has(name))) { names.add(file.name); result.files.push(file); } }
+    catch { skip(record, "damaged-text"); }
   }
   for (const record of ofKind("image")) {
     const key = keys.get(record.value.targetId);
@@ -201,7 +211,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     const { type, data } = imageFile(record.value.dataUrl);
     // A recording has one cover file, whatever its type is.
     if (names.has(itemCode(key.code, key.ext))) { skip(record, "same-name"); continue; }
-    names.add(itemCode(key.code, key.ext)); addFile(record, "covers", coverFileName(itemCode(key.code, key.ext), type), data);
+    names.add(itemCode(key.code, key.ext)); result.files.push({ folder: "covers", name: coverFileName(itemCode(key.code, key.ext), type), data });
   }
 
   const before = new Map((options.previous?.records ?? []).map(record => [record.id, record]));

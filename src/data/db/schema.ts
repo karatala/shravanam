@@ -19,12 +19,14 @@ export const builtinLanguages = [{ id: 1, code: "ru" }, { id: 2, code: "en" }];
 // Flags: the values are added together. 2 always means video.
 export const mediaFlags = { completed: 1, video: 2, trashed: 4 } as const;
 export const sourceFlags = { autoDownload: 1, video: 2, subscribed: 4 } as const;
-export const mediaFileFlags = { video: 2, trashed: 4 } as const;
+/** `explicit`: the person chose this link, so its download may ask yt-dlp as the last attempt. */
+export const mediaFileFlags = { explicit: 1, video: 2, trashed: 4 } as const;
 export const effectFlags = { enabled: 1 } as const;
 // Numbers: a column holds exactly one of the values.
 export const providerRules = { builtin: 0, user: 1 } as const;
 export const sourceKinds = { page: 0, playlist: 1, channel: 2 } as const;
 export const subtitleOrigins = { source: 0, auto: 1, whisper: 2, import: 3 } as const;
+/** `running`: started and not finished. After a restart the person continues it. */
 export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3 } as const;
 export const transferKinds = { download: 0, copy: 1 } as const;
 export const mediaFileKinds = { own: 0, downloaded: 1, cache: 2 } as const;
