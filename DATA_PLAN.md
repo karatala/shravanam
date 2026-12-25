@@ -2,7 +2,7 @@
 
 This plan separates implemented source from remaining design and verification. Browser, desktop, and Android use archive v1 with checked import, export, and a local recovery copy. Desktop and Android share WebDAV sessions and interface-owned sync/backup schedules. Android also runs selected-folder publication and queued media work without the interface through packaged shared TypeScript/Rhino. See `src/data/FORMAT.md` for archive v1 and adapter details.
 
-Default `dev` and the native application use one `Shravanam` profile, one at a time. `shravanam.db` owns logical records and progress; an encrypted library stays in `library.json`. Exchange with other devices (folder and WebDAV) is off for `shravanam.db` until the sync step of `STORAGE_PLAN.md`. The Bun host owns writes while the interface is absent. `playback.json` is retained for legacy data, device-local recent files, paths, source aliases, and playback mode. The IndexedDB adapter and browser archive tools remain available through `dev:web` and standalone PWA output. These stores and profiles stay separate; switching modes does not migrate or erase them.
+Default `dev` and the native application use one `Shravanam` profile, one at a time. `shravanam.db` owns logical records and progress. It exchanges encrypted snapshots with other desktop devices through the chosen folder (`STORAGE_PLAN.md` section 5, where the later change wins); WebDAV and media copies are off for it. The rules for JSON archives below apply to Android and the browser until they move to the new format. The Bun host owns writes while the interface is absent. `playback.json` is retained for legacy data, device-local recent files, paths, source aliases, and playback mode. The IndexedDB adapter and browser archive tools remain available through `dev:web` and standalone PWA output. These stores and profiles stay separate; switching modes does not migrate or erase them.
 
 Desktop migration maps canonical YouTube sources and their downloaded copies to one logical media record. Stable source/media IDs use the canonical source URL; local files use generated IDs and local bindings. Native archives include logical records, notes, subtitles, playlists, chapters, and progress. They exclude media files, paths, URI grants, download indexes, userscripts, website sessions, credentials, and device-local timer/voice settings. Signed stream URLs and headers stay transient.
 
@@ -72,7 +72,8 @@ Desktop and Android WebDAV synchronization publishes one archive file per device
 - ✅ Choose WebDAV as the first adapter. Desktop and Android use the same protocol.
 - ✅ Use HTTPS and session-only Basic authentication on desktop and Android. The password stays in memory for the host or Android interface session. Store only the address, username, and last-sync time. Do not follow redirects or put credentials in archives or state snapshots.
 - [ ] Select protected credential storage for persistent login and authentication for standalone PWA.
-- [ ] Decide whether synchronized data and backups need client-side encryption, how devices are paired, and how recovery keys are stored. Explain the effect of losing a recovery key before enabling encryption.
+- ✅ Desktop: data in the shared folder is encrypted with a folder password. A recovery key is shown one time; without the password and this key the copies in the folder cannot be read, and the local library is not affected.
+- [ ] Decide whether local backups and exported archives need encryption.
 
 ## [ ] Portable export and import
 
