@@ -65,7 +65,7 @@ export class MpvPlayer {
     const candidates = [join(dirname(process.execPath), "mpv", binaryName), join(dirname(process.execPath), "..", "Resources", "mpv", "bin", binaryName), Bun.which(binaryName)];
     if (process.platform === "darwin") candidates.push("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "/Applications/mpv.app/Contents/MacOS/mpv", join(homedir(), "Applications/mpv.app/Contents/MacOS/mpv"));
     let executable;
-    for (const candidate of this.executablePath ? [this.executablePath] : iinaOnly ? [] : candidates.filter(Boolean)) {
+    for (const candidate of this.executablePath ? [this.executablePath] : iinaOnly ? [] : candidates.filter(candidate => candidate !== null)) {
       try { await access(candidate, constants.X_OK); executable = candidate; break; }
       catch { /* Try the next supported installation location. */ }
     }
@@ -152,7 +152,7 @@ export class MpvPlayer {
         this.disconnecting = new Promise(resolve => setTimeout(() => {
           if (this.socket === socket) this.disconnected(new Error("mpv connection closed"), child.exitCode === 0);
           this.disconnecting = null;
-          resolve();
+          resolve(undefined);
         }, 100));
       });
       if (bootstrap) {
@@ -163,7 +163,7 @@ export class MpvPlayer {
         try {
           const path = await this.request(["get_property", "path"]).catch(() => null);
           const duration = await this.request(["get_property", "duration"]).catch(() => null);
-          if (path === bootstrap && Number.isFinite(duration) && duration > 0) this.waitForLoad.resolve();
+          if (path === bootstrap && Number.isFinite(duration) && duration > 0) this.waitForLoad?.resolve(undefined);
           await loaded;
         } finally { clearTimeout(timer); this.waitForLoad = null; }
       }
@@ -211,7 +211,7 @@ export class MpvPlayer {
     if (message.event === "file-loaded") {
       const waiting = this.waitForLoad;
       if (waiting) void this.request(["get_property", "path"]).then(path => {
-        if (this.waitForLoad === waiting && path === waiting.path) waiting.resolve();
+        if (this.waitForLoad === waiting && path === waiting.path) waiting.resolve(undefined);
       }).catch(error => waiting.reject(error));
     }
     if (message.event === "shutdown" || message.event === "end-file" && message.reason === "quit") {
@@ -310,8 +310,8 @@ export class MpvPlayer {
     const videoGeneration = ++this.videoGeneration;
     const socket = this.socket;
     const previous = this.videoAdding;
-    let finish;
-    this.videoAdding = new Promise(resolve => { finish = resolve; });
+    let finish = () => {};
+    this.videoAdding = new Promise(resolve => { finish = () => resolve(undefined); });
     let changedHeaders = false;
     let added = [];
     let activated = false;
@@ -393,7 +393,8 @@ export class MpvPlayer {
     this.state.speed = rate.speed;
   }
 
-  async load(path, speed, position = 0, autoplay = true, stream = null, tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
+  /** @typedef {{ title?: string, headers?: string[], hasVideo?: boolean, audio?: { url: string, headers: string[] } }} MpvStream A network stream that the player opens in place of a local file. */
+  async load(path, speed, position = 0, autoplay = true, stream = /** @type {MpvStream | null} */ (null), tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
     await this.cancelNoiseMeasurement();
     this.mediaGeneration++;
     this.videoGeneration++;

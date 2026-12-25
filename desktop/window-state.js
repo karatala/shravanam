@@ -28,7 +28,7 @@ function fitBounds(bounds, window) {
 
 export async function createWindowState(profile) {
   const filename = join(profile, "window.json");
-  let state = { version: 1, normal: null, maximized: false };
+  let state = { version: 1, normal: /** @type {{ x: number, y: number, width: number, height: number } | null} */ (null), maximized: false };
   let written = "";
   try {
     if ((await stat(filename)).size > 65536) throw new Error("Window settings are too large");

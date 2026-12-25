@@ -205,7 +205,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
       const window = embedded?.window ?? sourceWindow;
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
-      browser = { window, context, toolbar: null, page: null, title: "YouTube", overlay: false };
+      browser = { window, context, toolbar: /** @type {{ focus(): void } | null} */ (null), page: null, title: "YouTube", overlay: false };
       try {
         createPage();
         createToolbar();
@@ -213,7 +213,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         window.setMinimized(false);
         window.show();
         window.focus();
-        if (embedded) browser.toolbar.focus();
+        if (embedded) browser.toolbar?.focus();
       } catch (error) { disposeBrowser(); throw error; }
     })();
     try { await opening; } finally { opening = null; }
@@ -229,7 +229,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       browser.overlay = false;
       createPage();
       createToolbar();
-      if (embedded) browser.toolbar.focus();
+      if (embedded) browser.toolbar?.focus();
     } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
@@ -270,14 +270,14 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         await savePreferences();
         browser?.page?.evaluateScript?.(`${readerModeScript}(${command.enabled})`);
       }
-      if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: { ...feedImportCommand(playlistAddress(command.url)), ...(command.titleLanguage ? { titleLanguage: command.titleLanguage } : {}) } });
+      if (command.type === "import-playlist") await media.libraryRequest({ type: "feeds", command: { ...feedImportCommand(playlistAddress(command.url) ?? command.url), ...(command.titleLanguage ? { titleLanguage: command.titleLanguage } : {}) } });
       if (command.type === "queue-playlist") {
         const { library } = await media.libraryRequest({ type: "state" });
         const records = new Map(primaryRecords(library).map(record => [record.id, record]));
         const playlist = records.get(command.id), trashed = trashedRecordingIds(library);
         const addresses = playlist?.kind === "playlist" ? playlist.value.mediaIds.flatMap(id => {
           const item = records.get(id);
-          const source = item?.kind === "media" ? records.get(item.value.sourceId) : undefined;
+          const source = item?.kind === "media" ? records.get(item.value.sourceId ?? "") : undefined;
           const url = !trashed.has(id) && source?.kind === "source" && browserDownloadUrl(source.value.url);
           return url ? [url] : [];
         }) : [];

@@ -192,7 +192,7 @@ export async function createMediaCache(profile, options = {}) {
       return { ...stream, url: `http://127.0.0.1:${server.port}/${token}/${dir}`, headers: [], cacheKey: key };
     },
     /** Fills every missing byte of the stream (an audio download) and copies the complete entry to destination. onProgress receives filled and total bytes. */
-    async fill(videoId, stream, refresh, destination, signal, onProgress = () => {}) {
+    async fill(videoId, stream, refresh, destination, signal, onProgress = (filled, total) => {}) {
       const length = stream.size ?? await probeLength(stream, signal);
       const key = stream.formatId && length ? mediaCacheKey(videoId, stream.formatId, length) : null;
       if (!key) return false;

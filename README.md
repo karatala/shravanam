@@ -27,7 +27,7 @@ Run these commands when you want to install, check, or build the base:
 | `bun run dev:web` | Use the same development URL with standalone browser/PWA playback and browser data tools |
 | `bun run dev:desktop` | Build development UI with source maps, then open the native desktop window with DevTools and tray |
 | `bun run dev:android` | Serve development UI over the LAN on port 3001 with automatic reload for the Android debug app |
-| `bun run check` | Check Svelte and frontend TypeScript |
+| `bun run check` | Check Svelte, frontend TypeScript and the desktop host JavaScript |
 | `bun run build` | Write the production web app and offline worker to `dist` |
 | `bun run preview` | Serve `dist` on `http://127.0.0.1:4173` for PWA checks |
 | `bun run desktop` | Open the existing `dist` app in the system WebView |

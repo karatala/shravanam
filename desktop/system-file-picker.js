@@ -5,7 +5,7 @@ function runPicker(command, args, signal) {
   return new Promise((resolve, reject) => {
     execFile(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024, signal, windowsHide: true }, (error, stdout, stderr) => {
       if (!error) { resolve(stdout.replace(/\r?\n$/, "")); return; }
-      if (["zenity", "kdialog"].includes(command) && [1, 130].includes(error.code) || command === "osascript" && stderr.includes("(-128)")) resolve("");
+      if (["zenity", "kdialog"].includes(command) && [1, 130].includes(Number(error.code)) || command === "osascript" && stderr.includes("(-128)")) resolve("");
       else reject(error);
     });
   });
@@ -16,7 +16,7 @@ export function openSystemFolder(path) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open", [path], { detached: true, stdio: "ignore" });
     child.once("error", reject);
-    child.once("spawn", () => { child.unref(); resolve(); });
+    child.once("spawn", () => { child.unref(); resolve(undefined); });
   });
 }
 

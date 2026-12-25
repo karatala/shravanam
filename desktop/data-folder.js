@@ -71,6 +71,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
         }
         return { files };
       }
+      if (request.type !== "read" && request.type !== "write") throw failure();
       const path = join(root, request.name);
       if (request.type === "read") {
         const info = await lstat(path);
@@ -81,7 +82,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
       // Exclusive creation preserves every previous publication and never
       // overwrites another application's or cloud-conflict file.
       try { await lstat(path); throw failure(); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      let pending, output;
+      let pending = "", output;
       for (let attempt = 0; attempt < 100; attempt++) {
         pending = join(root, `.shravanam-${request.name}-${attempt}.pending`);
         try { output = await open(pending, "wx", 0o600); break; } catch (error) { if (error.code !== "EEXIST") throw error; }
@@ -93,6 +94,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
       return {};
     } catch (error) { if (error?.message?.includes(" / ")) throw error; throw failure(); }
   }
+  /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
   return { close() { pickerAbort.abort(); mediaFolder.cancel(); }, request(request) {
     if (!validFolderRequest(request)) return Promise.reject(failure());

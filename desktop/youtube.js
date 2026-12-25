@@ -24,7 +24,7 @@ export async function findDownloader() {
   if (process.platform === "darwin") candidates.push("/Applications/IINA.app/Contents/MacOS/youtube-dl", join(homedir(), "Applications/IINA.app/Contents/MacOS/youtube-dl"));
   candidates.push(join(dirname(process.execPath), binary), Bun.which(binary));
   if (process.platform === "darwin") candidates.push("/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/opt/local/bin/yt-dlp");
-  for (const candidate of candidates.filter(Boolean)) {
+  for (const candidate of candidates.filter(candidate => candidate !== null)) {
     try { await access(candidate, constants.X_OK); return candidate; }
     catch { /* Try the next installed downloader. */ }
   }

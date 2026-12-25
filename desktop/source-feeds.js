@@ -10,7 +10,7 @@ export function extractSourceFeed(url, offset, signal, options = {}, dependencie
 }
 const failureCode = error => ["storage", "changed"].includes(error?.code) ? error.code : ["format", "identity", "size", "missing-downloader"].includes(error?.code) ? "format" : "network";
 
-export async function createSourceFeeds({ library, extract = extractSourceFeed, enqueueDownload = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export async function createSourceFeeds({ library, extract = extractSourceFeed, enqueueDownload = /** @type {((download: object) => boolean | Promise<boolean>) | null} */ (null), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let closed = false, active = null, timer = null, pumping = null, rerun = false, nextDue = 0, latest = null;
   let serial = Promise.resolve();
   function action(command) {
@@ -47,7 +47,7 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
       try {
         const claimed = await action({ type: "claim", id: operation.id });
         latest = claimed;
-        if (!closed) { const current = { id: operation.id, abort: new AbortController(), done: null }; active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
+        if (!closed) { const current = { id: operation.id, abort: new AbortController(), done: /** @type {Promise<void> | null} */ (null) }; active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
       } catch (error) { if (error?.code !== "changed") throw error; }
     }
     if (!closed && enqueueDownload && latest.pending.length) {

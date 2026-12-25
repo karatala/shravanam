@@ -105,6 +105,11 @@
 
 ## Verification
 
+- `bun run check` runs `check:desktop`: TypeScript checks all `desktop/*.js` through `desktop/tsconfig.json` (`checkJs`, strict null checks). Keep it at zero errors. Give types with JSDoc; do not use `// @ts-nocheck` and do not type a value as `any`. `bun-runtime.d.ts` holds the types of the part of the Bun runtime that the host uses, because the project has no Bun type package: add a member there when host code starts to use it. The check finds a wrong number of required arguments, a property that a known type does not have and a value that can be null. It does not find a missing argument when the parameter has a default value.
+- [ ] Turn on `noImplicitAny` for the desktop host. It is off now: about 1250 parameters and variables have no JSDoc type, most of them in `media.js` (about 300), `library-store.js` (about 120), `downloads.js` (about 90) and `source-browser.js` (about 80). Add JSDoc types file by file, the files that handle user data first: `library-files.js`, `library-store.js`, `library-key.js`, `library-encryption.js`, `source-browser.js`, `media.js`, `data-folder.js`.
+- [ ] Turn on `useUnknownInCatchVariables` for the desktop host. It is off now: 64 `catch` blocks read `error.code` or `error.message` without a type check.
+- [ ] Decide on the `@types/bun` package in place of the handwritten `bun-runtime.d.ts`.
+
 - `tests/material-acquisition.test.ts` checks that optional caption errors preserve description/chapters and complete the acquisition marker, missing captions remain normal, fallback tracks keep their language and malformed optional data is isolated. `tests/local-log.test.ts` checks redaction, bounded/coalesced retention, request validation and the private automatic-retry cooldown. These fixtures do not establish current YouTube availability.
 
 - `tests/system-controls-settings.test.ts` checks empty shortcut defaults, shared command validation, capture, private persistence/restart, rejected media actions while disabled, retained device observation/custom shortcuts, and failed-write recovery. Platform tests cover the IINA process-only launch overrides; they do not verify native routing on macOS/Linux.

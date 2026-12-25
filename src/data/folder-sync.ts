@@ -62,7 +62,7 @@ export async function inspectFolder(bridge: FolderBridge, local: Library) {
   return { incoming, ...merged, incomplete, devices: latest.size, token: await hashText(canonical({ local, versions })), latest };
 }
 
-export async function publishFolder(bridge: FolderBridge, deviceId: string, archiveText: string) {
+export async function publishFolder(bridge: Pick<FolderBridge, "list" | "read" | "write">, deviceId: string, archiveText: string) {
   if (!/^[db][a-f0-9]{32}$/.test(deviceId)) throw new DataError("identity");
   const archive = await decodeArchive(archiveText);
   const latest = latestFolderFiles((await bridge.list()).files).get(deviceId);

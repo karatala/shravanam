@@ -31,9 +31,14 @@ export function createLibraryFiles(profile) {
   let encryptWrites = false;
   let serial = Promise.resolve();
   const path = name => { if (!libraryFileNames.includes(name)) throw new Error(`"${name}" is not a library file.`); return join(profile, name); };
+  /**
+   * @template Result
+   * @param {() => Result | Promise<Result>} task
+   * @returns {Promise<Result>}
+   */
   function run(task) {
     const result = serial.then(task);
-    serial = result.catch(() => {});
+    serial = result.then(() => {}, () => {});
     return result;
   }
   async function decode(name, bytes) {

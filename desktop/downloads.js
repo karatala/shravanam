@@ -60,7 +60,7 @@ async function inspectDownloadFacts(path, saved = {}, probe = true) {
 
 async function findFfmpeg() {
   const binary = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-  for (const candidate of [join(dirname(process.execPath), binary), Bun.which(binary), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].filter(Boolean)) {
+  for (const candidate of [join(dirname(process.execPath), binary), Bun.which(binary), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].filter(candidate => candidate !== null)) {
     try { await access(candidate, constants.X_OK); return candidate; }
     catch { /* Try another installed copy. */ }
   }
@@ -121,7 +121,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const directory = join(root, record.id);
       const source = downloadSource(record.url);
       let finalPath;
-      if (source.site) {
+      if ("site" in source) {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         finalPath = await downloadSiteFile(record, job, source, directory);
         if (job.cancelled) return;
@@ -204,6 +204,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     record.percent = 0;
     delete record.height; delete record.audioBitrateKbps; delete record.bytes; delete record.duration;
     delete record.error;
+    /** @type {{ record: typeof record, cancelled: boolean, next: string, child: import("node:child_process").ChildProcess | null, done: Promise<void> | null, killTimer: ReturnType<typeof setTimeout> | null, abort: AbortController }} */
     const job = { record, cancelled: false, next: "interrupted", child: null, done: null, killTimer: null, abort: new AbortController() };
     active = job;
     job.done = run(record, job);
@@ -243,7 +244,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
           continue;
         }
         const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
-        const record = { id, url: source.url, name: source.videoId ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued", ...(explicit ? { explicit: true } : {}) };
+        const record = { id, url: source.url, name: ("videoId" in source ? source.videoId : undefined) ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued", ...(explicit ? { explicit: true } : {}) };
         added.push(record);
         records.push(record);
       }
@@ -298,7 +299,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     let written = offset;
     try {
       await writeFile(partFactsPath, JSON.stringify({ ...(total ? { total } : {}), ...(version ? { version } : {}) }), { mode: 0o600 });
-      for await (const chunk of response.body) {
+      for await (const chunk of response.body ?? []) {
         if (job.cancelled) break;
         written += chunk.byteLength;
         if (written > maxSiteDownloadBytes) throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ.");

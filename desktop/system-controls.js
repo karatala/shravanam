@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { systemShortcut, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue, defaultSystemControlSettings, validSystemControlSettings, normalizedSystemControlSettings } from "../src/system-controls.ts";
 export { systemShortcut, systemActionCommand, systemScreenLocked } from "../src/system-controls.ts";
 
+/** @returns {[string, string[]] | null} The helper program and its arguments, or null on a system that has no helper. */
 export function systemHelperCommand(platform, { executable = process.execPath, exists = existsSync, which = name => Bun.which(name), sourceRoot = fileURLToPath(new URL("../native", import.meta.url)) } = {}) {
   if (platform === "linux") { const python = which("python3"); if (!python) throw new Error("linux-dependencies"); return [python, ["-I", "-c", linuxScript]]; }
   if (platform === "darwin") {
@@ -20,7 +21,7 @@ export function systemHelperCommand(platform, { executable = process.execPath, e
   return null;
 }
 
-export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = () => {}, onVolume, profile, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions } = {}) {
+export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = active => {}, onVolume, profile, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions = /** @type {Parameters<typeof systemHelperCommand>[1]} */ (undefined) } = {}) {
   const supported = ["win32", "darwin", "linux"].includes(platform);
   let available = false;
   let screenLocked;
@@ -114,7 +115,9 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   else {
     try {
       const bootstrap = "$ErrorActionPreference='Stop';[Console]::InputEncoding=[Text.UTF8Encoding]::new($false);[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))";
-      const [executable, args] = platform === "win32" ? ["powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")]] : systemHelperCommand(platform, helperOptions);
+      const helper = platform === "win32" ? null : systemHelperCommand(platform, helperOptions);
+      if (platform !== "win32" && !helper) throw new Error("unsupported-platform");
+      const [executable, args] = helper ?? ["powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-EncodedCommand", Buffer.from(bootstrap, "utf16le").toString("base64")]];
       child = spawnProcess(executable, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       child.stdin.on("error", failure => fail(failure));
       child.stdout.setEncoding("utf8");
@@ -161,7 +164,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       send({ type: "quit" });
       disposed = true; available = false; ownership(false); clearInterval(timer); finishReady(false);
       if (!child || child.exitCode !== null || child.signalCode !== null) return;
-      await new Promise(resolve => { const timeout = setTimeout(() => { child.kill(); resolve(); }, 1500); child.once("exit", () => { clearTimeout(timeout); resolve(); }); });
+      await new Promise(resolve => { const timeout = setTimeout(() => { child.kill(); resolve(undefined); }, 1500); child.once("exit", () => { clearTimeout(timeout); resolve(undefined); }); });
     },
     terminate() { if (disposed) return; disposed = true; available = false; ownership(false); clearInterval(timer); finishReady(false); child?.kill(); },
   };

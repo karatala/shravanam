@@ -66,7 +66,7 @@ export function createNotificationAudio(profile, options = {}) {
         const process = launch(executable, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
         child = process;
         const timer = setTimeout(() => { process.kill(); }, 35000);
-        const finish = error => { clearTimeout(timer); if (child === process) child = null; if (error) reject(error); else resolve(); };
+        const finish = error => { clearTimeout(timer); if (child === process) child = null; if (error) reject(error); else resolve(undefined); };
         process.on("error", () => finish(new Error("Cannot play the notification sound. Check audio output and try again. / Не удалось проиграть оповещение. Проверьте вывод звука и повторите.")));
         process.on("exit", (code, signal) => finish(code === 0 || signal ? null : new Error("Cannot play the notification sound. Check audio output and try again. / Не удалось проиграть оповещение. Проверьте вывод звука и повторите.")));
         process.stdin.on("error", () => {});

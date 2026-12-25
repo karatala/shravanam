@@ -29,7 +29,7 @@ export function runTranscriptionProcess(executable, args, options) {
     child.once("error", error => { failure = error; });
     child.once("close", code => {
       clearTimeout(timer); options.signal.removeEventListener("abort", abort);
-      if (failure || code !== 0) reject(failure ?? new Error("process-failed")); else resolveRun();
+      if (failure || code !== 0) reject(failure ?? new Error("process-failed")); else resolveRun(undefined);
     });
   });
 }
@@ -115,7 +115,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
         try { await persist(); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
       } else if (command.type === "start") {
         if (active) throw new Error("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените.");
-        const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: null };
+        const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: /** @type {Promise<void> | null} */ (null) };
         job = { id: current.id, mediaId: current.mediaId, phase: "preparing", percent: 0, error: "" }; active = current;
         current.done = execute(current);
       } else if (command.type === "cancel" && active && job.phase !== "saving") { active.cancelled = true; active.abort.abort(); }

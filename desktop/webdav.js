@@ -4,6 +4,7 @@ import { webDavSession } from "../src/data/webdav.ts";
 
 export async function createWebDav(profile, library, fetcher = fetch) {
   const settingsPath = join(profile, "webdav.json");
+  /** @type {import("../src/data/webdav.ts").DavSettings} */
   let saved = { url: "", username: "", lastSync: null };
   try {
     const value = JSON.parse(await readFile(settingsPath, "utf8"));

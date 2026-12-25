@@ -47,7 +47,28 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const resolveVideo = dependencies.resolveYouTubeVideo ?? resolveYouTubeVideo;
   const resolveSiteStream = dependencies.resolveSite ?? resolveSite;
   // A recording link is a YouTube video or a page or media file of another site.
-  const linkSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
+  /** @typedef {import("../src/data/model.ts").LibraryRecord} LibraryRecord */
+/**
+ * Gives the records of one kind. The result has the value type of that kind.
+ * @template {LibraryRecord["kind"]} Kind
+ * @param {LibraryRecord[]} records
+ * @param {Kind} kind
+ * @returns {Extract<LibraryRecord, { kind: Kind }>[]}
+ */
+function recordsOf(records, kind) {
+  /** @param {LibraryRecord} record @returns {record is Extract<LibraryRecord, { kind: Kind }>} */
+  const wanted = record => record.kind === kind;
+  return records.filter(wanted);
+}
+/**
+ * Finds the record of one kind that has this id.
+ * @template {LibraryRecord["kind"]} Kind
+ * @param {LibraryRecord[]} records
+ * @param {Kind} kind
+ * @param {string | null | undefined} id
+ */
+const recordOf = (records, kind, id) => recordsOf(records, kind).find(record => record.id === id);
+const linkSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
   let videoGeneration = 0;
   let videoAbort = null;
   let videoLoading = false;
@@ -59,6 +80,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const playerSettingsPath = join(profile, "player.json");
   let currentId = null;
   let lastId = null;
+  /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
   let closing = false;
   let positions = {};
@@ -70,7 +92,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let mpvPath = "";
   let activePlaylist = null;
   let savedQueue = null;
-  let repeat = "off", shuffle = false, preloadNext = defaultPreloadNext;
+  let repeat = /** @type {import("../src/playback-modes.ts").RepeatMode} */ ("off"), shuffle = false, preloadNext = defaultPreloadNext;
   /** The next recording of the queue with its stream address, prepared before the current one ends. */
   let prepared = null;
   const preparedLifetime = 30 * 60 * 1000;
@@ -99,7 +121,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     for (const saved of Array.isArray(settings.links) ? settings.links.slice(0, 20) : []) {
       try {
         const source = linkSource(saved.url);
-        links.set(source.id, { ...source, name: typeof saved.name === "string" ? saved.name.slice(0, 300) : source.videoId ?? source.url, kind: source.site ? source.mediaType : "video" });
+        links.set(source.id, { ...source, name: typeof saved.name === "string" ? saved.name.slice(0, 300) : ("videoId" in source ? source.videoId : undefined) ?? source.url, kind: "site" in source ? source.mediaType : "video" });
       } catch { /* Ignore invalid saved links without removing local files. */ }
     }
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "storage" }; } }
@@ -334,7 +356,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     cancelVideo();
     state.error = null;
     state.insecureSource = false;
-    const request = { source, mediaId, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: null, restoreQueue: null, done: null };
+    const request = { source, mediaId, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: /** @type {((error: unknown) => void) | null} */ (null), restoreQueue: /** @type {(() => void) | null} */ (null), done: /** @type {Promise<void> | null} */ (null) };
     opening = request;
     const signal = AbortSignal.any([resolverAbort.signal, request.abort.signal]);
     const stopped = new Promise(resolve => signal.addEventListener("abort", () => resolve(null), { once: true }));
@@ -361,9 +383,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     const mediaId = idx === undefined || idx === activePlaylist.idx ? null : activePlaylist.mediaIds[idx];
     if (mediaId && prepared?.mediaId === mediaId && prepared.stream && Date.now() - prepared.at < preparedLifetime) { prepared.queue = activePlaylist; return; }
     prepared?.abort.abort();
-    const records = primaryRecords(library.snapshot()), record = records.find(item => item.id === mediaId && item.kind === "media");
-    const saved = records.find(item => item.id === record?.value.sourceId && item.kind === "source");
-    const next = prepared = { queue: activePlaylist, mediaId, sourceId: null, at: Date.now(), abort: new AbortController(), stream: null };
+    const records = primaryRecords(library.snapshot()), record = recordOf(records, "media", mediaId);
+    const saved = record?.value.sourceId ? recordOf(records, "source", record.value.sourceId) : undefined;
+    const next = prepared = { queue: activePlaylist, mediaId, sourceId: /** @type {string | null} */ (null), at: Date.now(), abort: new AbortController(), stream: /** @type {Promise<unknown> | null} */ (null) };
     if (!mediaId || !saved || library.resolve(mediaId)?.path) return;
     const source = linkSource(saved.value.url);
     next.sourceId = source.id;
@@ -480,13 +502,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (record.kind !== "source") return false;
       try { return Boolean(linkSource(record.value.url)); } catch { return false; }
     }).map(record => record.id));
-    return new Set(records.filter(record => record.kind === "media" && !trashed.has(record.id) && (local.has(record.id) || sources.has(record.value.sourceId))).map(record => record.id));
+    return new Set(records.filter(record => record.kind === "media" && !trashed.has(record.id) && (local.has(record.id) || sources.has(record.value.sourceId ?? ""))).map(record => record.id));
   }
   async function playLibraryMedia(mediaId, position, explicit = false) {
-    const record = primaryRecords(library.snapshot()).find(record => record.id === mediaId && record.kind === "media");
+    const record = recordOf(primaryRecords(library.snapshot()), "media", mediaId);
     if (!record) throw new Error("Cannot find this library item. Refresh the library. / Элемент библиотеки не найден. Обновите библиотеку.");
     const access = library.resolve(mediaId);
-    const source = primaryRecords(library.snapshot()).find(source => source.id === record.value.sourceId && source.kind === "source");
+    const source = record.value.sourceId ? recordOf(primaryRecords(library.snapshot()), "source", record.value.sourceId) : undefined;
     if (access?.path) {
       try {
         const entry = await inspectPath(access.path);
@@ -648,7 +670,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await applyLibrarySettings();
     } else if (request.type === "sync-configure") await webdav.configure(request);
     else if (request.type === "sync-preview") { if (!await saveSettings()) throw new DataError("storage"); await webdav.inspect(); }
-    else if (request.type === "sync-apply") { if (!webdav.state().preview || request.token !== webdav.state().preview.token) throw new DataError("changed"); await pauseForDataChange(); await webdav.apply(request.preferIncoming === true); await applyLibrarySettings(); }
+    else if (request.type === "sync-apply") { if (!webdav.state().preview || request.token !== webdav.state().preview?.token) throw new DataError("changed"); await pauseForDataChange(); await webdav.apply(request.preferIncoming === true); await applyLibrarySettings(); }
     else if (request.type === "sync-disconnect") webdav.disconnect();
     else if (request.type === "command" && validLibraryCommand(request.command)) {
       const command = request.command;
@@ -694,7 +716,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         activePlaylist = next;
         if (opening) opening.restoreQueue = () => { if (activePlaylist === next) activePlaylist = previous; };
       } else {
-        const playlist = command.playlistId ? primaryRecords(library.snapshot()).find(record => record.id === command.playlistId && record.kind === "playlist") : null;
+        const playlist = command.playlistId ? recordOf(primaryRecords(library.snapshot()), "playlist", command.playlistId) : null;
         if (command.playlistId && (!playlist || !playlist.value.mediaIds.includes(command.mediaId))) throw new Error("Choose an item from this playlist. / Выберите элемент этого плейлиста.");
         const trashed = trashedRecordingIds(library.snapshot());
         const mediaIds = playlist?.value.mediaIds.filter(id => !trashed.has(id)) ?? [];
@@ -830,6 +852,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (incoming.length) openedExplicitly = true;
       return queue(async () => {
         let firstId;
+        /** @type {import("../src/playback.ts").PlaybackError | undefined} */
         let failure;
         const entries = [];
         for (const candidate of incoming) {
@@ -840,12 +863,12 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           try {
             const entry = await inspectPath(candidate);
             const identity = filenameSourceId(entry.name);
-            const matches = identity ? primaryRecords(library.snapshot()).filter(record => record.kind === "source" && sourceFileId(record.value.url, sourceIdRules) === identity) : [];
+            const matches = identity ? recordsOf(primaryRecords(library.snapshot()), "source").filter(record => sourceFileId(record.value.url, sourceIdRules) === identity) : [];
             const source = matches.length === 1 ? matches[0] : null;
             const media = source && primaryRecords(library.snapshot()).filter(record => record.kind === "media" && record.value.sourceId === source.id);
             if (media && media.length === 1) {
               await library.bindAlias(entry.id, media[0].id, entry.path);
-              if (identity.startsWith("yt_")) sourceBindings[entry.id] = youtubeSource(source.value.url).id;
+              if (identity?.startsWith("yt_")) sourceBindings[entry.id] = youtubeSource(source.value.url).id;
             }
             else if (!matches.length && identity && /^yt_[\w-]{11}$/.test(identity)) {
               const address = youtubeSource("https://www.youtube.com/watch?v=" + identity.slice(3));
@@ -889,11 +912,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           } catch (error) { throw Object.assign(error, { code: "player-settings" }); }
           mpvPath = selected;
           player.executablePath = selected;
-          if (["missing-player", "player-path", "player-settings", "player"].includes(state.error?.code)) state.error = null;
+          if (["missing-player", "player-path", "player-settings", "player"].includes(state.error?.code ?? "")) state.error = null;
         }
         if (command.type === "open-youtube") {
           const source = linkSource(command.url);
-          await selectLink(source, true, source.start, command.audioOnly, true);
+          await selectLink(source, true, "start" in source ? source.start : undefined, command.audioOnly, true);
         }
         if (command.type === "recent") await openRecent(command.id, true);
         if (command.type === "select") await select(command.id, true, undefined, true);

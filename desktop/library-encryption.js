@@ -32,18 +32,30 @@ const shown = error => error instanceof EncryptionError ? failure(error.code) : 
  * Owns the encryption state of the desktop library: the key file `library.key`, the settings file `encryption.json`, the key in memory and the passes that turn encryption on and off.
  * The library files themselves belong to `files` (library-files.js). `secrets` is the protected storage of the operating system for "remember on this device".
  * Order that survives a crash at any point: turning on writes the key file first and then encrypts each file; turning off decrypts each file and removes the key file last. Between these steps every file is readable with the key.
+ * @param {string} profile
+ * @param {{ files?: ReturnType<typeof createLibraryFiles>, secrets?: import("../src/device-secret.ts").DeviceSecretStore, iterations?: number }} [options]
  */
 export async function createLibraryEncryption(profile, { files = createLibraryFiles(profile), secrets = unsupportedDeviceSecrets, iterations } = {}) {
   const keyPath = join(profile, "library.key"), settingsPath = join(profile, "encryption.json");
   const options = iterations ? { iterations } : {};
   let settings = { offer: false, remember: true, turningOff: false, check: null };
-  let envelope = null, dataKey = null, status = "off", damagedFile = null, remembered = false, incomplete = false;
-  let opened;
+  let envelope = null, dataKey = null, damagedFile = null, remembered = false, incomplete = false;
+  /** @type {import("../src/library-encryption.ts").LibraryEncryptionStatus} */
+  let status = "off";
+  /** Reads the status after an action changed it. */
+  const currentStatus = () => status;
+  let opened = () => {};
+  /** @type {Promise<void>} */
   const open = new Promise(resolve => { opened = resolve; });
   let serial = Promise.resolve();
+  /**
+   * @template Result
+   * @param {() => Result | Promise<Result>} task
+   * @returns {Promise<Result>}
+   */
   function run(task) {
     const result = serial.then(task);
-    serial = result.catch(() => {});
+    serial = result.then(() => {}, () => {});
     return result;
   }
   const saveSettings = next => { settings = next; return writeFileAtomic(settingsPath, JSON.stringify(settings)); };
@@ -100,7 +112,7 @@ export async function createLibraryEncryption(profile, { files = createLibraryFi
     else key = await openWithPassword(envelope, password);
     try {
       await openWith(key);
-      if (raw && status === "unlocked") await storeSecret(raw, key);
+      if (raw && currentStatus() === "unlocked") await storeSecret(raw, key);
     } finally { raw?.fill(0); }
   }
   async function enable(password, remember) {

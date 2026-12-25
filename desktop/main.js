@@ -235,6 +235,6 @@ export async function runDesktop(assets, { development = false } = {}) {
 if (import.meta.main) {
   const manifest = Bun.file("dist/asset-list.json");
   if (!await manifest.exists()) throw new Error("Cannot find the desktop web assets. Run bun run build, then bun run desktop.");
-  const files = await manifest.json();
+  const files = /** @type {string[]} */ (await manifest.json());
   await runDesktop(Object.fromEntries(files.map(filename => [`/${filename}`, resolve("dist", filename)])));
 }

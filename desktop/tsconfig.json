@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "types": ["node"],
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false
+  },
+  "include": ["*.js", "*.d.ts", "../src/env.d.ts"]
+}

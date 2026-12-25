@@ -5,13 +5,18 @@ import {join,basename} from "node:path";
 import {makeMediaManifest,mediaCopyKind,mediaManifestName,readMediaManifest,validMediaManifestName,validMediaFolderCommand,maxMediaBytes} from "../src/data/media-folder.ts";
 import {canonical,DataError} from "../src/data/model.ts";
 import {createLibraryFiles} from "./library-files.js";
+/** @typedef {{id:string,mediaId:string,status:string,bytes:number,total:number,error?:string}} MediaJob */
 const restored=new Map();
 const failure=()=>new Error("Cannot copy media. Make the source and data folder available offline, check free space, and retry. / Не удалось скопировать медиа. Сделайте исходный файл и папку данных доступными офлайн, проверьте свободное место и повторите.");
 async function digest(path,cancel,progress,signal){const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.size>maxMediaBytes)throw failure();const hash=createHash("sha256");let bytes=0;for await(const chunk of createReadStream(path,{signal})){if(cancel?.())throw failure();bytes+=chunk.length;if(bytes>maxMediaBytes)throw failure();hash.update(chunk);progress?.(bytes);}const after=await lstat(path);if(cancel?.()||bytes!==info.size||after.size!==info.size||after.mtimeMs!==info.mtimeMs)throw new DataError("changed");return {size:info.size,sha256:hash.digest("hex")};}
 export function verifyMediaContent(path,signal,progress){return digest(path,()=>signal.aborted,progress,signal);}
 export async function bindRestoredMedia(library,request){const selected=restored.get(request.key);if(!selected||selected.mediaId!==request.mediaId||canonical(selected.file)!==canonical(request.file)||selected.kind!==request.kind)throw new DataError("changed");await library.bindMediaAsset(request.mediaId,selected,request.expected);restored.delete(request.key);}
 export function createMediaFolder(directory,profile,files=createLibraryFiles(profile)){
- let job=null,sequence=0,cancelled=false,transferAbort=null;
+ /** @type {MediaJob|null} */
+ let job=null;
+ /** @type {AbortController|null} */
+ let transferAbort=null;
+ let sequence=0,cancelled=false;
  function cancel(){cancelled=true;transferAbort?.abort();}
  async function local(){return JSON.parse(await files.read("library.json"));}
  async function available(){const saved=await local(),ids=new Set();for(const binding of Object.values(saved.bindings)){if(!binding.path)continue;try{if((await stat(binding.path)).isFile())ids.add(binding.mediaId);}catch{}}return [...ids];}
@@ -21,7 +26,7 @@ export function createMediaFolder(directory,profile,files=createLibraryFiles(pro
   const binding=Object.values(saved.bindings).find(binding=>binding.mediaId===mediaId&&binding.path);if(!media||!binding)throw failure();
   const source=await realpath(binding.path),before=await stat(source),kind=mediaCopyKind(basename(source),media.value.mediaType);if(!before.isFile()||before.size<1||before.size>maxMediaBytes||!kind)throw failure();
   job={id:`media-${++sequence}`,mediaId,status:"copying",bytes:0,total:before.size};cancelled=false;transferAbort=new AbortController();const signal=transferAbort.signal;
-  void(async()=>{let pending;
+  void(async()=>{let pending="";
    try{
     let output;for(let idx=0;idx<100;idx++){pending=join(root,`.shravanam-media-${saved.identity.prefix}-${sequence}-${idx}.pending`);try{output=await open(pending,"wx",0o600);break;}catch(error){if(error.code!=="EEXIST")throw error;}}if(!output)throw failure();
     const hash=createHash("sha256");try{for await(const chunk of createReadStream(source,{signal})){if(cancelled)throw new Error("cancelled");job.bytes+=chunk.length;if(job.bytes>maxMediaBytes)throw failure();hash.update(chunk);await output.writeFile(chunk);}await output.sync();}finally{await output.close();}
@@ -44,12 +49,12 @@ export function createMediaFolder(directory,profile,files=createLibraryFiles(pro
   if(!validMediaFolderCommand(command))throw failure();if(command.type==="cancel"){cancel();return {job};}
   if(command.type==="state"){let ids=[];try{ids=await available();await directory();}catch{}return {supported:true,availableIds:ids,job};}
   if(command.type==="copy")return copy(command.mediaId);
-  const root=await directory();if(command.type==="list")return list(root);
+  const root=await directory();if(command.type==="list")return list(root);if(command.type!=="restore")throw failure();
   const manifestPath=join(root,command.name), manifestInfo=await lstat(manifestPath);if(!manifestInfo.isFile()||manifestInfo.isSymbolicLink()||manifestInfo.size>16384)throw failure();
   const manifest=readMediaManifest(await readFile(manifestPath,"utf8"),command.name),path=join(root,manifest.blob);
   if(job?.status==="copying")throw failure();job={id:`media-${++sequence}`,mediaId:manifest.mediaId,status:"copying",bytes:0,total:manifest.file.size};cancelled=false;transferAbort=new AbortController();restored.clear();
   try{
-   const checked=await verifyMediaContent(path,transferAbort.signal,bytes=>{job.bytes=bytes;});if(checked.sha256!==manifest.file.sha256||checked.size!==manifest.file.size||cancelled)throw failure();
+   const checked=await verifyMediaContent(path,transferAbort.signal,bytes=>{if(job)job.bytes=bytes;});if(checked.sha256!==manifest.file.sha256||checked.size!==manifest.file.size||cancelled)throw failure();
    const info=await stat(path),key=createHash("sha256").update(path).update(`\0${info.size}\0${info.mtimeMs}`).digest("hex");
    if(cancelled)throw failure();const selected={mediaId:manifest.mediaId,key,path,kind:manifest.kind,file:{...manifest.file,name:basename(path),lastModified:Math.trunc(info.mtimeMs)}};restored.set(key,selected);job.status="ready";
    return {mediaId:selected.mediaId,key,kind:selected.kind,file:selected.file};
