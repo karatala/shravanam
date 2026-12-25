@@ -37,7 +37,7 @@ Owner: this application owns connection and acceptance. Shared source/contracts/
 - [ ] Check the shared renderer in native desktop and Android WebViews. Browser acceptance does not imply native or touch/pen acceptance. Shared source/provenance and the runnable catalog are owned by vendor/shared; this plan owns Shravanam connection status.
 - ✅ Add GitHub Actions source based on Rachana for web checks/builds, Windows/Linux/macOS builds, and an Android debug APK, with downloadable artifacts.
 - [ ] Verify the first GitHub CI run. Release publication, Pages, and iOS CI remain separate setup work.
-- ✅ Record synchronization, export/import, and backup/restore requirements in `DATA_PLAN.md`. Browser persistence uses IndexedDB. Desktop and Android have shared-library adapters and HTTPS WebDAV synchronization.
+- ✅ Record synchronization, export/import, and backup/restore requirements in `DATA_PLAN.md`. Browser persistence uses `shravanam.db` in IndexedDB. Desktop and Android have shared-library adapters and HTTPS WebDAV synchronization.
 - ✅ Add the shared record model, JSON archive v1, browser migration, export/import preview, conflict preservation, and local recovery. Runtime verification remains pending.
 - ✅ Add a separate 20-file recent list and paused restoration of the last file in browser, desktop, and Android source. Browser restoration uses supported file handles and existing permission; otherwise it asks for access or reselection. Runtime verification remains pending.
 - ✅ Make default browser development a control surface for Bun-owned files and the shared mpv player. Add authenticated loopback commands, system file selection based on Rachana, independent development profile, and explicit `dev:web` mode for PWA checks.
@@ -78,7 +78,7 @@ Owner: this application owns connection and acceptance. Shared source/contracts/
 - ✅ Desktop: exchange between devices through the chosen folder with encrypted snapshots, covers and subtitles, a folder password, a recovery key and the key remembered in Windows DPAPI. The local library is not encrypted; a library that an earlier version encrypted asks for its password one time. `desktop/AGENTS.md` and `STORAGE_PLAN.md` own the contract.
 - ✅ Android: `shravanam.db` in private storage and the same encrypted exchange, with a plain copy of the settings, restore after a new installation and the folder key in Android Keystore.
 - [ ] Check the Android exchange, restore and Keystore on a real phone.
-- [ ] Add an official function to `@karatala/karatala-ts/encryption` that returns the raw data key for device storage. `desktop/library-key.js` now reads the key file layout from the module README.
+- [ ] Add an official function to `@karatala/karatala-ts/encryption` that returns the raw data key for device storage. `src/library-key.ts` now reads the key file layout from the module README.
 
 ## [ ] Stage 1: playback ownership and first playable version
 
