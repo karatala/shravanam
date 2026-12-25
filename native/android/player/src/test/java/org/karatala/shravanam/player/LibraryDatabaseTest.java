@@ -86,6 +86,15 @@ public final class LibraryDatabaseTest {
         assertThrows(Exception.class, () -> this.convert(this.folders.newFolder(), store(new JSONObject().put("schemaVersion", 1).put("records", new JSONArray().put(record("x", "bookmark", new JSONObject()))))));
     }
 
+    @Test public void otherVariantsOfARecordAreNotCountedAsLost() throws Exception {
+        JSONObject library = new JSONObject(everyKind()); JSONArray records = library.getJSONArray("records"); int before = records.length();
+        for (int idx = 0; idx < before; idx++) { JSONObject second = new JSONObject(records.getJSONObject(idx).toString()), value = second.getJSONObject("value"); if (second.getString("kind").equals("settings")) value.put("speed", 3); else if (second.getString("id").equals("m-video")) value.put("title", "Other"); else if (second.getString("kind").equals("progress")) value.put("position", 5); else continue; records.put(second.put("updatedAt", second.getLong("updatedAt") + 5000)); }
+        assertEquals(before + 3, records.length());
+        JSONObject converted = this.convert(this.folders.newFolder(), store(library)); String moved = converted.getString("store");
+        assertEquals(0, converted.getInt("skipped")); JSONObject reasons = converted.getJSONObject("reasons"); for (String kind : new String[] { "settings", "media", "progress" }) assertEquals(1, reasons.getInt(kind + ":variant"));
+        assertEquals(3, count(moved, "media")); assertFalse(moved.contains("\"Other\"")); assertTrue(moved.contains("\"position\":100.5"));
+    }
+
     @Test public void addressesHaveTheSamePartsAsInABrowser() throws Exception {
         String[][] addresses = {
             { "https://User:pw@Example.ORG:8443/a/b c?x=1&y=%20#end", "https:|User|pw|example.org|8443|/a/b%20c|?x=1&y=%20|#end" },

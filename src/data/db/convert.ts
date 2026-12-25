@@ -62,6 +62,14 @@ export function subtitleFiles(record: RecordOf<"text">, key: Key, taken: (name: 
   return [record.value.original, record.value.edited].flatMap((source, idx) => source === null ? [] : [{ folder: "subs" as const, name: subtitleFileName(key.code, key.ext, used, origin, idx === 1), data: cuesToSrt(parseSubtitles(source)) }]);
 }
 
+/** Tells an error of the database from an error in one record. After the first one the work must stop: with a full disk each record would fail and the library would be empty. */
+export function watchDatabase(database: Sql) {
+  let failed = false;
+  const watched = <Result>(work: () => Result) => { try { return work(); } catch (error) { failed = true; throw error; } };
+  const sql: Sql = { exec: text => watched(() => database.exec(text)), run: (text, ...values) => watched(() => database.run(text, ...values)), all: (text, ...values) => watched(() => database.all(text, ...values)) };
+  return { sql, failed: () => failed };
+}
+
 /**
  * Adds the records of a library of schema version 1 to the new tables. The caller owns the transaction and writes the returned files.
  * It can run for more than one library: the same recording is then one row, the later change wins, and lists are joined.
@@ -69,15 +77,12 @@ export function subtitleFiles(record: RecordOf<"text">, key: Key, taken: (name: 
  */
 export function convertLibrary(database: Sql, library: Library, options: ConvertOptions = {}): ConvertResult {
   const result: ConvertResult = { media: new Map(), settings: null, files: [], skipped: [], withoutCommentId: 0 };
-  let databaseFailed = false;
-  const inDatabase = <Result>(work: () => Result) => { try { return work(); } catch (error) { databaseFailed = true; throw error; } };
-  const sql: Sql = { exec: text => inDatabase(() => database.exec(text)), run: (text, ...values) => inDatabase(() => database.run(text, ...values)), all: (text, ...values) => inDatabase(() => database.all(text, ...values)) };
+  const { sql, failed } = watchDatabase(database);
   const records: LibraryRecord[] = [], byId = new Map<string, LibraryRecord>();
   const skip = (record: { id: string; kind: RecordKind }, reason: SkippedRecord["reason"]) => result.skipped.push({ id: record.id, kind: record.kind, reason });
   // The first record of an ID is the current one; the others are unresolved variants of it.
   for (const record of library.records) { if (byId.has(record.id)) { skip(record, "variant"); continue; } byId.set(record.id, record); records.push(record); }
-  /** An error of the database always stops the work: with a full disk each record would fail and the library would be empty. */
-  const attempt = (record: LibraryRecord, work: () => void) => { try { work(); } catch (error) { if (!options.keepGoing || databaseFailed) throw error; skip(record, "failed"); } };
+  const attempt = (record: LibraryRecord, work: () => void) => { try { work(); } catch (error) { if (!options.keepGoing || failed()) throw error; skip(record, "failed"); } };
   const homeless = new Set<LibraryRecord>();
   const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind && !homeless.has(record));
   const keys = new Map<string, Key>();

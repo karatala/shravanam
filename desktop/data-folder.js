@@ -2,6 +2,8 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { validFolderRequest } from "../src/data/folder-sync.ts";
+import { notMovedName } from "./storage-migration.js";
+import { stateFolder } from "./library-tables.js";
 import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
@@ -50,6 +52,10 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     if (request.type === "exchange") { const library = exchange(); if (!library) throw failure(); return library.request(request.command); }
     if (request.type === "state") return state();
     if (request.type === "profile") return { path: profile };
+    if (request.type === "not-moved") {
+      try { return JSON.parse(await readFile(join(profile, stateFolder, notMovedName), "utf8")); }
+      catch (error) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; return { count: 0, reasons: {} }; }
+    }
     if (request.type === "open-profile") { await openFolder(profile); return {}; }
     if (request.type === "choose") {
       if (busy) throw failure();

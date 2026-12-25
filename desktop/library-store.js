@@ -18,6 +18,14 @@ const primary = library => [...new Map([...library.records].reverse().map(record
 const keyValid = key => typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key) && !["__proto__", "constructor", "prototype"].includes(key);
 const pathValid = path => typeof path === "string" && isAbsolute(path) && !path.includes("\0");
 
+export function validBinding(key, binding) {
+  if (!keyValid(key) || !binding || Object.keys(binding).some(field => !["mediaId", "progressId", "path", "source"].includes(field)) || typeof binding.mediaId !== "string" || typeof binding.progressId !== "string" || (binding.path !== undefined && !pathValid(binding.path))) return false;
+  if (binding.source === undefined) return true;
+  let source;
+  try { source = new URL(binding.source); } catch { return false; }
+  return typeof binding.source === "string" && binding.source.length <= 8192 && ["http:", "https:"].includes(source.protocol) && !source.username && !source.password;
+}
+
 /** Checks the complete state of a library and gives it back. The library.json of an earlier version had the same form. */
 export function validateStore(value) {
   if (!value || Object.keys(value).filter(key => key !== "sync" && key !== "sourceFeeds").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
@@ -30,14 +38,7 @@ export function validateStore(value) {
     validateLibrary(value.previous.library);
   }
   if (!value.bindings || typeof value.bindings !== "object" || Array.isArray(value.bindings) || Object.keys(value.bindings).length > 20000) throw new DataError("format");
-  for (const [key, binding] of Object.entries(value.bindings)) {
-    if (!keyValid(key) || !binding || Object.keys(binding).some(field => !["mediaId", "progressId", "path", "source"].includes(field)) || typeof binding.mediaId !== "string" || typeof binding.progressId !== "string" || (binding.path !== undefined && !pathValid(binding.path))) throw new DataError("format");
-    if (binding.source !== undefined) {
-      let source;
-      try { source = new URL(binding.source); } catch { throw new DataError("format"); }
-      if (typeof binding.source !== "string" || binding.source.length > 8192 || !["http:", "https:"].includes(source.protocol) || source.username || source.password) throw new DataError("format");
-    }
-  }
+  if (!Object.entries(value.bindings).every(([key, binding]) => validBinding(key, binding))) throw new DataError("format");
   return value;
 }
 

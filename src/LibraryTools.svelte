@@ -49,7 +49,10 @@
     previousDate = (await library.recovery())?.createdAt ?? null;
     warnings = await library.migrationWarnings();
   }
-  onMount(() => { void refresh().catch(report); });
+  onMount(() => { void refresh().catch(error => {
+    console.error("Cannot open the library", error);
+    failure = text("Cannot open the library in this browser. The saved data is unchanged. Reload the page. If this happens again, copy the report with the Copy button.", "Не удалось открыть библиотеку в этом браузере. Сохранённые данные не изменены. Перезагрузите страницу. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».");
+  }); });
 
   async function exportData() {
     busy = true; busyAction = "export"; failure = ""; message = "";

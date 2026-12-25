@@ -20,7 +20,7 @@ async function request(request: FolderRequest): Promise<any> {
   return browserFolderRequest(request);
 }
 /** The folder where the desktop app keeps its library and settings. Other platforms have no such path. */
-export const desktopProfileFolder = { available: () => Boolean(window.shravanamDesktop?.dataFolderRequest || window.shravanamBunHost), path: async (): Promise<string> => (await request({ type: "profile" })).path, open: () => request({ type: "open-profile" }) };
+export const desktopProfileFolder = { available: () => Boolean(window.shravanamDesktop?.dataFolderRequest || window.shravanamBunHost), path: async (): Promise<string> => (await request({ type: "profile" })).path, open: () => request({ type: "open-profile" }), /** Old records that did not move to the new library. It answers after the library is open, and its error tells why the library did not open. */ notMoved: (): Promise<{ count: number; reasons: Record<string, number> }> => request({ type: "not-moved" }) };
 /** The exchange of the library with other devices. */
 export const exchangeRequest = (command: ExchangeCommand): Promise<ExchangeReply> => request({ type: "exchange", command });
 export const dataFolder = {

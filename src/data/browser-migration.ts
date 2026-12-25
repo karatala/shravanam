@@ -1,7 +1,7 @@
 import type { BrowserRecent } from "./browser-store";
 import { DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type Tombstone } from "./model";
 
-/** `bindings` and `tapeRates` use the text of the file identity as their key. `skipped` counts old positions that cannot be read. */
+/** `bindings` and `tapeRates` use the text of the file identity as their key. `skipped` counts old parts that cannot be read. The records of `library` are not checked: the conversion leaves out and counts the ones that break a rule. */
 export type EarlierLibrary = { deviceId: string; library: Library; previous: { createdAt: number; library: Library } | null; bindings: { file: string; mediaId: string; progressId: string }[]; tapeRates: Record<string, number>; recent: BrowserRecent[]; skipped: number };
 export const fileText = (file: FileIdentity) => JSON.stringify([file.name, file.size, file.lastModified]);
 export const newDeviceId = () => "d" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
@@ -54,11 +54,11 @@ export async function readEarlierLibrary(): Promise<EarlierLibrary> {
     const [rows, metaKeys, metaValues, files, links, previous] = await Promise.all([read(tx.objectStore("records").getAll()) as Promise<{ record: LibraryRecord }[]>, read(meta.getAllKeys()), read(meta.getAll()), read(saved.getAllKeys()), read(saved.getAll()) as Promise<{ mediaId: string; progressId: string }[]>, read(tx.objectStore("recovery").get("previous")) as Promise<EarlierLibrary["previous"] | undefined>]);
     const facts = new Map(metaKeys.map((key, idx) => [String(key), metaValues[idx]])), identity = facts.get("identity") as { prefix: string; skippedLegacy: number } | undefined, tombstones = facts.get("tombstones") as Tombstone[] | undefined;
     if (!identity) return readLegacy();
-    const library = validateLibrary({ schemaVersion: 1, records: rows.map(row => row.record), ...(tombstones?.length ? { tombstones } : {}) });
+    const library: Library = { schemaVersion: 1, records: rows.map(row => row.record), ...(tombstones?.length ? { tombstones } : {}) }, recent = facts.get("recent") as BrowserRecent[] | undefined;
     const rates = new Map([...facts].flatMap(([key, value]) => key.startsWith("tape-rate.") && typeof value === "number" ? [[key.slice("tape-rate.".length), value] as const] : []));
-    const bindings = files.map((file, idx) => ({ file: String(file), mediaId: links[idx].mediaId, progressId: links[idx].progressId }));
+    const bindings = files.flatMap((file, idx) => typeof links[idx]?.mediaId === "string" ? [{ file: String(file), mediaId: links[idx].mediaId, progressId: links[idx].progressId }] : []);
     return {
-      deviceId: /^b[a-f0-9]{32}$/.test(identity.prefix) ? `d${identity.prefix.slice(1)}` : newDeviceId(), library, previous: previous ?? null, bindings, recent: (facts.get("recent") as BrowserRecent[] | undefined) ?? [], skipped: identity.skippedLegacy,
+      deviceId: /^b[a-f0-9]{32}$/.test(identity.prefix) ? `d${identity.prefix.slice(1)}` : newDeviceId(), library, previous: previous ?? null, bindings, recent: Array.isArray(recent) ? recent.filter(entry => validFile(entry?.file)) : [], skipped: (Number.isSafeInteger(identity.skippedLegacy) ? identity.skippedLegacy : 0) + files.length - bindings.length,
       tapeRates: Object.fromEntries(bindings.flatMap(({ file, mediaId }) => { const rate = rates.get(mediaId); return rate === undefined ? [] : [[file, rate]]; })),
     };
   } finally { db.close(); }

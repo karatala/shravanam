@@ -2,7 +2,8 @@ import { constants, existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
-import { convertLibrary } from "../src/data/db/convert.ts";
+import { convertLibrary, watchDatabase } from "../src/data/db/convert.ts";
+import { leftReasons, recordsLeft, usableLibrary, usableRecord, usableRecords } from "../src/data/db/earlier.ts";
 import { readConfig } from "../src/data/db/config.ts";
 import { IniDocument } from "../src/data/db/ini.ts";
 import { homelessRecords, LibraryTables } from "../src/data/db/records.ts";
@@ -17,13 +18,16 @@ import { createConfigFile } from "./config-file.js";
 import { databaseName, openLibraryDatabase, profileFolders } from "./library-database.js";
 import { createLibraryFiles } from "./library-files.js";
 import { saveDownload, stateFolder, writeState } from "./library-tables.js";
-import { validateStore } from "./library-store.js";
+import { validateStore, validBinding } from "./library-store.js";
 
 /** @typedef {import("../src/data/db/schema.ts").Sql} Sql */
-/** @typedef {import("../src/data/db/convert.ts").SkippedRecord & { profile: string }} Skipped */
-/** @typedef {{ created: boolean, counts: Record<string, number>, skipped: Skipped[] }} MigrationResult */
+/** @typedef {import("../src/data/db/earlier.ts").LeftRecord} LeftRecord */
+/** @typedef {LeftRecord & { profile: string }} Skipped */
+/** @typedef {{ created: boolean, counts: Record<string, number>, skipped: Skipped[], reasons?: Record<string, number> }} MigrationResult `reasons` counts the skipped records and the other variants of records that moved, by kind and reason. */
 
 const recentLimit = 20;
+/** The number of old records that did not move, for the interface, and the reasons for the report. */
+export const notMovedName = "not-moved.json";
 const plain = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
 /** @param {string} path */
@@ -32,31 +36,60 @@ async function readJson(path) {
   catch (error) { if (error.code === "ENOENT") return null; throw error; }
 }
 
+/** The text of an old file that is not JSON is left out and counted, and the other files are used. Any other error stops the work. @param {string} name @param {LeftRecord[]} left @param {() => Promise<any>} read */
+async function usableFile(name, left, read) {
+  try { return await read(); }
+  catch (error) { if (!(error instanceof SyntaxError)) throw error; left.push({ id: name, kind: name, reason: "damaged" }); return null; }
+}
+/** The old library without the parts that break a rule and without the variants that the earlier version did not use. @param {any} saved @param {LeftRecord[]} left @param {LeftRecord[]} superseded */
+function usableStore(saved, left, superseded) {
+  try { validateStore(saved); const { library, ...records } = usableRecords(saved.library, true); superseded.push(...records.superseded); return { ...saved, library }; }
+  catch (error) {
+    if (saved?.version !== 1) throw error;
+    const records = usableRecords(saved.library), { previous } = saved, lostCopy = Boolean(previous) && !(Number.isSafeInteger(previous.createdAt) && usableLibrary(previous.library));
+    left.push(...records.left);
+    superseded.push(...records.superseded);
+    if (lostCopy) left.push({ id: "previous", kind: "previous", reason: "damaged" });
+    const bindings = Object.fromEntries(Object.entries(plain(saved.bindings)).filter(([key, binding]) => validBinding(key, binding) || !left.push({ id: key, kind: "binding", reason: "damaged" })));
+    return { ...saved, library: records.library, previous: lostCopy ? null : previous ?? null, bindings };
+  }
+}
+/** An entry with other types would be an error of the database and would stop the complete work. */
+const usableDownload = entry => [entry?.id, entry?.url, entry?.name].every(value => typeof value === "string") && /^https?:\/\//.test(entry.url) && URL.canParse(entry.url) && (entry.trashedAt == null || Number.isFinite(entry.trashedAt)) && (entry.error == null || typeof entry.error === "string");
+
 /** @typedef {ReturnType<typeof createLibraryFiles>} LibraryFiles */
 /** All old library data of one profile. The files are only read. @param {string} profile @param {LibraryFiles} files */
 async function readOldProfile(profile, files) {
   const read = async name => { try { return JSON.parse(await files.read(name)); } catch (error) { if (error.code === "ENOENT") return null; throw error; } };
   const saved = await read("library.json");
   if (!saved) return null;
-  const store = validateStore(saved), records = store.library.records;
+  /** @type {LeftRecord[]} */
+  const left = [], superseded = [], optional = name => usableFile(name, left, () => read(name));
+  const store = usableStore(saved, left, superseded), records = store.library.records;
   // After a crash progress.json can be newer than the library.
-  const journal = plain(await read("progress.json"));
+  const journal = plain(await optional("progress.json")), damaged = () => left.push({ id: "progress.json", kind: "progress.json", reason: "damaged" });
   if (Number.isSafeInteger(journal.savedAt)) {
     const progress = records.find(record => record.kind === "progress" && record.id === journal.progress?.binding?.progressId);
-    if (progress && progress.updatedAt <= journal.savedAt) Object.assign(progress, { updatedAt: journal.savedAt, value: { mediaId: progress.value.mediaId, position: journal.progress.position, duration: journal.progress.duration, completed: journal.progress.completed } });
+    if (progress && progress.updatedAt <= journal.savedAt) {
+      const next = { ...progress, updatedAt: journal.savedAt, value: { mediaId: progress.value.mediaId, position: journal.progress.position, duration: journal.progress.duration, completed: journal.progress.completed } };
+      if (usableRecord(next)) Object.assign(progress, next); else damaged();
+    }
     const span = journal.history;
     if (typeof span?.id === "string" && records.some(record => record.kind === "media" && record.id === span.value?.mediaId)) {
       const previous = records.find(record => record.id === span.id);
-      if (!previous) records.push({ id: span.id, kind: "history", updatedAt: journal.savedAt, value: span.value });
+      if (!usableRecord({ id: span.id, kind: "history", updatedAt: journal.savedAt, value: span.value })) damaged();
+      else if (!previous) records.push({ id: span.id, kind: "history", updatedAt: journal.savedAt, value: span.value });
       else if (previous.kind === "history" && previous.value.endedAt < span.value.endedAt) previous.value = span.value;
     }
   }
-  const downloads = await readJson(join(profile, "downloads.json"));
-  return { store, playback: plain(await read("playback.json")), sleep: plain(await read("sleep.json")), downloads: Array.isArray(downloads) ? downloads : [] };
+  const saves = await usableFile("downloads.json", left, () => readJson(join(profile, "downloads.json"))), brokenDownload = () => left.push({ id: "download", kind: "download", reason: "damaged" });
+  const downloads = (Array.isArray(saves) ? saves : []).filter(entry => usableDownload(entry) || !brokenDownload());
+  return { store, left, superseded, playback: plain(await optional("playback.json")), sleep: plain(await optional("sleep.json")), downloads };
 }
 
 /**
  * Builds `shravanam.db`, `covers` and `subs` in `profile` from the old JSON files of one or more profiles, for example the packaged and the development one.
+ * One record or file that cannot be read does not stop the work: it stays in the old files and is in `skipped`. A library with no good record stops it.
  * The private files of this device go to `state`. The old files are only read. The database gets its final name in the last step, so an existing `shravanam.db` means that this work is complete and it is not done again.
  * @param {string} profile
  * @param {string[]} [sources]
@@ -107,7 +140,7 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
       const opened = new Map();
       /** @type {number | undefined} */
       let last;
-      for (const { source, store, playback, sleep } of old) {
+      for (const { source, store, left, playback, sleep } of old) {
         const bindings = store.bindings, records = store.library.records;
         const mediaIdOf = key => typeof key === "string" && Object.hasOwn(bindings, key) ? bindings[key].mediaId : undefined;
         const sleeps = Object.fromEntries(Object.entries(savedTimelineMarkers(sleep.timelineMarkers)).map(([mediaId, markers]) => [mediaId, markers.filter(marker => marker.kind === "sleep").sort((first, second) => first.createdAt - second.createdAt).map(marker => marker.from ?? marker.time)]));
@@ -115,10 +148,9 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
         const result = convertLibrary(sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(bindings).map(binding => binding.progressId)), sleeps, tapeRates, keepGoing: true });
         converted.set(source, result.media);
         // Notes of lists have no table; they go to the private files.
-        const homeless = homelessRecords(store.library, target => result.media.has(target)).filter(record => !device.other.some(item => item.id === record.id));
-        device.other.push(...homeless);
-        const kept = new Set(homeless.map(record => record.id));
-        skipped.push(...result.skipped.filter(item => !kept.has(item.id)).map(item => ({ ...item, profile: source })));
+        const homeless = homelessRecords(store.library, target => result.media.has(target));
+        device.other.push(...homeless.filter(record => !device.other.some(item => item.id === record.id)));
+        left.push(...recordsLeft(store.library, result.skipped, homeless));
         for (const file of result.files) if (!files.has(join(file.folder, file.name)) || source === newest.source) files.set(join(file.folder, file.name), file.data);
 
         for (const binding of Object.values(bindings)) {
@@ -143,15 +175,16 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
       for (const [media, at] of [...opened].sort((first, second) => second[1] - first[1]).slice(0, recentLimit)) sql.run("INSERT INTO recent VALUES (?, ?)", media, at);
       for (const file of ownFiles) sql.run("INSERT OR IGNORE INTO media_file (media, kind, flags, status, path, size, used) VALUES (?, ?, ?, ?, ?, ?, ?)", file.media, mediaFileKinds.own, file.flags, fileStatus.ready, file.path, file.size, opened.get(file.media) ?? 0);
       let order = 0;
-      const readyIds = new Set(readyDownloads.map(item => item.entry.id)), savedIds = new Set();
-      for (const { source, downloads } of old) for (const entry of downloads) {
+      const readyIds = new Set(readyDownloads.map(item => item.entry.id)), savedIds = new Set(), watched = watchDatabase(sql);
+      for (const { source, left, downloads } of old) for (const entry of downloads) {
         const ready = readyDownloads.find(item => item.entry === entry);
         // A ready entry without its file is not a download any more. Only a queued download may start again without the person.
         if (!ready && !["queued", "failed", "paused", "interrupted", "downloading"].includes(entry?.status)) continue;
         // The same download of two profiles is one entry, and a ready file wins.
         if (savedIds.has(entry.id) || !ready && readyIds.has(entry.id)) continue;
         savedIds.add(entry.id);
-        saveDownload(sql, profile, ready ? { ...entry, filename: ready.path, bytes: ready.size } : entry, order++, ready || source === profile ? undefined : join(profile, "downloads"));
+        try { saveDownload(watched.sql, profile, ready ? { ...entry, filename: ready.path, bytes: ready.size } : entry, order++, ready || source === profile ? undefined : join(profile, "downloads")); }
+        catch (error) { if (watched.failed()) throw error; left.push({ id: entry.id, kind: "download", reason: "failed" }); }
       }
     });
     if (sql.all("PRAGMA foreign_key_check").length) throw new Error("The new library file has broken links.");
@@ -180,14 +213,18 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
     await writeFileAtomic(join(profile, stateFolder, "previous.json"), JSON.stringify(newest.store.previous));
     const backup = await filesOf(newest.source).read("backup.json").catch(error => { if (error.code !== "ENOENT") throw error; return null; });
     if (backup !== null) await state.write("backup.json", backup);
-    await saveOldSettings(profile, newest.source, newest.playback, sleepState);
+    await saveOldSettings(profile, newest.source, newest.playback, sleepState, newest.left);
   }
+  for (const { source, left } of old) skipped.push(...left.map(item => ({ ...item, profile: source })));
+  const reasons = leftReasons([...skipped, ...old.flatMap(item => item.superseded)]);
+  await writeFileAtomic(join(profile, stateFolder, notMovedName), JSON.stringify({ count: skipped.length, reasons }));
   await rename(pending, path);
-  return { created: true, counts, skipped };
+  return { created: true, counts, skipped, reasons };
 }
 
 /** Settings of the profile that was used last. A value that config.ini of this profile already has stays when that profile has only the usual value. */
-async function saveOldSettings(profile, source, playback, sleep) {
+async function saveOldSettings(profile, source, playback, sleep, left) {
+  const read = (name, ...folders) => usableFile(name, left, () => readJson(join(source, ...folders, name)));
   const config = createConfigFile(profile), { speed, backward, forward, audioOnly, repeat, shuffle, preloadNext } = playback;
   /** @type {import("../src/data/db/config.ts").ConfigChanges} */
   const changes = { Sleep: { FirstDelayMin: sleep.settings.firstMinutes, Voice: sleep.speech.voice === defaultSpeechSettings.voice ? "" : sleep.speech.voice } };
@@ -199,11 +236,11 @@ async function saveOldSettings(profile, source, playback, sleep) {
   }
   if ([speed, backward, forward].every(Number.isFinite)) changes.Shared = { Speed: speed, SeekBack: backward, SeekForward: forward };
   changes.Player = { ...changes.Player, Mode: audioOnly === false ? "watch" : "listen", ...(validRepeatMode(repeat) ? { Repeat: repeat } : {}), Shuffle: shuffle === true, ...(typeof preloadNext === "boolean" ? { PreloadNext: preloadNext } : {}) };
-  const schedule = plain(plain(await readJson(join(source, "schedule.json"))).value);
+  const schedule = plain(plain(await read("schedule.json")).value);
   if ([schedule.backup, schedule.count, schedule.days].every(Number.isSafeInteger)) changes.Backup = { EveryMin: schedule.backup, Keep: schedule.count, MaxAgeDays: schedule.days };
-  const cache = plain(await readJson(join(source, "media-cache", "settings.json")));
+  const cache = plain(await read("settings.json", "media-cache"));
   if (Number.isSafeInteger(cache.limitBytes) && cache.limitBytes >= 0) changes.Cache = { MaxMb: Math.round(cache.limitBytes / 1024 ** 2) };
-  const folder = plain(await readJson(join(source, "data-folder.json")));
+  const folder = plain(await read("data-folder.json"));
   if (typeof folder.path === "string" && !/[\0\r\n]/.test(folder.path)) changes.Sync = { Folder: folder.path };
   await config.save(changes);
 }

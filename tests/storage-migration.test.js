@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { openLibraryDatabase } from "../desktop/library-database.js";
+import { openLibrary } from "../desktop/library-open.js";
+import { createDataFolder } from "../desktop/data-folder.js";
 import { migrateStorage } from "../desktop/storage-migration.js";
 import { oldLibrary } from "./old-library.ts";
 
@@ -90,4 +92,72 @@ test("a position that a crash left in progress.json is used, and an interrupted 
   const sql = openLibraryDatabase(join(profile, "shravanam.db"));
   try { expect(sql.all("SELECT pos FROM media WHERE ext = 'dQw4w9WgXcQ'")).toEqual([{ pos: 3330 }]); } finally { sql.close(); }
   expect(await readdir(profile)).not.toContain("shravanam.db.pending");
+});
+
+/** Changes the old library of a profile. */
+async function changeStore(profile, change) { const path = join(profile, "library.json"), store = JSON.parse(await readFile(path, "utf8")); change(store); await writeFile(path, JSON.stringify(store)); }
+const titlesOf = profile => { const sql = openLibraryDatabase(join(profile, "shravanam.db")); try { return sql.all("SELECT title FROM media ORDER BY title").map(row => row.title); } finally { sql.close(); } };
+
+test("bad records, links, downloads and files stay in the old files, are counted, and the others move", async () => {
+  const { profile } = await oldProfile(), downloads = JSON.parse(await readFile(join(profile, "downloads.json"), "utf8"));
+  await changeStore(profile, store => {
+    const media = store.library.records.find(record => record.kind === "media" && record.value.title === "Lecture").id;
+    store.library.records.push({ id: "x-bookmark", kind: "bookmark", updatedAt: 1, value: { mediaId: media, time: "late", label: "" } }, null, { id: "x-lost", kind: "bookmark", updatedAt: 1, value: { mediaId: "m-absent", time: 5, label: "" } });
+    store.bindings["bad key"] = { mediaId: media, progressId: "p" };
+    store.previous = { createdAt: 1, library: {} };
+  });
+  await writeFile(join(profile, "downloads.json"), JSON.stringify([...downloads, null, { id: "x", name: "X", url: "not an address", status: "queued" }, { id: "y", name: "Y", url: second, status: "queued", filename: 5 }]));
+  await writeFile(join(profile, "playback.json"), "{ half");
+  await writeFile(join(profile, "progress.json"), JSON.stringify({ savedAt: Date.now() + 1000, progress: { binding: { progressId: JSON.parse(await readFile(join(profile, "library.json"), "utf8")).bindings[key("b")].progressId }, position: "far" } }));
+  const before = await contents(profile), result = await migrateStorage(profile);
+  expect(titlesOf(profile)).toEqual(["Lecture", "Stopped", "book"]);
+  expect(result.counts).toMatchObject({ bookmark: 1, media_file: 3 });
+  const reasons = { "bookmark:damaged": 1, "undefined:damaged": 1, "bookmark:no-place": 1, "binding:damaged": 1, "previous:damaged": 1, "download:damaged": 2, "download:failed": 1, "playback.json:damaged": 1, "progress.json:damaged": 1 };
+  const owner = await createDataFolder(profile);
+  expect(await owner.request({ type: "not-moved" })).toEqual({ count: 10, reasons });
+  expect(result.skipped).toHaveLength(10);
+  const sql = openLibraryDatabase(join(profile, "shravanam.db"));
+  try { expect(sql.all("SELECT pos FROM media WHERE title = 'Lecture'")).toEqual([{ pos: 1000 }]); } finally { sql.close(); }
+  const after = await contents(profile);
+  for (const [name, text] of Object.entries(before)) expect(after[name]).toBe(text);
+});
+
+test("other variants of a record are not announced, and the first one is used", async () => {
+  const { profile } = await oldProfile();
+  await changeStore(profile, store => {
+    const { records } = store.library, variant = (kind, value) => { const first = records.find(record => record.kind === kind && (kind !== "progress" || record.value.position === 100)); records.push({ ...first, revision: undefined, updatedAt: first.updatedAt + 5000, value: { ...first.value, ...value } }); };
+    variant("settings", { speed: 3 }); variant("media", { title: "Other title" }); variant("progress", { position: 5 }); variant("bookmark", { label: "Other" });
+  });
+  const result = await migrateStorage(profile), sql = openLibraryDatabase(join(profile, "shravanam.db"));
+  expect(result.skipped).toEqual([]);
+  expect(result.reasons).toEqual({ "settings:variant": 1, "media:variant": 1, "progress:variant": 1, "bookmark:variant": 1 });
+  expect(await (await createDataFolder(profile)).request({ type: "not-moved" })).toEqual({ count: 0, reasons: result.reasons });
+  try {
+    expect(sql.all("SELECT title, pos FROM media ORDER BY title")).toEqual([{ title: "Lecture", pos: 1000 }, { title: "Stopped", pos: 0 }, { title: "book", pos: 125 }]);
+    expect(sql.all("SELECT label FROM bookmark")).toEqual([{ label: "Lecture" }]);
+  } finally { sql.close(); }
+});
+
+test("a library without a good record is an error, and the move works after the file is good again", async () => {
+  const { profile } = await oldProfile(), path = join(profile, "library.json"), good = await readFile(path, "utf8");
+  for (const bad of [JSON.stringify({ ...JSON.parse(good), library: { schemaVersion: 1, records: [{ id: "x", kind: "unknown" }] } }), good.slice(0, 200)]) {
+    await writeFile(path, bad);
+    await expect(openLibrary(profile, { sources: [profile] })).rejects.toThrow("Старые файлы не изменены");
+    expect(await readFile(path, "utf8")).toBe(bad);
+    expect((await readdir(profile)).filter(name => name === "shravanam.db")).toEqual([]);
+  }
+  await writeFile(path, good);
+  expect((await migrateStorage(profile)).skipped).toEqual([]);
+  expect(titlesOf(profile)).toEqual(["Lecture", "Stopped", "book"]);
+});
+
+test("a move that stops after the database was made starts again", async () => {
+  const { profile } = await oldProfile(), blocked = join(profile, "config.ini");
+  await mkdir(blocked);
+  await expect(migrateStorage(profile)).rejects.toThrow();
+  expect(await readdir(profile)).toContain("shravanam.db.pending");
+  expect(await readdir(profile)).not.toContain("shravanam.db");
+  await rename(blocked, join(profile, "moved-away"));
+  expect((await migrateStorage(profile)).created).toBe(true);
+  expect(titlesOf(profile)).toEqual(["Lecture", "Stopped", "book"]);
 });

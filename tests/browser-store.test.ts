@@ -163,3 +163,49 @@ test("effects, tape speed and a file with another date stay with the recording",
   expect((await restarted.openMedia({ ...book, lastModified: 99 }, "audio", 0)).mediaId).toBe(binding.mediaId);
   expect(titles(await restarted.snapshot())).toEqual(["Book.mp3"]);
 });
+
+test("a bad record of the earlier browser library is counted and does not stop the others", async () => {
+  await earlierLibrary();
+  const rows = memory.rows("shravanam-library", "records"), media = "b" + "1".repeat(32) + "-1";
+  rows.set("bad-1", { record: { id: "x-1", kind: "bookmark", updatedAt: 1, value: { mediaId: media, time: "late", label: "" } } });
+  rows.set("bad-2", {});
+  rows.set("bad-3", { record: { id: "x-3", kind: "bookmark", updatedAt: 1, value: { mediaId: "m-absent", time: 5, label: "" } } });
+  memory.rows("shravanam-library", "meta").set("recent", [null, { id: media, file: book, kind: "audio" }]);
+  memory.rows("shravanam-library", "recovery").set("previous", { createdAt: 1, library: null });
+  const before = structuredClone([...rows]), library = await tab(), snapshot = await library.snapshot();
+  expect(titles(snapshot)).toEqual(["My book"]);
+  expect(kinds(snapshot, "bookmark")).toHaveLength(1);
+  // One old position was already counted by the earlier version.
+  expect(await library.migrationWarnings()).toBe(4);
+  expect(await library.recentFiles()).toHaveLength(1);
+  expect((await library.playbackDefaults()).settings.speed).toBe(1.5);
+  expect([...memory.rows("shravanam-library", "records")]).toEqual(before);
+  expect(await (await tab()).migrationWarnings()).toBe(4);
+});
+
+test("an earlier browser library without a good record is an error, and the move works after a failed one", async () => {
+  await earlierLibrary();
+  const rows = () => memory.rows("shravanam-library", "records"), good = [...rows()];
+  rows().clear(); rows().set("bad", { record: { id: "x", kind: "unknown" } });
+  await expect(tab()).rejects.toMatchObject({ code: "format" });
+  expect(savedFiles().size).toBe(0);
+  expect([...rows().keys()]).toEqual(["bad"]);
+  rows().clear(); for (const [key, value] of good) rows().set(key, value);
+  memory.state.failNextWrite = true;
+  await expect(tab()).rejects.toThrow("QuotaExceededError");
+  expect(savedFiles().size).toBe(0);
+  const library = await tab();
+  expect(titles(await library.snapshot())).toEqual(["My book"]);
+  expect(await library.migrationWarnings()).toBe(1);
+});
+
+test("other variants of the settings, a recording and its position are not announced, and the first ones are used", async () => {
+  await earlierLibrary();
+  const rows = memory.rows("shravanam-library", "records") as Map<string, { record: LibraryRecord }>;
+  for (const { record } of [...rows.values()]) if (["settings", "media", "progress"].includes(record.kind)) rows.set(`second-${record.id}`, { record: { ...record, updatedAt: record.updatedAt + 5000, value: { ...record.value, ...(record.kind === "settings" ? { speed: 3 } : record.kind === "media" ? { title: "Other", file: { ...book, lastModified: 9 } } : { position: 5 }) } } as LibraryRecord });
+  const library = await tab(), { settings, generation } = await library.playbackDefaults();
+  expect(titles(await library.snapshot())).toEqual(["My book"]);
+  expect(settings.speed).toBe(1.5);
+  expect(await library.position(await library.openMedia(book, "audio", generation))).toBe(61);
+  expect(await library.migrationWarnings()).toBe(1);
+});

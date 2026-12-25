@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { defaultAudioEffects } from "../src/audio-effects";
 import { convertLibrary } from "../src/data/db/convert";
+import { usableRecords } from "../src/data/db/earlier";
 import { decodeSleeps } from "../src/data/db/listening";
 import { openSchema, transaction, type Sql, type SqlValue } from "../src/data/db/schema";
 import { validateLibrary, type Library, type LibraryRecord } from "../src/data/model";
@@ -159,4 +160,16 @@ test("comments keep every link that is not their own, and equal words of two peo
     { ext: "A", author: "@a", text: "Thanks" }, { ext: "B", author: "@b", text: "Thanks" }, { ext: null, author: "@c", text: "Look\n\nhttps://example.org/page" }, { ext: null, author: "@d", text: "Bad\n\nhttps://[bad" }, { ext: "E", author: "@e", text: "New\n\nhttps://example.org/other" },
   ]);
   expect(result.withoutCommentId).toBe(2);
+});
+
+test("the first usable variant of a record is the active one, and only real losses are counted", () => {
+  const bookmark = (id: string, time: unknown): LibraryRecord => ({ id, kind: "bookmark", updatedAt: 0, value: { mediaId: "m-file", time, label: "" } } as LibraryRecord), note = { id: "b-one", kind: "note", updatedAt: 0, value: { targetId: "m-file", text: "words", time: null } } as LibraryRecord;
+  const valid = usableRecords({ schemaVersion: 1, records: [library().records.find(record => record.id === "m-file")!, bookmark("b-one", 1), bookmark("b-one", 2)] });
+  expect(valid.library.records.map(record => record.value)).toEqual([expect.anything(), { mediaId: "m-file", time: 1, label: "" }]);
+  expect([valid.left, valid.superseded]).toEqual([[], [{ id: "b-one", kind: "bookmark", reason: "variant" }]]);
+  // A damaged second variant loses nothing. A damaged first one does, and the next one is used. Another kind with the same ID is another record.
+  const damaged = usableRecords({ schemaVersion: 1, records: [bookmark("b-one", 1), bookmark("b-one", "late"), bookmark("b-two", "late"), bookmark("b-two", 2), note] });
+  expect(damaged.library.records).toEqual([bookmark("b-one", 1), bookmark("b-two", 2)]);
+  expect(damaged.left).toEqual([{ id: "b-two", kind: "bookmark", reason: "damaged" }, { id: "b-one", kind: "note", reason: "same-id" }]);
+  expect(damaged.superseded).toEqual([{ id: "b-one", kind: "bookmark", reason: "variant" }]);
 });

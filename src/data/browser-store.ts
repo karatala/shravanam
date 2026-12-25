@@ -1,4 +1,5 @@
 import { defaultAudioEffects, recordingAudioEffects, validAudioEffects, type AudioEffectsSettings } from "../audio-effects";
+import { recordLog } from "../app-log";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection } from "../playback";
 import { nextRecordingState, purgeRecordingData, recordingStateId, verifyTrashTargets, type RecordingStateChange, type TrashTarget } from "../recording-trash";
@@ -190,13 +191,15 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
       device: { revision: 0, generation: 0, lastFile: 0, skipped: earlier.skipped, recent: [] },
       loaded: openFiles(sqlite, new Map(), 0, fileChanged, earlier.deviceId),
       start(first) {
-        const settings = earlier.library.records.find(record => record.kind === "settings")?.value as PlaybackSettings | undefined;
+        const saved = earlier.library.records.find(record => record?.kind === "settings")?.value, settings = validSettings(saved) ? saved : undefined;
         first.saveConfig({ Shared: settings ? { Speed: settings.speed, SeekBack: settings.backward, SeekForward: settings.forward } : {} });
         const bindings = Object.fromEntries(earlier.bindings.map(({ file, mediaId, progressId }) => [textHash.digest(file), { mediaId, progressId }]));
         const tapeRates = Object.fromEntries(Object.entries(earlier.tapeRates).map(([file, rate]) => [textHash.digest(file), rate]));
         const converted = first.loaded.tables.convert(JSON.stringify({ ...first.loaded.store, library: earlier.library, previous: earlier.previous, bindings }), { sleeps: {}, tapeRates }, first.settings());
         first.accept(converted);
         first.device.skipped += converted.skipped;
+        const reasons = Object.entries(converted.reasons).map(([reason, count]) => `${reason} ${count}`).join(", ");
+        if (reasons) recordLog("warning", "library.not-moved", reasons);
         first.device.recent = earlier.recent.flatMap(entry => { const mediaId = first.bindings[fileKey(entry.file)]?.mediaId; return mediaId ? [{ ...entry, id: mediaId }] : []; });
       },
     }));
