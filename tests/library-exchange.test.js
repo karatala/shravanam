@@ -17,7 +17,7 @@ function memorySecrets() { let saved = null; return { supported: true, load: asy
 /** The library of one device without a player. */
 async function device(name, shared, { profile, secrets = memorySecrets() } = {}) {
   profile ??= await folder();
-  const tables = await openLibraryTables(profile), library = await createLibraryStore(profile, undefined, tables), media = { busy: false, saveLibrary: async () => {}, joinDevices: async action => media.busy ? null : library.exchangeTables(saved => action(saved)) };
+  const tables = await openLibraryTables(profile), library = await createLibraryStore(profile, undefined, tables), media = { busy: false, saveLibrary: async () => {}, joinDevices: async action => media.busy ? null : library.exchangeTables(saved => action(saved)), attachCopy: async (mediaId, path) => { await library.bindCopy(linkSource(url).id.replace(/^./, "e"), mediaId, path); } };
   await tables.config.save({ Sync: { Folder: shared, DeviceName: name } });
   const exchange = await createLibraryExchange(profile, { tables, media, secrets, iterations: 100_000 });
   return { profile, tables, library, media, exchange, secrets, sync: () => exchange.request({ type: "sync" }), async stop() { await exchange.close(); tables.close(); } };
@@ -46,10 +46,10 @@ test("nothing is written before a password is set, and the folder shows only nam
     const reply = await first.exchange.request({ type: "set-password", password, remember: false });
     expect(reply.recoveryKey).toMatch(/^[0-9A-Z]{5}(-[0-9A-Z]{5}){10}$/);
     expect(await first.sync()).toMatchObject({ status: "open", problems: [] });
-    expect((await readdir(join(shared, "sync"))).sort()).toEqual(["first.db", "library.key"]);
+    expect((await readdir(join(shared, "sync"))).sort()).toEqual(["first.db", "first.ini", "library.key"]);
     const names = (await readdir(shared, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
-    expect(names).toHaveLength(4);
-    for (const name of names) { const bytes = await readFile(name); for (const word of ["Private", "SQLite", "PNG", password]) expect(bytes.includes(word)).toBe(false); }
+    expect(names).toHaveLength(5);
+    for (const name of names) { const bytes = await readFile(name); for (const word of ["Private", "SQLite", "PNG", "Speed", password]) expect(bytes.includes(word)).toBe(false); }
     // The password and the recovery key are in no file of this device.
     for (const name of await readdir(first.profile, { recursive: true, withFileTypes: true })) if (name.isFile() && !name.name.startsWith("shravanam.db")) { const text = await readFile(join(name.parentPath, name.name), "latin1"); expect(text.includes(password)).toBe(false); expect(text.includes(reply.recoveryKey)).toBe(false); }
     expect(first.secrets.saved).toBeNull();
@@ -182,7 +182,7 @@ test("a new device name moves the snapshot, and two devices with one name are re
     await expect(first.exchange.request({ type: "settings", device: "a/b", minutes: 60 })).rejects.toThrow("\"a/b\" cannot be a file name");
     await first.exchange.request({ type: "settings", device: "laptop", minutes: 30 });
     expect(await first.sync()).toMatchObject({ device: "laptop", minutes: 30 });
-    expect((await readdir(join(shared, "sync"))).sort()).toEqual(["laptop.db", "library.key", "second.db"]);
+    expect((await readdir(join(shared, "sync"))).sort()).toEqual(["laptop.db", "laptop.ini", "library.key", "second.db", "second.ini"]);
     await second.exchange.request({ type: "settings", device: "laptop", minutes: 60 });
     await second.sync();
     expect((await first.sync()).problems[0]).toContain("also uses the name \"laptop\"");
@@ -240,10 +240,102 @@ test("the paused player moves to the later position of another device and does n
     const played = await exchange.request({ type: "sync" });
     expect(played).toMatchObject({ waitingForPause: false, problems: [] });
     expect(engine.state).toMatchObject({ time: 250, paused: true });
+    // Speed and seek steps of another device come to the open player.
+    await second.tables.config.save({ Shared: { Speed: 1.75, SeekBack: 5 } });
+    await second.sync();
+    await exchange.request({ type: "sync" });
+    expect(media.snapshot()).toMatchObject({ speed: 1.75, backward: 5, paused: true });
+    await media.saveLibrary();
+    expect(tables.config.read().Shared).toEqual({ Speed: 1.75, SeekBack: 5, SeekForward: 30 });
   } finally { await exchange.close(); await media.close(); await second.stop(); }
 });
 
+const speeds = async target => { const { Speed, SeekBack, SeekForward } = target.tables.config.read().Shared; return [Speed, SeekBack, SeekForward]; };
+test("the later choice of speed and seek steps goes to the other device", async () => {
+  const { shared, first, second } = await pair();
+  try {
+    await first.tables.config.save({ Shared: { Speed: 1.5, SeekBack: 10 }, Player: { Mode: "watch" } });
+    await first.sync(); await second.sync();
+    expect(await speeds(second)).toEqual([1.5, 10, 30]);
+    // Other sections stay on their device.
+    expect(second.tables.config.read().Player.Mode).toBe("listen");
+    await Bun.sleep(5);
+    await second.tables.config.save({ Shared: { Speed: 2 } });
+    second.media.busy = true;
+    await second.sync();
+    await Bun.sleep(5);
+    await first.tables.config.save({ Shared: { SeekForward: 60 } });
+    await first.sync();
+    // The later complete set wins, and it waits while a recording plays.
+    expect(await second.sync()).toMatchObject({ waitingForPause: true });
+    expect(await speeds(second)).toEqual([2, 10, 30]);
+    second.media.busy = false;
+    await second.sync(); await first.sync();
+    for (const target of [first, second]) expect(await speeds(target)).toEqual([1.5, 10, 60]);
+    // A new device with the usual values takes the choice, and a damaged file changes nothing.
+    await writeFile(join(shared, "sync", "first.ini"), "damaged");
+    const third = await device("third", shared);
+    try { await third.exchange.request({ type: "unlock", password, remember: false }); await third.sync(); expect(await speeds(third)).toEqual([1.5, 10, 60]); }
+    finally { await third.stop(); }
+    expect((await second.sync()).problems.join()).toContain("sync/first.ini");
+    expect(await speeds(second)).toEqual([1.5, 10, 60]);
+  } finally { await first.stop(); await second.stop(); }
+});
+
+async function copied(target) { for (let idx = 0; idx < 200 && target.exchange.state().media.job; idx++) await Bun.sleep(10); await Bun.sleep(20); return target.exchange.state().media; }
+test("audio is copied to the folder encrypted and is used on another device", async () => {
+  const { shared, first, second } = await pair(), content = new Uint8Array(3_000_000).map((_value, idx) => idx * 7 % 251), book = join(await folder(), "Gita 2 13.mp3");
+  try {
+    await writeFile(book, content);
+    await first.library.bindLocal({ key: "a".repeat(64), name: "Gita 2 13.mp3", kind: "audio", path: book, file: { name: "Gita 2 13.mp3", size: content.length, lastModified: 1000 } });
+    await first.sync(); await second.sync();
+    const { media } = await first.exchange.request({ type: "media" });
+    expect(media).toMatchObject({ auto: false, copies: [], available: [{ size: content.length }] });
+    await first.exchange.request({ type: "copy-media", mediaId: media.available[0].mediaId });
+    expect(await copied(first)).toMatchObject({ problem: "", available: [], copies: [{ here: true }] });
+    expect(await readdir(join(shared, "media"))).toEqual(["file-gita_2_13-3000000.mp3"]);
+    const encrypted = await readFile(join(shared, "media", "file-gita_2_13-3000000.mp3"));
+    expect(encrypted.includes(Buffer.from(content.slice(0, 64)))).toBe(false);
+
+    // A copy that did not arrive completely is not used.
+    await writeFile(join(shared, "media", "file-gita_2_13-3000000.mp3"), encrypted.subarray(0, 2_500_000));
+    const { copies: [copy] } = (await second.exchange.request({ type: "media" })).media;
+    expect(copy.here).toBe(false);
+    await second.exchange.request({ type: "restore-media", name: copy.name });
+    expect((await copied(second)).problem).toContain("sync application");
+    expect(second.library.resolve(copy.mediaId)?.path).toBeUndefined();
+    await writeFile(join(shared, "media", "file-gita_2_13-3000000.mp3"), encrypted);
+    await second.exchange.request({ type: "restore-media", name: copy.name });
+    expect(await copied(second)).toMatchObject({ problem: "", copies: [{ here: true }] });
+    const path = second.library.resolve(copy.mediaId).path;
+    expect(path).toEndWith(join("media", "file-gita_2_13-3000000", "gita_2_13.mp3"));
+    expect(Buffer.compare(await readFile(path), content)).toBe(0);
+    // The recording is still the same one on both devices.
+    await second.sync(); await first.sync();
+    for (const { library } of [first, second]) expect(values(library, "media")).toHaveLength(1);
+  } finally { await first.stop(); await second.stop(); }
+});
+
+test("automatic mode copies each file one time, and a missing file is left out", async () => {
+  const { shared, first, second } = await pair(), directory = await folder();
+  try {
+    for (const [idx, name] of ["one.mp3", "two.m4a", "gone.mp3"].entries()) {
+      const path = join(directory, name);
+      await writeFile(path, `${name} contents`);
+      await first.library.bindLocal({ key: String(idx + 1).repeat(64), name, kind: "audio", path, file: { name, size: name.length + 9, lastModified: 1000 } });
+    }
+    await rename(join(directory, "gone.mp3"), join(directory, "moved.mp3"));
+    await first.exchange.request({ type: "media-mode", auto: true });
+    await Bun.sleep(300);
+    expect((await readdir(join(shared, "media"))).sort()).toEqual(["file-one-16.mp3", "file-two-16.m4a"]);
+    const before = await readFile(join(shared, "media", "file-one-16.mp3"));
+    await first.sync(); await Bun.sleep(200);
+    expect(Buffer.compare(await readFile(join(shared, "media", "file-one-16.mp3")), before)).toBe(0);
+    expect(first.tables.config.read().Sync.CopyMedia).toBe("auto");
+  } finally { await first.stop(); await second.stop(); }
+});
+
 test("only complete commands are accepted", () => {
-  for (const command of [{ type: "sync" }, { type: "settings", device: "home", minutes: 0 }, { type: "unlock", password: "x", remember: true }]) expect(validExchangeCommand(command)).toBe(true);
-  for (const command of [null, { type: "other" }, { type: "sync", path: "C:\\" }, { type: "settings", device: "home", minutes: -1 }, { type: "unlock", password: "x" }]) expect(validExchangeCommand(command)).toBe(false);
+  for (const command of [{ type: "sync" }, { type: "settings", device: "home", minutes: 0 }, { type: "unlock", password: "x", remember: true }, { type: "media-mode", auto: true }, { type: "copy-media", mediaId: "f-1" }]) expect(validExchangeCommand(command)).toBe(true);
+  for (const command of [null, { type: "other" }, { type: "sync", path: "C:\\" }, { type: "settings", device: "home", minutes: -1 }, { type: "unlock", password: "x" }, { type: "media-mode", auto: 1 }, { type: "restore-media" }]) expect(validExchangeCommand(command)).toBe(false);
 });

@@ -6,25 +6,30 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { decryptChunkedBytes, encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
 import { parseSubtitleFileName } from "../src/data/db/codes.ts";
-import { deviceNameExample, snapshotDevice, snapshotName, validDeviceName } from "../src/data/db/exchange.ts";
+import { readSharedSettings, sharedSettingsText } from "../src/data/db/config.ts";
+import { deviceNameExample, settingsDevice, settingsName, snapshotDevice, snapshotName, validDeviceName } from "../src/data/db/exchange.ts";
 import { DatabaseVersionError } from "../src/data/db/schema.ts";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
 import { stateFolder } from "./library-tables.js";
+import { createMediaCopies } from "./media-copies.js";
 import { createSyncKey } from "./sync-key.js";
 
 /** @typedef {import("../src/data/db/convert.ts").ConvertedFile} ConvertedFile */
 /** @typedef {import("../src/library-exchange.ts").ExchangeCommand} ExchangeCommand */
 /** @typedef {import("../src/library-exchange.ts").ExchangeReply} ExchangeReply */
 /** `[fact of the file here, fact of the file in the folder]` after the last exchange. A fact is size and time; null means no file. @typedef {[string | null, string | null]} FileRecord */
-/** @typedef {{ place: string, device: string, own: string[], library: string, files: Record<string, FileRecord> }} ExchangeRecord */
+/** The section [Shared] of config.ini: its text, the time of its last change, and the last copy in the folder as `device`, `text` and `changed`. @typedef {{ text: string, changed: number, written: string }} SharedRecord */
+/** @typedef {{ place: string, device: string, own: string[], library: string, files: Record<string, FileRecord>, shared: SharedRecord | null }} ExchangeRecord */
 
 const snapshotLimit = 128 * 1024 * 1024, fileLimit = 8 * 1024 * 1024;
 const snapshotContext = "sync/library", folders = /** @type {const} */ (["covers", "subs"]);
+const settingsLimit = 64 * 1024, usualShared = sharedSettingsText(/** @type {import("../src/data/db/config.ts").Config["Shared"]} */ (readSharedSettings("")));
 const tick = 60_000, closeLimit = 15_000;
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const missing = error => { if (error.code !== "ENOENT") throw error; return null; };
 const problem = {
   copy: name => `Cannot read the library of another device from sync/${name}. The file is not copied completely yet or is damaged. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать библиотеку другого устройства из sync/${name}. Файл ещё не скопирован полностью или повреждён. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас».`,
+  settings: name => `Cannot read the speed and seek steps of another device from sync/${name}. The file is not copied completely yet or is damaged. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать скорость и шаги перемотки другого устройства из sync/${name}. Файл ещё не скопирован полностью или повреждён. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас».`,
   large: name => `The file ${name} in the library folder is too large and was not read. / Файл ${name} в папке библиотеки слишком большой и не был прочитан.`,
   version: name => `The library in sync/${name} was made by a newer Shravanam. Install the newest version on this device. / Библиотеку в sync/${name} создала более новая версия Shravanam. Установите на это устройство последнюю версию.`,
   sameName: device => `Another device also uses the name "${device}". Give each device its own name in Settings, Data, for example "${deviceNameExample}". / Имя «${device}» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Данные», например «${deviceNameExample}».`,
@@ -53,15 +58,15 @@ async function listFiles(path) {
 
 /**
  * Exchange with other devices through the folder that the person chose. STORAGE_PLAN.md section 5 owns the format.
- * This device writes only its own `sync/<device>.db` and reads the others; `covers` and `subs` of the folder are common. Everything there is encrypted with the key of the folder, and only file names are visible.
+ * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. Everything there is encrypted with the key of the folder, and only file names are visible.
  * All work runs one after another. Changes of other devices wait while a recording plays.
  * @param {string} profile
- * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, iterations?: number }} options
+ * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary" | "attachCopy">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, iterations?: number }} options
  */
 export async function createLibraryExchange(profile, { tables, media, secrets = unsupportedDeviceSecrets, iterations }) {
   const statePath = join(profile, stateFolder, "sync.json"), key = await createSyncKey(join(profile, stateFolder), { secrets, iterations });
   /** @type {ExchangeRecord} */
-  let saved = { place: "", device: "", own: [], library: "", files: {} };
+  let saved = { place: "", device: "", own: [], library: "", files: {}, shared: null };
   try { saved = { ...saved, ...JSON.parse(await readFile(statePath, "utf8")) }; } catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the state of the exchange; all files are compared again", error.name); }
   /** @type {import("../src/library-exchange.ts").ExchangeStatus} */
   let status = "off";
@@ -72,8 +77,11 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
   let problems = [], found = [];
   /** Snapshots that are joined already, and files that could not be read in the last run. @type {Map<string, string>} */
   const seen = new Map(), unread = new Map();
+  /** @type {import("./media-copies.js").Access | null} */
+  let attached = null;
   /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
+  const copies = createMediaCopies(profile, { tables, attach: media.attachCopy, access: () => closed ? null : attached });
   const settings = () => { const { Folder, DeviceName, EveryMin } = tables.config.read().Sync; return { folder: Folder, device: DeviceName || usualDevice(), minutes: EveryMin }; };
   const save = () => writeFileAtomic(statePath, JSON.stringify(saved));
   const encrypt = (bytes, context) => encryptChunkedBytes(/** @type {CryptoKey} */ (key.key), bytes, context);
@@ -85,11 +93,16 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
    */
   function run(task) { const result = serial.then(task); serial = result.catch(() => {}); return result; }
   /** @returns {ExchangeReply} */
-  function state() { const { device, minutes } = settings(); return { status, running, device, minutes, finishedAt, waitingForPause, merged, problems, ...key.state() }; }
+  function state() { const { device, minutes } = settings(); return { status, running, device, minutes, finishedAt, waitingForPause, merged, problems, media: copies.state(), ...key.state() }; }
 
   /** Finds the folder and its key. @returns {Promise<string | null>} The folder when the exchange can work. */
   async function attach() {
-    const { folder } = settings();
+    const { folder, device } = settings(), root = await findFolder(folder);
+    attached = root && key.key ? { root, key: key.key, device } : null;
+    return root;
+  }
+  /** @param {string} folder @returns {Promise<string | null>} */
+  async function findFolder(folder) {
     if (!folder) { status = "off"; return null; }
     let root;
     try { root = await realpath(folder); if (!(await stat(root)).isDirectory()) throw new Error("Not a folder"); }
@@ -104,7 +117,7 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
     status = key.status;
     if (!key.key) return null;
     const place = `${root}\0${key.id}`;
-    if (saved.place !== place) { saved = { place, device: "", own: [], library: "", files: {} }; seen.clear(); unread.clear(); }
+    if (saved.place !== place) { saved = { place, device: "", own: [], library: "", files: {}, shared: saved.shared && { ...saved.shared, written: "" } }; seen.clear(); unread.clear(); }
     return root;
   }
 
@@ -154,9 +167,57 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
     }
     if (saved.device && saved.device.toLowerCase() !== device.toLowerCase()) {
       const old = join(directory, snapshotName(saved.device)), content = await readFile(old).catch(missing);
-      if (content && saved.own.includes(hash(content))) await unlink(old);
+      if (content && saved.own.includes(hash(content))) { await unlink(old); await unlink(join(directory, settingsName(saved.device))).catch(missing); }
     }
     Object.assign(saved, { library, device });
+    await save();
+  }
+
+  /** Keeps the time when the settings of [Shared] changed here, also when the person edited config.ini by hand. Usual values of a new device are older than any choice. */
+  async function noteShared() {
+    const text = sharedSettingsText(tables.config.read().Shared);
+    if (saved.shared?.text === text) return;
+    saved.shared = { text, changed: saved.shared ? Date.now() : text === usualShared ? 0 : 1, written: saved.shared?.written ?? "" };
+    await save();
+  }
+  /** Makes the speed and seek steps of all devices equal. The later change wins, and each device writes only its own file. */
+  async function exchangeSettings(root, device) {
+    await noteShared();
+    const own = settingsName(device), first = /** @type {SharedRecord} */ (saved.shared);
+    /** @type {{ name: string, fact: string }[]} */
+    const read = [];
+    let { text, changed } = first, blocked = false;
+    for (const [name, { fact, size }] of await listFiles(join(root, "sync"))) {
+      if (!settingsDevice(name) || seen.get(name) === fact) continue;
+      if (size > settingsLimit) { found.push(problem.large(`sync/${name}`)); continue; }
+      const isOwn = name.toLowerCase() === own.toLowerCase();
+      try {
+        const { time, data } = await readShared(root, `sync/${name}`), shared = data && readSharedSettings(new TextDecoder().decode(data));
+        if (!shared || !Number.isFinite(time)) throw new Error("The settings are not correct");
+        const next = sharedSettingsText(shared);
+        if (time > changed || time === changed && next > text) { text = next; changed = time; }
+        read.push({ name, fact });
+      } catch {
+        // The same unreadable file for the second time is not a copy in progress, so this device writes its own file again.
+        if (isOwn && unread.get(name) === fact) { unread.delete(name); continue; }
+        unread.set(name, fact); found.push(problem.settings(name));
+        if (isOwn) blocked = true;
+      }
+    }
+    if (text !== first.text) {
+      const shared = /** @type {import("../src/data/db/config.ts").Config["Shared"]} */ (readSharedSettings(text));
+      if (!await media.joinDevices(async library => { await library.config.save({ Shared: shared }); return { changed: true }; })) { waitingForPause = true; return; }
+      merged++;
+    }
+    for (const { name, fact } of read) seen.set(name, fact);
+    if (changed !== first.changed || text !== first.text) { saved.shared = { ...first, text, changed }; await save(); }
+    if (!blocked) await publishSettings(root, device);
+  }
+  async function publishSettings(root, device) {
+    const shared = /** @type {SharedRecord} */ (saved.shared), name = settingsName(device), written = JSON.stringify([device, shared.text, shared.changed]);
+    if (shared.written === written && await stat(join(root, "sync", name)).catch(missing)) return;
+    seen.set(name, await writeShared(root, `sync/${name}`, shared.changed, new TextEncoder().encode(shared.text)));
+    saved.shared = { ...shared, written };
     await save();
   }
 
@@ -265,29 +326,41 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
       if (!root) return;
       if (!validDeviceName(device)) { found.push(problem.name(device)); return; }
       const directory = join(root, "sync");
-      if (last) { if (minutes && (await stat(join(directory, snapshotName(device))).then(factOf, missing)) === (seen.get(snapshotName(device)) ?? null)) await publish(directory, device); return; }
+      if (last) { if (minutes && (await stat(join(directory, snapshotName(device))).then(factOf, missing)) === (seen.get(snapshotName(device)) ?? null)) { await publish(directory, device); await noteShared(); await publishSettings(root, device); } return; }
       await media.saveLibrary();
       if (await readDevices(directory, device)) await publish(directory, device);
       if (sameName) found.push(problem.sameName(device));
       await exchangeFiles(root);
+      await exchangeSettings(root, device);
+      await copies.refresh();
+      copies.copyMissing();
       if (!waitingForPause) finishedAt = Date.now();
     } catch (error) { console.error("The exchange with the library folder failed", error); found.push(problem.failed); }
     finally { running = false; problems = found; }
   }
 
+  await noteShared();
   // Changes that wait for a pause are tried each minute.
-  const timer = setInterval(() => { if (!running && !closed && (waitingForPause || settings().minutes > 0 && Date.now() >= nextRun)) void run(() => exchange()); }, tick);
+  const timer = setInterval(() => { if (!running && !closed) void run(noteShared).catch(error => console.error("Cannot save the state of the exchange", error)); if (!running && !closed && (waitingForPause || settings().minutes > 0 && Date.now() >= nextRun)) void run(() => exchange()); }, tick);
   return {
     state,
     folder: () => settings().folder,
     /** The first exchange. The player must have its last recording open already. */
-    start() { return run(async () => { if (settings().minutes) await exchange(); else await attach(); }); },
+    start() { return run(async () => { if (settings().minutes) await exchange(); else { await attach(); await copies.refresh(); } }); },
     /** @param {string} folder An empty text disconnects the folder. The files there stay. */
-    async setFolder(folder) { await run(async () => { await tables.config.save({ Sync: { Folder: folder, ...(folder && !tables.config.read().Sync.DeviceName ? { DeviceName: usualDevice() } : {}) } }); await attach(); }); if (status === "open") void run(() => exchange()); },
+    async setFolder(folder) { copies.cancel(); await run(async () => { await tables.config.save({ Sync: { Folder: folder, ...(folder && !tables.config.read().Sync.DeviceName ? { DeviceName: usualDevice() } : {}) } }); await attach(); await copies.refresh(); }); if (status === "open") void run(() => exchange()); },
     /** @param {ExchangeCommand} command @returns {Promise<ExchangeReply>} */
     async request(command) {
       if (command.type === "state") return state();
       if (command.type === "sync") { await run(() => exchange()); return state(); }
+      if (command.type === "cancel-media") { copies.cancel(); return state(); }
+      if (command.type === "copy-media") { copies.copy(command.mediaId); return state(); }
+      if (command.type === "restore-media") { copies.restore(command.name); return state(); }
+      if (command.type === "media" || command.type === "media-mode") {
+        await run(async () => { if (command.type === "media-mode") await tables.config.save({ Sync: { CopyMedia: command.auto ? "auto" : "manual" } }); await copies.refresh(); });
+        copies.copyMissing();
+        return state();
+      }
       let recoveryKey;
       await run(async () => {
         if (command.type === "settings") {
@@ -310,7 +383,7 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
     /** Writes the last state of the library for the other devices, but does not hold the end of the application for long. */
     async close() {
       closed = true; clearInterval(timer);
-      await Promise.race([(async () => { await media.saveLibrary(); await run(() => exchange(true)); })(), new Promise(resolve => setTimeout(resolve, closeLimit).unref?.())]);
+      await Promise.race([(async () => { await copies.close(); await media.saveLibrary(); await run(() => exchange(true)); })(), new Promise(resolve => setTimeout(resolve, closeLimit).unref?.())]);
     },
   };
 }

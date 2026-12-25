@@ -212,13 +212,13 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     /**
      * Changes the tables for the exchange with other devices and then reads the library again.
      * @template {{ changed: boolean }} Result
-     * @param {(tables: import("./library-tables.js").OpenTables) => Result} action
+     * @param {(tables: import("./library-tables.js").OpenTables) => Result | Promise<Result>} action
      * @returns {Promise<Result>}
      */
     exchangeTables(action) {
       return exchange(async () => {
         if (!tables) throw new DataError("storage");
-        const result = action(tables);
+        const result = await action(tables);
         if (result.changed) { store = { ...await tables.load(), identity: store.identity }; advanceGeneration(store); store.identity.revision++; }
         return result;
       });
@@ -285,6 +285,14 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       return transaction(draft => {
         if (!draft.library.records.some(record => record.id === mediaId && record.kind === "media") || (path !== undefined && !pathValid(path))) throw new DataError("reference");
         return bindMedia(draft, key, mediaId, path ? { path } : {});
+      });
+    },
+    /** Links a copy from the library folder. It takes the place of the files of this recording that are missing now. */
+    bindCopy(key, mediaId, path) {
+      return transaction(draft => {
+        if (!draft.library.records.some(record => record.id === mediaId && record.kind === "media") || !pathValid(path)) throw new DataError("reference");
+        for (const binding of Object.values(draft.bindings)) if (binding.mediaId === mediaId && binding.path) binding.path = path;
+        return bindMedia(draft, key, mediaId, { path });
       });
     },
     put: (kind, value, id, expectedGeneration, expectedSource) => transaction(draft => {

@@ -9,6 +9,9 @@ export function validDeviceName(value: unknown): value is string {
   return typeof value === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,39}$/u.test(value) && !/[ .]$/.test(value) && !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(value);
 }
 export const snapshotName = (device: string) => `${device}.db`;
+/** The section [Shared] of config.ini of one device. */
+export const settingsName = (device: string) => `${device}.ini`;
+export function settingsDevice(name: string) { const device = name.endsWith(".ini") ? name.slice(0, -4) : ""; return validDeviceName(device) ? device : null; }
 export function snapshotDevice(name: string) { const device = name.endsWith(".db") ? name.slice(0, -3) : ""; return validDeviceName(device) ? device : null; }
 
 const mediaTables = new Set(["listening", "playlist_item", "bookmark", "note", "description", "comment", "chapter"]);

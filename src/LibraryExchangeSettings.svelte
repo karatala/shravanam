@@ -6,6 +6,7 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import BusyButton from "./BusyButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import MediaCopySettings from "./MediaCopySettings.svelte";
   import PasswordDialog, { type PasswordMode, type PasswordValues } from "./PasswordDialog.svelte";
   import { exchangeRequest } from "./data-folder-client";
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
@@ -71,6 +72,7 @@
       {:else if current.status === "open"}<UiButton label={text("Change the folder password", "Сменить пароль папки")} text={text("Change…", "Сменить…")} onclick={() => { dialog = "change"; }} /><UiButton label={text("Set a new password with the recovery key", "Задать новый пароль по ключу восстановления")} text={text("Recovery key…", "Ключ восстановления…")} onclick={() => { dialog = "recover"; }} />{/if}
     </div></div>
     {#if current.status === "open" && current.rememberSupported}<div class="setting-row natural"><span>{text("Remember on this device", "Запомнить на этом устройстве")}</span><UiSwitch text="" label={text("Remember on this device", "Запомнить на этом устройстве")} checked={current.remembered} disabled={busy} onchange={value => { if (value) dialog = "remember"; else void action({ type: "remember", value: false, password: "" }); }} /></div>{/if}
+    {#if current.status === "open"}<MediaCopySettings {active} media={current.media} {russian} {send} />{/if}
     <ErrorNotice message={stopped} />
     <ErrorNotice message={current.problems.map(item => encryptionMessage(item, russian)).join("\n")} />
     <ErrorNotice message={failure} />

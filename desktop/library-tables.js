@@ -336,6 +336,15 @@ export async function openLibraryTables(profile) {
     /** The library that other devices get. */
     snapshot: () => sql.snapshot(),
     fileCodes: () => fileCodes(sql),
+    /** Recordings with their ready files on this device: own files first, then downloads, audio before video. */
+    mediaFiles() {
+      const files = new Map();
+      for (const row of sql.all("SELECT media, path, size FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: absolute(row.path), size: row.size }]);
+      const rows = /** @type {{ media: number, provider: string, ext: string, title: string }[]} */ (sql.all("SELECT media.id AS media, provider.code AS provider, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0", mediaFlags.trashed));
+      return { items: rows.map(row => ({ ...row, files: /** @type {{ path: string, size: number }[]} */ (files.get(row.media) ?? []) })), renamed: fileCodes(sql).renamed };
+    },
+    /** The record ID of a row. @param {number} row */
+    mediaId: row => tables.mediaId(row),
     /** The number of a new file recording. A number is not used again while the application runs. */
     nextMediaId() { lastRow = Math.max(lastRow, tables.lastMediaRow()) + 1; return fileMediaId(lastRow); },
     /** Keeps the place where the person fell asleep. @param {string} mediaId @param {number} seconds */

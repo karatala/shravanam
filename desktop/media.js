@@ -650,7 +650,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   /**
    * Joins changes of other devices. Null means that a recording plays or opens now, so the changes must wait.
    * @template {{ changed: boolean }} Result
-   * @param {(tables: import("./library-tables.js").OpenTables, openId?: string) => Result} action
+   * @param {(tables: import("./library-tables.js").OpenTables, openId?: string) => Result | Promise<Result>} action
    * @returns {Promise<Result | null>}
    */
   async function joinDevices(action) {
@@ -672,7 +672,10 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       player.state.time = time;
       positions[sourceBindings[currentId] ?? currentId] = progress.position;
     }
-    if (player.loaded && canonical(effects()) !== savedEffects) { await player.setAudioEffects(effects()); await player.setAudioRate(state.speed, tapeRate()); }
+    const settings = () => canonical([state.speed, state.backward, state.forward]), { Speed, SeekBack, SeekForward } = settingsFile.read().Shared, changedSettings = settings() !== canonical([Speed, SeekBack, SeekForward]), changedEffects = canonical(effects()) !== savedEffects;
+    if (changedSettings) await applyLibrarySettings();
+    if (player.loaded && changedEffects) await player.setAudioEffects(effects());
+    if (player.loaded && (changedEffects || changedSettings)) await player.setAudioRate(state.speed, tapeRate());
     rememberSleepSample();
     return result;
   }
@@ -798,6 +801,16 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     saveLibrary() { return queue(async () => { await saveSettings(); }, false); },
     /** @type {typeof joinDevices} */
     joinDevices(action) { const result = serial.then(() => joinDevices(action)); serial = result.catch(() => {}); return result; },
+    /** Links a file that came from the library folder with its recording. @param {string} mediaId @param {string} path @returns {Promise<void>} */
+    attachCopy(mediaId, path) {
+      const result = serial.then(async () => {
+        const entry = await inspectPath(path), records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media && records.find(record => record.id === media.value.sourceId && record.kind === "source");
+        await library.bindCopy(entry.id, mediaId, entry.path);
+        if (source) sourceBindings[entry.id] = linkSource(source.value.url).id;
+      });
+      serial = result.catch(() => {});
+      return result;
+    },
     recordLibraryFailure(request, error) { if (request.type !== "log") for (const detail of diagnosticErrorLines(error)) diagnostics.add("error", `library.${request.type}${request.command?.type ? "." + request.command.type : ""}`, detail); },
     systemMediaOwner(active) { return queue(async () => { await player.setSystemMediaOwner?.(active); }); },
     systemVolume(value) {

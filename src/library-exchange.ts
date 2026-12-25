@@ -5,6 +5,18 @@
  */
 export type ExchangeStatus = "off" | "unavailable" | "new" | "locked" | "waiting" | "key-damaged" | "open";
 
+/** Encrypted copies of audio and video in the folder. */
+export interface MediaCopies {
+  /** Each local file is copied to the folder after an exchange. */
+  auto: boolean;
+  job: { direction: "copy" | "restore"; title: string; bytes: number; total: number } | null;
+  /** `here`: this device has a file of the recording already. */
+  copies: { name: string; mediaId: string; title: string; size: number; here: boolean }[];
+  /** Recordings with a file on this device and without a copy. */
+  available: { mediaId: string; title: string; size: number }[];
+  problem: string;
+}
+
 export interface ExchangeState {
   status: ExchangeStatus;
   running: boolean;
@@ -22,21 +34,25 @@ export interface ExchangeState {
   remember: boolean;
   rememberSupported: boolean;
   remembered: boolean;
+  media: MediaCopies;
 }
 export type ExchangeReply = ExchangeState & { /** Only after a new password is set, one time. */ recoveryKey?: string };
 
 export type ExchangeCommand =
-  | { type: "state" | "sync" }
+  | { type: "state" | "sync" | "media" | "cancel-media" }
+  | { type: "media-mode"; auto: boolean }
+  | { type: "copy-media"; mediaId: string }
+  | { type: "restore-media"; name: string }
   | { type: "settings"; device: string; minutes: number }
   | { type: "set-password" | "unlock"; password: string; remember: boolean }
   | { type: "change-password"; current: string; next: string }
   | { type: "reset-password"; recoveryKey: string; password: string }
   | { type: "remember"; value: boolean; password: string };
 
-const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
+const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], "copy-media": ["mediaId"], "restore-media": ["name"], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
 export function validExchangeCommand(value: unknown): value is ExchangeCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const command = value as Record<string, unknown>, names = typeof command.type === "string" && Object.hasOwn(fields, command.type) ? fields[command.type as ExchangeCommand["type"]] : null;
   if (!names || Object.keys(command).filter(name => name !== "type").sort().join() !== names.join()) return false;
-  return names.every(name => name === "minutes" ? Number.isInteger(command[name]) && Number(command[name]) >= 0 && Number(command[name]) <= 10080 : ["remember", "value"].includes(name) ? typeof command[name] === "boolean" : typeof command[name] === "string" && command[name].length <= 1024);
+  return names.every(name => name === "minutes" ? Number.isInteger(command[name]) && Number(command[name]) >= 0 && Number(command[name]) <= 10080 : ["remember", "value", "auto"].includes(name) ? typeof command[name] === "boolean" : typeof command[name] === "string" && command[name].length <= 1024);
 }

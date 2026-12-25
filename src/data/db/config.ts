@@ -63,6 +63,14 @@ export function changeConfig(document: IniDocument, changes: ConfigChanges) {
   for (const [section, values] of Object.entries(changes)) for (const [key, value] of Object.entries(values)) document.set(section, key, writeField(value));
 }
 
+/** The section [Shared] as the text that goes to other devices. Equal settings always give the same text. */
+export function sharedSettingsText(shared: Config["Shared"]) { const document = new IniDocument("config.ini", ""); changeConfig(document, { Shared: shared }); return document.render(); }
+/** Reads this text from another device. Null: a value is not correct, so nothing is used. */
+export function readSharedSettings(text: string): Config["Shared"] | null {
+  try { const { config, problems } = readConfig(new IniDocument("config.ini", text)); return problems.length ? null : config.Shared; }
+  catch { return null; }
+}
+
 export function configProblemText({ section, key, value, expected }: ConfigProblem) {
   return `config.ini, [${section}] ${key}: the value "${value}" is not correct. Use ${expected}. The usual value is used now. / config.ini, [${section}] ${key}: значение «${value}» неверно. Укажите ${expected}. Сейчас используется обычное значение.`;
 }
