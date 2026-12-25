@@ -7,6 +7,7 @@
   import ConflictReview from "./ConflictReview.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
+  import LibraryFileViewer from "./LibraryFileViewer.svelte";
   import { iconPaths } from "./icon-paths";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -112,6 +113,8 @@
     </div>
   </div>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
+  <!-- Android gets the viewer with its own file copy later. -->
+  {#if Capacitor.getPlatform() !== "android"}<LibraryFileViewer disabled={unavailable} />{/if}
 
   <LibrarySchedule blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
   {#if libraryState.recovery}

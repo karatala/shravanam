@@ -4,6 +4,7 @@
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
+  import LibraryFileViewer from "./LibraryFileViewer.svelte";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -133,6 +134,7 @@
     <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
   </div></div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
+  <LibraryFileViewer disabled={busy} />
   {#if previousDate !== null}
     <div class="recovery">
       <h3>{text("Local recovery", "Локальное восстановление")}</h3>
