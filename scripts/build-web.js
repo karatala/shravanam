@@ -5,6 +5,8 @@ import { dirname, resolve } from "node:path";
 import { compile, compileModule } from "svelte/compiler";
 import { startupMarkup } from "@karatala/ui-bootstrap";
 import { startupBrand, startupMessages } from "../src/startup-config.ts";
+import { sourceFingerprint } from "../vendor/shared/tools/android/source-fingerprint.ts";
+import { installedPackages } from "./installed-packages.js";
 
 export async function buildWeb(development = false, directory = development ? "tmp/web" : "dist") {
   const outputDirectory = resolve(directory);
@@ -79,4 +81,34 @@ export async function buildWeb(development = false, directory = development ? "t
   return outputDirectory;
 }
 
-if (import.meta.main) await buildWeb();
+// Another command or a person can change dist/. The hash of the current output finds this. Old files that are not in the asset list do not count.
+async function outputHash() {
+  const hash = createHash("sha256");
+  try {
+    const assetList = await readFile("dist/asset-list.json", "utf8");
+    hash.update(assetList);
+    for (const filename of [...JSON.parse(assetList), "service-worker.js"]) hash.update(`\0${filename}\0`).update(await readFile(resolve("dist", filename)));
+  } catch { return null; }
+  return hash.digest("hex");
+}
+
+/** Desktop, Android and iOS contain the same web files. Builds them once in dist/ and uses them again while the sources and the installed packages stay the same. */
+async function buildWebOnce(rebuild) {
+  const recordPath = resolve("tmp/web-build.json");
+  const inputs = async () => ({ sources: sourceFingerprint(process.cwd()), packages: await installedPackages(process.cwd()) });
+  const current = await inputs();
+  const saved = await Bun.file(recordPath).json().catch(() => null);
+  if (!rebuild && current.sources && saved?.sources === current.sources && saved.packages === current.packages && saved.output === await outputHash()) {
+    console.log("The sources did not change. The last web build in dist is used again. Use --rebuild to build it again.");
+    return;
+  }
+  await buildWeb();
+  // Sources that changed during the build can be missing from dist/, so do not record it.
+  if (current.sources && Bun.deepEquals(await inputs(), current)) await Bun.write(recordPath, JSON.stringify({ ...current, output: await outputHash() }));
+}
+
+if (import.meta.main) {
+  const options = Bun.argv.slice(2);
+  if (options.some(option => option !== "--rebuild")) throw new Error(`Cannot use web build options '${options.join(" ")}'. Use bun run build, or bun run build --rebuild to build again when the sources did not change.`);
+  await buildWebOnce(options.includes("--rebuild"));
+}

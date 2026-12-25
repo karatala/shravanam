@@ -28,14 +28,14 @@ Run these commands when you want to install, check, or build the base:
 | `bun run dev:desktop` | Build development UI with source maps, then open the native desktop window with DevTools and tray |
 | `bun run dev:android` | Serve development UI over the LAN on port 3001 with automatic reload for the Android debug app |
 | `bun run check` | Check Svelte, frontend TypeScript and the desktop host JavaScript |
-| `bun run build` | Write the production web app and offline worker to `dist` |
+| `bun run build [--rebuild]` | Write the production web app and offline worker to `dist`, or use the last build when the sources did not change |
 | `bun run preview` | Serve `dist` on `http://127.0.0.1:4173` for PWA checks |
 | `bun run desktop` | Open the existing `dist` app in the system WebView |
-| `bun run build:desktop` | Build web files and an unsigned native executable for the current system in `release` |
-| `bun run prepare:android` | Build bundled web files, remove the build-time server URL, sync Capacitor, and apply the Android player module |
+| `bun run build:desktop [--rebuild]` | Build web files when needed and an unsigned native executable for the current system in `release` |
+| `bun run prepare:android [--rebuild]` | Build bundled web files when needed, remove the build-time server URL, sync Capacitor, and apply the Android player module |
 | `bun run prepare:android:dev` | Prepare Android to load UI from the LAN server; accepts `--url http://192.168.1.10:3001` |
-| `bun run android:deploy [--alongside]` | Build the local debug APK and install or update it on an ADB device |
-| `bun run prepare:ios` | Build web files, create the iOS project if needed, and sync Capacitor |
+| `bun run android:deploy [--alongside] [--rebuild]` | Build the local debug APK when the sources changed and install or update it on all connected ADB devices |
+| `bun run prepare:ios [--rebuild]` | Build web files when needed, create the iOS project if needed, and sync Capacitor |
 | `bun run open:android` / `bun run open:ios` | Open the generated native project in its IDE |
 
 The desktop host uses `127.0.0.1:47870` and its own `Shravanam/webview` directory below the OS application-data directory. Launching again forwards files to the running instance through a local authenticated endpoint. The page has a limited window/media bridge. WebView storage must not be treated as disposable while it holds application data.
@@ -154,9 +154,10 @@ Install the Bun dependencies and set up Android Studio, JDK 21, Android SDK Plat
 
 For a custom Android SDK location set `ANDROID_HOME` to the SDK folder. Restart the terminal after changing environment variables.
 
-Connect the phone with USB debugging, or pair it once through **Wireless debugging** in Android Studio. Keep the phone and computer on the same network for Wi-Fi. Check that the phone is listed as `device` by `adb devices`. If several devices are ready, set `ANDROID_SERIAL` to the phone's listed serial. [Android device setup](https://developer.android.com/studio/run/device)
+Connect the phone with USB debugging, or pair it once through **Wireless debugging** in Android Studio. Keep the phone and computer on the same network for Wi-Fi. Check that the phone is listed as `device` by `adb devices`. The command installs the application on all ready devices. To use only one, set `ANDROID_SERIAL` to its listed serial. [Android device setup](https://developer.android.com/studio/run/device)
 
 - `bun run android:deploy` bundles the current interface, applies the native source overlay, builds the debug APK and installs it on the phone. Gradle reuses its local build cache. Repeat the command after native changes. Local edits are included directly.
+- Desktop, Android and iOS use the same web files in `dist`. They are built one time, until the sources or the installed packages change. The last APK is also installed again without a build, for example on a second phone. Add `--rebuild` to build everything again. The deploy command does not check types; run `bun run check` for that.
 - `bun run android:deploy --alongside`, or **Shravanam: Deploy (Android, alongside)** in VS Code, installs **Shravanam Dev** beside a GitHub APK. The first run creates a separate app with its own positions, downloads and server setting. Later runs update that copy in place.
 
 Android preserves app data on updates with the same app ID and signing key. GitHub artifacts use the runner's debug key, which normally differs from the key on your computer. If the keys differ, the deploy command reports the failure and keeps the installed APK. Use the alongside option to retain the old app and data. Keep the local debug keystore between builds. [Android app signing](https://developer.android.com/studio/publish/app-signing)

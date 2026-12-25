@@ -43,9 +43,10 @@ test("normal Android preparation removes a stale dev URL before sync and applies
   const result = await run(directory, prepareArgs(), "invalid inherited value");
   expect(result.code).toBe(0);
   const calls = JSON.parse(await readFile(join(directory, "calls.json"), "utf8"));
-  expect(calls).toHaveLength(1);
-  expect(calls[0].args.slice(-3)).toEqual(["cap", "sync", "android"]);
-  expect(calls[0].url).toBeNull();
+  expect(calls).toHaveLength(2);
+  expect(calls[0].args.slice(1)).toEqual(["scripts/build-web.js"]);
+  expect(calls[1].args.slice(-3)).toEqual(["cap", "sync", "android"]);
+  expect(calls[1].url).toBeNull();
   expect(await readFile(join(directory, "overlay-applied"), "utf8")).toBe("yes");
 });
 
@@ -54,7 +55,7 @@ test("Android dev preparation passes the explicit URL to Capacitor, ahead of an 
   const result = await run(directory, prepareArgs("--dev", "--url", "http://192.168.1.20:3001/"), "http://10.1.2.3:3001");
   expect(result.code).toBe(0);
   const calls = JSON.parse(await readFile(join(directory, "calls.json"), "utf8"));
-  expect(calls[0].url).toBe("http://192.168.1.20:3001");
+  expect(calls[1].url).toBe("http://192.168.1.20:3001");
   expect(result.stdout).toContain("Android development URL: http://192.168.1.20:3001");
 });
 
@@ -62,7 +63,13 @@ test("Android dev preparation accepts a local environment URL", async () => {
   const directory = await fixture();
   const result = await run(directory, prepareArgs("--dev"), "http://10.1.2.3:3001");
   expect(result.code).toBe(0);
-  expect(JSON.parse(await readFile(join(directory, "calls.json"), "utf8"))[0].url).toBe("http://10.1.2.3:3001");
+  expect(JSON.parse(await readFile(join(directory, "calls.json"), "utf8"))[1].url).toBe("http://10.1.2.3:3001");
+});
+
+test("--rebuild goes to the web build", async () => {
+  const directory = await fixture();
+  expect((await run(directory, prepareArgs("--rebuild"))).code).toBe(0);
+  expect(JSON.parse(await readFile(join(directory, "calls.json"), "utf8"))[0].args.slice(1)).toEqual(["scripts/build-web.js", "--rebuild"]);
 });
 
 test("invalid dev URLs and preparation options fail before invoking Capacitor", async () => {

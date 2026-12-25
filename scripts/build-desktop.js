@@ -5,13 +5,13 @@ import { macDocumentTypes, writeDesktopAssociations } from "./desktop-associatio
 import { bundleMpv } from "./desktop-mpv.js";
 
 const require = createRequire(import.meta.url);
-const manifest = Bun.file("dist/asset-list.json");
-if (!await manifest.exists()) throw new Error("Cannot find the web assets. Run bun run build, then bun run build:desktop.");
+const web = Bun.spawn([process.execPath, "scripts/build-web.js", ...Bun.argv.slice(2)], { stdout: "inherit", stderr: "inherit" });
+if (await web.exited !== 0) throw new Error("Cannot build the web files. Fix the reported errors and run bun run build:desktop again.");
 const suffix = process.platform === "win32" ? `win32-${process.arch}-msvc` : process.platform === "linux" ? `linux-${process.arch}-gnu` : `darwin-${process.arch}`;
 const addon = require.resolve(`@webviewjs/webview-${suffix}`);
 const imports = [`import addon from ${JSON.stringify(addon)} with { type: "file" };`];
 const entries = [];
-const files = await manifest.json();
+const files = await Bun.file("dist/asset-list.json").json();
 for (const [idx, filename] of files.entries()) {
   imports.push(`import asset${idx} from ${JSON.stringify(resolve("dist", filename))} with { type: "file" };`);
   entries.push(`${JSON.stringify(`/${filename}`)}: asset${idx}`);

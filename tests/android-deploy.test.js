@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { basename, delimiter, join, resolve } from "node:path";
 
-async function deploy({ args = [], devices = "phone\tdevice", serial = "", failure = "", jdkVersion = "21.0.9", studioVersion = null, pathVersion = null, javaHome = true, installedVersion = null } = {}) {
+async function deploy({ args = [], devices = "phone\tdevice", serial = "", failure = "", jdkVersion = "21.0.9", studioVersion = null, pathVersion = null, javaHome = true, installedVersion = null, repeat = null } = {}) {
   await mkdir("tmp", { recursive: true });
   const directory = await mkdtemp(join(resolve("tmp"), "android-deploy-"));
   const sdk = join(directory, "sdk");
@@ -17,7 +17,11 @@ async function deploy({ args = [], devices = "phone\tdevice", serial = "", failu
   await Promise.all(["scripts", "vendor/shared/tools/android", sdkTools, jdkTools, apkDirectory].map(path => mkdir(resolve(directory, path), { recursive: true })));
   await Promise.all([
     copyFile("scripts/android-deploy.js", join(directory, "scripts", "android-deploy.js")),
-    copyFile("vendor/shared/tools/android/android-java.ts", join(directory, "vendor/shared/tools/android/android-java.ts")),
+    copyFile("scripts/installed-packages.js", join(directory, "scripts", "installed-packages.js")),
+    ...["android-deploy", "android-java", "source-fingerprint"].map(name => copyFile(`vendor/shared/tools/android/${name}.ts`, join(directory, `vendor/shared/tools/android/${name}.ts`))),
+    // The fixture has its own repository with one source file, so work in the real project does not change its fingerprint.
+    writeFile(join(directory, ".gitignore"), "*\n!.gitignore\n!source.txt\n"),
+    writeFile(join(directory, "source.txt"), "first"),
     writeFile(join(sdkTools, `adb${suffix}`), "fixture"),
     writeFile(join(jdkTools, `javac${suffix}`), "fixture"),
     writeFile(join(jdkTools, `java${suffix}`), "fixture"),
@@ -38,7 +42,7 @@ async function deploy({ args = [], devices = "phone\tdevice", serial = "", failu
         }
         if (args[1] === "devices") return { exited: Promise.resolve(0), stdout: output("List of devices attached\\n" + process.env.DEPLOY_TEST_DEVICES), stderr: output("") };
         if (args[3] === "install") {
-          const mismatch = process.env.DEPLOY_TEST_FAILURE === "signature";
+          const mismatch = [args[2], "signature"].includes(process.env.DEPLOY_TEST_FAILURE);
           return { exited: Promise.resolve(mismatch ? 1 : 0), stdout: output(mismatch ? "" : "Success\\n"), stderr: output(mismatch ? "INSTALL_FAILED_UPDATE_INCOMPATIBLE\\n" : "") };
         }
         const failed = args.includes(":app:assembleDebug") && process.env.DEPLOY_TEST_FAILURE === "gradle";
@@ -60,8 +64,19 @@ async function deploy({ args = [], devices = "phone\tdevice", serial = "", failu
     versions[shim] = { home: pathJdk, version: pathVersion };
   }
   const env = { ...process.env, ANDROID_HOME: sdk, JAVA_HOME: javaHome ? jdk : "", JAVA_HOME_21_X64: "", DEPLOY_TEST_PROGRAMFILES: join(directory, "Program Files"), USERPROFILE: directory, HOME: directory, ANDROID_SERIAL: serial, DEPLOY_TEST_DEVICES: devices, DEPLOY_TEST_FAILURE: failure, DEPLOY_TEST_JDKS: JSON.stringify(versions), DEPLOY_TEST_PATH_JAVA: pathVersion ? shim : "" };
-  const child = Bun.spawn([process.execPath, "--preload", "./mock.js", "scripts/android-deploy.js", ...args], { cwd: directory, env, stdout: "pipe", stderr: "pipe" });
-  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  for (const command of [["init", "--quiet"], ["add", "."], ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "fixture"]]) if (Bun.spawnSync(["git", ...command], { cwd: directory }).exitCode !== 0) throw new Error("Cannot prepare the fixture repository");
+  async function run(runArgs) {
+    const child = Bun.spawn([process.execPath, "--preload", "./mock.js", "scripts/android-deploy.js", ...runArgs], { cwd: directory, env, stdout: "pipe", stderr: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { code, stdout, stderr };
+  }
+  let { code, stdout, stderr } = await run(args);
+  if (repeat) {
+    if (code !== 0) throw new Error(stderr);
+    await writeFile(join(directory, "calls.jsonl"), "");
+    await repeat.change?.(directory);
+    ({ code, stdout, stderr } = await run(repeat.args ?? args));
+  }
   const allCalls = (await readFile(join(directory, "calls.jsonl"), "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   const calls = allCalls.filter(call => call.args[1] !== "-XshowSettings:properties");
   return { code, stdout, stderr, calls, directory, jdk, studio, pathJdk, installedJdk };
@@ -84,14 +99,51 @@ test("local deployment prepares and builds the current tree before continuing th
   expect(basename(result.calls[3].args.at(-1))).toBe("app-debug.apk");
 });
 
-test("local deployment requires a ready, unambiguous ADB target before building", async () => {
-  for (const options of [{ devices: "phone\tunauthorized" }, { devices: "phone\tdevice\nother\tdevice" }, { serial: "other" }]) {
+test("local deployment requires a ready ADB target before building", async () => {
+  for (const options of [{ devices: "" }, { devices: "phone\tunauthorized" }, { serial: "other" }]) {
     const result = await deploy(options);
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
-    expect(result.stderr).toMatch(/No authorized Android device|Multiple Android devices|is not ready/);
+    expect(result.stderr).toMatch(/No authorized Android device|is not ready/);
   }
 });
+
+test("one build is installed on all ready devices, also when one of them fails", async () => {
+  const devices = "phone\tdevice\ntablet\tdevice\nother\tunauthorized";
+  const result = await deploy({ devices });
+  expect(result.code).toBe(0);
+  expect(result.calls).toHaveLength(5);
+  expect(result.calls.slice(3).map(call => call.args[2])).toEqual(["phone", "tablet"]);
+  const failed = await deploy({ devices, failure: "phone" });
+  expect(failed.code).toBe(1);
+  expect(failed.stderr).toContain("phone: Android rejected the update");
+  expect(failed.stdout).toContain("Shravanam is ready on tablet.");
+});
+
+test("unchanged sources and packages install the last APK without a build", async () => {
+  const result = await deploy({ repeat: {} });
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("The sources did not change.");
+  expect(result.calls.map(call => call.args[1])).toEqual(["devices", "-s"]);
+});
+
+test("changed sources, installed packages, APK, application and --rebuild build again", async () => {
+  const installPackage = async directory => { await mkdir(join(directory, "node_modules/@karatala/ui"), { recursive: true }); await writeFile(join(directory, "node_modules/@karatala/ui/index.ts"), "new copy"); };
+  const cases = [
+    { change: directory => writeFile(join(directory, "source.txt"), "second") },
+    { change: installPackage },
+    { change: directory => writeFile(join(directory, "android/app/build/outputs/apk/debug/app-debug.apk"), "APK of another build") },
+    { args: ["--alongside"] },
+    { args: ["--rebuild"] },
+  ];
+  for (const repeat of cases) {
+    const result = await deploy({ repeat });
+    expect(result.code).toBe(0);
+    expect(result.calls).toHaveLength(4);
+    // Only the person's own --rebuild makes the web files again when they are current.
+    expect(result.calls[1].args.slice(1)).toEqual(["run", "prepare:android", ...(repeat.args?.includes("--rebuild") ? ["--rebuild"] : [])]);
+  }
+}, 30000);
 
 test("a failed debug build does not install an APK left by an earlier build", async () => {
   const result = await deploy({ failure: "gradle" });
