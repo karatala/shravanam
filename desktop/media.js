@@ -1,6 +1,6 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, realpath, stat, readFile, writeFile, rename, rm } from "node:fs/promises";
+import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
@@ -25,6 +25,7 @@ import { validSleepCommand } from "../src/sleep.ts";
 import { canonical, DataError } from "../src/data/model.ts";
 import { maintainLibrary } from "../src/data/library-maintenance.ts";
 import { maintenanceStorage } from "./maintenance-storage.js";
+import { createLibraryFiles } from "./library-files.js";
 import { createTranscription } from "./transcription.js";
 import { createRelinker } from "./relink.js";
 import { createSourceFeeds } from "./source-feeds.js";
@@ -53,7 +54,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let videoError = null;
   /** The link that is being opened: its address is read outside the queue, so commands for the current recording do not wait for it. */
   let opening = null;
-  const settingsPath = join(profile, "playback.json");
+  // The library files (library.json, progress.json, backup.json, playback.json, sleep.json) have one reader and writer, which keeps them encrypted when the person turned encryption on.
+  const files = dependencies.files ?? createLibraryFiles(profile);
   const playerSettingsPath = join(profile, "player.json");
   let currentId = null;
   let lastId = null;
@@ -79,7 +81,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let importPreview = null;
   let rememberedProgress = null;
   try {
-    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+    const settings = JSON.parse(await files.read("playback.json"));
     if (!validPlaybackCommand({ type: "speed", value: settings.speed }) || !validPlaybackCommand({ type: "intervals", backward: settings.backward, forward: settings.forward })) throw new Error("Invalid playback settings");
     state.speed = settings.speed;
     state.backward = settings.backward;
@@ -106,9 +108,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (!validPlaybackCommand({ type: "mpv-path", value: settings.mpvPath })) throw new Error("Invalid player settings");
     mpvPath = settings.mpvPath;
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
-  const library = await createLibraryStore(profile);
-  // While a recording plays, the position and the listening span go to this small file; the library gets them on pause, stop, change or once a minute.
-  const progressPath = join(profile, "progress.json");
+  const library = await createLibraryStore(profile, files);
+  // While a recording plays, the position and the listening span go to the small file progress.json; the library gets them on pause, stop, change or once a minute.
   const autosave = { interval: 5000, libraryInterval: 60000, ...dependencies.autosave };
   let savedPlayback = "", savedJournal = "", librarySavedAt = 0;
   await restoreProgressJournal();
@@ -131,7 +132,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const portableSettings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
   if (portableSettings) { state.speed = portableSettings.speed; state.backward = portableSettings.backward; state.forward = portableSettings.forward; }
   const webdav = await createWebDav(profile, library, dependencies.fetch);
-  const sleep = await createSleepController(profile);
+  const sleep = await createSleepController(profile, files);
   const speech = createSpeechService(dependencies.speech);
   const notificationAudio = createNotificationAudio(profile, dependencies.notificationAudio);
   let voices = [];
@@ -501,7 +502,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
   async function restoreProgressJournal() {
     let journal;
-    try { journal = JSON.parse(await readFile(progressPath, "utf8")); }
+    try { journal = JSON.parse(await files.read("progress.json")); }
     catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved playback position", error.code ?? error.name); return; }
     try {
       const records = library.snapshot().records, savedAt = journal?.savedAt;
@@ -512,7 +513,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const previous = span && records.find(saved => saved.id === span.id);
       if (span && typeof span.id === "string" && /^h-/.test(span.id) && records.some(saved => saved.id === span.value?.mediaId && saved.kind === "media") && (!previous || previous.kind === "history" && previous.value.endedAt < span.value.endedAt)) await library.put("history", span.value, span.id);
     } catch (error) { console.warn("Cannot restore the saved playback position", error.code ?? error.name); }
-    finally { await rm(progressPath, { force: true }).catch(() => {}); }
+    finally { await files.remove("progress.json").catch(() => {}); }
   }
   /** Saves playback settings and progress. A deferred save, used by the timer, keeps the library file untouched while the recording plays. */
   async function saveSettings(deferred = false) {
@@ -522,20 +523,17 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     // An earlier listening span that is not in the library yet must get there before a new one replaces it.
     const earlier = heard && pendingHistory && pendingHistory.id !== heard.id ? pendingHistory : null;
     if (heard) pendingHistory = heard;
-    const temporary = `${settingsPath}.pending`;
     try {
       const playback = JSON.stringify({ speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, preloadNext, queue: activePlaylist ?? (currentId ? null : savedQueue), positions, tapeRates, sourceBindings, recent, links: [...links.values()] });
       if (playback !== savedPlayback) {
-        await writeFile(temporary, playback, { mode: 0o600 });
-        await rename(temporary, settingsPath);
+        await files.write("playback.json", playback);
         savedPlayback = playback;
       }
       if (earlier) await library.put("history", earlier.value, earlier.id);
       if (deferred && player.loaded && !player.state.paused && !player.state.loading && Date.now() - librarySavedAt < autosave.libraryInterval) {
         const journal = JSON.stringify({ progress: rememberedProgress, history: pendingHistory });
         if ((rememberedProgress || pendingHistory) && journal !== savedJournal) {
-          await writeFile(`${progressPath}.pending`, JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory }), { mode: 0o600 });
-          await rename(`${progressPath}.pending`, progressPath);
+          await files.write("progress.json", JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory }));
           savedJournal = journal;
         }
       } else {
@@ -545,7 +543,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           pendingHistory = null;
         }
         librarySavedAt = Date.now();
-        if (savedJournal) { await rm(progressPath, { force: true }); savedJournal = ""; }
+        if (savedJournal) { await files.remove("progress.json"); savedJournal = ""; }
       }
       await library.put("settings", { speed: state.speed, backward: state.backward, forward: state.forward });
       if (state.error?.code === "storage") state.error = null;
@@ -619,7 +617,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       await applyLibrarySettings();
       return libraryState();
     }
-    if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile), request.command, async () => {
+    if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile, files), request.command, async () => {
       if (!await saveSettings()) throw new DataError("storage");
       return library.exportArchive();
     });

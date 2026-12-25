@@ -4,15 +4,16 @@ import {createHash} from "node:crypto";
 import {join,basename} from "node:path";
 import {makeMediaManifest,mediaCopyKind,mediaManifestName,readMediaManifest,validMediaManifestName,validMediaFolderCommand,maxMediaBytes} from "../src/data/media-folder.ts";
 import {canonical,DataError} from "../src/data/model.ts";
+import {createLibraryFiles} from "./library-files.js";
 const restored=new Map();
 const failure=()=>new Error("Cannot copy media. Make the source and data folder available offline, check free space, and retry. / Не удалось скопировать медиа. Сделайте исходный файл и папку данных доступными офлайн, проверьте свободное место и повторите.");
 async function digest(path,cancel,progress,signal){const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.size>maxMediaBytes)throw failure();const hash=createHash("sha256");let bytes=0;for await(const chunk of createReadStream(path,{signal})){if(cancel?.())throw failure();bytes+=chunk.length;if(bytes>maxMediaBytes)throw failure();hash.update(chunk);progress?.(bytes);}const after=await lstat(path);if(cancel?.()||bytes!==info.size||after.size!==info.size||after.mtimeMs!==info.mtimeMs)throw new DataError("changed");return {size:info.size,sha256:hash.digest("hex")};}
 export function verifyMediaContent(path,signal,progress){return digest(path,()=>signal.aborted,progress,signal);}
 export async function bindRestoredMedia(library,request){const selected=restored.get(request.key);if(!selected||selected.mediaId!==request.mediaId||canonical(selected.file)!==canonical(request.file)||selected.kind!==request.kind)throw new DataError("changed");await library.bindMediaAsset(request.mediaId,selected,request.expected);restored.delete(request.key);}
-export function createMediaFolder(directory,profile){
+export function createMediaFolder(directory,profile,files=createLibraryFiles(profile)){
  let job=null,sequence=0,cancelled=false,transferAbort=null;
  function cancel(){cancelled=true;transferAbort?.abort();}
- async function local(){return JSON.parse(await readFile(join(profile,"library.json"),"utf8"));}
+ async function local(){return JSON.parse(await files.read("library.json"));}
  async function available(){const saved=await local(),ids=new Set();for(const binding of Object.values(saved.bindings)){if(!binding.path)continue;try{if((await stat(binding.path)).isFile())ids.add(binding.mediaId);}catch{}}return [...ids];}
  async function list(root){const names=await readdir(root);if(names.length>65536)throw failure();const manifests=[];for(const name of names)if(validMediaManifestName(name)){const info=await lstat(join(root,name));if(!info.isFile()||info.isSymbolicLink()||info.size>16384)continue;const text=await readFile(join(root,name),"utf8");try{readMediaManifest(text,name);manifests.push({name,text});}catch{ }if(manifests.length>2048)throw failure();}return {manifests};}
  async function copy(mediaId){

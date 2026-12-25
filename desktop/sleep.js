@@ -1,5 +1,4 @@
-import { readFile, writeFile, rename } from "node:fs/promises";
-import { join } from "node:path";
+import { createLibraryFiles } from "./library-files.js";
 import { validSleepSettings, validSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
@@ -14,12 +13,12 @@ export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, soun
   return `@shravanam-sleep:lavfi=graph=%${Buffer.byteLength(graph)}%${graph}`;
 }
 
-export async function createSleepController(profile) {
-  const path = join(profile, "sleep.json");
+/** sleep.json also holds the named markers of each recording, so it is a library file. */
+export async function createSleepController(profile, files = createLibraryFiles(profile)) {
   let error = "";
   let saved = {};
   try {
-    saved = JSON.parse(await readFile(path, "utf8"));
+    saved = JSON.parse(await files.read("sleep.json"));
     if (!validSleepSettings(saved.settings) || !validSpeechSettings(saved.speech)) throw badSettings();
   } catch (failure) {
     if (failure.code !== "ENOENT") error = "Cannot read timer settings. Save the settings again. / Не удалось прочитать настройки таймера. Сохраните настройки снова.";
@@ -33,8 +32,7 @@ export async function createSleepController(profile) {
   let markerSignature = markerState();
   async function save() {
     try {
-      await writeFile(`${path}.pending`, JSON.stringify({ defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }), { mode: 0o600 });
-      await rename(`${path}.pending`, path);
+      await files.write("sleep.json", JSON.stringify({ defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }));
     } catch {
       error = "Cannot save timer settings. Check free disk space and folder access, then save again. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем сохраните снова.";
       throw new Error(error);

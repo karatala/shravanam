@@ -7,14 +7,15 @@ import { decodeArchive } from "../src/data/archive.ts";
 import { publicationChanges } from "../src/data/causal.ts";
 import { MAX_BYTES } from "../src/data/model.ts";
 import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
+import { createLibraryFiles } from "./library-files.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
-export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder) {
+export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder, files = createLibraryFiles(profile)) {
   const configPath = join(profile, "data-folder.json");
   let config = { path: null, prompted: false };
   let busy = false;
   const pickerAbort = new AbortController();
-  const mediaFolder = createMediaFolder(directory,profile);
+  const mediaFolder = createMediaFolder(directory,profile,files);
   try {
     const saved = JSON.parse(await readFile(configPath, "utf8"));
     if ((saved.path !== null && typeof saved.path !== "string") || typeof saved.prompted !== "boolean") throw failure();
@@ -52,7 +53,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     try {
       const root = await directory();
       if (request.type === "remove") {
-        const deviceId = JSON.parse(await readFile(join(profile, "library.json"), "utf8")).identity?.prefix;
+        const deviceId = JSON.parse(await files.read("library.json")).identity?.prefix;
         if (deviceId !== request.deviceId || !validCleanupNames((await perform({type:"list"})).files, deviceId, request.names)) throw failure();
         for (const name of request.names) { const info = await lstat(join(root,name)); if (!info.isFile() || info.isSymbolicLink()) throw failure(); }
         for (const name of request.names) await unlink(join(root,name));

@@ -1,5 +1,5 @@
 import { stampLocalChanges, newSyncState, validSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "../src/data/causal.ts";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSettings, validateLibrary } from "../src/data/model.ts";
@@ -10,6 +10,7 @@ import { purgeRecordingData, tombstonedRecordings, verifyTrashTargets } from "..
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 import { feedRecordingIds } from "../src/source-feeds.ts";
 import { recordingAudioEffects } from "../src/audio-effects.ts";
+import { createLibraryFiles } from "./library-files.js";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -112,14 +113,15 @@ function advanceGeneration(store) {
   }
 }
 
-export async function createLibraryStore(profile) {
+/** `files` reads and writes library.json; with a key it keeps the file encrypted. A file that cannot be read or decrypted stops here and is never replaced by a new library. */
+export async function createLibraryStore(profile, files = createLibraryFiles(profile)) {
   await mkdir(profile, { recursive: true, mode: 0o700 });
   const filename = join(profile, "library.json");
   let store;
   let created = false;
   try {
     if ((await stat(filename)).size > MAX_BYTES * 3) throw new DataError("size");
-    store = validateStore(JSON.parse(await readFile(filename, "utf8")));
+    store = validateStore(JSON.parse(await files.read("library.json")));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     store = { version: 1, identity: { prefix: `d${randomBytes(16).toString("hex")}`, counter: 0, generation: 0, revision: 0 }, library: { schemaVersion: 1, records: [] }, bindings: {}, previous: null, migrated: false };
@@ -132,8 +134,7 @@ export async function createLibraryStore(profile) {
     created = true;
   }
   if (created) {
-    await writeFile(`${filename}.pending`, JSON.stringify(store), { mode: 0o600 });
-    await rename(`${filename}.pending`, filename);
+    await files.write("library.json", JSON.stringify(store));
   }
   let serial = Promise.resolve();
   /** With unchanged, a save that would change nothing returns the saved record without a copy of the whole store. */
@@ -149,8 +150,7 @@ export async function createLibraryStore(profile) {
         draft.identity.revision++;
         validateStore(draft);
         try {
-          await writeFile(`${filename}.pending`, JSON.stringify(draft), { mode: 0o600 });
-          await rename(`${filename}.pending`, filename);
+          await files.write("library.json", JSON.stringify(draft));
         } catch (error) { throw Object.assign(new DataError("storage"), { cause: error }); }
         store = draft;
       }
