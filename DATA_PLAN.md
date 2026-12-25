@@ -70,8 +70,8 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 | Local folder | Implemented checked publications and optional media copies through an existing file-sync tool | Verify real providers, permission renewal, interrupted copies and cross-device propagation |
 
 - ✅ Choose WebDAV as the first server adapter. Desktop and Android use the same rules.
-- ✅ Use HTTPS and session-only Basic authentication on desktop and Android. The password stays in memory for the host or Android interface session. Store only the address, username, and last-sync time. Do not follow redirects or put credentials in archives or state snapshots.
-- [ ] Select protected credential storage for persistent login and authentication for standalone PWA.
+- ✅ Use HTTPS and session-only Basic authentication on desktop and Android. The password stays in memory for the host or Android interface session. Outside the protected storage below, store only the address, username, and last-sync time. Do not follow redirects or put credentials in archives or state snapshots.
+- ✅ Select protected credential storage for persistent login: Windows DPAPI, Linux `secret-tool` and Android Keystore, only when the person allows it. macOS has no such storage yet. The standalone PWA has no WebDAV login, because servers refuse requests from other sites.
 - ✅ Desktop, Android and browser: the library file `sync/<device>.db` in the shared folder can be encrypted with a folder password. This is off by default. A recovery key is shown one time; without the password and this key an encrypted library file cannot be read, and the local library is not affected. Covers, subtitles, media copies and settings are never encrypted.
 - [ ] Decide whether local backups and exported archives need encryption.
 
@@ -97,7 +97,7 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 - ✅ Android archive export collects current progress and queued sessions from the background playback owner.
 - ✅ Desktop and Android support local backups on demand and on a visible-interface schedule. Verify the archive before rotating copies by configured count, age, and the 48 MiB storage limit. Local backups work offline.
 - ✅ Keep local dated versions independently of WebDAV. Review a selected version before restoring.
-- [ ] Show backup date, schema version, contents, media inclusion, encryption state, and integrity status. Define recovery for interrupted writes and insufficient space.
+- ✅ Show the backup date and the number of records. [ ] Show schema version, contents by type, media inclusion, encryption state, and integrity status. Define recovery for interrupted writes and insufficient space.
 - ✅ Validate browser, desktop, and Android archives before applying them. Atomic storage commits keep current library data and the recovery copy intact after a failed write.
 
 ## [ ] Implementation order and acceptance
@@ -121,7 +121,7 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 
 - ✅ Channel/playlist source records hold ordered logical media references, a managed playlist and subscription choices. Selected archives follow those references without exporting extraction state, paths or signed URLs. Preserve manual playlist edits, concurrent variants and tombstones. Metadata-only subscriptions are the default; new-media audio/video copies are an explicit choice.
 - ✅ Media records keep an optional source-reported `duration`, filled by channel/playlist import, so cards show it before the first playback. Downloads keep the duration of the file in their device-local index.
-- [ ] Keep the media `duration` in the new storage format of the app data folder (tracked in the storage format task).
+- ✅ Keep the media `duration` in the new storage format: column `duration` of table `media` in `shravanam.db`, also in the exchange between devices.
 - [ ] Check on a phone with a new APK: Android playlist import and downloads show the duration before the first playback.
 - ✅ Store the bounded version-1 spectral noise profile in recording effects. It contains sample rate, level and 257 power bins for FFT size 512; it contains no audio PCM. Private adapters keep transient loops/measurement state outside archives.
 
