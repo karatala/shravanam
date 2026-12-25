@@ -1,6 +1,6 @@
 {
-  "version": "2026.10.26",
-  "ejsVersion": "0.8.0",
-  "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp",
-  "sha256": "e51e69e89489f199530f13d32a4342da3ddb2cf34842f364603a066db05afbf3"
+  "version": "2026.12.12",
+  "ejsVersion": "0.9.0",
+  "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp",
+  "sha256": "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"
 }

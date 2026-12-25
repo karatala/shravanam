@@ -1,6 +1,6 @@
 # Packaged YouTube extractor
 
-`player/src/main/res/raw/shravanam_ytdlp.zip` is the unmodified official [yt-dlp 2026.10.26 zipimport distribution](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.10.26). Its release SHA-256 is `e51e69e89489f199530f13d32a4342da3ddb2cf34842f364603a066db05afbf3`. `shravanam_extractor.json` pins the version, source URL, checksum, and included EJS 0.8.0. License texts and a notice are packaged under `assets/licenses`.
+`player/src/main/res/raw/shravanam_ytdlp.zip` is the unmodified official [yt-dlp 2026.12.12 zipimport distribution](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12). Its release SHA-256 is `64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf`. `shravanam_extractor.json` pins the version, source URL, checksum, and included EJS 0.9.0. License texts and a notice are packaged under `assets/licenses`.
 
 youtubedl-android 0.18.1 still owns Python, QuickJS, process execution, and FFmpeg. Its default extractor was 2025.11.12 and used the removed `android_sdkless` client. Upstream [removed that client to address 403 failures](https://github.com/yt-dlp/yt-dlp/commit/309b03f). The app pins the extractor separately so an APK update can refresh this code without fetching executable components during playback.
 
