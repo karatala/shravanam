@@ -6,7 +6,7 @@ import { validLibraryCommand, validLibrarySave } from "../src/library";
 import { languagePreference, resolveAppLanguage } from "../src/app-language";
 import { defaultSettings, type Library } from "../src/data/model";
 import { collectPlayback, newAndroidRecords, putPrimary } from "../src/data/android-records";
-import { createLibraryStore } from "../desktop/library-store.js";
+import { openLibraryStore } from "./open-library";
 
 test("app language follows the first supported device locale until explicitly changed", () => {
   expect(resolveAppLanguage("auto", ["fi-FI", "ru-RU", "en-US"])).toBe("ru");
@@ -69,7 +69,7 @@ test("edited titles and albums survive Android checkpoints and descriptor title 
 test("edited desktop titles and albums survive source refresh and a store restart", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const directory = await mkdtemp(join(resolve("tmp"), "reader-metadata-"));
-  const store = await createLibraryStore(directory);
+  const store = await openLibraryStore(directory);
   const source = { key: "youtube-test", title: "Original", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", kind: "video" };
   const binding = await store.bindSource(source);
   await store.bindSource({ ...source, title: "New descriptor" });
@@ -77,7 +77,7 @@ test("edited desktop titles and albums survive source refresh and a store restar
   expect(media.value.title).toBe("New descriptor");
   await store.put("media", { ...media.value, title: "My title", album: "My album" }, media.id);
   await store.bindSource({ ...source, title: "Third descriptor" });
-  const reopened = await createLibraryStore(directory);
+  const reopened = await openLibraryStore(directory);
   await reopened.bindSource({ ...source, title: "Fourth descriptor" });
   expect(reopened.snapshot().records.find(record => record.id === binding.mediaId)?.value).toMatchObject({ title: "My title", album: "My album" });
 });

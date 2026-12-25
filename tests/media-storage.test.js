@@ -1,30 +1,32 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { createConfigFile } from "../desktop/config-file.js";
+import { openLibraryTables } from "../desktop/library-tables.js";
 import { createMediaPlayer } from "../desktop/media.js";
 
-const permissionTest = process.platform === "win32" || process.getuid?.() === 0 ? test.skip : test;
 async function withMedia(check) {
   await mkdir(resolve("tmp"), { recursive: true });
-  const profile = await mkdtemp(join(resolve("tmp"), "media-storage-"));
-  const media = await createMediaPlayer(profile);
-  try { await check({ profile, media }); }
-  finally { await chmod(profile, 0o700); await media.close(); }
+  const profile = await mkdtemp(join(resolve("tmp"), "media-storage-")), tables = await openLibraryTables(profile), disk = { full: false };
+  const write = async (value, mediaIdOf) => { if (disk.full) throw new Error("The disk is full"); await tables.playback.write(value, mediaIdOf); };
+  const media = await createMediaPlayer(profile, { tables: { ...tables, playback: { ...tables.playback, write } } });
+  try { await check({ profile, media, disk }); }
+  finally { await media.close(); }
 }
 
-permissionTest("retrying a failed save clears the storage error and keeps the previous file until success", () => withMedia(async ({ profile, media }) => {
+test("retrying a failed save clears the storage error and keeps the previous settings until success", () => withMedia(async ({ profile, media, disk }) => {
+  const speed = () => createConfigFile(profile).read().Shared.Speed;
   await media.command({ type: "speed", value: 1.25 });
-  const settingsPath = join(profile, "playback.json");
-  const previous = await readFile(settingsPath, "utf8");
-  await chmod(profile, 0o500);
+  expect(speed()).toBe(1.25);
+  disk.full = true;
   const failed = await media.command({ type: "speed", value: 1.5 });
   expect(failed.error?.code).toBe("storage");
-  expect(await readFile(settingsPath, "utf8")).toBe(previous);
+  expect(speed()).toBe(1.25);
 
-  await chmod(profile, 0o700);
+  disk.full = false;
   const recovered = await media.command({ type: "speed", value: 1.5 });
   expect(recovered.error).toBeNull();
-  expect(JSON.parse(await readFile(settingsPath, "utf8")).speed).toBe(1.5);
+  expect(speed()).toBe(1.5);
 }));
 
 test("a successful save retains unrelated playback errors", () => withMedia(async ({ profile, media }) => {

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createMediaPlayer } from "../desktop/media.js";
-import { createSleepController } from "../desktop/sleep.js";
+import { openSleepController, stateFile } from "./open-library.ts";
 import { defaultSleepSettings, defaultSpeechSettings } from "../src/sleep.ts";
 
 async function fixture(check) {
@@ -60,9 +60,9 @@ test("desktop commands save rewind and pause markers and restart the active time
   await media.libraryRequest({ type: "command", command: { type: "save", kind: "bookmark", value: { mediaId, time: 12, label: "Interesting" } } });
   expect(media.snapshot().sleep.timeline.at(-1)).toMatchObject({ kind: "bookmark", time: 12 });
   expect(engine.state.paused).toBe(true);
-  const saved = JSON.parse(await readFile(join(profile, "sleep.json"), "utf8"));
+  const saved = JSON.parse(await readFile(stateFile(profile, "sleep.json"), "utf8"));
   expect(saved.timelineMarkers[mediaId].map(marker => marker.kind)).toEqual(["rewind", "pause", "bookmark"]);
-  const reopened = await createSleepController(profile);
+  const reopened = await openSleepController(dirname(stateFile(profile, "sleep.json")));
   await reopened.tick({ mediaId, time: 12, playing: false, volume: 80 }, 0);
   expect(reopened.snapshot().phase).toBe("idle");
   expect(reopened.snapshot().timeline).toEqual(saved.timelineMarkers[mediaId]);

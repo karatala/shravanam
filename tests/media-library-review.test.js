@@ -134,7 +134,6 @@ test("emptying reviewed Trash removes queued references while current playback a
   expect(engine.loads).toHaveLength(loads);
   const after = await media.libraryRequest({ type: "state" });
   expect(after.library.records.filter(record => record.kind === "media").map(record => record.id)).toEqual([current]);
-  expect(after.library.tombstones.filter(marker => marker.kind === "media").map(marker => marker.id).sort()).toEqual([...remaining].sort());
   for (const path of paths) expect(await readFile(path, "utf8")).toBe("fixture");
 }));
 

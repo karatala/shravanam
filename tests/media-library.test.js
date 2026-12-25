@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { Database } from "bun:sqlite";
+import { createConfigFile } from "../desktop/config-file.js";
+import { databaseName } from "../desktop/library-database.js";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 import { youtubeCommentRecord } from "../src/youtube-library.ts";
@@ -135,8 +138,9 @@ test("repeat, shuffle and the A-B loop follow the shared rules on EOF and after 
   finish();
   await settle(() => engine.state.time === 0 && !engine.state.paused);
   expect(media.snapshot().libraryMediaId).toBe(mediaIds[0]);
-  const saved = JSON.parse(await readFile(join(profile, "playback.json"), "utf8"));
-  expect(saved).toMatchObject({ repeat: "one", shuffle: true, queue: { mediaIds, idx: 0, order: [0, 1] } });
+  expect(createConfigFile(profile).read().Player).toMatchObject({ Repeat: "one", Shuffle: true });
+  const saved = new Database(join(profile, databaseName), { readonly: true });
+  try { expect(saved.query("SELECT pos FROM queue ORDER BY pos").all()).toEqual([{ pos: 0 }, { pos: 1 }]); } finally { saved.close(); }
   await media.command({ type: "shuffle", value: false });
   expect(media.snapshot().playlistQueue).toEqual({ id: playlistId, mediaIds, idx: 0 });
   const id = media.snapshot().currentId, rewinds = () => media.snapshot().sleep.timeline.filter(marker => marker.kind === "rewind").length;

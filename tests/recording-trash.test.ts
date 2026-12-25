@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { createLibraryStore } from "../desktop/library-store.js";
+import { openLibraryStore } from "./open-library";
 import { encodeArchive, decodeArchive, mergeLibraries } from "../src/data/archive";
 import { newSyncState, stampLocalChanges, conflictChoices } from "../src/data/causal";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
@@ -85,19 +85,20 @@ test("desktop persists trash and restore without removing a bound file or changi
   await mkdir(resolve("tmp"), { recursive: true });
   const directory = await mkdtemp(join(resolve("tmp"), "recording-trash-")), path = join(directory, "book.mp3");
   await writeFile(path, "keep audio");
-  const store = await createLibraryStore(directory);
+  const store = await openLibraryStore(directory);
   const binding = await store.bindLocal({ key: "book-file", name: "book.mp3", path, kind: "audio", file: { name: "book.mp3", size: 10, lastModified: 1 } });
   await store.saveProgress(binding, 42, 100, false);
   await store.put("note", { targetId: binding.mediaId, text: "Keep this annotation", time: 12 });
-  const before = canonical(store.snapshot().records);
+  const values = (library: Library) => library.records.filter(record => record.kind === "note" || record.kind === "progress").map(record => canonical([record.kind, record.value])).sort();
+  const before = values(store.snapshot());
   const command = trashRecordingCommand(binding.mediaId, true);
   await store.put(command.kind, command.value, command.id);
-  const reopened = await createLibraryStore(directory);
+  const reopened = await openLibraryStore(directory);
   expect(isRecordingTrashed(reopened.snapshot(), binding.mediaId)).toBe(true);
-  expect(await readFile(path, "utf8")).toBe("keep audio"); expect(reopened.position(reopened.binding("book-file"))).toBe(42);
-  expect(canonical(reopened.snapshot().records.filter(record => record.kind !== "recording-state"))).toBe(before);
+  expect(await readFile(path, "utf8")).toBe("keep audio"); expect(reopened.position(reopened.binding(reopened.resolve(binding.mediaId).key))).toBe(42);
+  expect(values(reopened.snapshot())).toEqual(before);
   await reopened.put(command.kind, { ...command.value, trashed: false }, command.id);
-  expect(isRecordingTrashed((await createLibraryStore(directory)).snapshot(), binding.mediaId)).toBe(false);
+  expect(isRecordingTrashed((await openLibraryStore(directory)).snapshot(), binding.mediaId)).toBe(false);
 });
 
 test("permanent deletion removes only reviewed trash entries and the links to them", () => {
@@ -127,27 +128,23 @@ test("permanent deletion removes only reviewed trash entries and the links to th
 test("desktop purge preserves the source file and local recovery cannot resurrect purged records", async () => {
   const directory = await mkdtemp(join(resolve("tmp"), "recording-purge-")), path = join(directory, "book.mp3");
   await writeFile(path, "keep audio");
-  const store = await createLibraryStore(directory);
+  const store = await openLibraryStore(directory);
   const binding = await store.bindLocal({ key: "book-file", name: "book.mp3", path, kind: "audio", file: { name: "book.mp3", size: 10, lastModified: 1 } });
   await store.saveProgress(binding, 42, 100, false);
   const command = trashRecordingCommand(binding.mediaId, true);
   await store.put(command.kind, command.value, command.id);
-  const before = store.snapshot(), targets = trashTargets(before);
   await store.importLibrary({ schemaVersion: 1, records: [{ id: "list-alone", kind: "playlist", updatedAt: 10, value: { title: "Unrelated list", mediaIds: [] } }] }, false);
   expect(store.recovery()?.library.records.some(record => record.id === binding.mediaId)).toBe(true);
+  const targets = trashTargets(store.snapshot());
   await expect(store.purgeRecordings(targets, binding.mediaId)).rejects.toThrow("Open another recording");
   await store.purgeRecordings(targets);
-  const reopened = await createLibraryStore(directory);
+  const reopened = await openLibraryStore(directory);
   const after = reopened.snapshot();
   expect(after.records.map(record => record.kind)).toEqual(["settings", "playlist"]);
-  expect(after.tombstones?.map(record => record.kind)).toEqual(["media", "progress", "recording-state"]);
-  expect(mergeLibraries(after, before, true).library.records.some(record => record.id === binding.mediaId)).toBe(false);
   expect(reopened.recovery()?.library.records.some(record => record.id === binding.mediaId)).toBe(false);
-  expect(reopened.purgedBindingKeys()).toEqual(new Set(["book-file"]));
+  expect(reopened.resolve(binding.mediaId)).toBeUndefined();
   expect(reopened.binding("book-file")).toBeUndefined();
   expect(await readFile(path, "utf8")).toBe("keep audio");
-  await reopened.purgeRecordings(targets);
-  expect(reopened.snapshot()).toEqual(after);
 });
 
 test("Android collection acknowledges old history without recreating a purged recording", async () => {

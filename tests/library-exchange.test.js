@@ -17,7 +17,7 @@ function memorySecrets() { let saved = null; return { supported: true, load: asy
 /** The library of one device without a player. */
 async function device(name, shared, { profile, secrets = memorySecrets() } = {}) {
   profile ??= await folder();
-  const tables = await openLibraryTables(profile), library = await createLibraryStore(profile, undefined, tables), media = { busy: false, saveLibrary: async () => {}, joinDevices: async action => media.busy ? null : library.exchangeTables(saved => action(saved)), attachCopy: async (mediaId, path) => { await library.bindCopy(linkSource(url).id.replace(/^./, "e"), mediaId, path); } };
+  const tables = await openLibraryTables(profile), library = await createLibraryStore(tables), media = { busy: false, saveLibrary: async () => {}, joinDevices: async action => media.busy ? null : library.exchangeTables(saved => action(saved)), attachCopy: async (mediaId, path) => { await library.bindCopy(linkSource(url).id.replace(/^./, "e"), mediaId, path); } };
   await tables.config.save({ Sync: { Folder: shared, DeviceName: name } });
   const exchange = await createLibraryExchange(profile, { tables, media, secrets, iterations: 100_000 });
   return { profile, tables, library, media, exchange, secrets, sync: () => exchange.request({ type: "sync" }), async stop() { await exchange.close(); tables.close(); } };

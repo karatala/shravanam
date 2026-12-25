@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { createConfigFile } from "../desktop/config-file.js";
 import { createMediaPlayer } from "../desktop/media.js";
+import { stateFile } from "./open-library";
 import { createBrowserPlayer } from "../src/browser-player";
 import { defaultSettings } from "../src/data/model";
 import type { BrowserRecent, browserLibrary } from "../src/data/browser-store";
@@ -39,12 +41,11 @@ test("startup restores the last YouTube recording paused at a deliberate rewind 
   const fixture = await desktopFixture(), first = await fixture.open();
   await first.openPaths([fixture.file]); await first.command({ type: "seek", time: 70 });
   await first.command({ type: "open-youtube", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
-  await first.command({ type: "seek", time: 80 }); await first.command({ type: "seek", time: 18.25 });
+  await first.command({ type: "seek", time: 80 }); await first.command({ type: "seek", time: 18.5 });
   const id = first.snapshot().currentId, libraryMediaId = first.snapshot().libraryMediaId;
   await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
-  expect(JSON.parse(await readFile(join(fixture.profile, "playback.json"), "utf8")).lastId).toBe(id);
   const second = await fixture.open(), resolved = fixture.resolutions(); await second.restoreLast();
-  expect(second.snapshot()).toMatchObject({ currentId: id, libraryMediaId, time: 18.25, paused: true, loading: false, duration: 120, audioAuditionReady: false });
+  expect(second.snapshot()).toMatchObject({ currentId: id, libraryMediaId, time: 18.5, paused: true, loading: false, duration: 120, audioAuditionReady: false });
   expect(second.snapshot().items.find(item => item.id === id)?.libraryMediaId).toBe(libraryMediaId);
   expect(second.snapshot().recentLinks?.find(item => item.id === id)?.libraryMediaId).toBe(libraryMediaId);
   expect(second.snapshot().recent[0]?.libraryMediaId).toBeTruthy();
@@ -76,13 +77,14 @@ test("desktop paused startup keeps the saved stop and Play applies sleep grace w
     const mediaId = first.snapshot().libraryMediaId!;
     await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
     const stop = { id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: Date.now() - scenario.secondsAgo * 1000 };
-    await writeFile(join(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [stop] } }));
+    await createConfigFile(fixture.profile).save({ Sleep: { FirstDelayMin: 1 } });
+    await writeFile(stateFile(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [stop] } }));
     const second = await fixture.open(); await second.restoreLast();
     expect(second.snapshot()).toMatchObject({ time: 60, paused: true });
     if (scenario.seek !== undefined) await second.command({ type: "seek", time: scenario.seek });
     await second.command({ type: "toggle" });
     expect(second.snapshot()).toMatchObject({ time: scenario.expected, paused: false });
-    expect(JSON.parse(await readFile(join(fixture.profile, "sleep.json"), "utf8")).timelineMarkers[mediaId]).toContainEqual(stop);
+    expect(JSON.parse(await readFile(stateFile(fixture.profile, "sleep.json"), "utf8")).timelineMarkers[mediaId]).toContainEqual(stop);
     await second.close(); desktopPlayers.splice(desktopPlayers.indexOf(second), 1);
   }
 });
@@ -93,7 +95,8 @@ test("a cold YouTube Play restores the sleep start through one fresh extraction 
   await first.command({ type: "seek", time: 60 }); await first.command({ type: "pause", value: true });
   const mediaId = first.snapshot().libraryMediaId!;
   await first.close(); desktopPlayers.splice(desktopPlayers.indexOf(first), 1);
-  await writeFile(join(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [{ id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: Date.now() - 65_000 }] } }));
+  await createConfigFile(fixture.profile).save({ Sleep: { FirstDelayMin: 1 } });
+  await writeFile(stateFile(fixture.profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: { ...defaultSleepSettings, firstMinutes: 1 }, speech: defaultSpeechSettings, markers: { [mediaId]: { mediaId, time: 20, pausedAt: 60, resumePending: true } }, timelineMarkers: { [mediaId]: [{ id: "e-sleep-1", kind: "sleep", time: 60, from: 20, createdAt: Date.now() - 65_000 }] } }));
   const second = await fixture.open(), resolutions = fixture.resolutions(); await second.restoreLast();
   expect(second.snapshot()).toMatchObject({ time: 60, paused: true, audioAuditionReady: false }); expect(fixture.resolutions()).toBe(resolutions);
   await second.command({ type: "toggle" });

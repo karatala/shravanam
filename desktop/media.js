@@ -11,7 +11,7 @@ import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } f
 import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
-import { stateFolder } from "./library-tables.js";
+import { openLibraryTables, stateFolder } from "./library-tables.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, pickQueued, queuedRecording, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue.ts";
@@ -35,9 +35,8 @@ import { typedRecordingUrl } from "../src/source-feeds.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
-import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
-/** With `dependencies.tables` the library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. */
+/** The library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. `dependencies.tables` gives them already open. */
 export async function createMediaPlayer(profile, dependencies = {}) {
   const diagnostics = createSessionLog("host");
   const state = initialPlaybackState();
@@ -76,17 +75,18 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   let videoError = null;
   /** The link that is being opened: its address is read outside the queue, so commands for the current recording do not wait for it. */
   let opening = null;
-  // The library files (library.json, progress.json, backup.json, playback.json, sleep.json) have one reader and writer, which keeps them encrypted when the person turned encryption on.
-  const tables = dependencies.tables ?? null;
-  const files = tables ? createLibraryFiles(join(profile, stateFolder)) : dependencies.files ?? createLibraryFiles(profile);
+  const tables = dependencies.tables ?? await openLibraryTables(profile);
+  // backup.json, progress.json and sleep.json have one reader and writer.
+  const files = createLibraryFiles(join(profile, stateFolder));
   const settingsFile = createConfigFile(profile);
   let currentId = null;
   let lastId = null;
   /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
   let closing = false;
-  let positions = {};
-  let tapeRates = {};
+  // Positions and cassette corrections of this session. The library keeps them for the next start.
+  const positions = {};
+  const tapeRates = {};
   let sourceBindings = {};
   let recent = [];
   let openedExplicitly = false;
@@ -106,9 +106,9 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   let rememberedProgress = null;
   // User site configs must be in place before the library and the subscription checks read addresses.
   await siteConfigStore(profile);
-  const library = await createLibraryStore(profile, files, tables);
+  const library = await createLibraryStore(tables);
   try {
-    const settings = tables ? tables.playback.read() : JSON.parse(await files.read("playback.json"));
+    const settings = tables.playback.read();
     if (!validPlaybackCommand({ type: "speed", value: settings.speed }) || !validPlaybackCommand({ type: "intervals", backward: settings.backward, forward: settings.forward })) throw new Error("Invalid playback settings");
     state.speed = settings.speed;
     state.backward = settings.backward;
@@ -119,8 +119,6 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     shuffle = settings.shuffle === true;
     if (typeof settings.preloadNext === "boolean") preloadNext = settings.preloadNext;
     if (lastId) savedQueue = withQueueOrder(savedPlaybackQueue(settings.queue), shuffle);
-    if (settings.positions && typeof settings.positions === "object" && !Array.isArray(settings.positions)) positions = Object.fromEntries(Object.entries(settings.positions).filter(([id, time]) => /^[a-f0-9]{64}$/.test(id) && Number.isFinite(time) && time >= 0));
-    if (settings.tapeRates && typeof settings.tapeRates === "object" && !Array.isArray(settings.tapeRates)) tapeRates = Object.fromEntries(Object.entries(settings.tapeRates).filter(([id, value]) => /^[a-f0-9]{64}$/.test(id) && validTapeRate(value)));
     if (settings.sourceBindings && typeof settings.sourceBindings === "object" && !Array.isArray(settings.sourceBindings)) sourceBindings = Object.fromEntries(Object.entries(settings.sourceBindings).filter(([id, sourceId]) => /^[a-f0-9]{64}$/.test(id) && typeof sourceId === "string" && /^[a-f0-9]{64}$/.test(sourceId)));
     if (Array.isArray(settings.recent)) recent = settings.recent.filter(entry => entry && /^[a-f0-9]{64}$/.test(entry.id) && typeof entry.path === "string" && isAbsolute(entry.path) && !entry.path.includes("\0") && typeof entry.name === "string" && mediaKind(entry.name) === entry.kind).slice(0, 20);
     for (const saved of Array.isArray(settings.links) ? settings.links.slice(0, 20) : []) {
@@ -129,7 +127,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         links.set(source.id, { ...source, name: typeof saved.name === "string" ? saved.name.slice(0, 300) : ("videoId" in source ? source.videoId : undefined) ?? source.url, kind: "site" in source ? source.mediaType : "video" });
       } catch { /* Ignore invalid saved links without removing local files. */ }
     }
-  } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "storage" }; } }
+  } catch (error) { console.error(error); state.error = { code: "storage" }; }
   try {
     const saved = settingsFile.read().Player.MpvPath;
     if (!validPlaybackCommand({ type: "mpv-path", value: saved })) throw new Error("Invalid player settings");
@@ -152,20 +150,19 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   });
   // One private byte store serves YouTube audio playback and audio downloads. Test hosts with a fake player pass their own store or none.
   const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, prepared?.sourceId].includes(id); };
-  const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, tables ? { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) } : { limitBytes: mediaCachePolicy.cacheBytes }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
+  const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let pendingHistory = null;
-  let trashDays = tables?.config.read().Trash.KeepDays;
+  let trashDays = tables.config.read().Trash.KeepDays;
   /** Files of the application that belong to recordings which were just deleted for ever. @type {{ urls: string[], copies: string[] } | null} */
   let ownedFiles = null;
   /** The owner of downloads deletes the files of these addresses. @type {((urls: string[]) => Promise<unknown>) | null} */
   let removeDownloads = null;
-  await library.migrateLegacy({ recent, links: [...links.values()], positions, sourceBindings, speed: state.speed, backward: state.backward, forward: state.forward });
   const portableSettings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
   if (portableSettings) { state.speed = portableSettings.speed; state.backward = portableSettings.backward; state.forward = portableSettings.forward; }
-  const sleep = await createSleepController(profile, files, tables);
+  const sleep = await createSleepController(files, tables);
   const speech = createSpeechService(dependencies.speech);
   const notificationAudio = createNotificationAudio(profile, dependencies.notificationAudio);
   let voices = [];
@@ -531,7 +528,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     if (source) return selectLink(linkSource(source.value.url), true, position, undefined, explicit, mediaId);
     throw new Error("This device cannot access the file. Select the same file with Open files to link it again. / На устройстве нет доступа к файлу. Выберите тот же файл через «Открыть файлы», чтобы связать его с библиотекой.");
   }
-  const libraryState = () => ({ sync: { deviceId: library.deviceId(), pending: library.pendingChanges() }, library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
+  const libraryState = () => ({ library: library.snapshot(), recovery: library.recovery(), mediaId: library.binding(currentId)?.mediaId ?? null, playlistId: activePlaylist?.id === manualPlaybackQueueId ? null : activePlaylist?.id ?? null });
   /** Applies a position that a crash left in progress.json, unless the library already has a later one. */
   async function restoreProgressJournal() {
     let journal;
@@ -542,12 +539,14 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       if (!Number.isSafeInteger(savedAt)) return;
       const { progress, history: span } = journal;
       const record = progress && records.find(saved => saved.id === progress.binding?.progressId && saved.kind === "progress");
-      if (record && record.updatedAt <= savedAt && (library.database || progress.binding.generation === library.generation())) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
+      // The time of a progress record is the last opening of the recording. The recording itself has the time of the last saved position.
+      const media = record && records.find(saved => saved.id === record.value.mediaId && saved.kind === "media");
+      if (media && media.updatedAt <= savedAt) await library.saveProgress({ mediaId: progress.binding.mediaId, progressId: progress.binding.progressId, generation: library.generation() }, progress.position, progress.duration, progress.completed);
       const previous = span && records.find(saved => saved.id === span.id);
       if (span && typeof span.id === "string" && /^h-/.test(span.id) && records.some(saved => saved.id === span.value?.mediaId && saved.kind === "media") && (!previous || previous.kind === "history" && previous.value.endedAt < span.value.endedAt)) {
         // The tables keep only counts, so the part that they already have must not be added again.
-        const from = library.database && Number.isFinite(journal.savedTo) ? Math.max(span.value.from, journal.savedTo) : span.value.from;
-        if (from < span.value.to || !library.database) await library.put("history", { ...span.value, from }, span.id);
+        const from = Number.isFinite(journal.savedTo) ? Math.max(span.value.from, journal.savedTo) : span.value.from;
+        if (from < span.value.to) await library.put("history", { ...span.value, from }, span.id);
       }
     } catch (error) { console.warn("Cannot restore the saved playback position", error.code ?? error.name); }
     finally { await files.remove("progress.json").catch(() => {}); }
@@ -561,18 +560,17 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     const earlier = heard && pendingHistory && pendingHistory.id !== heard.id ? pendingHistory : null;
     if (heard) pendingHistory = heard;
     try {
-      const value = { speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, preloadNext, queue: activePlaylist ?? (currentId ? null : savedQueue), positions: tables ? {} : positions, tapeRates, sourceBindings, recent, links: [...links.values()] };
+      const value = { speed: state.speed, backward: state.backward, forward: state.forward, audioOnly: player.audioOnly, lastId, repeat, shuffle, preloadNext, queue: activePlaylist ?? (currentId ? null : savedQueue), sourceBindings, recent, links: [...links.values()] };
       const playback = JSON.stringify(value);
       if (playback !== savedPlayback) {
-        if (tables) await tables.playback.write(value, key => library.binding(key)?.mediaId);
-        else await files.write("playback.json", playback);
+        await tables.playback.write(value, key => library.binding(key)?.mediaId);
         savedPlayback = playback;
       }
       if (earlier) await library.put("history", earlier.value, earlier.id);
       if (deferred && player.loaded && !player.state.paused && !player.state.loading && Date.now() - librarySavedAt < autosave.libraryInterval) {
         const journal = JSON.stringify({ progress: rememberedProgress, history: pendingHistory });
         if ((rememberedProgress || pendingHistory) && journal !== savedJournal) {
-          await files.write("progress.json", JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory, ...(tables && pendingHistory?.id === savedSpan.id ? { savedTo: savedSpan.to } : {}) }));
+          await files.write("progress.json", JSON.stringify({ version: 1, savedAt: Date.now(), progress: rememberedProgress, history: pendingHistory, ...(pendingHistory?.id === savedSpan.id ? { savedTo: savedSpan.to } : {}) }));
           savedJournal = journal;
         }
       } else {
@@ -691,9 +689,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   async function runLibraryRequest(request) {
     if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
     if (request.type === "state") return libraryState();
-    if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
-    if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
-    if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile, files, tables?.config ?? null), request.command, async () => {
+    if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(files, tables.config), request.command, async () => {
       if (!await saveSettings()) throw new DataError("storage");
       return library.exportArchive();
     });
@@ -768,7 +764,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   }
   return {
     snapshot,
-    downloadIndex: tables?.downloadIndex,
+    downloadIndex: tables.downloadIndex,
     setSourceIdRules(rules) { sourceIdRules = rules; },
     typedRecordingUrl: url => typedRecordingUrl(library.snapshot(), url),
     registerDownloaded(path, url, title) {
@@ -960,9 +956,9 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
           if (!streamCache) throw new Error("The stream cache is not available. Restart Shravanam. / Кэш потоков недоступен. Перезапустите Shravanam.");
           await streamCache.setLimit(command.value);
         }
-        if (command.type === "cache-days") { await tables?.config.save({ Cache: { KeepDays: command.value } }); await streamCache?.setKeepDays(command.value); }
+        if (command.type === "cache-days") { await tables.config.save({ Cache: { KeepDays: command.value } }); await streamCache?.setKeepDays(command.value); }
         if (command.type === "clear-cache") await streamCache?.clear();
-        if (command.type === "trash-days" && tables) { await tables.config.save({ Trash: { KeepDays: command.value } }); trashDays = command.value; }
+        if (command.type === "trash-days") { await tables.config.save({ Trash: { KeepDays: command.value } }); trashDays = command.value; }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {
@@ -1059,7 +1055,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         if (command.type === "tape-rate") {
           if (command.id !== currentId) return;
           if (player.loaded) await player.setAudioRate(state.speed, command.value);
-          const mediaId = tables && library.binding(currentId)?.mediaId;
+          const mediaId = library.binding(currentId)?.mediaId;
           if (mediaId) await library.put("audio-effects", { mediaId, settings: { ...effects(), tapeRate: command.value } }, library.snapshot().records.find(record => record.kind === "audio-effects" && record.value.mediaId === mediaId)?.id);
           else if (command.value === tapeCorrection.neutral) delete tapeRates[currentId]; else tapeRates[currentId] = command.value;
         }
@@ -1109,7 +1105,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       await saveSettings();
       await player.close();
       await streamCache?.close();
-      tables?.close();
+      tables.close();
     },
     /** Audio download of a YouTube video through the shared stream cache: bytes that already played are reused. Returns the saved path, or null when the stream has no stable cache key. */
     async cacheAudio(url, destinationFor, signal, onProgress) {

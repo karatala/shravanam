@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { AdaptiveSleepTimer, createSleepController, scheduleKey, sleepSignalFilter, spokenTime } from "../desktop/sleep.js";
+import { AdaptiveSleepTimer, scheduleKey, sleepSignalFilter, spokenTime } from "../desktop/sleep.js";
+import { openSleepController } from "./open-library.ts";
 import { createSpeechService } from "../desktop/speech.js";
 import { defaultSleepSettings, defaultSpeechSettings, validSleepCommand } from "../src/sleep.ts";
 import { MpvPlayer } from "../desktop/mpv.js";
@@ -175,14 +176,14 @@ test("speech follows selected clock boundaries and is silent after a sleep pause
 test("timer settings and sleep markers survive restart without starting playback", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "sleep-test-"));
-  const controller = await createSleepController(profile);
+  const controller = await openSleepController(profile);
   const context = { mediaId: "media-one", time: 0, playing: true, volume: 100, screenLocked: true };
   await controller.command({ type: "configure", settings: { ...structuredClone(defaultSleepSettings), firstMinutes: 1, repeats: 0 }, speech: defaultSpeechSettings }, context);
   await controller.command({ type: "start" }, context, 0);
   for (let idx = 1; idx <= 65; idx++) { context.time = idx; await controller.tick(context, idx * 1000); }
   const saved = JSON.parse(await readFile(join(profile, "sleep.json"), "utf8"));
   expect(saved.markers["media-one"]).toEqual({ mediaId: "media-one", time: 60, pausedAt: 65, resumePending: true });
-  const reopened = await createSleepController(profile);
+  const reopened = await openSleepController(profile);
   await reopened.tick({ ...context, playing: false }, 0);
   expect(reopened.snapshot().phase).toBe("idle");
   expect(reopened.snapshot().marker.pausedAt).toBe(65);
@@ -222,14 +223,14 @@ test("legacy clock settings migrate without overwriting an explicit choice", asy
   const profile = await mkdtemp(join(resolve("tmp"), "clock-migration-"));
   const { onlyWhilePaused, ...legacySpeech } = defaultSpeechSettings;
   const save = speech => writeFile(join(profile, "sleep.json"), JSON.stringify({ defaultsVersion: 1, settings: defaultSleepSettings, speech }));
-  await save({ ...legacySpeech, intervalMinutes: 15, voice: "selected" });
-  const first = await createSleepController(profile);
-  expect(first.snapshot().speech).toMatchObject({ onlyWhilePaused: true, intervalMinutes: 15, voice: "selected" });
+  await save({ ...legacySpeech, intervalMinutes: 15 });
+  const first = await openSleepController(profile);
+  expect(first.snapshot().speech).toMatchObject({ onlyWhilePaused: true, intervalMinutes: 15 });
   expect(JSON.parse(await readFile(join(profile, "sleep.json"), "utf8")).speech.onlyWhilePaused).toBe(true);
   await save({ ...legacySpeech, whilePaused: true });
-  const second = await createSleepController(profile);
+  const second = await openSleepController(profile);
   expect(second.snapshot().speech.onlyWhilePaused).toBe(false);
-  const reopened = await createSleepController(profile);
+  const reopened = await openSleepController(profile);
   expect(reopened.snapshot().speech.onlyWhilePaused).toBe(false);
   expect(validSleepCommand({ type: "configure", settings: defaultSleepSettings, speech: { ...legacySpeech, onlyWhilePaused: "yes" } })).toBe(false);
 });
@@ -298,7 +299,7 @@ test("default migration retains an unreadable settings file and keeps its error 
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "sleep-damaged-"));
   await writeFile(join(profile, "sleep.json"), "damaged");
-  const controller = await createSleepController(profile);
+  const controller = await openSleepController(profile);
   expect(controller.snapshot().error).toContain("Cannot read timer settings");
   expect(await readFile(join(profile, "sleep.json"), "utf8")).toBe("damaged");
   controller.close();

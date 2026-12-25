@@ -21,7 +21,7 @@ function memorySecrets(): DeviceSecretStore & { saved: Uint8Array | null } { ret
 /** The library of one device without a player. */
 async function device(name: string, server: ReturnType<typeof davServer>, { profile = "", secrets = memorySecrets(), serverSecrets = memorySecrets() } = {}) {
   profile ||= await folder();
-  const tables = await openLibraryTables(profile), library: any = await createLibraryStore(profile, undefined, tables);
+  const tables = await openLibraryTables(profile), library: any = await createLibraryStore(tables);
   const media: any = { saveLibrary: async () => {}, joinDevices: async (action: any) => library.exchangeTables((saved: any) => action(saved)), attachCopy: async () => {} };
   await tables.config.save({ Sync: { DeviceName: name } });
   const exchange = await createLibraryExchange(profile, { tables, media, secrets, serverSecrets, fetcher: server.fetch, iterations: 100_000 });

@@ -70,37 +70,23 @@ async function findFfmpeg() {
 
 export async function createDownloads(profile, media, idRules = () => [], dependencies = {}) {
   const root = join(profile, "downloads");
-  const indexPath = join(profile, "downloads.json");
-  // With shravanam.db the library keeps the list. A ready file of the old development profile stays in its own folder.
+  // The library keeps the list. A ready file of the old development profile stays in its own folder.
   const index = media.downloadIndex;
   const folderOf = record => record.folder ?? root;
   let records = [];
   let active = null;
   let closing = false;
-  let saving = Promise.resolve();
   let factsReady = Promise.resolve();
   try {
-    const saved = index ? index.read() : JSON.parse(await readFile(indexPath, "utf8"));
-    if (!Array.isArray(saved)) throw new Error("Invalid download index");
-    records = saved.map(entry => {
+    records = index.read().map(entry => {
       const source = downloadSource(entry.url);
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, ...(index && entry.folder ? { folder: entry.folder } : {}), status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), ...(Number.isSafeInteger(entry.trashedAt) ? { trashedAt: entry.trashedAt } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, ...(entry.folder ? { folder: entry.folder } : {}), status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), ...(Number.isSafeInteger(entry.trashedAt) ? { trashedAt: entry.trashedAt } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
-  } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
-  function persist() {
-    if (index) { try { index.write(records); return Promise.resolve(); } catch (error) { return Promise.reject(error); } }
-    const contents = JSON.stringify(records);
-    const next = saving.then(async () => {
-      await mkdir(profile, { recursive: true, mode: 0o700 });
-      await writeFile(`${indexPath}.pending`, contents, { mode: 0o600 });
-      await rename(`${indexPath}.pending`, indexPath);
-    });
-    saving = next.catch(() => {});
-    return next;
-  }
+  } catch (error) { throw new Error("Cannot read the list of downloads in shravanam.db. Close Shravanam and start it again. If the error stays, restore the library from a backup copy. / Не удалось прочитать список загрузок в shravanam.db. Закройте Shravanam и запустите снова. Если ошибка останется, восстановите библиотеку из резервной копии.", { cause: error }); }
+  const persist = async () => index.write(records);
   let refreshedFacts = false;
   for (const record of records.filter(entry => entry.status === "ready" && entry.filename && !entry.trashedAt)) {
     try {
@@ -438,7 +424,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       }
       await media.openDownloaded(path, record.url, record.audioOnly, record.name);
     },
-    async close() { closing = true; clearInterval(cleaning); const job = active; cancel(); await enqueueWrites; await job?.done; await factsReady; await saving; },
+    async close() { closing = true; clearInterval(cleaning); const job = active; cancel(); await enqueueWrites; await job?.done; await factsReady; },
     terminate() { stop(active, true); },
   };
 }

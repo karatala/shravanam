@@ -54,7 +54,7 @@ test("cassette correction belongs to the active recording and saves without rest
   const changed = await media.command({ type: "tape-rate", id: first.currentId, value: 95 });
   expect(changed).toMatchObject({ speed: 1.25, effectiveSpeed: 1.1875, tapeRate: 95, time: 42, paused: false });
   expect(engine.loads).toHaveLength(1);
-  expect(JSON.parse(await readFile(join(profile, "playback.json"), "utf8")).tapeRates).toEqual({ [first.currentId]: 95 });
+  expect((await media.libraryRequest({ type: "state" })).library.records.filter(record => record.kind === "audio-effects").map(record => record.value)).toMatchObject([{ mediaId: first.libraryMediaId, settings: { tapeRate: 95 } }]);
   const other = await media.command({ type: "open-youtube", url: "https://youtu.be/vejUfsSFYaM" });
   expect(other.tapeRate).toBe(100);
   expect((await media.command({ type: "tape-rate", id: first.currentId, value: 100 })).tapeRate).toBe(100);

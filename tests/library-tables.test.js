@@ -6,6 +6,7 @@ import { createDownloads } from "../desktop/downloads.js";
 import { downloadId, linkSource, openLibraryTables } from "../desktop/library-tables.js";
 import { lockProfile, openLibrary } from "../desktop/library-open.js";
 import { createLibraryStore } from "../desktop/library-store.js";
+import { oldLibrary } from "./old-library.ts";
 import { createMediaPlayer } from "../desktop/media.js";
 import { recordingStateId, trashTargets } from "../src/recording-trash.ts";
 
@@ -13,7 +14,7 @@ const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", other = "https://www.
 const folders = [];
 async function folder() { await mkdir(resolve("tmp"), { recursive: true }); const path = await mkdtemp(join(resolve("tmp"), "library-tables-")); folders.push(path); return path; }
 afterAll(async () => { for (const path of folders) await rm(path, { recursive: true, force: true }); });
-async function openStore(profile) { const tables = await openLibraryTables(profile); return { tables, library: await createLibraryStore(profile, undefined, tables) }; }
+async function openStore(profile) { const tables = await openLibraryTables(profile); return { tables, library: await createLibraryStore(tables) }; }
 const values = (library, kind) => library.snapshot().records.filter(record => record.kind === kind).map(record => record.value);
 
 class Player {
@@ -138,11 +139,12 @@ test("downloads keep their order, state and files in the database", async () => 
 });
 
 test("the first start makes the database, and the old library stays as it is", async () => {
-  const profile = await folder(), old = await createLibraryStore(profile);
-  await old.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
+  const profile = await folder(), old = oldLibrary();
+  old.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
+  await old.save(profile);
   const text = await readFile(join(profile, "library.json"), "utf8");
   const tables = await openLibrary(profile);
-  try { expect(values(await createLibraryStore(profile, undefined, tables), "media")).toMatchObject([{ title: "Lecture" }]); }
+  try { expect(values(await createLibraryStore(tables), "media")).toMatchObject([{ title: "Lecture" }]); }
   finally { tables.close(); }
   expect(await readFile(join(profile, "library.json"), "utf8")).toBe(text);
 });

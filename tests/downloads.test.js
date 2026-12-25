@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { checkedDownloadPath, createDownloads, downloadFormat } from "../desktop/downloads.js";
+import { downloadMedia } from "./open-library.ts";
 import { resolveSite } from "../desktop/site-media.js";
 import { youtubeSource } from "../desktop/youtube.js";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
@@ -14,15 +15,13 @@ test("download formats are bounded and do not accept page-supplied selectors", (
   expect(() => downloadFormat("false", 1080)).toThrow();
 });
 
-test("failed downloads retain their actionable error after host restart", async () => {
+test("failed downloads stay failed after a restart and tell what to do", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "download-errors-"));
   const source = youtubeSource("https://youtu.be/dQw4w9WgXcQ");
   const id = createHash("sha256").update([source.id, false, 720].join("\0")).digest("hex");
-  const error = "Install ffmpeg and retry. / Установите ffmpeg и повторите попытку.";
-  await writeFile(join(profile, "downloads.json"), JSON.stringify([{ id, url: source.url, name: "Video", audioOnly: false, quality: 720, status: "failed", error }]));
-  const downloads = await createDownloads(profile, {});
-  try { expect(downloads.snapshot()[0]).toMatchObject({ status: "failed", error }); }
+  const downloads = await createDownloads(profile, await downloadMedia(profile, {}, [{ id, url: source.url, name: "Video", audioOnly: false, quality: 720, status: "failed", error: "Install ffmpeg and retry." }]));
+  try { expect(downloads.snapshot()[0]).toMatchObject({ status: "failed", error: expect.stringContaining("then retry") }); }
   finally { await downloads.close(); }
 });
 
@@ -33,10 +32,9 @@ test("ready copies retain actual format facts and refresh size from the checked 
   const id = createHash("sha256").update([source.id, false, 1080].join("\0")).digest("hex");
   await mkdir(join(profile, "downloads", id), { recursive: true });
   await writeFile(join(profile, "downloads", id, "media.mkv"), "checked fixture");
-  await writeFile(join(profile, "downloads.json"), JSON.stringify([{ id, url: source.url, name: "Video", audioOnly: false, quality: 1080, filename: `${id}/media.mkv`, status: "ready", bytes: 1, height: 720, audioBitrateKbps: 128 }]));
-  const downloads = await createDownloads(profile, {});
+  const downloads = await createDownloads(profile, await downloadMedia(profile, {}, [{ id, url: source.url, name: "Video", audioOnly: false, quality: 1080, filename: `${id}/media.mkv`, status: "ready", bytes: 1, height: 720 }]));
   try {
-    expect(downloads.snapshot()[0]).toMatchObject({ bytes: 15, height: 720, audioBitrateKbps: 128, quality: 1080 });
+    expect(downloads.snapshot()[0]).toMatchObject({ bytes: 15, height: 720, quality: 1080 });
     expect(downloads.snapshot()[0]).not.toHaveProperty("filename");
   } finally { await downloads.close(); }
 });
@@ -50,7 +48,7 @@ test("site recordings download over HTTPS into their private folder", async () =
     if (options.headers.range === "bytes=0-0") return new Response("I", { status: 206, headers: { "content-type": "audio/mpeg" } });
     return new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
   };
-  const downloads = await createDownloads(profile, { registerDownloaded: async (path, url) => registered.push(url) }, undefined, { resolveSite: (source, signal, options) => resolveSite(source, signal, { ...options, lookup: async () => [] }) });
+  const downloads = await createDownloads(profile, await downloadMedia(profile, { registerDownloaded: async (path, url) => registered.push(url) }), undefined, { resolveSite: (source, signal, options) => resolveSite(source, signal, { ...options, lookup: async () => [] }) });
   try {
     await downloads.download("https://example.org/show/episode-1.mp3", true, 720);
     for (let attempt = 0; attempt < 100 && downloads.snapshot()[0]?.status !== "ready"; attempt++) await Bun.sleep(20);

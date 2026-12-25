@@ -7,7 +7,7 @@ import { defaultNotificationPreferences, validNotificationPreferences } from "..
 import { AdaptiveSleepTimer } from "../src/sleep-engine";
 import { defaultSleepSettings, validSleepCommand } from "../src/sleep";
 import { notificationPatternWave } from "../desktop/notification-audio.js";
-import { createSleepController } from "../desktop/sleep.js";
+import { openSleepController } from "./open-library";
 import { prepareSleepAssets } from "../scripts/prepare-sleep.js";
 
 const pattern = { steps: [{ soundId: "tone" as const, seconds: 0.1, gapSeconds: 0.05, frequency: 660 }], repeats: 3 };
@@ -73,9 +73,9 @@ test("desktop and packaged Android retain the same pattern and PCM after reopeni
   const notifications = defaultNotificationPreferences();
   notifications.bookmark.sound = true;
   notifications.bookmark.pattern = pattern;
-  const controller = await createSleepController(directory);
+  const controller = await openSleepController(directory);
   await controller.command({ type: "notifications", notifications }, context);
-  expect((await createSleepController(directory)).snapshot().settings.notifications!.bookmark.pattern).toEqual(pattern);
+  expect((await openSleepController(directory)).snapshot().settings.notifications!.bookmark.pattern).toEqual(pattern);
   await prepareSleepAssets(directory);
   const runtime: Record<string, any> = {};
   runInNewContext(await readFile(join(directory, "shravanam_sleep.js"), "utf8"), runtime);

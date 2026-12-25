@@ -51,7 +51,7 @@ async function browser(shared: string, name = "browser", memory = memoryIndexedD
   return { library, exchange, state, own, memory, sync: () => exchange.request({ type: "sync" }) };
 }
 async function desktop(shared: string) {
-  const profile = await folder(), tables = await openLibraryTables(profile), library = await createLibraryStore(profile, undefined, tables);
+  const profile = await folder(), tables = await openLibraryTables(profile), library = await createLibraryStore(tables);
   const media = { saveLibrary: async () => {}, joinDevices: async (action: (saved: unknown) => unknown) => library.exchangeTables((saved: unknown) => action(saved)), attachCopy: async () => {} };
   await tables.config.save({ Sync: { Folder: shared, DeviceName: "desktop" } });
   const exchange = await createLibraryExchange(profile, { tables, media, iterations: 100_000 });

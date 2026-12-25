@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDownloads } from "../desktop/downloads.js";
+import { closeLibraryStore, downloadMedia } from "./open-library.ts";
 import { contentRange } from "../desktop/site-media.js";
 
 const root = join(tmpdir(), "codex", "shravanam", "download-resume");
@@ -19,7 +20,7 @@ async function setup(answer, size) {
   const server = createServer((request, response) => { requests.push({ range: request.headers.range, ifRange: request.headers["if-range"] }); answer(request, response, requests.length); });
   await new Promise(ready => server.listen(0, "127.0.0.1", ready));
   const url = `http://127.0.0.1:${server.address().port}/a.mp3`;
-  const downloads = await createDownloads(profile, {}, undefined, { resolveSite: async () => ({ url, title: "Talk", headers: [], mediaType: "audio", ...(size ? { size } : {}) }) });
+  const downloads = await createDownloads(profile, await downloadMedia(profile), undefined, { resolveSite: async () => ({ url, title: "Talk", headers: [], mediaType: "audio", ...(size ? { size } : {}) }) });
   const settled = async () => { for (let attempt = 0; attempt < 200 && !["ready", "failed"].includes(downloads.snapshot()[0]?.status); attempt++) await Bun.sleep(10); return downloads.snapshot()[0]; };
   const folder = () => join(profile, "downloads", downloads.snapshot()[0].id);
   return {
@@ -27,7 +28,7 @@ async function setup(answer, size) {
     start: async () => { await downloads.download("https://example.org/a.mp3", true, 720); return settled(); },
     retry: async () => { await downloads.retry(downloads.snapshot()[0].id); return settled(); },
     contents: async () => readFile(join(folder(), (await readdir(folder())).find(name => name.endsWith(".mp3")))),
-    close: async () => { await downloads.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); },
+    close: async () => { await downloads.close(); closeLibraryStore(profile); server.closeAllConnections(); await new Promise(done => server.close(done)); },
   };
 }
 /** Announces the whole file, sends only a part of it and drops the connection. */

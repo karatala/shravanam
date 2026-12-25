@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { siteSource } from "../desktop/site-media.js";
 import { createSourceBrowser } from "../desktop/source-browser.js";
+import { downloadMedia } from "./open-library.ts";
 import { sourceAddress, validSourceCommand } from "../src/sources.ts";
 import { readerModeScript } from "../src/source-page-modes.ts";
 
@@ -25,12 +26,11 @@ test("downloads use the saved filename rules at startup and new rules later, and
   const idOf = url => createHash("sha256").update([siteSource(url).id, true, 720].join("\0")).digest("hex");
   await mkdir(join(profile, "downloads", idOf(old)), { recursive: true });
   await writeFile(join(profile, "downloads", idOf(old), "media.mp3"), "old fixture");
-  await writeFile(join(profile, "downloads.json"), JSON.stringify([{ id: idOf(old), url: old, name: "Old", audioOnly: true, quality: 720, status: "ready", filename: `${idOf(old)}/media.mp3` }, { id: idOf(queued), url: queued, name: "Queued", audioOnly: true, quality: 720, status: "queued" }]));
   await writeFile(join(profile, "source-preferences.json"), JSON.stringify({ idRules: [{ host: "talks.example.org", prefix: "talk", segment: 0 }] }));
   const original = globalThis.fetch;
   globalThis.fetch = async () => new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
   const opened = [];
-  const sources = await createSourceBrowser({ profile, origin: "http://127.0.0.1:47870", media: { async openDownloaded(path) { opened.push(path); } }, getApplication: async () => null });
+  const sources = await createSourceBrowser({ profile, origin: "http://127.0.0.1:47870", media: await downloadMedia(profile, { async openDownloaded(path) { opened.push(path); } }, [{ id: idOf(old), url: old, name: "Old", audioOnly: true, quality: 720, status: "ready", filename: `${idOf(old)}/media.mp3` }, { id: idOf(queued), url: queued, name: "Queued", audioOnly: true, quality: 720, status: "queued" }]), getApplication: async () => null });
   const ready = async count => { for (let attempt = 0; attempt < 300; attempt++) { const { downloads } = await sources.bridge.getState(); if (downloads.filter(item => item.status === "ready").length === count) return; await Bun.sleep(20); } throw new Error("The downloads did not finish"); };
   try {
     await ready(2);
@@ -59,7 +59,7 @@ test("source pages use a separate context and receive no application bridge", as
   const app = { createBrowserWindow() { created++; return window; }, createWebContext(options) { const context = { ...options, disposed: false, dispose() { this.disposed = true; } }; contexts.push(context); return context; } };
   const commands = [];
   const opened = []; let picked = [];
-  const sources = await createSourceBrowser({ profile, origin: "http://127.0.0.1:47870", media: { async command(command) { commands.push(command); return { error: null }; }, async openPaths(paths) { opened.push(paths); return { error: null }; } }, chooseFiles: async () => picked, getApplication: async () => app });
+  const sources = await createSourceBrowser({ profile, origin: "http://127.0.0.1:47870", media: await downloadMedia(profile, { async command(command) { commands.push(command); return { error: null }; }, async openPaths(paths) { opened.push(paths); return { error: null }; } }), chooseFiles: async () => picked, getApplication: async () => app });
   try {
     await sources.bridge.command({ type: "open-browser" });
     expect(views).toHaveLength(2);
@@ -150,7 +150,7 @@ test("an embedded browser uses the main window and releases only its own views",
       return context;
     },
   };
-  const sources = await createSourceBrowser({ profile, origin, media: {}, getApplication: async () => app, embedded: { window, setActive(active) { activeStates.push(active); } }, reachable: async url => !url.startsWith("https://plain.example/") });
+  const sources = await createSourceBrowser({ profile, origin, media: await downloadMedia(profile), getApplication: async () => app, embedded: { window, setActive(active) { activeStates.push(active); } }, reachable: async url => !url.startsWith("https://plain.example/") });
   try {
     await expect(sources.bridge.command({ type: "open-browser" })).rejects.toThrow("Cannot create fixture toolbar");
     expect(views[0].disposed).toBe(true);

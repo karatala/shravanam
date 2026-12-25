@@ -1,18 +1,16 @@
-import { stampLocalChanges, newSyncState, validSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "../src/data/causal.ts";
-import { mkdir, stat } from "node:fs/promises";
-import { createHash, randomBytes } from "node:crypto";
-import { isAbsolute, join } from "node:path";
-import { canonical, DataError, defaultSettings, MAX_BYTES, validFile, validSettings, validateLibrary } from "../src/data/model.ts";
-import { decodeArchive, encodeArchive, mergeLibraries } from "../src/data/archive.ts";
+import { validSyncState } from "../src/data/causal.ts";
+import { createHash } from "node:crypto";
+import { isAbsolute } from "node:path";
+import { canonical, DataError, validFile, validateLibrary } from "../src/data/model.ts";
+import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 import { importYouTubeRecords } from "../src/youtube-library.ts";
 import { removeBookmarksById } from "../src/library.ts";
-import { purgeRecordingData, tombstonedRecordings, verifyTrashTargets } from "../src/recording-trash.ts";
+import { purgeRecordingData, verifyTrashTargets } from "../src/recording-trash.ts";
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 import { feedRecordingIds } from "../src/source-feeds.ts";
 import { recordingAudioEffects } from "../src/audio-effects.ts";
 import { fileExt } from "../src/data/db/codes.ts";
 import { tableProgressId, tableRecord } from "../src/data/db/records.ts";
-import { createLibraryFiles } from "./library-files.js";
 
 const clone = value => structuredClone(value);
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -20,7 +18,7 @@ const primary = library => [...new Map([...library.records].reverse().map(record
 const keyValid = key => typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key) && !["__proto__", "constructor", "prototype"].includes(key);
 const pathValid = path => typeof path === "string" && isAbsolute(path) && !path.includes("\0");
 
-/** Checks the complete contents of library.json and gives them back. */
+/** Checks the complete state of a library and gives it back. The library.json of an earlier version had the same form. */
 export function validateStore(value) {
   if (!value || Object.keys(value).filter(key => key !== "sync" && key !== "sourceFeeds").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
   const identity = value.identity;
@@ -43,10 +41,10 @@ export function validateStore(value) {
   return value;
 }
 
-/** The tables of shravanam.db for a library that is not in library.json. @type {WeakMap<object, import("./library-tables.js").OpenTables>} */
+/** The tables of shravanam.db that keep a library. @type {WeakMap<object, import("./library-tables.js").OpenTables>} */
 const tablesOf = new WeakMap();
 function nextId(store, kind) {
-  if (kind === "media" && tablesOf.has(store.identity)) return /** @type {import("./library-tables.js").OpenTables} */ (tablesOf.get(store.identity)).nextMediaId();
+  if (kind === "media") return /** @type {import("./library-tables.js").OpenTables} */ (tablesOf.get(store.identity)).nextMediaId();
   if (!Number.isSafeInteger(store.identity.counter + 1)) throw new DataError("storage");
   return `${store.identity.prefix}-${(++store.identity.counter).toString(36)}`;
 }
@@ -74,7 +72,7 @@ function activeBinding(store, key) {
 
 function bindMedia(store, key, mediaId, access = {}) {
   if (!keyValid(key)) throw new DataError("format");
-  const progressId = tablesOf.has(store.identity) ? tableProgressId(mediaId) : `p-${hash(`${store.identity.prefix}:${mediaId}`)}`;
+  const progressId = tableProgressId(mediaId);
   const progress = primary(store.library).find(record => record.id === progressId && record.kind === "progress" && record.value.mediaId === mediaId);
   if (!progress) putRecord(store, "progress", { mediaId, position: 0, duration: 0, completed: false }, progressId);
   store.bindings[key] = { mediaId, progressId, ...access };
@@ -91,9 +89,8 @@ function bindLocal(store, entry) {
     return { mediaId: existing.mediaId, progressId: existing.progressId, generation: store.identity.generation };
   }
   // The tables know a file by its name and size, so the same file with another date is the same recording.
-  const known = tablesOf.has(store.identity) ? file => fileExt(file.name, file.size) : canonical;
-  const matches = entry.file ? primary(store.library).filter(record => record.kind === "media" && record.value.file && known(record.value.file) === known(entry.file)) : [];
-  const match = tablesOf.has(store.identity) ? matches.find(record => record.value.sourceId === null) : matches.length === 1 ? matches[0] : undefined;
+  const known = file => fileExt(file.name, file.size);
+  const match = entry.file ? primary(store.library).find(record => record.kind === "media" && record.value.sourceId === null && record.value.file && known(record.value.file) === known(entry.file)) : undefined;
   if (match && canonical(match.value.file) !== canonical(entry.file)) putRecord(store, "media", { ...match.value, file: entry.file }, match.id);
   const mediaId = match ? match.id : putRecord(store, "media", { title: entry.name, mediaType: entry.kind, file: entry.file, sourceId: null }).id;
   return bindMedia(store, entry.key, mediaId, entry.path ? { path: entry.path } : {});
@@ -141,54 +138,28 @@ function asTables(records, saved) {
 const fileInUse = title => new Error(`This file is already in the library as "${title}". Open that recording, or move it to Trash and delete it, then link the file again. / Этот файл уже есть в библиотеке как «${title}». Откройте ту запись или удалите её через корзину, затем свяжите файл снова.`);
 
 /**
- * `files` reads and writes library.json; with a key it keeps the file encrypted. A file that cannot be read or decrypted stops here and is never replaced by a new library.
- * With `tables` the library is in shravanam.db: this module keeps the same records and rules, and only the loading and saving are different.
- * @param {string} profile
- * @param {ReturnType<typeof createLibraryFiles>} [files]
- * @param {import("./library-tables.js").OpenTables | null} [tables]
+ * The records and the rules of the library in memory. `tables` loads and saves them in shravanam.db.
+ * @param {import("./library-tables.js").OpenTables} tables
  */
-export async function createLibraryStore(profile, files = createLibraryFiles(profile), tables = null) {
-  await mkdir(profile, { recursive: true, mode: 0o700 });
-  const filename = join(profile, "library.json");
-  let store;
-  let created = false;
-  if (tables) { store = validateStore(await tables.load()); tablesOf.set(store.identity, tables); }
-  else try {
-    if ((await stat(filename)).size > MAX_BYTES * 3) throw new DataError("size");
-    store = validateStore(JSON.parse(await files.read("library.json")));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    store = { version: 1, identity: { prefix: `d${randomBytes(16).toString("hex")}`, counter: 0, generation: 0, revision: 0 }, library: { schemaVersion: 1, records: [] }, bindings: {}, previous: null, migrated: false };
-    putRecord(store, "settings", defaultSettings);
-    created = true;
-  }
-  if (!store.sync) {
-    store.sync = newSyncState();
-    store.library = stampLocalChanges({schemaVersion:1,records:[]}, store.library, store.identity.prefix, store.sync);
-    created = true;
-  }
-  if (created && !tables) {
-    await files.write("library.json", JSON.stringify(store));
-  }
+export async function createLibraryStore(tables) {
+  let store = validateStore(await tables.load());
+  tablesOf.set(store.identity, tables);
   let serial = Promise.resolve();
   /** With unchanged, a save that would change nothing returns the saved record without a copy of the whole store. */
-  function transaction(action, local = true, unchanged) {
+  function transaction(action, unchanged) {
     const result = serial.then(async () => {
       const saved = unchanged?.(store);
       if (saved) return clone(saved);
       const draft = clone(store);
-      if (tables) tablesOf.set(draft.identity, tables);
+      tablesOf.set(draft.identity, tables);
       const value = await action(draft);
-      if (tables) draft.library.records = asTables(draft.library.records, store.library.records);
-      else if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
+      draft.library.records = asTables(draft.library.records, store.library.records);
       validateStore(draft);
       if (canonical(draft) !== canonical(store)) {
         draft.identity.revision++;
         validateStore(draft);
-        try {
-          if (tables) await tables.save(store, draft);
-          else await files.write("library.json", JSON.stringify(draft));
-        } catch (error) { throw Object.assign(new DataError("storage"), { cause: error }); }
+        try { await tables.save(store, draft); }
+        catch (error) { throw Object.assign(new DataError("storage"), { cause: error }); }
         store = draft;
       }
       return clone(value);
@@ -207,8 +178,6 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
   }
   const beforeChange = () => ({ createdAt: Date.now(), library: clone(store.library) });
   const api = {
-    /** True when the library is in shravanam.db. */
-    database: Boolean(tables),
     /**
      * Changes the tables for the exchange with other devices and then reads the library again.
      * @template {{ changed: boolean }} Result
@@ -217,16 +186,14 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
      */
     exchangeTables(action) {
       return exchange(async () => {
-        if (!tables) throw new DataError("storage");
         const result = await action(tables);
         if (result.changed) { store = { ...await tables.load(), identity: store.identity }; advanceGeneration(store); store.identity.revision++; }
         return result;
       });
-    },    /** What an import of these records adds to this library. @param {import("../src/data/model.ts").Library} incoming */
+    },
+    /** What an import of these records adds to this library. @param {import("../src/data/model.ts").Library} incoming */
     previewImport(incoming) {
-      if (tables) return exchange(() => tables.preview(clone(validateLibrary(incoming)), store.library));
-      const { added, conflicts, duplicates } = mergeLibraries(store.library, incoming);
-      return Promise.resolve({ added, conflicts, duplicates });
+      return exchange(() => tables.preview(clone(validateLibrary(incoming)), store.library));
     },
     feedAction(action, now = Date.now()) {
       return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now, Intl.DateTimeFormat().resolvedOptions().locale); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
@@ -234,29 +201,25 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     snapshot: () => clone(store.library),
     /** Saved audio settings of one recording, read without a copy of the whole library. */
     audioEffects(mediaId) { const settings = recordingAudioEffects(store.library.records, mediaId); return settings ? clone(settings) : undefined; },
-    pendingChanges: () => store.sync.pending.length,
     relinkFile(mediaId, entry, generation, expected) {
       return transaction(draft => {
         const media = draft.library.records.find(record => record.id === mediaId && record.kind === "media");
         if (!media || media.value.sourceId || draft.identity.generation !== generation || canonical(media) !== expected || !validFile(entry.file) || !entry.file.sha256 || !pathValid(entry.path) || !keyValid(entry.key) || media.value.mediaType !== entry.kind) throw new DataError("changed");
-        const other = tables && primary(draft.library).find(record => record.kind === "media" && record.id !== mediaId && record.value.sourceId === null && record.value.file && fileExt(record.value.file.name, record.value.file.size) === fileExt(entry.file.name, entry.file.size));
+        const other = primary(draft.library).find(record => record.kind === "media" && record.id !== mediaId && record.value.sourceId === null && record.value.file && fileExt(record.value.file.name, record.value.file.size) === fileExt(entry.file.name, entry.file.size));
         if (other) throw fileInUse(other.value.title);
         putRecord(draft, "media", {...media.value,file:entry.file}, mediaId);
         for (const binding of Object.values(draft.bindings)) if (binding.mediaId === mediaId && binding.path) binding.path = entry.path;
         return bindMedia(draft,entry.key,mediaId,{path:entry.path});
       });
     },
-    resolveConflict(id, index, expected) { return transaction(draft => { if (canonical(conflictChoices(draft.library, id)) !== expected) throw new DataError("changed"); draft.previous = {createdAt:Date.now(),library:clone(draft.library)}; draft.library = resolveConflict(draft.library, id, index); advanceGeneration(draft); }); },
-    acknowledge: changes => transaction(draft => { acknowledgeChanges(draft.sync, changes); }, false),
     generation: () => store.identity.generation,
     deviceId: () => store.identity.prefix,
     revision: () => store.identity.revision,
     recovery: () => clone(store.previous),
     binding: key => { const binding = activeBinding(store, key); return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
     purgedBindingKeys() {
-      if (tables) { const live = new Set(store.library.records.flatMap(record => record.kind === "media" ? [record.id] : [])); return new Set(Object.keys(store.bindings).filter(key => !live.has(store.bindings[key].mediaId))); }
-      const deleted = tombstonedRecordings(store.library);
-      return new Set(Object.keys(store.bindings).filter(key => deleted.has(store.bindings[key].mediaId)));
+      const live = new Set(store.library.records.flatMap(record => record.kind === "media" ? [record.id] : []));
+      return new Set(Object.keys(store.bindings).filter(key => !live.has(store.bindings[key].mediaId)));
     },
     localMediaIds() {
       const records = new Map(primary(store.library).map(record => [record.id, record]));
@@ -301,7 +264,7 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       if (expectedGeneration !== undefined && draft.identity.generation !== expectedGeneration) throw new DataError("changed");
       if(expectedSource){const media=draft.library.records.find(record=>record.id===expectedSource.mediaId&&record.kind==="media");if(!media||canonical(media.value.file)!==canonical(expectedSource.file)||!Object.values(draft.bindings).some(binding=>binding.mediaId===expectedSource.mediaId&&binding.path===expectedSource.path))throw new DataError("changed");}
       return putRecord(draft, kind, value, id);
-    }, true, expectedGeneration === undefined && !expectedSource ? current => {
+    }, expectedGeneration === undefined && !expectedSource ? current => {
       const target = id ?? (kind === "settings" ? "playback-settings" : undefined);
       const record = target ? current.library.records.find(saved => saved.id === target) : undefined;
       return record?.kind === kind && canonical(record.value) === canonical(value) ? record : undefined;
@@ -346,85 +309,39 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
         const progress = draft.library.records.find(record => record.id === binding.progressId && record.kind === "progress" && record.value.mediaId === binding.mediaId);
         if (!progress) throw new DataError("changed");
         return putRecord(draft, "progress", { mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }, binding.progressId);
-      }, true, current => {
+      }, current => {
         if (binding.generation !== current.identity.generation) return undefined;
         const progress = current.library.records.find(record => record.id === binding.progressId && record.kind === "progress" && record.value.mediaId === binding.mediaId);
         return progress && canonical(progress.value) === canonical({ mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }) ? progress : undefined;
       });
     },
     importLibrary(incoming, preferIncoming = false, exact = false) {
-      if (exact) return api.replaceLibrary(incoming, false);
+      if (exact) return api.replaceLibrary(incoming);
       const checked = clone(validateLibrary(incoming));
-      if (tables) return exchange(async () => {
+      return exchange(async () => {
         const counts = tables.preview(checked, store.library), changed = counts.added + counts.conflicts > 0;
         if (changed) { store = { ...await tables.merge(checked, preferIncoming, beforeChange()), identity: store.identity }; advanceGeneration(store); store.identity.revision++; }
         return { library: clone(store.library), changed, ...counts };
       });
-      return transaction(draft => {
-        const merged = mergeLibraries(draft.library, checked, preferIncoming);
-        if (merged.changed) {
-          draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
-          draft.library = merged.library;
-          advanceGeneration(draft);
-        }
-        return merged;
-      }, false);
     },
     restorePrevious(expected) {
-      if (tables) return exchange(async () => {
+      return exchange(async () => {
         if (!store.previous) throw new DataError("storage");
         if (expected !== undefined && canonical(store.previous) !== expected) throw new DataError("changed");
         store = { ...await tables.replace(clone(store.previous.library), beforeChange()), identity: store.identity };
         advanceGeneration(store); store.identity.revision++;
       });
-      return transaction(draft => {
-        if (!draft.previous) throw new DataError("storage");
-        if (expected !== undefined && canonical(draft.previous) !== expected) throw new DataError("changed");
-        const previous = draft.previous.library;
-        draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
-        draft.library = previous;
-        advanceGeneration(draft);
-      });
     },
-    replaceLibrary(snapshot, local = true) {
+    replaceLibrary(snapshot) {
       const checked = clone(validateLibrary(snapshot));
-      if (tables) return exchange(async () => {
+      return exchange(async () => {
         if (canonical(store.library) === canonical(checked)) return;
         store = { ...await tables.replace(checked, beforeChange()), identity: store.identity };
         advanceGeneration(store); store.identity.revision++;
       });
-      return transaction(draft => {
-        if (canonical(draft.library) === canonical(checked)) return;
-        draft.previous = { createdAt: Date.now(), library: clone(draft.library) };
-        draft.library = checked;
-        advanceGeneration(draft);
-      }, local);
     },
     exportArchive: async () => { await serial; return encodeArchive(store.library); },
     importArchive: async (text, preferIncoming = false) => api.importLibrary((await decodeArchive(text)).payload, preferIncoming),
-    migrateLegacy(legacy) {
-      return transaction(async draft => {
-        if (draft.migrated) return false;
-        const settings = { speed: legacy.speed, backward: legacy.backward, forward: legacy.forward };
-        if (validSettings(settings)) putRecord(draft, "settings", settings);
-        for (const source of legacy.links ?? []) {
-          const binding = bindSource(draft, { key: source.id, title: source.name, url: source.url, kind: source.kind });
-          const position = legacy.positions?.[source.id];
-          if (Number.isFinite(position) && position >= 0) putRecord(draft, "progress", { mediaId: binding.mediaId, position, duration: 0, completed: false }, binding.progressId);
-        }
-        for (const entry of legacy.recent ?? []) {
-          let file = null;
-          try { const metadata = await stat(entry.path); if (metadata.isFile()) file = { name: entry.name, size: metadata.size, lastModified: Math.trunc(metadata.mtimeMs) }; } catch { /* Keep unavailable files for later relinking. */ }
-          const sourceKey = legacy.sourceBindings?.[entry.id];
-          const source = sourceKey ? activeBinding(draft, sourceKey) : undefined;
-          const binding = source ? bindMedia(draft, entry.id, source.mediaId, { path: entry.path }) : bindLocal(draft, { key: entry.id, name: entry.title ?? entry.name, kind: entry.kind, file, path: entry.path });
-          const position = legacy.positions?.[sourceKey ?? entry.id];
-          if (Number.isFinite(position) && position >= 0) putRecord(draft, "progress", { mediaId: binding.mediaId, position, duration: 0, completed: false }, binding.progressId);
-        }
-        draft.migrated = true;
-        return true;
-      });
-    },
   };
   return api;
 }

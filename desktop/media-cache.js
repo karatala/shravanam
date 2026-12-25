@@ -38,7 +38,6 @@ const filledBytes = ranges => ranges.reduce((sum, range) => sum + range[1] - ran
 export async function createMediaCache(profile, options = {}) {
   const root = join(profile, "media-cache");
   const indexPath = join(root, "index.json");
-  const settingsPath = join(root, "settings.json");
   const fetchMedia = options.fetch ?? fetch;
   let limitBytes = options.limitBytes ?? 0, keepDays = options.keepDays ?? 0;
   /** An entry of the recording that is open now stays also when nothing reads it at this moment. */
@@ -58,11 +57,6 @@ export async function createMediaCache(profile, options = {}) {
       entries.set(dir, { key: item.key, length: item.length, extension: typeof item.extension === "string" && /^[a-z0-9]{2,5}$/.test(item.extension) ? item.extension : null, ranges, lastUsed: Number(item.lastUsed) || 0, readers: 0, fills: 0, transfers: new Set() });
     }
   } catch { /* A missing or damaged index starts an empty store; old data files are replaced on use. */ }
-  // With saveLimit another owner keeps the limit (config.ini), and settings.json is not used.
-  if (!options.saveLimit) try {
-    const saved = JSON.parse(await readFile(settingsPath, "utf8")).limitBytes;
-    if (Number.isSafeInteger(saved) && saved >= 0 && saved <= mediaCacheBounds.maxLimitBytes) limitBytes = saved;
-  } catch { /* The default limit applies until the person changes it. */ }
   const token = randomBytes(24).toString("hex");
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: request => serve(request) });
 
@@ -235,11 +229,7 @@ export async function createMediaCache(profile, options = {}) {
     streams: () => [...entries.values()].map(entry => ({ url: `https://www.youtube.com/watch?v=${entry.key.split(":")[1]}`, bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0 })),
     async setLimit(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > mediaCacheBounds.maxLimitBytes) throw new Error("Choose a stream cache size from 0 to 256 GiB. / Выберите размер кэша от 0 до 256 ГиБ.");
-      if (options.saveLimit) await options.saveLimit(bytes);
-      else {
-        await writeFile(`${settingsPath}.pending`, JSON.stringify({ limitBytes: bytes }), { mode: 0o600 });
-        await rename(`${settingsPath}.pending`, settingsPath);
-      }
+      await options.saveLimit?.(bytes);
       limitBytes = bytes;
       await evict();
     },

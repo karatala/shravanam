@@ -3,24 +3,25 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { openLibraryDatabase } from "../desktop/library-database.js";
-import { createLibraryStore } from "../desktop/library-store.js";
 import { migrateStorage } from "../desktop/storage-migration.js";
+import { oldLibrary } from "./old-library.ts";
 
 const first = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", second = "https://www.youtube.com/watch?v=aBcDeFgHiJk";
 const key = letter => letter.repeat(64);
 const downloadId = (videoId, audioOnly, quality) => createHash("sha256").update(`${videoId}\0${audioOnly}\0${quality}`).digest("hex");
 async function folder() { await mkdir(resolve("tmp"), { recursive: true }); return mkdtemp(join(resolve("tmp"), "storage-migration-")); }
 
-/** A profile that the present application writes: two recordings, positions, a queue, a download and a sleep place. */
+/** A profile that an earlier version wrote: two recordings, positions, a queue, a download and a sleep place. */
 async function oldProfile({ title = "Lecture", position = 100 } = {}) {
   const profile = await folder(), book = join(profile, "book.mp3");
   await writeFile(book, "audio");
-  const library = await createLibraryStore(profile);
-  const local = await library.bindLocal({ key: key("a"), name: "book", kind: "audio", path: book, file: { name: "book.mp3", size: 5, lastModified: 1 } });
-  const online = await library.bindSource({ key: key("b"), url: first, title });
-  await library.saveProgress(local, 12.5, 600, false);
-  await library.saveProgress(online, position, 5400, false);
-  await library.put("bookmark", { mediaId: online.mediaId, time: 30, label: title });
+  const library = oldLibrary();
+  const local = library.bindLocal({ key: key("a"), name: "book", path: book, file: { name: "book.mp3", size: 5, lastModified: 1 } });
+  const online = library.bindSource({ key: key("b"), url: first, title });
+  library.saveProgress(local, 12.5, 600);
+  library.saveProgress(online, position, 5400);
+  library.put("bookmark", { mediaId: online.mediaId, time: 30, label: title });
+  await library.save(profile);
   const audio = downloadId("dQw4w9WgXcQ", true, 720);
   await mkdir(join(profile, "downloads", audio), { recursive: true });
   await writeFile(join(profile, "downloads", audio, "track.m4a"), "123456789");

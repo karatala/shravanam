@@ -1,4 +1,3 @@
-import { createLibraryFiles } from "./library-files.js";
 import { defaultSpeechSettings, validSleepSettings, validSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
@@ -15,17 +14,16 @@ export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, soun
 
 /**
  * sleep.json also holds the named markers of each recording, so it is a library file.
- * With `tables` the first delay and the voice are in config.ini, and each new sleep place also goes to the library.
- * @param {string} profile
- * @param {ReturnType<typeof createLibraryFiles>} [files]
- * @param {import("./library-tables.js").OpenTables | null} [tables]
+ * The first delay and the voice are in config.ini, and each new sleep place also goes to the library.
+ * @param {ReturnType<typeof import("./library-files.js").createLibraryFiles>} files
+ * @param {Pick<import("./library-tables.js").OpenTables, "config" | "addSleep">} tables
  */
-export async function createSleepController(profile, files = createLibraryFiles(profile), tables = null) {
+export async function createSleepController(files, tables) {
   let error = "";
   let saved = {};
   try {
     saved = JSON.parse(await files.read("sleep.json"));
-    if (tables && saved.settings && saved.speech) { const { FirstDelayMin, Voice } = tables.config.read().Sleep; saved.settings.firstMinutes = FirstDelayMin; saved.speech.voice = Voice || defaultSpeechSettings.voice; }
+    if (saved.settings && saved.speech) { const { FirstDelayMin, Voice } = tables.config.read().Sleep; saved.settings.firstMinutes = FirstDelayMin; saved.speech.voice = Voice || defaultSpeechSettings.voice; }
     if (!validSleepSettings(saved.settings) || !validSpeechSettings(saved.speech)) throw badSettings();
   } catch (failure) {
     if (failure.code !== "ENOENT") error = "Cannot read timer settings. Save the settings again. / Не удалось прочитать настройки таймера. Сохраните настройки снова.";
@@ -42,11 +40,9 @@ export async function createSleepController(profile, files = createLibraryFiles(
   let savedBasics = "";
   async function save() {
     try {
-      if (tables) {
-        const FirstDelayMin = timer.settings.firstMinutes, Voice = timer.speech.voice === defaultSpeechSettings.voice ? "" : timer.speech.voice, basics = JSON.stringify([FirstDelayMin, Voice]);
-        if (basics !== savedBasics) { await tables.config.save({ Sleep: { FirstDelayMin, Voice } }); savedBasics = basics; }
-        for (const place of sleepPlaces()) { const key = `${place.mediaId}:${place.id}`; if (!knownPlaces.has(key)) { tables.addSleep(place.mediaId, place.time); knownPlaces.add(key); } }
-      }
+      const FirstDelayMin = timer.settings.firstMinutes, Voice = timer.speech.voice === defaultSpeechSettings.voice ? "" : timer.speech.voice, basics = JSON.stringify([FirstDelayMin, Voice]);
+      if (basics !== savedBasics) { await tables.config.save({ Sleep: { FirstDelayMin, Voice } }); savedBasics = basics; }
+      for (const place of sleepPlaces()) { const key = `${place.mediaId}:${place.id}`; if (!knownPlaces.has(key)) { tables.addSleep(place.mediaId, place.time); knownPlaces.add(key); } }
       await files.write("sleep.json", JSON.stringify({ defaultsVersion: 1, settings: timer.settings, speech: timer.speech, markers: timer.markers, timelineMarkers: timer.timelineMarkers }));
     } catch {
       error = "Cannot save timer settings. Check free disk space and folder access, then save again. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем сохраните снова.";

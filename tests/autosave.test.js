@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Database } from "bun:sqlite";
+import { databaseName } from "../desktop/library-database.js";
 import { createMediaPlayer } from "../desktop/media.js";
+import { stateFile } from "./open-library.ts";
 
 class Player {
   constructor() { this.state = { time: 0, duration: 600, paused: true, speed: 1, loading: false, volume: 100 }; this.loaded = false; this.audioOnly = true; }
@@ -25,17 +28,18 @@ async function fixture(check, autosave = { interval: 30, libraryInterval: 60000 
     const path = join(profile, "talk.mp3");
     await writeFile(path, "fixture");
     const opened = await media.openPaths([path]);
-    const progress = async folder => { const library = (await json(join(folder, "library.json"))).library; return library.records.find(record => record.kind === "progress" && record.value.mediaId === opened.libraryMediaId).value; };
-    await check({ profile, media, engine, open, progress, files: { library: join(profile, "library.json"), playback: join(profile, "playback.json"), journal: join(profile, "progress.json") } });
+    // The place is saved in tenths of a second.
+    const progress = async folder => { const sql = new Database(join(folder, databaseName), { readonly: true }); try { const row = sql.query("SELECT pos, duration FROM media").get(); return { position: row.pos / 10, duration: row.duration }; } finally { sql.close(); } };
+    await check({ profile, media, engine, open, progress, files: { library: join(profile, databaseName), config: join(profile, "config.ini"), journal: stateFile(profile, "progress.json") } });
   } finally { await media.close(); await rm(profile, { recursive: true, force: true }); }
 }
 
 test("the timer writes nothing while playback is paused and nothing changed", () => fixture(async ({ media, files }) => {
   await media.command({ type: "pause", value: true });
   await Bun.sleep(150);
-  const before = [await changed(files.library), await changed(files.playback)];
+  const before = [await changed(files.library), await changed(files.config)];
   await Bun.sleep(400);
-  expect([await changed(files.library), await changed(files.playback)]).toEqual(before);
+  expect([await changed(files.library), await changed(files.config)]).toEqual(before);
   expect(await exists(files.journal)).toBe(false);
 }));
 
@@ -53,10 +57,10 @@ test("while a recording plays the timer keeps the library file and saves the pos
     await cp(profile, crashed, { recursive: true });
     const restarted = await open(crashed);
     try {
-      expect(await progress(crashed)).toMatchObject({ position: 3, duration: 600, completed: false });
+      expect(await progress(crashed)).toEqual({ position: 3, duration: 600 });
       const state = await restarted.media.libraryRequest({ type: "state" });
       expect(state.library.records.find(record => record.kind === "history").value.to).toBe(3);
-      expect(await exists(join(crashed, "progress.json"))).toBe(false);
+      expect(await exists(stateFile(crashed, "progress.json"))).toBe(false);
     } finally { await restarted.media.close(); }
   } finally { await rm(crashed, { recursive: true, force: true }); }
   engine.state.time = 9;
@@ -74,14 +78,16 @@ test("a saved position that is older than the library is not applied on start", 
   engine.state.time = 7;
   await until(async () => await exists(files.journal) && (await json(files.journal)).progress?.position === 7);
   const journal = await readFile(files.journal, "utf8");
+  // The library keeps the time of a change in seconds.
+  await Bun.sleep(1100);
   engine.state.time = 30;
   await media.command({ type: "pause", value: true });
   const copy = await mkdtemp(join(tmpdir(), "shravanam-autosave-stale-"));
   try {
     await cp(profile, copy, { recursive: true });
-    await writeFile(join(copy, "progress.json"), journal);
+    await writeFile(stateFile(copy, "progress.json"), journal);
     const restarted = await open(copy);
-    try { expect((await progress(copy)).position).toBe(30); expect(await exists(join(copy, "progress.json"))).toBe(false); }
+    try { expect((await progress(copy)).position).toBe(30); expect(await exists(stateFile(copy, "progress.json"))).toBe(false); }
     finally { await restarted.media.close(); }
   } finally { await rm(copy, { recursive: true, force: true }); }
 }));

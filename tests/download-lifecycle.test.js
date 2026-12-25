@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import * as childProcess from "node:child_process";
 import * as youtube from "../desktop/youtube.js";
 import { createDownloads } from "../desktop/downloads.js";
+import { downloadMedia } from "./open-library.ts";
 
 const nativeTest = process.platform === "win32" ? test.skip : test;
 nativeTest("downloads publish only completed files, cancel, retry, persist, and open through owned IDs", async () => {
@@ -37,7 +38,7 @@ console.log('FILE:' + JSON.stringify(output));
     throw new Error(`Expected ${status}: ${JSON.stringify(downloads.snapshot())}`);
   }
   try {
-    downloads = await createDownloads(profile, media);
+    downloads = await createDownloads(profile, await downloadMedia(profile, media));
     await downloads.download("https://youtu.be/dQw4w9WgXcQ", true, 720);
     const id = downloads.snapshot()[0].id;
     expect(downloads.snapshot()[0].status).toBe("downloading");
@@ -49,13 +50,11 @@ console.log('FILE:' + JSON.stringify(output));
     expect(downloads.snapshot()[0].name).toBe("Test media");
     expect(downloads.snapshot()[0]).not.toHaveProperty("filename");
     await downloads.close();
-    downloads = await createDownloads(profile, media);
+    downloads = await createDownloads(profile, await downloadMedia(profile, media));
     await downloads.open(id);
     expect(opened[0][1]).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(opened[0][2]).toBe(true);
     expect(await readFile(opened[0][0], "utf8")).toBe("downloaded fixture");
-    const saved = JSON.parse(await readFile(join(profile, "downloads.json"), "utf8"));
-    expect(saved[0].status).toBe("ready");
     expect(spawning).toHaveBeenCalledTimes(1);
   } finally { await downloads?.close(); spawning.mockRestore(); discovery.mockRestore(); }
 });
@@ -90,7 +89,7 @@ test("playlist downloads run sequentially and register source filenames before b
     }
   }
   try {
-    downloads = await createDownloads(profile, media);
+    downloads = await createDownloads(profile, await downloadMedia(profile, media));
     await downloads.playlist(urls, true, 720);
     expect(downloads.snapshot().map(item => item.status)).toEqual(["downloading","queued"]);
     await until(() => started.length === 1);
@@ -122,7 +121,7 @@ test("queue control changes the order, pauses the running download and keeps the
   let downloads;
   const states = () => downloads.snapshot().map(item => `${urls.indexOf(item.url)} ${item.status}`);
   try {
-    downloads = await createDownloads(profile, {});
+    downloads = await createDownloads(profile, await downloadMedia(profile));
     await downloads.playlist(urls, true, 720);
     await until(() => started.length === 1);
     const ids = downloads.snapshot().map(item => item.id);
@@ -136,8 +135,9 @@ test("queue control changes the order, pauses the running download and keeps the
     started[1].child.end();
     await until(() => states()[1] === "2 interrupted");
     await downloads.close();
-    downloads = await createDownloads(profile, {});
-    expect(states()).toEqual(["0 paused", "2 interrupted", "1 paused"]);
+    downloads = await createDownloads(profile, await downloadMedia(profile));
+    // After a restart a paused download is an interrupted one. It also waits for the person.
+    expect(states()).toEqual(["0 interrupted", "2 interrupted", "1 interrupted"]);
     await downloads.control("resume", [ids[1]]);
     await until(() => started.length === 3);
     expect(started[2].url).toBe(urls[1]);

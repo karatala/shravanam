@@ -9,6 +9,7 @@ import { libraryFileNames } from "../desktop/library-files.js";
 import { makeKeyCheck, openKeyFileForDevice } from "../src/library-key.ts";
 import { lockProfile, openLibrary } from "../desktop/library-open.js";
 import { createLibraryStore } from "../desktop/library-store.js";
+import { oldLibrary } from "./old-library.ts";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
 import { validLibraryEncryptionRequest } from "../src/library-encryption.ts";
 
@@ -17,8 +18,9 @@ afterAll(() => rm(root, { recursive: true, force: true }));
 async function folder() { await mkdir(root, { recursive: true }); return mkdtemp(join(root, "profile-")); }
 /** A profile that the earlier version encrypted. */
 async function encryptedProfile(password, title) {
-  const directory = await folder(), store = await createLibraryStore(directory);
-  await store.bindLocal({ key: "file-a", name: `${title}.mp3`, kind: "audio", file: { name: `${title}.mp3`, size: 512, lastModified: 1000 } });
+  const directory = await folder(), store = oldLibrary();
+  store.bindLocal({ key: "file-a", name: `${title}.mp3`, file: { name: `${title}.mp3`, size: 512, lastModified: 1000 } });
+  await store.save(directory);
   await writeFile(join(directory, "backup.json"), JSON.stringify({ title }));
   const { envelope, dataKey, recoveryKey } = await createKeyEnvelope(password, { iterations: 100_000 });
   for (const name of await readdir(directory)) if (libraryFileNames.includes(name)) await writeFile(join(directory, name), await encryptChunkedBytes(dataKey, new Uint8Array(await readFile(join(directory, name))), name));
@@ -26,7 +28,7 @@ async function encryptedProfile(password, title) {
   return { directory, envelope, dataKey, recoveryKey };
 }
 async function contents(directory) { const files = {}; for (const name of (await readdir(directory)).sort()) if ((await stat(join(directory, name))).isFile()) files[name] = (await readFile(join(directory, name))).toString("base64"); return files; }
-const titles = async (profile, tables) => (await createLibraryStore(profile, undefined, tables)).snapshot().records.filter(record => record.kind === "media").map(record => record.value.title).sort();
+const titles = async (profile, tables) => (await createLibraryStore(tables)).snapshot().records.filter(record => record.kind === "media").map(record => record.value.title).sort();
 const plain = () => unsupportedDeviceSecrets;
 
 test("a plain or a new library asks for nothing", async () => {

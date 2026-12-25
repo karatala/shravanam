@@ -6,7 +6,8 @@ import { runInNewContext } from "node:vm";
 import { AdaptiveSleepTimer } from "../src/sleep-engine";
 import { defaultNotificationPreferences, notificationPreferences, validNotificationPreferences } from "../src/notifications";
 import { defaultSleepSettings, defaultSpeechSettings, validSleepCommand, validSleepSettings } from "../src/sleep";
-import { createSleepController, sleepSignalFilter } from "../desktop/sleep.js";
+import { sleepSignalFilter } from "../desktop/sleep.js";
+import { openSleepController } from "./open-library";
 import { createNotificationAudio, notificationWave } from "../desktop/notification-audio.js";
 import { prepareSleepAssets } from "../scripts/prepare-sleep.js";
 
@@ -191,9 +192,9 @@ test("notifications survive desktop and packaged Android restarts without coupli
   notifications.reset.soundId = "tone";
   notifications.bookmark.speech = true;
   notifications.bookmark.text = "Сохранено";
-  const controller = await createSleepController(path);
+  const controller = await openSleepController(path);
   await controller.command({ type: "notifications", notifications }, context());
-  const restored = await createSleepController(path);
+  const restored = await openSleepController(path);
   expect(restored.snapshot().settings.notifications).toEqual(notifications);
   expect(restored.snapshot().phase).toBe("idle");
   await prepareSleepAssets(path);

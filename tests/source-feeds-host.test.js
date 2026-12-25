@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { createSourceFeeds } from "../desktop/source-feeds.js";
-import { createLibraryStore } from "../desktop/library-store.js";
+import { downloadMedia, closeLibraryStore, openLibraryStore, stateFile } from "./open-library.ts";
+import { writeState } from "../desktop/library-tables.js";
 import { createDownloads } from "../desktop/downloads.js";
 import { createMediaPlayer } from "../desktop/media.js";
 import { extractFeed, youtubeSource } from "../desktop/youtube.js";
@@ -11,13 +12,15 @@ import { defaultFeedSubscription } from "../src/source-feed-types.ts";
 
 const url = "https://www.youtube.com/playlist?list=PL1234567890";
 const page = (ids = ["jNQXAC9IVRw"]) => ({ id: "PL1234567890", title: "A channel list", playlist_count: ids.length, entries: ids.map(id => ({ id, title: `Recording ${id}` })) });
+/** The saved subscription tasks of a profile. */
+const tasks = async path => JSON.parse(await readFile(stateFile(path, "feeds.json"), "utf8")).operations;
 async function profile() { await mkdir(resolve("tmp"), { recursive: true }); return mkdtemp(join(resolve("tmp"), "feed-host-")); }
 function clock() {
   let time = 100000, scheduled = null;
   return { now: () => time, setTimer(callback, delay) { scheduled = { callback, delay }; return scheduled; }, clearTimer(timer) { if (scheduled === timer) scheduled = null; }, async fire(advance = 0) { time += advance; const current = scheduled; scheduled = null; current?.callback(); await new Promise(done => setTimeout(done, 1)); }, delay: () => scheduled?.delay };
 }
 async function until(check) { for (let idx = 0; idx < 150; idx++) { const value = await check(); if (value) return value; await new Promise(done => setTimeout(done, 2)); } throw new Error("Fixture state did not settle"); }
-async function fixture(options = {}) { const path = await profile(), library = await createLibraryStore(path), time = clock(); const manager = await createSourceFeeds({ library, ...time, ...options }); return { path, library, time, manager }; }
+async function fixture(options = {}) { const path = await profile(), library = await openLibraryStore(path), time = clock(); const manager = await createSourceFeeds({ library, ...time, ...options }); return { path, library, time, manager }; }
 const importing = subscription => ({ type: "import", url, subscription: { ...defaultFeedSubscription, ...subscription } });
 
 test("desktop extraction uses shared bounded flat-playlist flags and only installed runtimes", async () => {
@@ -34,7 +37,7 @@ test("desktop extraction uses shared bounded flat-playlist flags and only instal
 
 test("desktop feed claims persist before extraction and late cancelled output cannot create records", async () => {
   const extraction = Promise.withResolvers(); let signal, claims;
-  const item = await fixture({ extract: async (source, offset, abort) => { signal = abort; claims = JSON.parse(await readFile(join(item.path, "library.json"), "utf8")).sourceFeeds.operation; return extraction.promise; } });
+  const item = await fixture({ extract: async (source, offset, abort) => { signal = abort; claims = (await tasks(item.path)).operation; return extraction.promise; } });
   try {
     expect((await item.manager.command(importing())).operation.status).toBe("queued");
     await item.time.fire(); await until(() => claims);
@@ -58,17 +61,17 @@ test("subscription metadata imports dedupe, auto downloads stay durable while th
     ids = ["jNQXAC9IVRw", "dQw4w9WgXcQ"];
     await item.manager.command({ type: "refresh", sourceId }); await item.time.fire();
     await until(async () => (await item.manager.snapshot()).operation.status === "complete");
-    let saved = JSON.parse(await readFile(join(item.path, "library.json"), "utf8"));
+    let saved = { sourceFeeds: await tasks(item.path) };
     expect(saved.sourceFeeds.pending).toHaveLength(1); expect(saved.sourceFeeds.pending[0].url).toEndWith("dQw4w9WgXcQ");
     expect(item.library.snapshot().records.filter(record => record.kind === "media")).toHaveLength(2);
     available = true; await item.time.fire(1000);
-    await until(async () => JSON.parse(await readFile(join(item.path, "library.json"), "utf8")).sourceFeeds.pending.length === 0);
+    await until(async () => (await tasks(item.path)).pending.length === 0);
     expect(enqueued).toHaveLength(1);
     await item.manager.command({ type: "refresh", sourceId }); await item.time.fire();
     await until(async () => (await item.manager.snapshot()).operation.status === "complete");
     expect(enqueued).toHaveLength(1);
     await item.manager.close();
-    const reopened = await createLibraryStore(item.path);
+    const reopened = await openLibraryStore(item.path);
     const restarted = await createSourceFeeds({ library: reopened, ...clock(), extract: async () => { throw new Error("Not due"); } });
     expect((await restarted.snapshot()).feeds[0].imported).toBe(2); await restarted.close();
   } finally { await item.manager.close(); }
@@ -108,9 +111,9 @@ test("closed and cold recovered feed work resumes persisted claims without playb
   const item = await fixture({ extract: (source, offset, signal) => new Promise((resolve, reject) => signal.addEventListener("abort", () => reject(new Error("Interrupted")), { once: true })) });
   await item.manager.command(importing()); await item.time.fire();
   await until(async () => (await item.manager.snapshot()).operation.status === "running"); await item.manager.close();
-  const saved = JSON.parse(await readFile(join(item.path, "library.json"), "utf8")); expect(saved.sourceFeeds.operation.status).toBe("queued");
-  saved.sourceFeeds.operation.status = "running"; saved.sourceFeeds.operation.attempts = 1; await writeFile(join(item.path, "library.json"), JSON.stringify(saved));
-  const library = await createLibraryStore(item.path), manager = await createSourceFeeds({ library, ...clock(), extract: async () => page() });
+  const saved = await tasks(item.path); expect(saved.operation.status).toBe("queued");
+  saved.operation.status = "running"; saved.operation.attempts = 1; await writeState(item.path, { operations: saved, items: {}, other: [] });
+  const library = await openLibraryStore(item.path), manager = await createSourceFeeds({ library, ...clock(), extract: async () => page() });
   try { await until(async () => (await manager.snapshot()).operation.status === "complete"); expect(library.snapshot().records.filter(record => record.kind === "media")).toHaveLength(1); }
   finally { await manager.close(); }
 });
@@ -132,8 +135,7 @@ test("due subscriptions run in the host while missing tools fail without a netwo
 test("auto feed intent acknowledges an existing failed download without restarting it", async () => {
   const path = await profile(), source = youtubeSource("https://youtu.be/jNQXAC9IVRw"), quality = 720, audioOnly = true;
   const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
-  await writeFile(join(path, "downloads.json"), JSON.stringify([{ id, url: source.url, name: "Existing", quality, audioOnly, status: "failed", percent: 0 }]));
-  const downloads = await createDownloads(path, {});
+  const downloads = await createDownloads(path, await downloadMedia(path, {}, [{ id, url: source.url, name: "Existing", quality, audioOnly, status: "failed", percent: 0 }]));
   try { expect(await downloads.enqueueFeed({ url: source.url, audioOnly, quality: 1080 })).toBe(true); expect(downloads.snapshot()[0].status).toBe("failed"); expect(downloads.snapshot()).toHaveLength(1); }
   finally { await downloads.close(); }
 });
@@ -159,10 +161,9 @@ test("media feed bridge stays outside playback commands and never starts playbac
 });
 
 test("a malformed private feed journal does not prevent local playback or overwrite recovery data", async () => {
-  const path = await profile(); await createLibraryStore(path);
-  const filename = join(path, "library.json"), saved = JSON.parse(await readFile(filename, "utf8"));
+  const path = await profile(); await openLibraryStore(path); closeLibraryStore(path);
   const damaged = { version: 1, sequence: 7, operation: "damaged operation", checks: {}, pending: [] };
-  saved.sourceFeeds = damaged; await writeFile(filename, JSON.stringify(saved));
+  await writeState(path, { operations: damaged, items: {}, other: [] });
   const file = join(path, "Local recording.wav"); await writeFile(file, "fixture");
   class Player {
     constructor() { this.state = { time: 0, duration: 120, paused: true, speed: 1, volume: 80, loading: false }; this.audioOnly = true; this.loaded = false; }
@@ -177,5 +178,5 @@ test("a malformed private feed journal does not prevent local playback or overwr
     expect(media.snapshot().currentId).not.toBeNull(); expect(media.snapshot().paused).toBe(false); expect(media.snapshot().libraryMediaId).not.toBeNull();
     expect((await media.libraryRequest({ type: "state" })).library.records.some(record => record.kind === "media")).toBe(true);
   } finally { await media.close(); }
-  expect(JSON.parse(await readFile(filename, "utf8")).sourceFeeds).toEqual(damaged);
+  expect(await tasks(path)).toEqual(damaged);
 });
