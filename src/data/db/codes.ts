@@ -13,6 +13,8 @@ const firstChars = (value: string, count: number) => [...value].slice(0, count).
 const nameExt = (name: string, size: number) => `${firstChars(name.normalize("NFC").toLowerCase().trim().replace(/\s+/g, "_").replace(unsafeInFileName, "_"), 60)}-${size}`;
 /** ext of a file that no rule recognized: its lowercase name without the extension, and its size. The same file has the same ext on each device. */
 export const fileExt = (name: string, size: number) => nameExt(name.replace(/(.)\.(?:[\ud800-\udbff][\udc00-\udfff]|[^.\s]){1,8}$/, "$1"), size);
+/** The name without the extension and the size of a recording that is only a file, from its ext. Null: the recording has an address. */
+export const originalFile = (provider: string, ext: string) => provider === "file" ? { name: ext.replace(/-\d+$/, ""), size: Number(/-(\d+)$/.exec(ext)?.[1] ?? 0) } : null;
 /** ext of a recording that has neither a file nor an address. */
 export const titleExt = (title: string) => nameExt(title, 0);
 

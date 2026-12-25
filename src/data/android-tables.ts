@@ -1,11 +1,12 @@
 import { validTapeRate } from "../playback";
 import { newSyncState } from "./causal";
 import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValues } from "./android-records";
-import { codeFileName, identityKey, itemCode, itemUrl } from "./db/codes";
+import { codeFileName, identityKey, itemCode, originalFile, itemUrl } from "./db/codes";
 import { convertLibrary, type ConvertedFile } from "./db/convert";
 import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
-import { addressMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
+import { importCounts, joinedFiles } from "./db/import";
+import { addressMediaId, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
 import { canonical, DataError, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
 
@@ -115,6 +116,34 @@ export class AndroidTables {
     return { store: JSON.stringify(this.load(settings)), skipped: result.skipped.length, ...this.saved() };
   }
 
+  /** The row and the ID of a new file recording. `last` is the largest row that this device used, so a removed recording does not give its ID to another one. */
+  nextFile(last: number) { const row = Math.max(last, this.tables.lastMediaRow()) + 1; return { row, id: fileMediaId(row) }; }
+
+  /**
+   * Adds the library of an archive. Another device has other IDs for the same recordings, so the tables compare addresses and files. The result has the settings only when the archive is preferred.
+   * With `check` nothing is saved and only the counts are correct.
+   */
+  importLibrary(incoming: Library, prefer: "saved" | "incoming", settings: PlaybackSettings, check = false): { added: number; conflicts: number; duplicates: number; settings: PlaybackSettings | null; store: string | null } & Partial<TableState> {
+    const before = this.load(settings), { sql, files } = this, saved = (["covers", "subs"] as const).flatMap(folder => files.list(folder).map(name => ({ folder, name })));
+    let result: ReturnType<typeof convertLibrary>, changes: ReturnType<typeof joinedFiles>, counts: ReturnType<typeof importCounts>;
+    sql.exec("BEGIN IMMEDIATE");
+    try {
+      result = convertLibrary(sql, incoming, { prefer });
+      changes = joinedFiles(result.files, saved, prefer === "incoming");
+      const next = this.withMarks(new LibraryTables(sql).load(this.parts(settings, changes.write)));
+      validateLibrary(next);
+      counts = importCounts(before.library, next);
+      if (!check && counts.added + counts.conflicts) this.write(changes.write);
+    } catch (error) { sql.exec("ROLLBACK"); throw error; }
+    if (check || !(counts.added + counts.conflicts)) { sql.exec("ROLLBACK"); return { ...counts, settings: null, store: null }; }
+    sql.exec("COMMIT");
+    for (const { folder, name } of changes.remove) files.remove(folder, name);
+    const known = new Set(this.state.other.map(record => record.id));
+    this.state.other = [...this.state.other, ...homelessRecords(incoming, target => result.media.has(target)).filter(record => !known.has(record.id))];
+    this.previous = { createdAt: Date.now(), library: before.library };
+    return { ...counts, settings: prefer === "incoming" ? result.settings : null, store: this.reload(before, settings), ...this.saved() };
+  }
+
   /** The files of this device. The Java owners of opened files, downloads and the cache keep the working state; the table gives it to the common rules. */
   saveFiles(entries: DeviceFile[]) {
     const { sql } = this, kinds = { own: mediaFileKinds.own, downloaded: mediaFileKinds.downloaded, cache: mediaFileKinds.cache }, states = { waiting: fileStatus.waiting, ready: fileStatus.ready, running: fileStatus.running, error: fileStatus.error };
@@ -195,6 +224,6 @@ export class AndroidTables {
   mediaFiles() {
     const files = new Map<number, { path: string; size: number; video: boolean }[]>();
     for (const row of this.sql.all<{ media: number; path: string; size: number; flags: number }>("SELECT media, path, size, flags FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: row.path, size: row.size, video: (row.flags & mediaFileFlags.video) !== 0 }]);
-    return this.sql.all<{ media: number; code: string; template: string | null; ext: string; title: string }>("SELECT media.id AS media, provider.code, provider.url_template AS template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, url: itemUrl(row.template, row.ext), files: files.get(row.media) ?? [] }));
+    return this.sql.all<{ media: number; code: string; template: string | null; ext: string; title: string }>("SELECT media.id AS media, provider.code, provider.url_template AS template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, original: originalFile(row.code, row.ext), url: itemUrl(row.template, row.ext), files: files.get(row.media) ?? [] }));
   }
 }

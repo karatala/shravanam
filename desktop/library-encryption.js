@@ -5,7 +5,7 @@ import { EncryptionError, openWithPassword, openWithRecoveryKey } from "@karatal
 import { validLibraryEncryptionRequest } from "../src/library-encryption.ts";
 import { databaseName } from "./library-database.js";
 import { createLibraryFiles } from "./library-files.js";
-import { rememberedKey, validKeyFile } from "./library-key.js";
+import { rememberedKey, validKeyFile } from "../src/library-key.ts";
 
 const messages = {
   "empty-password": "The password is empty. Type the password of the library. / Пароль пустой. Введите пароль библиотеки.",

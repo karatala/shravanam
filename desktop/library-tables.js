@@ -6,6 +6,7 @@ import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { identityKey } from "../src/data/db/codes.ts";
 import { convertLibrary } from "../src/data/db/convert.ts";
 import { recordingIdentity } from "../src/data/db/identity.ts";
+import { importCounts, joinedFiles } from "../src/data/db/import.ts";
 import { fileCodes, mergeSnapshot } from "../src/data/db/exchange.ts";
 import { addSleep } from "../src/data/db/listening.ts";
 import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId, touchLibrary } from "../src/data/db/records.ts";
@@ -179,9 +180,8 @@ export async function openLibraryTables(profile) {
 
   /** Files that the converted library adds. A recording keeps one cover. @param {ConvertedFile[]} files @param {boolean} replace */
   function newFiles(files, replace) {
-    const saved = [...readdirSync(join(profile, "covers")).map(name => ({ folder: "covers", name })), ...readdirSync(join(profile, "subs")).map(name => ({ folder: "subs", name }))];
-    const place = file => `${file.folder}/${file.folder === "covers" ? file.name.replace(/\.[a-z]+$/, "") : file.name}`, taken = new Set(saved.map(place)), write = files.filter(file => replace || !taken.has(place(file))), names = new Set(write.map(file => `${file.folder}/${file.name}`)), places = new Set(write.map(place));
-    return { write, remove: saved.filter(file => places.has(place(file)) && !names.has(`${file.folder}/${file.name}`)) };
+    const saved = /** @type {const} */ (["covers", "subs"]).flatMap(folder => readdirSync(join(profile, folder)).map(name => ({ folder, name })));
+    return joinedFiles(files, saved, replace);
   }
   /** Converts a library of other IDs into the tables. The caller owns the transaction. @param {Library} incoming @param {"saved" | "incoming"} prefer */
   function convert(incoming, prefer) {
@@ -193,11 +193,8 @@ export async function openLibraryTables(profile) {
   function preview(incoming, current) {
     sql.exec("BEGIN IMMEDIATE");
     try {
-      const { write } = convert(incoming, "incoming"), next = new LibraryTables(sql).load(parts(write)), before = new Map(current.records.map(record => [record.id, record]));
-      const compared = next.records.filter(record => record.kind !== "settings"), added = compared.filter(record => !before.has(record.id)).length;
-      const text = record => canonical(record.kind === "history" ? { ...record.value, startedAt: 0, endedAt: 0 } : record.value);
-      const conflicts = compared.filter(record => { const saved = before.get(record.id); return saved && text(saved) !== text(record); }).length;
-      return { added, conflicts, duplicates: compared.length - added - conflicts };
+      const { write } = convert(incoming, "incoming");
+      return importCounts(current, new LibraryTables(sql).load(parts(write)));
     } finally { sql.exec("ROLLBACK"); }
   }
   /** Adds another library. The settings of the preferred side stay. @param {Library} incoming @param {boolean} preferIncoming @param {{ createdAt: number, library: Library }} previous */

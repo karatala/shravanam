@@ -6,7 +6,7 @@ import { createKeyEnvelope, encryptChunkedBytes } from "@karatala/karatala-ts/en
 import { createBrowserHost } from "../desktop/browser-host.js";
 import { createLibraryEncryption } from "../desktop/library-encryption.js";
 import { libraryFileNames } from "../desktop/library-files.js";
-import { makeKeyCheck, openKeyFileForDevice } from "../desktop/library-key.js";
+import { makeKeyCheck, openKeyFileForDevice } from "../src/library-key.ts";
 import { lockProfile, openLibrary } from "../desktop/library-open.js";
 import { createLibraryStore } from "../desktop/library-store.js";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
