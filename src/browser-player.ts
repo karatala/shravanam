@@ -48,11 +48,12 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     void play();
   }
   if ("preservesPitch" in element) { state.tapeRate = tapeCorrection.neutral; state.tapeIndependent = false; }
-  const { settings, generation: initialGeneration } = await library.playbackDefaults();
+  const { settings, trashDays, generation: initialGeneration } = await library.playbackDefaults();
   let generation = initialGeneration;
   let merging = false;
   let mergeSources: Map<string,string> | null = null;
   Object.assign(state, settings);
+  state.trashDays = trashDays;
   let recent = await library.recentFiles();
   state.recent = recent.map(entry => ({ id: entry.id, libraryMediaId: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
   const sources = new Map<string, string>();
@@ -358,6 +359,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         state.abLoop = nextAbLoop(state.abLoop ?? null, element.currentTime, state.duration);
         if (state.abLoop?.end !== undefined) element.currentTime = state.abLoop.start;
       }
+      if (command.type === "trash-days") { await library.saveConfig({ Trash: { KeepDays: command.value } }); state.trashDays = command.value; }
       if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; }
       if (command.type === "speed" || command.type === "intervals") {
         await library.saveSettings({ speed: state.speed, backward: state.backward, forward: state.forward }, generation);

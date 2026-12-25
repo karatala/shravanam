@@ -90,7 +90,7 @@
     trash: trashRun && { label: text("Move to Trash", "В корзину"), path: iconPaths.delete, tone: "danger" as const, disabled: trashDisabled, run: () => trashRun?.() },
   });
   const browse = $derived(data.sourceUrl && context.browse ? { label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, run: () => context.browse?.(data.sourceUrl!) } : undefined);
-  const download = $derived(data.sourceUrl && !size && context.download ? { label: text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
+  const download = $derived(data.sourceUrl && !size && context.download ? { label: context.transfer?.(data.sourceUrl)?.state === "cached" ? text("Keep on the device", "Оставить на устройстве") : text("Download", "Скачать"), path: iconPaths.download, run: () => context.download?.(data.sourceUrl!) } : undefined);
   const external = $derived(data.sourceUrl && context.external && browserDownloadUrl(data.sourceUrl) ? { label: text("Open in YouTube app", "Открыть в приложении YouTube"), path: iconPaths.youtube, run: () => context.external?.(data.sourceUrl!) } : undefined);
   const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
   const items = $derived([actions.next, actions.append, listenedToggle, editAction, actions.share, download, browse, external, ...menuActions,

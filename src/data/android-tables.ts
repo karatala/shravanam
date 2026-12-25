@@ -13,7 +13,7 @@ import { canonical, DataError, validateLibrary, type FileIdentity, type Library,
 export type TableFolder = "covers" | "subs" | "incoming-covers" | "incoming-subs";
 export type TableFiles = { list(folder: TableFolder): string[]; bytes(folder: TableFolder, name: string): Uint8Array; text(folder: TableFolder, name: string): string; write(folder: TableFolder, name: string, data: Uint8Array | string): void; remove(folder: TableFolder, name: string): void };
 /** A file of a recording that the Java owners keep: an opened file, a download or a cached stream. */
-export type DeviceFile = { key: string; url?: string; title: string; kind: "own" | "downloaded" | "cache"; video: boolean; quality?: number; status: "waiting" | "ready" | "running" | "error"; path: string; size: number; used: number };
+export type DeviceFile = { key: string; url?: string; title: string; kind: "own" | "downloaded" | "cache"; video: boolean; quality?: number; status: "waiting" | "ready" | "running" | "error"; path: string; size: number; /** Seconds: the last use of a cached file, or the time when a downloaded file went to Trash. */ used: number; trashed?: boolean };
 type SourceFeeds = Record<string, unknown>;
 export type StoredRecords = AndroidRecords & { sourceFeeds?: SourceFeeds };
 /** Facts that only this device keeps. Recordings are named by their rows, because the IDs of some records change when the library is opened again. */
@@ -168,7 +168,7 @@ export class AndroidTables {
           media = sql.all<{ id: number }>("SELECT id FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0].id;
         }
         if (media === undefined) continue;
-        const place = `${media}\0${entry.path}`, row = { media, kind: kinds[entry.kind], flags: entry.video ? mediaFileFlags.video : 0, quality: entry.quality ?? null, status: states[entry.status], path: entry.path, size: entry.size, used: entry.used }, old = saved.get(place);
+        const place = `${media}\0${entry.path}`, row = { media, kind: kinds[entry.kind], flags: (entry.video ? mediaFileFlags.video : 0) | (entry.trashed ? mediaFileFlags.trashed : 0), quality: entry.quality ?? null, status: states[entry.status], path: entry.path, size: entry.size, used: entry.used }, old = saved.get(place);
         saved.delete(place);
         if (!old || canonical(old) !== canonical(row)) sql.run("INSERT OR REPLACE INTO media_file (media, kind, flags, quality, status, path, size, used) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row.media, row.kind, row.flags, row.quality, row.status, row.path, row.size, row.used);
       }
@@ -237,10 +237,10 @@ export class AndroidTables {
     return accepted.length || moves.length ? { accepted, store: this.reload(before, settings), ...this.saved() } : { accepted, store: null };
   }
 
-  /** Recordings of the library with the name of their copies in the shared folder, and their ready files on this device. */
-  mediaFiles() {
+  /** Recordings of the library with the name of their copies in the shared folder, and their ready files on this device. `trashed`: also the recordings in Trash. */
+  mediaFiles(trashed = false) {
     const files = new Map<number, { path: string; size: number; video: boolean }[]>();
-    for (const row of this.sql.all<{ media: number; path: string; size: number; flags: number }>("SELECT media, path, size, flags FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: row.path, size: row.size, video: (row.flags & mediaFileFlags.video) !== 0 }]);
-    return this.sql.all<{ media: number; code: string; template: string | null; ext: string; title: string }>("SELECT media.id AS media, provider.code, provider.url_template AS template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, original: originalFile(row.code, row.ext), url: itemUrl(row.template, row.ext), files: files.get(row.media) ?? [] }));
+    for (const row of this.sql.all<{ media: number; path: string; size: number; flags: number }>("SELECT media, path, size, flags FROM media_file WHERE status = ? AND kind IN (?, ?) AND flags & ? = 0 ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.trashed, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: row.path, size: row.size, video: (row.flags & mediaFileFlags.video) !== 0 }]);
+    return this.sql.all<{ media: number; code: string; template: string | null; ext: string; title: string }>("SELECT media.id AS media, provider.code, provider.url_template AS template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", trashed ? 0 : mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, original: originalFile(row.code, row.ext), url: itemUrl(row.template, row.ext), files: files.get(row.media) ?? [] }));
   }
 }

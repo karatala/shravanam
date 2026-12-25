@@ -72,6 +72,12 @@ export const browserFolder = (id: string, root: FileSystemDirectoryHandle): Exch
   create: path => createPending(root, path),
 });
 
+/** Deletes the private copies of recordings by the codes of the recordings. */
+export async function removePrivateCopies(root: FileSystemDirectoryHandle, codes: string[]) {
+  const place = await directory(root, ["media"]).catch(missing);
+  if (place) for (const code of codes) await place.removeEntry(code, { recursive: true }).catch(missing);
+}
+
 /** The exchange of the browser library with other devices. exchange-engine.ts owns the rules; this module gives it the files of the browser. */
 export function createBrowserExchange({ library, openFolder, privateRoot, player, usualName, iterations }: BrowserExchangeOptions) {
   const copyPath = (code: string, name: string) => `media/${code}/${name}`;

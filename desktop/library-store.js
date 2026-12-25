@@ -295,6 +295,17 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
         return bindMedia(draft, key, mediaId, { path });
       });
     },
+    /** Files of these recordings on this device. @param {ReadonlySet<string>} mediaIds @returns {string[]} */
+    paths: mediaIds => [...new Set(Object.values(store.bindings).flatMap(binding => binding.path && mediaIds.has(binding.mediaId) ? [binding.path] : []))],
+    /** Forgets a file, but not its recording. Returns the keys of this file. @param {string} path @returns {Promise<string[]>} */
+    unbindPath(path) {
+      return transaction(draft => Object.entries(draft.bindings).flatMap(([key, binding]) => {
+        if (binding.path !== path) return [];
+        if (binding.source) { delete binding.path; return []; }
+        delete draft.bindings[key];
+        return [key];
+      }));
+    },
     put: (kind, value, id, expectedGeneration, expectedSource) => transaction(draft => {
       if (expectedGeneration !== undefined && draft.identity.generation !== expectedGeneration) throw new DataError("changed");
       if(expectedSource){const media=draft.library.records.find(record=>record.id===expectedSource.mediaId&&record.kind==="media");if(!media||canonical(media.value.file)!==canonical(expectedSource.file)||!Object.values(draft.bindings).some(binding=>binding.mediaId===expectedSource.mediaId&&binding.path===expectedSource.path))throw new DataError("changed");}

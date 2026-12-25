@@ -1,7 +1,8 @@
-import { createBrowserExchange, type ExchangePlayer } from "./browser-exchange";
+import { createBrowserExchange, removePrivateCopies, type ExchangePlayer } from "./browser-exchange";
 import { browserLibrary } from "./data/browser-store";
 import { validFolderRequest, type DataFolderState, type FolderRequest } from "./data/folder-sync";
 import { deviceNameOf } from "./exchange-engine";
+import type { TrashTarget } from "./recording-trash";
 
 type Directory = FileSystemDirectoryHandle & { queryPermission(options: { mode: "readwrite" }): Promise<PermissionState>; requestPermission(options: { mode: "readwrite" }): Promise<PermissionState> };
 /** `id` stays the same while the person chooses the same folder again. A folder that an earlier version saved has none. */
@@ -54,6 +55,14 @@ export async function setExchangePlayer(next: ExchangePlayer | null) {
   // The settings page can ask for the state before the player is ready, so the connection alone does not show a start.
   started = true;
   try { await (await exchange()).start(); } catch (error) { started = false; throw error; }
+}
+
+/** Deletes recordings for ever, together with the copies that this browser took from the library folder. Files of the person stay. */
+export async function purgeBrowserRecordings(targets: TrashTarget[], openId?: string | null) {
+  const library = await browserLibrary(), ids = new Set(targets.map(target => target.mediaId));
+  const codes = (await library.mediaFiles(true)).flatMap(item => item.mediaId && ids.has(item.mediaId) ? [item.name] : []);
+  await library.purgeRecordings(targets, openId);
+  if (codes.length && navigator.storage?.getDirectory) await removePrivateCopies(await navigator.storage.getDirectory(), codes);
 }
 
 export async function browserFolderRequest(request: FolderRequest): Promise<any> {

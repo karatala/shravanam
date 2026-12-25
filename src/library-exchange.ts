@@ -42,14 +42,14 @@ export type ExchangeCommand =
   | { type: "state" | "sync" | "media" | "cancel-media" }
   | { type: "media-mode"; auto: boolean }
   | { type: "copy-media"; mediaId: string }
-  | { type: "restore-media"; name: string }
+  | { type: "restore-media" | "remove-media"; name: string }
   | { type: "settings"; device: string; minutes: number }
   | { type: "set-password" | "unlock"; password: string; remember: boolean }
   | { type: "change-password"; current: string; next: string }
   | { type: "reset-password"; recoveryKey: string; password: string }
   | { type: "remember"; value: boolean; password: string };
 
-const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], "copy-media": ["mediaId"], "restore-media": ["name"], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
+const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], "copy-media": ["mediaId"], "restore-media": ["name"], "remove-media": ["name"], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
 export function validExchangeCommand(value: unknown): value is ExchangeCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const command = value as Record<string, unknown>, names = typeof command.type === "string" && Object.hasOwn(fields, command.type) ? fields[command.type as ExchangeCommand["type"]] : null;

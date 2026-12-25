@@ -286,6 +286,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
       if (sameName) found.push(problem.sameName(name));
       await exchangeFiles(folder);
       await exchangeSettings(folder);
+      if (!waitingForPause) await copies.removeDeleted(folder, await device.fileCodes());
       await copies.refresh();
       copies.copyMissing();
       if (!waitingForPause) finishedAt = Date.now();
@@ -312,6 +313,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
       if (command.type === "sync") { await run(() => exchange()); return state(); }
       if (command.type === "cancel-media") { copies.cancel(); return state(); }
       if (command.type === "copy-media") { copies.copy(command.mediaId); return state(); }
+      if (command.type === "remove-media") { await run(() => copies.remove(command.name)); return state(); }
       if (command.type === "restore-media") { copies.restore(command.name); return state(); }
       if (command.type === "media" || command.type === "media-mode") {
         await run(async () => { if (command.type === "media-mode") { await device.saveConfig({ Sync: { CopyMedia: command.auto ? "auto" : "manual" } }); await readConfig(); } await copies.refresh(); });

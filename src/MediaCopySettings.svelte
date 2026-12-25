@@ -3,6 +3,7 @@
   import { formatBytes } from "@karatala/karatala-ts/format";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
+  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { iconPaths } from "./icon-paths";
@@ -14,6 +15,8 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let selected = $state(""), failure = $state("");
   const chosen = $derived(media.available.some(item => item.mediaId === selected) ? selected : "");
+  let selectedCopy = $state(""), removal = $state.raw<MediaCopies["copies"][number] | null>(null);
+  const chosenCopy = $derived(media.copies.find(item => item.name === selectedCopy));
   const side = (message: string) => message.split(" / ")[russian ? 1 : 0] ?? message;
   async function run(command: ExchangeCommand) {
     failure = "";
@@ -35,6 +38,17 @@
 {#each media.copies.filter(item => !item.here) as item (item.name)}
   <div class="line"><span class="title" title={item.title}>{item.title}</span><small>{formatBytes(item.size)}</small><UiButton variant="icon" path={iconPaths.download} label={text(`Use the copy of ${item.title} on this device`, `Взять копию ${item.title} на это устройство`)} disabled={Boolean(media.job)} onclick={() => run({ type: "restore-media", name: item.name })} /></div>
 {/each}
+{#if media.copies.length}<div class="line"><div class="choice"><UiSelect label={text("Copy to delete from the folder", "Копия для удаления из папки")} value={chosenCopy?.name ?? ""} onchange={event => { selectedCopy = event.currentTarget.value; }}><option value="">{text("Choose a copy to delete", "Выберите копию для удаления")}</option>{#each media.copies as item (item.name)}<option value={item.name}>{item.title} · {formatBytes(item.size)}</option>{/each}</UiSelect></div><UiButton variant="icon" path={iconPaths.delete} label={text("Delete the copy from the folder", "Удалить копию из папки")} disabled={!chosenCopy || Boolean(media.job)} onclick={() => { removal = chosenCopy ?? null; }} /></div>{/if}
+{#if removal}
+  <UiModalDialog title={text("Delete the copy", "Удалить копию")} layoutKey="remove-media-copy" onclose={() => { removal = null; }}>
+    <p>{text(`Delete the copy of “${removal.title}” from the library folder? It is deleted for all your devices and does not go to Trash. The recording and the files on your devices stay.`, `Удалить копию «${removal.title}» из папки библиотеки? Она удалится для всех ваших устройств, без корзины. Запись и файлы на самих устройствах останутся.`)}</p>
+    {#if media.auto}<p>{text("Auto is on, so a device that has this file copies it to the folder again. Choose Manual to prevent this.", "Включено «Авто», поэтому устройство с этим файлом снова скопирует его в папку. Чтобы этого не было, выберите «Вручную».")}</p>{/if}
+    {#snippet actions()}
+      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => { removal = null; }} />
+      <UiButton label={text("Delete copy", "Удалить копию")} text={text("Delete copy", "Удалить копию")} path={iconPaths.delete} tone="danger" onclick={() => { const { name } = removal!; removal = null; void run({ type: "remove-media", name }); }} />
+    {/snippet}
+  </UiModalDialog>
+{/if}
 <ErrorNotice message={media.problem ? side(media.problem) : ""} />
 <ErrorNotice message={failure} />
 

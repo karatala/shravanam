@@ -26,6 +26,7 @@
   import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadGroup, type DownloadProgress } from "./download-groups";
   import { libraryPlaylistIndex } from "./library-playlists";
   import type { RecordingCardAction } from "./recording-card";
+  import type { FileAction, TrashedFile } from "./storage-policy";
   let { sort = "default", view = "downloads", active = true, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist }: { onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; view?: "downloads" | "scripts"; active?: boolean; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const russian = $derived($localization.language === "ru");
@@ -33,13 +34,15 @@
   const downloadRows = $derived.by(() => {
     const title = (item: SourceState["downloads"][number]) => recordingCardData(cards, library, { url:item.url, title:item.name }).title;
     const search = query.trim().toLocaleLowerCase();
-    const rows = sources.downloads.filter(item => !search || (title(item) + " " + item.url).toLocaleLowerCase().includes(search));
+    const rows = downloads.filter(item => !search || (title(item) + " " + item.url).toLocaleLowerCase().includes(search));
     // The host works from the start of its list; the default view shows unfinished work in that order, then the newest.
     if (sort === "default") { const ids = new Set(ordered.map(item => item.id)); return [...ordered.filter(item => rows.includes(item)), ...rows.filter(item => !ids.has(item.id)).reverse()]; }
     return sortLibraryItems(rows, sort, title, russian, item => ({bytes:item.bytes}));
   });
   let sources: SourceState = $state({ browser: { open: false, url: "", title: "" }, scripts: [], downloads: [] });
   type Item = SourceState["downloads"][number];
+  /** Files in Trash are on the Trash page. */
+  const downloads = $derived(sources.downloads.filter(item => !item.trashedAt));
   const mediaFor = $derived(mediaByAddress(cards));
   const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
   const movable = $derived(sources.downloads.filter(item => ["queued", "paused"].includes(item.status)));
@@ -68,7 +71,7 @@
   let registeredDownloads = "";
   $effect(() => {
     if (!onlibraryrefresh) return;
-    const readyIds = sources.downloads.filter(item => item.status === "ready").map(item => item.id).join(",");
+    const readyIds = downloads.filter(item => item.status === "ready").map(item => item.id).join(",");
     if (readyIds && readyIds !== registeredDownloads) void onlibraryrefresh();
     registeredDownloads = readyIds;
   });
@@ -130,10 +133,13 @@
   /** Size, quality and bitrate of the ready download of a web address, for the file facts line of library cards. */
   export function readyFacts(url: string) {
     const key = browserDownloadUrl(url) ?? url;
-    return sources.downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key);
+    return downloads.find(item => item.status === "ready" && item.bytes && (browserDownloadUrl(item.url) ?? item.url) === key);
   }
   /** Every known download for the transfer icons, or undefined before the first read. */
-  export function transferItems(): TransferItem[] | undefined { return ready ? sources.downloads : undefined; }
+  export function transferItems(): TransferItem[] | undefined { return ready ? downloads : undefined; }
+  export function trashedFiles(): TrashedFile[] { return sources.downloads.flatMap(item => item.trashedAt ? [{ id: item.id, url: item.url, name: item.name, trashedAt: item.trashedAt, audioOnly: item.audioOnly, ...(item.bytes ? { bytes: item.bytes } : {}) }] : []); }
+  /** Changes files for the Trash page, which shows a failure itself. */
+  export async function changeFiles(change: FileAction, ids: string[]) { try { sources = await sourceBridge()!.command({ type: "download-files", action: change, ids }); } finally { await refresh(true); await onlibraryrefresh?.(); } }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
     await action({ type: "download", url, ...choice });
@@ -195,7 +201,7 @@
   {#snippet downloadCard(item: Item)}{@const data = recordingCardData(cards, library, { url: item.url, title: item.name })}<div>
     <RecordingCard data={{...data, video: !item.audioOnly}} transfer={downloadTransfer(item)} fileFacts={item.status === "ready" ? downloadFactsLabel(item, russian) : undefined} view={cardView} {russian} {query} {onread}
       onqueue={onqueue && data.mediaId && item.status === "ready" ? afterCurrent => onqueue!([data.mediaId!], afterCurrent) : undefined} queueDisabled={busy}
-      menuActions={item.status === "ready" ? [] : item.status === "paused" ? [
+      menuActions={item.status === "ready" ? [{ label:text("Move file to Trash", "Файл в корзину"), path:iconPaths.delete, disabled:busy, run:() => action({ type:"download-files", action:"trash", ids:[item.id] }).then(() => onlibraryrefresh?.()) }] : item.status === "paused" ? [
           { label:text("Resume download", "Продолжить загрузку"), path:iconPaths.play, disabled:busy, run:() => control("resume", [item]) },
           { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => control("cancel", [item]) }] : item.status === "downloading" || item.status === "queued"
         ? [{ label:text("Pause download", "Приостановить загрузку"), path:iconPaths.pause, disabled:busy, run:() => control("pause", [item]) }, { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]

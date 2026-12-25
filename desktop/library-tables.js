@@ -49,7 +49,7 @@ export function mediaAt(sql, url, title, video) {
   return sql.all("SELECT id FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0].id;
 }
 /**
- * One row for each download. `file` is its complete path, `root` the folder of its profile.
+ * One row for each download. `file` is its complete path, `root` the folder of its profile. `used` is the place in the list, and for a file in Trash the time of its removal.
  * @param {Sql} sql @param {string} profile @param {any} entry @param {number} order @param {string} [folder]
  */
 export function saveDownload(sql, profile, entry, order, folder = join(profile, "downloads")) {
@@ -59,7 +59,7 @@ export function saveDownload(sql, profile, entry, order, folder = join(profile, 
   if (facts.duration) sql.run("UPDATE media SET duration = ? WHERE id = ? AND duration = 0", Math.round(facts.duration), media);
   const status = ready ? fileStatus.ready : entry.status === "queued" ? fileStatus.waiting : entry.status === "failed" ? fileStatus.error : fileStatus.running;
   const quality = Math.round((ready ? entry.audioOnly ? facts.audioBitrateKbps : facts.height : entry.audioOnly ? 0 : entry.quality) ?? 0) || null;
-  sql.run("INSERT OR REPLACE INTO media_file VALUES (?, ?, ?, ?, ?, ?, ?, ?)", media, mediaFileKinds.downloaded, (entry.audioOnly ? 0 : mediaFileFlags.video) | (entry.explicit === true ? mediaFileFlags.explicit : 0), quality, status, path, facts.bytes ?? 0, order);
+  sql.run("INSERT OR REPLACE INTO media_file VALUES (?, ?, ?, ?, ?, ?, ?, ?)", media, mediaFileKinds.downloaded, (entry.audioOnly ? 0 : mediaFileFlags.video) | (entry.explicit === true ? mediaFileFlags.explicit : 0) | (entry.trashedAt ? mediaFileFlags.trashed : 0), quality, status, path, facts.bytes ?? 0, entry.trashedAt ? Math.floor(entry.trashedAt / 1000) : order);
   return { media, path };
 }
 
@@ -87,7 +87,7 @@ export async function openLibraryTables(profile) {
   const absolute = path => isAbsolute(path) ? path : join(profile, path);
 
   async function findFiles() {
-    const rows = /** @type {FileRow[]} */ (sql.all("SELECT * FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY media", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded));
+    const rows = /** @type {FileRow[]} */ (sql.all("SELECT * FROM media_file WHERE status = ? AND kind IN (?, ?) AND flags & ? = 0 ORDER BY media", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.trashed));
     present = await Promise.all(rows.map(async row => {
       const saved = absolute(row.path);
       try {
@@ -314,7 +314,7 @@ export async function openLibraryTables(profile) {
         if (quality === undefined) { console.warn("A saved download has an unknown folder and is not shown"); return []; }
         const ready = row.status === fileStatus.ready, folder = parts.slice(0, at).join(sep);
         const facts = ready ? checkedDownloadFacts({ bytes: row.size || undefined, duration: row.duration || undefined, ...(audioOnly ? { audioBitrateKbps: row.quality ?? undefined } : { height: row.quality ?? undefined }) }) : {};
-        return [{ id, url: source.url, name: row.title.slice(0, 300), audioOnly, quality, ...(ready ? { filename: parts.slice(at).join("/") } : {}), ...(resolve(folder) === resolve(downloads) ? {} : { folder }), status: ready ? "ready" : row.status === fileStatus.waiting ? "queued" : row.status === fileStatus.error ? "failed" : "interrupted", ...(row.status === fileStatus.error ? { error: downloadFailed } : {}), ...((row.flags & mediaFileFlags.explicit) ? { explicit: true } : {}), ...facts }];
+        return [{ id, url: source.url, name: row.title.slice(0, 300), audioOnly, quality, ...(ready ? { filename: parts.slice(at).join("/") } : {}), ...(resolve(folder) === resolve(downloads) ? {} : { folder }), status: ready ? "ready" : row.status === fileStatus.waiting ? "queued" : row.status === fileStatus.error ? "failed" : "interrupted", ...(row.status === fileStatus.error ? { error: downloadFailed } : {}), ...((row.flags & mediaFileFlags.explicit) ? { explicit: true } : {}), ...((row.flags & mediaFileFlags.trashed) ? { trashedAt: row.used * 1000 } : {}), ...facts }];
       });
     },
     /** @param {any[]} entries */
@@ -336,7 +336,7 @@ export async function openLibraryTables(profile) {
     /** Recordings with their ready files on this device: own files first, then downloads, audio before video. */
     mediaFiles() {
       const files = new Map();
-      for (const row of sql.all("SELECT media, path, size FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: absolute(row.path), size: row.size }]);
+      for (const row of sql.all("SELECT media, path, size FROM media_file WHERE status = ? AND kind IN (?, ?) AND flags & ? = 0 ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.trashed, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: absolute(row.path), size: row.size }]);
       const rows = /** @type {{ media: number, provider: string, ext: string, title: string }[]} */ (sql.all("SELECT media.id AS media, provider.code AS provider, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0", mediaFlags.trashed));
       return { items: rows.map(row => ({ ...row, files: /** @type {{ path: string, size: number }[]} */ (files.get(row.media) ?? []) })), renamed: fileCodes(sql).renamed };
     },

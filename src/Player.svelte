@@ -12,6 +12,7 @@
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import CardSwipeSettings from "./CardSwipeSettings.svelte";
+  import StorageSettings from "./StorageSettings.svelte";
   import NotificationButtonsSettings from "./NotificationButtonsSettings.svelte";
   import PlaybackModes from "./PlaybackModes.svelte";
   import { createPlaybackReturn } from "./playback-return";
@@ -29,7 +30,7 @@
   import SeekIcon from "./SeekIcon.svelte";
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
-  import { formatMegabytes, recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
+  import { recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
   import { recordingPlaylist } from "./playlist-view";
   import { primaryRecords } from "./library";
   import RecordingStatus from "./RecordingStatus.svelte";
@@ -49,7 +50,7 @@
   import TrashPanel from "./TrashPanel.svelte";
   import TrashUndo from "./TrashUndo.svelte";
   import type { UndoRecording } from "./notices";
-  import { recordingStateCommand, tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, type TrashTarget } from "./recording-trash";
+  import { recordingStateCommand, tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, expiredTrash, type TrashTarget } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
   import { androidMediaLibraryId, androidPurgedNativeIds } from "./android-library";
 
@@ -77,6 +78,7 @@
   import { formatTime, initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library } from "./data/model";
   import { browserLibrary } from "./data/browser-store";
+  import { purgeBrowserRecordings } from "./browser-data-folder";
   import LibraryTools from "./LibraryTools.svelte";
   import { droppedBrowserFiles, pickBrowserFiles, type BrowserMediaFile } from "./browser-files";
   import { BunPlayerError, createBunPlayer } from "./bun-player";
@@ -754,12 +756,22 @@
   }
   function closeTrashUndo(mediaId: string) { if (lastTrashed?.mediaId === mediaId) lastTrashed = null; }
   async function restoreRecording(mediaId: string) { await setTrashed(mediaId, false); closeTrashUndo(mediaId); }
+  let trashCheckedAt = 0;
+  /** Empties old Trash once an hour while the interface is open and playback is paused. */
+  function emptyOldTrash() {
+    if (!ready || !savedLibrary || !playback.trashDays || !playback.paused || document.hidden || Date.now() - trashCheckedAt < 3_600_000) return;
+    trashCheckedAt = Date.now();
+    const targets = expiredTrash(savedLibrary, playback.trashDays, Date.now(), currentLibraryId);
+    if (targets.length) void purgeRecordings(targets).catch(error => console.error("Cannot empty old Trash", error));
+  }
   function purgeRecordings(targets: TrashTarget[]) {
     const write = trashWrites.catch(() => {}).then(async () => {
       const ids = new Set(targets.map(target => target.mediaId));
-      if (nativePlayer) await requestLibrary({ type: "command", command: { type: "purge-recordings", targets } });
+      if (nativePlayer) try { await requestLibrary({ type: "command", command: { type: "purge-recordings", targets } }); }
+      catch (error) { await refreshLibrary(); throw error; }
+      finally { void downloadPanel?.refreshDownloads(); }
       else {
-        await (await browserLibrary()).purgeRecordings(targets, currentLibraryId);
+        await purgeBrowserRecordings(targets, currentLibraryId);
         browserPlayer?.forgetRecordings(ids);
       }
       if (lastTrashed && ids.has(lastTrashed.mediaId)) lastTrashed = null;
@@ -942,6 +954,7 @@
     };
     void poll();
     const interval = nativePlayer ? setInterval(() => void poll(), 500) : undefined;
+    const trashClock = setInterval(emptyOldTrash, 60_000);
     const visibilityChanged = () => { if (!document.hidden) void poll(); };
     document.addEventListener("visibilitychange", visibilityChanged);
     const acceptsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
@@ -984,6 +997,7 @@
       seeks.cancel();
       browserVersion++;
       clearInterval(interval);
+      clearInterval(trashClock);
       document.removeEventListener("visibilitychange", visibilityChanged);
       void browserPlayer?.dispose().catch(error => console.error(error));
       window.removeEventListener("dragenter", enter);
@@ -1137,7 +1151,7 @@
   {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} ondownloadsqueued={() => downloadPanel?.refreshDownloads()} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
-  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
+  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} files={desktopDownloadsPanel?.trashedFiles()} onfiles={(action, ids) => desktopDownloadsPanel!.changeFiles(action, ids)} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved" && savedView !== "trash"}
     <LibraryAddPopup label={savedView === "downloads" ? text("Download by link", "Скачать по ссылке") : savedView === "feeds" ? text("Add playlist", "Добавить плейлист") : text("Add to library", "Добавить в библиотеку")} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} bind:open={libraryAdding}>
       {#if savedView === "downloads"}
@@ -1183,9 +1197,6 @@
         <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
       </form>
     {/if}
-    {#if playback.streamCache}
-      <div class="setting-row"><span title={text("Streamed YouTube audio stays on disk up to this size, so replay and audio downloads do not transfer it again. 0 turns the cache off.", "Прослушанный звук YouTube хранится на диске до этого размера, поэтому повтор и загрузка аудио не скачивают его снова. 0 выключает кэш.")}>{text("Stream cache", "Кэш потоков")} · {formatMegabytes(playback.streamCache.usedBytes, russian)}</span><UiNumberStepper label={text("Stream cache size, GiB", "Размер кэша потоков, ГиБ")} value={Math.round(playback.streamCache.limitBytes / 1024 ** 3)} min={0} max={256} step={1} suffix={text("GiB", "ГиБ")} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "stream-cache", value: Number(event.currentTarget.value) * 1024 ** 3 }); } }} /></div>
-    {/if}
     <CardSwipeSettings {russian} />
     <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
     <div class="setting-row"><span>{text("Back", "Назад")}</span><UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
@@ -1202,6 +1213,7 @@
     <div data-notice-settings="subtitles" hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
     <div data-notice-settings="logs" hidden={settingsPage !== "logs"}><LogSettings bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "settings" && settingsPage === "logs"} nativeDiagnostics={playback.diagnosticsSupported ? openDiagnostics : undefined} /></div>
     <div data-notice-settings="data" hidden={settingsPage !== "data"}>
+    <StorageSettings {playback} {russian} {command} />
     <AppDataFolderSettings active={panel === "settings" && settingsPage === "data"} />
     <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} onrefresh={refreshLibrary} />
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}

@@ -1,6 +1,7 @@
 import { DataError, MAX_RECORDS, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import type { LibraryCommand } from "./library";
 import { recordingStateId } from "./data/recording-state-id";
+import { keptLongEnough } from "./storage-policy";
 export { recordingStateId } from "./data/recording-state-id";
 
 type RecordingState = Extract<LibraryRecord, { kind: "recording-state" }>["value"];
@@ -52,6 +53,11 @@ export function trashTargets(library: Library): TrashTarget[] {
     if (!record.value.trashed || !recordings.has(record.value.mediaId)) return [];
     return [{ mediaId: record.value.mediaId, updatedAt: record.updatedAt, ...(record.revision ? { revision: record.revision.changeId } : {}) }];
   });
+}
+
+/** Recordings that are in Trash longer than `days`. 0: none. The open recording stays. */
+export function expiredTrash(library: Library, days: number, now: number, openId?: string | null): TrashTarget[] {
+  return trashTargets(library).filter(target => target.mediaId !== openId && keptLongEnough(target.updatedAt, days, now));
 }
 
 export function validTrashTargets(value: unknown): value is TrashTarget[] {

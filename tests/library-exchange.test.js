@@ -315,6 +315,23 @@ test("audio is copied to the folder encrypted and is used on another device", as
     // The recording is still the same one on both devices.
     await second.sync(); await first.sync();
     for (const { library } of [first, second]) expect(values(library, "media")).toHaveLength(1);
+
+    // The person can remove the copy. The files of both devices stay.
+    expect((await first.exchange.request({ type: "remove-media", name: "../sync/library.key" })).media.copies).toHaveLength(1);
+    expect((await first.exchange.request({ type: "remove-media", name: copy.name })).media).toMatchObject({ copies: [], available: [{ size: content.length }] });
+    expect(await readdir(join(shared, "media"))).toEqual([]);
+    expect(await readdir(join(shared, "sync"))).toContain("library.key");
+    await first.exchange.request({ type: "copy-media", mediaId: media.available[0].mediaId });
+    await copied(first);
+    // Trash keeps the copy. A deletion for ever removes it, but not a file that belongs to no known recording.
+    await writeFile(join(shared, "media", "file-unknown-5.mp3"), "later");
+    await second.library.put("recording-state", { mediaId: copy.mediaId, trashed: true }, recordingStateId(copy.mediaId));
+    await second.sync(); await first.sync();
+    expect(await readdir(join(shared, "media"))).toHaveLength(2);
+    await second.library.purgeRecordings(trashTargets(second.library.snapshot()), undefined);
+    await second.sync(); await first.sync();
+    expect(await readdir(join(shared, "media"))).toEqual(["file-unknown-5.mp3"]);
+    expect(await readFile(book)).toHaveLength(content.length);
   } finally { await first.stop(); await second.stop(); }
 });
 
@@ -338,6 +355,6 @@ test("automatic mode copies each file one time, and a missing file is left out",
 });
 
 test("only complete commands are accepted", () => {
-  for (const command of [{ type: "sync" }, { type: "settings", device: "home", minutes: 0 }, { type: "unlock", password: "x", remember: true }, { type: "media-mode", auto: true }, { type: "copy-media", mediaId: "f-1" }]) expect(validExchangeCommand(command)).toBe(true);
+  for (const command of [{ type: "sync" }, { type: "settings", device: "home", minutes: 0 }, { type: "unlock", password: "x", remember: true }, { type: "media-mode", auto: true }, { type: "copy-media", mediaId: "f-1" }, { type: "remove-media", name: "yt-1.mp3" }]) expect(validExchangeCommand(command)).toBe(true);
   for (const command of [null, { type: "other" }, { type: "sync", path: "C:\\" }, { type: "settings", device: "home", minutes: -1 }, { type: "unlock", password: "x" }, { type: "media-mode", auto: 1 }, { type: "restore-media" }]) expect(validExchangeCommand(command)).toBe(false);
 });

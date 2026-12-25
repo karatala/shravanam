@@ -97,7 +97,7 @@ test("the limit removes the oldest unused entries, and 0 turns the cache off", a
   await Bun.sleep(20);
   expect(cache.state().usedBytes).toBe(100_000);
   await cache.setLimit(0);
-  expect(cache.state()).toEqual({ limitBytes: 0, usedBytes: 0 });
+  expect(cache.state()).toEqual({ limitBytes: 0, usedBytes: 0, keepDays: 0 });
   const direct = { url: `${source.base}/old`, headers: [], formatId: "251", size: bytes.length };
   expect(await cache.playable("ccccccccccc", direct, async () => direct)).toBe(direct);
   await expect(cache.setLimit(-1)).rejects.toThrow("0 to 256 GiB");

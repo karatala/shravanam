@@ -1,6 +1,6 @@
 import { createDecryptionStream, createEncryptionStream } from "@karatala/karatala-ts/encryption";
 import { maxMediaBytes } from "./data/media-folder";
-import type { ExchangeFolder, LocalMedia, MediaDevice, MediaItem, PendingFile } from "./exchange-device";
+import type { ExchangeFolder, FileCodes, LocalMedia, MediaDevice, MediaItem, PendingFile } from "./exchange-device";
 import type { MediaCopies } from "./library-exchange";
 import { mediaKind } from "./playback";
 
@@ -17,7 +17,7 @@ const extensionOf = (name: string) => /\.[^.]+$/.exec(name)?.[0] ?? "";
 
 /**
  * Encrypted copies of audio and video in `media` of the library folder: `media/<code>.<extension>`. STORAGE_PLAN.md section 5 owns the format.
- * One file is copied at a time, beside the exchange and the playback. Copies are never removed or replaced here.
+ * One file is copied at a time, beside the exchange and the playback. A copy is never replaced. It is removed when its recording was deleted for ever, or when the person asks for it.
  */
 export function createMediaCopies(media: MediaDevice, { access, auto }: { access: () => Access | null; auto: () => boolean }) {
   let copies: MediaCopies["copies"] = [], available: MediaCopies["available"] = [], job: MediaCopies["job"] = null, failure = "", cancelled = false;
@@ -45,6 +45,11 @@ export function createMediaCopies(media: MediaDevice, { access, auto }: { access
     const order = (first: { title: string }, second: { title: string }) => first.title.localeCompare(second.title);
     copies = found.sort(order);
     available = [...local].flatMap(([{ mediaId, title }, { size }]) => mediaId && !copies.some(copy => copy.mediaId === mediaId) ? [{ mediaId, title, size }] : []).sort(order);
+  }
+
+  /** Removes the copies of recordings that were deleted for ever on any device. The libraries of the other devices must be read before. */
+  async function removeDeleted(folder: ExchangeFolder, { deleted }: FileCodes) {
+    for (const name of (await folder.list("media")).keys()) if (mediaKind(name) && deleted.has(name.slice(0, -extensionOf(name).length))) await folder.remove(`media/${name}`);
   }
 
   /** Writes a complete new file through `step`. The caller finishes or drops it. */
@@ -100,7 +105,9 @@ export function createMediaCopies(media: MediaDevice, { access, auto }: { access
 
   return {
     state: (): MediaCopies => ({ auto: auto(), job: job && { ...job }, copies, available, problem: failure }),
-    refresh,
+    refresh, removeDeleted,
+    /** The file of the recording on this device stays. */
+    async remove(name: string) { const place = access(); if (place && copies.some(copy => copy.name === name)) { await place.folder.remove(`media/${name}`); await refresh(); } },
     copy(mediaId: string) { const item = available.find(entry => entry.mediaId === mediaId); if (item && !job) start(() => run("copy", item.title, place => copyFile(place, mediaId))); },
     restore(name: string) { const item = copies.find(entry => entry.name === name); if (item && !job) start(() => run("restore", item.title, place => restoreFile(place, name))); },
     /** In automatic mode each file without a copy is copied one time. A failed file waits for the next exchange. */

@@ -263,7 +263,7 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
     snapshot: (): Promise<Library> => look(work => structuredClone(work.library)),
     recovery: () => look(work => structuredClone(work.loaded.store.previous) ?? undefined),
     migrationWarnings: () => look(work => work.device.skipped),
-    playbackDefaults: () => look(work => ({ settings: work.settings(), generation: work.device.generation })),
+    playbackDefaults: () => look(work => ({ settings: work.settings(), trashDays: work.config().Trash.KeepDays, generation: work.device.generation })),
     saveSettings(settings: PlaybackSettings, generation: number) {
       if (!validSettings(settings)) return Promise.reject(new DataError("format"));
       return change(work => { work.check(generation); work.saveSettings(settings); });
@@ -338,7 +338,7 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
     saveConfig: (changes: ConfigChanges) => change(work => { work.saveConfig(changes); if (changes.Shared) work.saveSettings(work.settings()); }),
     deviceSnapshot: () => change(work => { work.flush(); return work.loaded.sql.snapshot(); }),
     fileCodes: () => look(work => work.loaded.tables.codes()),
-    mediaFiles: () => look(work => work.loaded.tables.mediaFiles()),
+    mediaFiles: (trashed = false) => look(work => work.loaded.tables.mediaFiles(trashed)),
     files: (folder: LibraryFolder) => look(work => new Map([...work.loaded.files].flatMap(([name, file]) => name.startsWith(`${folder}/`) ? [[name.slice(folder.length + 1), factOf(file)] as const] : []))),
     file: (id: string) => look(work => { const data = work.loaded.files.get(id)?.data; return data === undefined ? null : typeof data === "string" ? new TextEncoder().encode(data) : data; }),
     /** Changes the library for the exchange in one transaction. */

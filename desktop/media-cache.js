@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { expiredCache } from "../src/storage-policy.ts";
 
 /**
  * One private byte store per YouTube source and format, shared by playback and audio downloads (FEATURE_PLAN "Unified streaming, cache and downloads").
@@ -39,7 +40,9 @@ export async function createMediaCache(profile, options = {}) {
   const indexPath = join(root, "index.json");
   const settingsPath = join(root, "settings.json");
   const fetchMedia = options.fetch ?? fetch;
-  let limitBytes = options.limitBytes ?? 0;
+  let limitBytes = options.limitBytes ?? 0, keepDays = options.keepDays ?? 0;
+  /** An entry of the recording that is open now stays also when nothing reads it at this moment. */
+  const inUse = options.inUse ?? (videoId => false), videoIdOf = entry => entry.key.split(":")[1], busy = entry => Boolean(entry.readers || entry.fills || inUse(videoIdOf(entry)));
   /** dir -> { key, length, extension, ranges, lastUsed, readers, fills, transfers, source? }. transfers holds { bytes } of each request that runs now. */
   const entries = new Map();
   let saving = Promise.resolve();
@@ -71,22 +74,32 @@ export async function createMediaCache(profile, options = {}) {
     return saving;
   }
   const usedBytes = () => [...entries.values()].reduce((sum, entry) => sum + filledBytes(entry.ranges), 0);
-  /** Removes the least recently used entries that nothing reads or fills until the store is within its limit. */
-  async function evict() {
-    if (usedBytes() <= limitBytes) return;
-    for (const [dir, entry] of [...entries].sort((first, second) => first[1].lastUsed - second[1].lastUsed)) {
-      if (usedBytes() <= limitBytes) break;
-      if (entry.readers || entry.fills) continue;
-      entries.delete(dir);
-      await rm(join(root, dir), { recursive: true, force: true });
-    }
+  // A new entry waits for the end of a removal, because it can have the same folder.
+  let removing = Promise.resolve();
+  /** @param {string[]} dirs */
+  async function removeEntries(dirs) {
+    if (!dirs.length) return;
+    for (const dir of dirs) entries.delete(dir);
+    const next = removing.then(async () => { for (const dir of dirs) await rm(join(root, dir), { recursive: true, force: true }); });
+    removing = next.catch(() => {});
+    await next;
     await persist();
   }
+  /** Removes the entries that are too old or over the limit. */
+  function evict() {
+    const files = [...entries].map(([dir, entry]) => ({ dir, bytes: filledBytes(entry.ranges), used: entry.lastUsed, busy: busy(entry) }));
+    return removeEntries(expiredCache(files, { keepDays, limitBytes, now: Date.now() }).map(({ dir }) => dir));
+  }
+  const cleanup = () => { void evict().catch(error => console.error("Cannot clean the stream cache", error.code ?? "")); };
+  const cleaning = setInterval(cleanup, 3_600_000);
+  cleaning.unref?.();
+  cleanup();
 
   /** Prepares the entry of a resolved stream. refresh returns a new { url, headers } for the same format after the address expired. */
   async function register(key, length, stream, refresh) {
     const dir = directoryName(key);
     if (!dir || length > mediaCacheBounds.maxEntryBytes) throw new Error("Invalid stream cache key");
+    await removing;
     let entry = entries.get(dir);
     if (!entry || entry.length !== length) {
       await mkdir(join(root, dir), { recursive: true, mode: 0o700 });
@@ -164,7 +177,7 @@ export async function createMediaCache(profile, options = {}) {
     let position = start;
     entry.readers++;
     let released = false;
-    const release = () => { if (released) return; released = true; entry.readers--; abort.abort(); void evict(); };
+    const release = () => { if (released) return; released = true; entry.readers--; abort.abort(); cleanup(); };
     const body = new ReadableStream({
       async pull(controller) {
         try {
@@ -217,7 +230,7 @@ export async function createMediaCache(profile, options = {}) {
       if (!entry.readers && !entry.fills) { entries.delete(dir); await rm(join(root, dir), { recursive: true, force: true }); await persist(); }
       return true;
     },
-    state: () => ({ limitBytes, usedBytes: usedBytes() }),
+    state: () => ({ limitBytes, usedBytes: usedBytes(), keepDays }),
     /** Stored bytes of each recording, with the bytes of requests that run now, for the cache icon on recording cards. */
     streams: () => [...entries.values()].map(entry => ({ url: `https://www.youtube.com/watch?v=${entry.key.split(":")[1]}`, bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0 })),
     async setLimit(bytes) {
@@ -230,7 +243,13 @@ export async function createMediaCache(profile, options = {}) {
       limitBytes = bytes;
       await evict();
     },
-    async close() { closing = true; server.stop(true); await saving; },
+    /** Entries that were not used for this number of days are removed. 0: no limit of time. @param {number} days */
+    async setKeepDays(days) { keepDays = days; await evict(); },
+    /** Removes everything except the open recording. */
+    clear: () => removeEntries([...entries].flatMap(([dir, entry]) => busy(entry) ? [] : [dir])),
+    /** @param {string[]} videoIds */
+    remove: videoIds => removeEntries([...entries].flatMap(([dir, entry]) => videoIds.includes(videoIdOf(entry)) && !busy(entry) ? [dir] : [])),
+    async close() { closing = true; clearInterval(cleaning); server.stop(true); await saving; },
   };
 
   async function probeLength(stream, signal) {

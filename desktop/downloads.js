@@ -12,6 +12,7 @@ import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-pre
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
 import { contentRange, isSiteSource, resolveSite, siteSource } from "./site-media.js";
 import { siteMediaExtension } from "../src/sites/resolve.ts";
+import { keptLongEnough } from "../src/storage-policy.ts";
 
 /** A download link is a YouTube video or a recording of another site. */
 const downloadSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
@@ -86,7 +87,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, ...(index && entry.folder ? { folder: entry.folder } : {}), status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, ...(index && entry.folder ? { folder: entry.folder } : {}), status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), ...(Number.isSafeInteger(entry.trashedAt) ? { trashedAt: entry.trashedAt } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
   } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
   function persist() {
@@ -101,7 +102,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     return next;
   }
   let refreshedFacts = false;
-  for (const record of records.filter(entry => entry.status === "ready" && entry.filename)) {
+  for (const record of records.filter(entry => entry.status === "ready" && entry.filename && !entry.trashedAt)) {
     try {
       const path = await checkedDownloadPath(folderOf(record), record.filename);
       try { await media.registerDownloaded?.(path, record.url, record.name); } catch (error) { console.error(error); }
@@ -245,6 +246,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
         const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
         if (existing) {
           if (explicit) existing.explicit = true;
+          // The person asks for a file that is in Trash, so it comes back.
+          if (restart && existing.trashedAt) await restoreFile(existing);
           if (restart && ["failed", "interrupted", "paused"].includes(existing.status)) { restarted.push([existing, existing.status]); existing.status = "queued"; }
           continue;
         }
@@ -263,6 +266,55 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     enqueueWrites = next.catch(() => {});
     return next.finally(() => { queueWrites--; pump(); });
   }
+  /** The file is used again. A file that is missing now must be downloaded again. */
+  async function restoreFile(record) {
+    delete record.trashedAt;
+    if (record.status !== "ready") return;
+    let path;
+    try { path = await checkedDownloadPath(folderOf(record), record.filename); }
+    catch { record.status = "interrupted"; return; }
+    await media.registerDownloaded?.(path, record.url, record.name);
+  }
+  /** Deletes the own folder of each download. A folder that cannot be deleted now stays in Trash. */
+  async function removeFiles(chosen) {
+    const failed = [];
+    for (const record of chosen) {
+      try {
+        const directory = await realpath(join(folderOf(record), record.id)).catch(error => { if (error.code !== "ENOENT") throw error; return null; });
+        if (directory && directory !== join(await realpath(folderOf(record)), record.id)) throw new Error("Not a folder of a download");
+        if (directory) await rm(directory, { recursive: true, force: true });
+        records = records.filter(entry => entry !== record);
+      } catch (error) { console.error("Cannot delete a downloaded file", error.code ?? error.message); record.trashedAt ??= Date.now(); failed.push(record.name); }
+    }
+    if (chosen.length) await persist();
+    if (failed.length) throw new Error(`Cannot delete the file of "${failed[0]}". It stays in Trash. Close the programs that use it, then delete it again. / Не удалось удалить файл «${failed[0]}». Он остался в корзине. Закройте программы, которые его используют, и удалите снова.`);
+  }
+  /** Runs a change of the list after the earlier ones. */
+  function change(task) {
+    const next = enqueueWrites.then(async () => { if (closing) throw new Error("Download queue is closing"); return task(); });
+    enqueueWrites = next.catch(() => {});
+    return next.finally(pump);
+  }
+  /** Moves ready files to Trash and back, or deletes files that are in Trash. A file stays on the disk until it is deleted there. @param {"trash" | "restore" | "purge"} action @param {string[]} ids */
+  const files = (action, ids) => change(async () => {
+    const chosen = records.filter(record => ids.includes(record.id) && (action === "trash" ? record.status === "ready" && !record.trashedAt : record.trashedAt));
+    if (action === "purge") return removeFiles(chosen);
+    try {
+      for (const record of chosen) {
+        if (action === "restore") { await restoreFile(record); continue; }
+        const path = await checkedDownloadPath(folderOf(record), record.filename).catch(() => null);
+        if (path) await media.releaseDownloaded?.(path, record.url);
+        record.trashedAt = Date.now();
+      }
+    } finally { if (chosen.length) await persist(); }
+  });
+  function removeExpired() {
+    const days = media.trashDays?.() ?? 0, ids = records.filter(record => record.trashedAt && keptLongEnough(record.trashedAt, days, Date.now())).map(record => record.id);
+    if (ids.length) void files("purge", ids).catch(error => console.error(error.message));
+  }
+  const cleaning = setInterval(removeExpired, 3_600_000);
+  cleaning.unref?.();
+  removeExpired();
   /**
    * Downloads one site recording over HTTPS (or HTTP when the site has no working HTTPS) into its private folder. A .part file keeps finished bytes for Retry and
    * media.part.json keeps the size and version of that file, so Retry never joins parts of two different files. The
@@ -357,6 +409,13 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       enqueueWrites = next.catch(() => {});
       return next.finally(pump);
     },
+    files,
+    /** The recordings of these addresses were deleted for ever, so their files go too. @param {string[]} urls */
+    removeRecordings: urls => change(async () => {
+      const ids = new Set(urls.map(url => downloadSource(url).id)), chosen = records.filter(record => ids.has(downloadSource(record.url).id)), job = active;
+      if (job && chosen.includes(job.record)) { cancel(); await job.done; }
+      await removeFiles(chosen);
+    }),
     async retry(id) {
       const record = records.find(entry => entry.id === id);
       if (record && ["interrupted", "failed"].includes(record.status)) await queueDownloads([record.url], record.audioOnly, record.quality, true);
@@ -367,7 +426,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       else if (record?.status === "queued" || record?.status === "paused") { record.status = "interrupted"; await persist(); }
     },
     async open(id) {
-      const record = records.find(entry => entry.id === id && entry.status === "ready");
+      const record = records.find(entry => entry.id === id && entry.status === "ready" && !entry.trashedAt);
       if (!record) throw new Error("This download is not ready. Complete or retry it first. / Загрузка ещё не готова. Дождитесь завершения или повторите её.");
       let path;
       try { path = await checkedDownloadPath(folderOf(record), record.filename); }
@@ -379,7 +438,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       }
       await media.openDownloaded(path, record.url, record.audioOnly, record.name);
     },
-    async close() { closing = true; const job = active; cancel(); await enqueueWrites; await job?.done; await factsReady; await saving; },
+    async close() { closing = true; clearInterval(cleaning); const job = active; cancel(); await enqueueWrites; await job?.done; await factsReady; await saving; },
     terminate() { stop(active, true); },
   };
 }

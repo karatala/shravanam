@@ -1,0 +1,36 @@
+<script lang="ts">
+  import UiButton from "@karatala/ui/UiButton.svelte";
+  import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
+  import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
+  import { iconPaths } from "./icon-paths";
+  import type { PlaybackCommand, PlaybackState } from "./playback";
+  import { formatMegabytes } from "./recording-card";
+  import { maxKeepDays } from "./storage-policy";
+
+  /** Settings Data: what the application deletes by itself, and when. */
+  let { playback, russian, command }: { playback: PlaybackState; russian: boolean; command: (command: PlaybackCommand) => unknown } = $props();
+  const text = (english: string, translation: string) => russian ? translation : english;
+  const saved = (event: Event & { currentTarget: HTMLInputElement }, next: (value: number) => PlaybackCommand) => { if (event.currentTarget.reportValidity()) void command(next(Number(event.currentTarget.value))); };
+  const cache = $derived(playback.streamCache);
+</script>
+
+{#if cache || playback.trashDays !== undefined}
+  <div class="heading"><h3>{text("Storage", "Хранилище")}</h3><UiHelp label={text("Storage help", "Справка о хранилище")} sections={[
+    ...(cache ? [{ title: text("Cache", "Кэш"), text: text("Audio that you listened to online stays on this device for a time, so a replay does not transfer it again. The application deletes it without asking: first the files that you did not use for a long time, then the oldest ones over the size limit. Download a recording to keep it. Size 0 turns the cache off. 0 days: no limit of time.", "Звук, который вы слушали онлайн, на время остаётся на устройстве, чтобы не скачивать его снова. Приложение удаляет его само, без вопроса: сначала то, что вы давно не слушали, потом самое старое сверх размера. Чтобы запись осталась, скачайте её. Размер 0 выключает кэш. 0 дней: без ограничения по времени.") }] : []),
+    { title: text("Trash", "Корзина"), text: text("Recordings and downloaded files stay in Trash until you delete them there. With a number of days here, the application deletes them by itself after this time. 0 days: never. Your own files, which you opened from a folder, are never deleted.", "Записи и скачанные файлы лежат в корзине, пока вы не удалите их там. Если указать число дней, приложение само удалит их по истечении срока. 0 дней: никогда. Ваши собственные файлы, открытые из папки, не удаляются никогда.") },
+  ]} /></div>
+  {#if cache}
+    <div class="setting-row"><span>{text("Cache size", "Размер кэша")} · {formatMegabytes(cache.usedBytes, russian)}</span><UiNumberStepper label={text("Cache size, GiB", "Размер кэша, ГиБ")} value={Math.round(cache.limitBytes / 1024 ** 3)} min={0} max={256} step={1} suffix={text("GiB", "ГиБ")} field={{ required: true, onchange: event => saved(event, value => ({ type: "stream-cache", value: value * 1024 ** 3 })) }} /></div>
+    {#if cache.keepDays !== undefined}
+      <div class="setting-row"><span>{text("Delete unused cache after", "Удалять неиспользуемый кэш через")}</span><UiNumberStepper label={text("Days without use before the cache is deleted, 0 is never", "Дней без использования до удаления кэша, 0 - никогда")} value={cache.keepDays} min={0} max={maxKeepDays} step={1} suffix={text("days", "дн.")} field={{ required: true, onchange: event => saved(event, value => ({ type: "cache-days", value })) }} /></div>
+      <div class="setting-row"><span>{text("Cached audio", "Звук в кэше")}</span><UiButton path={iconPaths.delete} text={text("Clear cache", "Очистить кэш")} label={text("Clear cache", "Очистить кэш")} disabled={!cache.usedBytes} onclick={() => command({ type: "clear-cache" })} /></div>
+    {/if}
+  {/if}
+  {#if playback.trashDays !== undefined}
+    <div class="setting-row"><span>{text("Delete from Trash after", "Удалять из корзины через")}</span><UiNumberStepper label={text("Days in Trash before a permanent deletion, 0 is never", "Дней в корзине до удаления навсегда, 0 - никогда")} value={playback.trashDays} min={0} max={maxKeepDays} step={1} suffix={text("days", "дн.")} field={{ required: true, onchange: event => saved(event, value => ({ type: "trash-days", value })) }} /></div>
+  {/if}
+{/if}
+
+<style>
+  .heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+</style>

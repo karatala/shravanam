@@ -1,9 +1,9 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, realpath, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
@@ -155,11 +155,17 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     };
   });
   // One private byte store serves YouTube audio playback and audio downloads. Test hosts with a fake player pass their own store or none.
-  const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, tables ? { limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) } : { limitBytes: mediaCachePolicy.cacheBytes }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
+  const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, prepared?.sourceId].includes(id); };
+  const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, tables ? { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) } : { limitBytes: mediaCachePolicy.cacheBytes }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let pendingHistory = null;
+  let trashDays = tables?.config.read().Trash.KeepDays;
+  /** Files of the application that belong to recordings which were just deleted for ever. @type {{ urls: string[], copies: string[] } | null} */
+  let ownedFiles = null;
+  /** The owner of downloads deletes the files of these addresses. @type {((urls: string[]) => Promise<unknown>) | null} */
+  let removeDownloads = null;
   await library.migrateLegacy({ recent, links: [...links.values()], positions, sourceBindings, speed: state.speed, backward: state.backward, forward: state.forward });
   const portableSettings = primaryRecords(library.snapshot()).find(record => record.kind === "settings")?.value;
   if (portableSettings) { state.speed = portableSettings.speed; state.backward = portableSettings.backward; state.forward = portableSettings.forward; }
@@ -204,7 +210,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state(), cachedStreams: streamCache.streams() } : {}), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state(), cachedStreams: streamCache.streams() } : {}), ...(trashDays === undefined ? {} : { trashDays }), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
       recent: recent.filter(entry => !purged.has(entry.id)).map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().filter(entry => !purged.has(entry.id)).map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
@@ -647,6 +653,13 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     state.items = state.items.filter(item => !keys.has(item.id));
     if (activePlaylist) activePlaylist = removeQueued(activePlaylist, mediaIds);
   }
+  /** Deletes the cache, the downloads and the files taken from the library folder. Files of the person are not touched. @param {{ urls: string[], copies: string[] }} files */
+  async function removeOwnedFiles({ urls, copies }) {
+    await streamCache?.remove(urls.flatMap(url => { const source = linkSource(url); return "videoId" in source ? [source.videoId] : []; }));
+    const root = join(await realpath(profile), "media");
+    for (const path of copies) if (dirname(dirname(path)) === root) await rm(dirname(path), { recursive: true, force: true });
+    await removeDownloads?.(urls);
+  }
   /**
    * Joins changes of other devices. Null means that a recording plays or opens now, so the changes must wait.
    * @template {{ changed: boolean }} Result
@@ -744,8 +757,10 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         else await sleepActivity("button");
       }
       else if (command.type === "purge-recordings") {
+        const ids = new Set(command.targets.map(target => target.mediaId)), copies = library.paths(ids), before = library.snapshot().records;
         const purgedKeys = new Set(await library.purgeRecordings(command.targets, library.binding(currentId)?.mediaId));
-        const ids = new Set(command.targets.map(target => target.mediaId));
+        const sources = new Set(before.flatMap(record => record.kind === "media" && ids.has(record.id) && record.value.sourceId ? [record.value.sourceId] : [])), kept = new Set(library.snapshot().records.flatMap(record => record.kind === "media" ? [record.value.sourceId] : []));
+        ownedFiles = { copies, urls: before.flatMap(record => record.kind === "source" && sources.has(record.id) && !kept.has(record.id) ? [record.value.url] : []) };
         if (opening && purgedKeys.has(opening.source.id)) cancelOpening();
         if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
         if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
@@ -797,6 +812,19 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         sourceBindings[entry.id] = source.id;
       });
     },
+    /** A downloaded file goes to Trash, so playback does not use it. The open recording keeps its files. @param {string} path @param {string} url */
+    releaseDownloaded(path, url) {
+      const result = serial.then(async () => {
+        const opened = library.binding(currentId)?.mediaId;
+        if (opened && library.binding(linkSource(url).id)?.mediaId === opened) throw new Error("Open another recording before moving the file of the current one to Trash. / Чтобы убрать в корзину файл текущей записи, откройте другую.");
+        const keys = new Set(await library.unbindPath(path));
+        forgetRecordings(keys, new Set());
+        if (keys.has(lastId)) lastId = null;
+      });
+      serial = result.catch(() => {});
+      return result;
+    },
+    trashDays: () => trashDays ?? 0,
     /** Saves the position and settings now, also while a recording plays. */
     saveLibrary() { return queue(async () => { await saveSettings(); }, false); },
     /** @type {typeof joinDevices} */
@@ -865,6 +893,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       });
       serial = result.catch(() => {});
       return result.then(async value => {
+        if (ownedFiles) { const files = ownedFiles; ownedFiles = null; await removeOwnedFiles(files); }
         if (!started) return value;
         await started.done;
         if (failure) throw failure;
@@ -967,6 +996,9 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
           if (!streamCache) throw new Error("The stream cache is not available. Restart Shravanam. / Кэш потоков недоступен. Перезапустите Shravanam.");
           await streamCache.setLimit(command.value);
         }
+        if (command.type === "cache-days") { await tables?.config.save({ Cache: { KeepDays: command.value } }); await streamCache?.setKeepDays(command.value); }
+        if (command.type === "clear-cache") await streamCache?.clear();
+        if (command.type === "trash-days" && tables) { await tables.config.save({ Trash: { KeepDays: command.value } }); trashDays = command.value; }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {
@@ -1124,6 +1156,8 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
       return await streamCache.fill(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? signal), destination, signal, onProgress) ? destination : null;
     },
     attachFeedDownloads: callback => feeds.attachDownloads(callback),
+    /** @param {(urls: string[]) => Promise<unknown>} callback */
+    attachOwnedDownloads(callback) { removeDownloads = callback; },
     terminate() { feeds.terminate(); transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

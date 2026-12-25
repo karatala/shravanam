@@ -145,7 +145,7 @@ test("an archive of another device adds its recordings under new numbers and can
   expect(await library.importLibrary(incoming, true)).toBe(true);
   expect(titles(await library.snapshot())).toEqual(["Book.mp3", "Talk"]);
   const next = await library.playbackDefaults();
-  expect(next).toEqual({ settings: { speed: 2, backward: 15, forward: 30 }, generation: 1 });
+  expect(next).toEqual({ settings: { speed: 2, backward: 15, forward: 30 }, trashDays: 0, generation: 1 });
   expect(await library.position(await library.openMedia(book, "audio", 1))).toBe(10);
   expect(await library.importLibrary(incoming, false)).toBe(false);
   const { canonical } = await import("../src/data/model");
