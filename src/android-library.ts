@@ -9,10 +9,11 @@ import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcil
 import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
-import { validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
+import { libraryFailure, validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
+import { transcriptionText, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeBookmarksById, validLibrarySave } from "./library";
-import { androidMediaTools } from "./android-media-tools";
+import { androidMediaTools, type AndroidTranscriptionState } from "./android-media-tools";
 import { importLocalChapterRecords } from "./local-chapters";
 import { readSourceIdRules } from "./source-file-id";
 import { browserDownloadUrl } from "./download-choice";
@@ -328,5 +329,51 @@ export function androidLibraryRequest(request: LibraryRequest) {
   if (request.type === "feeds") return import("./source-feed-client").then(client => client.androidFeedCommand(request.command));
   if (request.type === "local-chapters") return localChapters(request.mediaId, request.requestId);
   if (request.type === "cancel-local-chapters") { if (chapterTask?.requestId === request.requestId) chapterTask.cancelled = true; return androidMediaTools.cancelChapterMetadata({ requestId: request.requestId }); }
+  if (request.type === "transcription") return transcription(request.command);
   return serialized(() => dispatch(request));
+}
+
+let savingTranscript: number | null = null;
+// The native service decodes and recognizes; this side saves the finished WebVTT text as a transcript record, as the desktop host does.
+async function transcription(command: TranscriptionCommand): Promise<TranscriptionState> {
+  let next: AndroidTranscriptionState;
+  if (command.type === "state") next = await androidMediaTools.transcriptionState();
+  else if (command.type === "cancel") next = await androidMediaTools.transcriptionCancel();
+  else if (command.type === "choose-model") next = await androidMediaTools.transcriptionChooseModel();
+  else if (command.type === "configure") next = await androidMediaTools.transcriptionConfigure({ language: command.config.language });
+  else if (command.type !== "start") throw new DataError("format");
+  else {
+    const mediaId = command.mediaId;
+    const address = await serialized(async () => {
+      await load();
+      const media = store.library.records.find(record => record.id === mediaId && record.kind === "media");
+      if (media?.kind !== "media") throw new DataError("reference");
+      const source = media.value.sourceId ? store.library.records.find(record => record.id === media.value.sourceId) : undefined;
+      const preferred = store.preferred?.[mediaId], file = facts.files.find(file => file.id === preferred && store.bindings[file.id]?.mediaId === mediaId) ?? facts.files.find(file => store.bindings[file.id]?.mediaId === mediaId && !file.url);
+      const url = source?.kind === "source" ? (source.value.sourceType === "site" ? source.value.url : browserDownloadUrl(source.value.url)) : null;
+      return { ...(file ? { key: file.id } : {}), ...(url ? { url } : {}) };
+    });
+    next = await androidMediaTools.transcriptionStart({ mediaId, ...address });
+  }
+  const job = next.job;
+  if (job?.phase === "saving" && typeof job.transcript === "string" && savingTranscript !== job.id) {
+    savingTranscript = job.id;
+    try {
+      const transcript = job.transcript, language = job.language ?? "auto";
+      const recordId = await serialized(async () => {
+        await load();
+        if (!store.library.records.some(record => record.id === job.mediaId && record.kind === "media")) throw new DataError("reference");
+        const id = "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
+        const record = { id, kind: "text", updatedAt: Date.now(), value: transcriptionText(transcript, job.mediaId, language) } as LibraryRecord;
+        store.library = validateLibrary({ ...store.library, records: [...store.library.records, record] });
+        await persist();
+        return id;
+      });
+      next = await androidMediaTools.transcriptionFinish({ id: job.id, recordId });
+    } catch (error) {
+      next = await androidMediaTools.transcriptionFinish({ id: job.id, error: error instanceof DataError && error.code === "reference" ? "The recording was removed during transcription. / Запись была удалена во время расшифровки." : libraryFailure(error) });
+    } finally { savingTranscript = null; }
+  }
+  const { transcript, language, ...visible } = next.job ?? {};
+  return { config: next.config, model: next.model ?? null, job: next.job ? visible as TranscriptionJob : null };
 }

@@ -21,8 +21,22 @@ tasks.register('desktopSqlite', Copy) {
 android {
     namespace 'org.karatala.shravanam.player'
     compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion '30.0.16248370'
     defaultConfig {
         minSdkVersion rootProject.ext.minSdkVersion
+        // whisper.cpp for local transcription; the source is the pinned submodule vendor/whisper.cpp.
+        externalNativeBuild {
+            cmake {
+                arguments "-DWHISPER_SOURCE=${rootProject.file('../vendor/whisper.cpp').absolutePath.replace('\\', '/')}", '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_STL=c++_static'
+                abiFilters 'arm64-v8a', 'armeabi-v7a'
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.31.6'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21

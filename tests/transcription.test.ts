@@ -36,6 +36,8 @@ test("shared transcription protocol bounds local inputs and keeps original timed
   expect(validTranscriptionCommand({ type: "configure", config: { ...config, model: "https://host/model.bin" } })).toBe(false);
   expect(validLibraryRequest({ type: "transcription", command: { type: "start", mediaId: "media" } })).toBe(true);
   expect(validLibraryRequest({ type: "transcription", command: { type: "start", mediaId: "media", path: "C:\\secret.wav" } })).toBe(false);
+  expect(validTranscriptionCommand({ type: "choose-model" })).toBe(true);
+  expect(validTranscriptionCommand({ type: "choose-model", uri: "content://model" })).toBe(false);
   expect(transcriptionProgress("whisper: progress = 26%\nprogress = 70%")).toBe(70);
   expect(transcriptionProgress("local path 999% / model")).toBeNull();
   expect(transcriptionText(vtt, "media", "auto")).toMatchObject({ targetId: "media", role: "transcript", language: "und", original: vtt, edited: null, cues: [{ start: 1.1, end: 3.2, text: "Recognized speech" }] });

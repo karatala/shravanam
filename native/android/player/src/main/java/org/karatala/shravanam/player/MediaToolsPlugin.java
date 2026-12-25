@@ -4,7 +4,9 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import androidx.activity.result.ActivityResult;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -39,6 +41,51 @@ public final class MediaToolsPlugin extends Plugin {
             this.timeout = () -> { if (this.reader == active) this.cancel(); }; this.handler.postDelayed(this.timeout, 15000);
         });
     }
-    @PluginMethod public void cancelChapterMetadata(PluginCall call) { String request = call.getString("requestId", ""); this.handler.post(() -> { if (request.equals(this.requestId)) this.cancel(); call.resolve(); }); }
+    private boolean choosingModel;
+    @PluginMethod public void transcriptionState(PluginCall call) { call.resolve(Transcriber.get(this.getContext()).state()); }
+    @PluginMethod public void transcriptionConfigure(PluginCall call) { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.configure(call.getString("language", "")); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } }
+    @PluginMethod public void transcriptionCancel(PluginCall call) { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.cancel(); call.resolve(transcriber.state()); }
+    @PluginMethod public void transcriptionFinish(PluginCall call) {
+        Transcriber transcriber = Transcriber.get(this.getContext());
+        String recordId = call.getString("recordId", ""), error = call.getString("error", "");
+        if (!recordId.isEmpty() && recordId.matches("[a-z][a-z0-9_-]{0,95}")) transcriber.finish(call.getInt("id", -1), recordId);
+        else transcriber.fail(call.getInt("id", -1), error.isEmpty() ? "Cannot save the transcript. Check free space and retry. / Не удалось сохранить расшифровку. Проверьте свободное место и повторите." : error.substring(0, Math.min(1000, error.length())));
+        call.resolve(transcriber.state());
+    }
+    @PluginMethod public void transcriptionStart(PluginCall call) {
+        String mediaId = call.getString("mediaId", ""), key = call.getString("key", ""), url = call.getString("url", "");
+        if (!mediaId.matches("[a-z][a-z0-9_-]{0,95}")) { call.reject("Invalid transcription request"); return; }
+        this.handler.post(() -> {
+            android.net.Uri source = null;
+            if (key.matches("[a-f0-9]{64}") && PlaybackService.instance != null) { MediaFile file = PlaybackService.instance.localMetadataFile(key); if (file != null) source = file.uri; }
+            if (source == null && url.startsWith("https://")) {
+                try { for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.getContext()).readyCopies()) if (copy.url.equals(url) && copy.file.isFile()) { source = android.net.Uri.fromFile(copy.file); if (!copy.video) break; } }
+                catch (java.io.IOException failure) { PlaybackDiagnostics.record("transcription.source.failed", "Downloaded copies", failure); }
+            }
+            if (source == null) { call.reject("Transcription needs a local file. Download this recording first or open its file on this device. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом устройстве."); return; }
+            android.net.Uri selected = source;
+            this.worker.execute(() -> { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.start(mediaId, selected); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } });
+        });
+    }
+    @PluginMethod public void transcriptionChooseModel(PluginCall call) {
+        if (this.choosingModel) { call.reject("Finish the open file selection first / Сначала завершите выбор файла"); return; }
+        this.choosingModel = true;
+        android.content.Intent picker = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { this.startActivityForResult(call, picker, "modelSelected"); }
+        catch (Exception failure) { this.choosingModel = false; call.reject("Cannot open the file picker / Не удалось открыть выбор файла"); }
+    }
+    @ActivityCallback private void modelSelected(PluginCall call, ActivityResult result) {
+        this.choosingModel = false;
+        if (call == null) return;
+        android.net.Uri uri = result.getData() == null ? null : result.getData().getData();
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || uri == null) { call.resolve(Transcriber.get(this.getContext()).state().put("cancelled", true)); return; }
+        this.worker.execute(() -> {
+            String name = "";
+            try (android.database.Cursor cursor = this.getContext().getContentResolver().query(uri, new String[]{ android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) { if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0); }
+            catch (RuntimeException failure) { name = ""; }
+            try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.installModel(uri, name); call.resolve(transcriber.state()); }
+            catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
+        });
+    }    @PluginMethod public void cancelChapterMetadata(PluginCall call) { String request = call.getString("requestId", ""); this.handler.post(() -> { if (request.equals(this.requestId)) this.cancel(); call.resolve(); }); }
     @Override protected void handleOnDestroy() { this.handler.post(this::cancel); this.worker.shutdownNow(); this.preferences.shutdownNow(); super.handleOnDestroy(); }
 }

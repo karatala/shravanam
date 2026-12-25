@@ -250,7 +250,7 @@ Use **Audio and video copies** to put a recording into the folder as a usual fil
 
 Library search covers saved text bodies and subtitle/transcript lines, groups matches by recording and opens timed results at their source position. Select materials to export a checked JSON archive with required linked records, or use Markdown and SRT/VTT convenience exports. These text exports do not replace a full library backup.
 
-On desktop, Editor's transcription view can run an explicitly configured local whisper.cpp executable and model. Choose their paths and the spoken language, then start or cancel transcription. Valid timed output becomes a linked subtitle/transcript record. No model or executable is bundled or downloaded, and no media is sent to a remote service. The process integration has fixture tests; actual whisper inference has not been checked because no binary/model is installed. Android transcription remains pending.
+On desktop, Editor's transcription view can run an explicitly configured local whisper.cpp executable and model. Choose their paths and the spoken language, then start or cancel transcription. Valid timed output becomes a linked subtitle/transcript record. No model or executable is bundled or downloaded, and no media is sent to a remote service. The process integration has fixture tests; actual whisper inference has not been checked because no binary/model is installed. On Android the same view has a Model button: download a whisper.cpp ggml model (for example ggml-tiny.bin or ggml-base.bin) yourself and choose it; the app keeps a private copy. A local file or a downloaded copy is decoded with the Android codecs and recognized in five-minute parts on the device. Keep the app open while it works.
 
 ## Website scripts
 

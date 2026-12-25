@@ -2,9 +2,10 @@ import { parseSubtitles } from "./timed-text";
 import type { Values } from "./data/model";
 
 export type TranscriptionConfig = { executable: string; model: string; ffmpeg: string; language: string };
-export type TranscriptionCommand = { type: "state" | "cancel" } | { type: "configure"; config: TranscriptionConfig } | { type: "start"; mediaId: string };
+export type TranscriptionCommand = { type: "state" | "cancel" | "choose-model" } | { type: "configure"; config: TranscriptionConfig } | { type: "start"; mediaId: string };
 export type TranscriptionJob = { id: number; mediaId: string; phase: "preparing" | "transcribing" | "saving" | "complete" | "cancelled" | "failed" | "interrupted"; percent: number; error: string; recordId?: string };
-export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null };
+/** Android keeps a private copy of the model that the person chose, so it shows its name instead of a path. */
+export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null };
 export const transcriptionDefaults: TranscriptionConfig = { executable: "", model: "", ffmpeg: "", language: "auto" };
 export const transcriptionLimits = { sourceBytes: 20 * 1024 ** 3, seconds: 6 * 60 * 60, outputBytes: 1000000, processOutputBytes: 2 * 1024 * 1024, prepareTimeoutMs: 30 * 60 * 1000, runTimeoutMs: 6 * 60 * 60 * 1000 };
 const path = (value: unknown) => typeof value === "string" && value.length <= 4096 && !/[\0\r\n]/.test(value) && (!value || /^(?:[A-Za-z]:[\\/]|\/|\\\\[^\\]+\\[^\\]+)/.test(value));
@@ -16,7 +17,7 @@ export function validTranscriptionConfig(value: unknown): value is Transcription
 export function validTranscriptionCommand(value: unknown): value is TranscriptionCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const command = value as TranscriptionCommand;
-  if (command.type === "state" || command.type === "cancel") return Object.keys(command).join(",") === "type";
+  if (command.type === "state" || command.type === "cancel" || command.type === "choose-model") return Object.keys(command).join(",") === "type";
   if (command.type === "configure") return Object.keys(command).sort().join(",") === "config,type" && validTranscriptionConfig(command.config);
   return command.type === "start" && Object.keys(command).sort().join(",") === "mediaId,type" && typeof command.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(command.mediaId);
 }

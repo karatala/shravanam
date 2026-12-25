@@ -64,7 +64,7 @@
     mode?: "read" | "edit";
   } = $props();
   const russian = $derived($localization.language === "ru");
-  const transcriptionSupported = Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  const transcriptionSupported = Boolean(window.shravanamDesktopHost || window.shravanamBunHost) || (Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamMediaTools"));
   const text = (english: string, translation: string) => russian ? translation : english;
   const histories = new Map<string, DraftHistory>();
   let historyVersion = $state(0);
