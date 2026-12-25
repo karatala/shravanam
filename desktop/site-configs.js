@@ -1,5 +1,6 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { checkSiteConfig, maxSiteConfigBytes, siteConfigErrorText } from "../src/sites/config.ts";
 import { useSiteConfigs } from "../src/sites/index.ts";
 
@@ -23,8 +24,7 @@ async function open(profile) {
       if (Buffer.byteLength(text) > maxSiteConfigStoreBytes) throw new Error("Site configs exceed 256 KiB. Remove a config before importing another. / Конфиги сайтов превышают 256 КиБ. Удалите конфиг перед импортом нового.");
       await mkdir(profile, { recursive: true, mode: 0o700 });
       try { await copyFile(path, `${path}.previous`); } catch (error) { if (error.code !== "ENOENT") throw error; }
-      await writeFile(`${path}.pending`, text, { mode: 0o600 });
-      await rename(`${path}.pending`, path);
+      await writeFileAtomic(path, text);
       entries = next;
       useSiteConfigs(entries.map(entry => entry.config));
     });

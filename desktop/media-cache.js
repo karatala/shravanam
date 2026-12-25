@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { copyFile, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { expiredCache } from "../src/storage-policy.ts";
 
 /**
@@ -63,7 +64,7 @@ export async function createMediaCache(profile, options = {}) {
   function directoryName(key) { return typeof key === "string" && /^yt:[\w-]{11}:[A-Za-z0-9_-]{1,32}:[1-9][0-9]*$/.test(key) ? createHash("sha256").update(key).digest("hex").slice(0, 32) : null; }
   function persist() {
     const contents = JSON.stringify([...entries.values()].map(({ key, length, extension, ranges, lastUsed }) => ({ key, length, extension, ranges, lastUsed })));
-    const next = saving.then(async () => { await writeFile(`${indexPath}.pending`, contents, { mode: 0o600 }); await rename(`${indexPath}.pending`, indexPath); });
+    const next = saving.then(() => writeFileAtomic(indexPath, contents));
     saving = next.catch(error => console.error("Cannot save the stream cache index", error.code ?? ""));
     return saving;
   }

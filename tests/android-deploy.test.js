@@ -14,10 +14,10 @@ async function deploy({ args = [], devices = "phone\tdevice", serial = "", failu
   const installedJdk = join(directory, ".jdks", "temurin-21");
   const apkDirectory = join(directory, "android", "app", "build", "outputs", "apk", "debug");
   const suffix = process.platform === "win32" ? ".exe" : "";
-  await Promise.all(["scripts", sdkTools, jdkTools, apkDirectory].map(path => mkdir(resolve(directory, path), { recursive: true })));
+  await Promise.all(["scripts", "vendor/shared/tools/android", sdkTools, jdkTools, apkDirectory].map(path => mkdir(resolve(directory, path), { recursive: true })));
   await Promise.all([
     copyFile("scripts/android-deploy.js", join(directory, "scripts", "android-deploy.js")),
-    copyFile("scripts/android-java.ts", join(directory, "scripts", "android-java.ts")),
+    copyFile("vendor/shared/tools/android/android-java.ts", join(directory, "vendor/shared/tools/android/android-java.ts")),
     writeFile(join(sdkTools, `adb${suffix}`), "fixture"),
     writeFile(join(jdkTools, `javac${suffix}`), "fixture"),
     writeFile(join(jdkTools, `java${suffix}`), "fixture"),

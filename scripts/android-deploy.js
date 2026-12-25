@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { androidJava } from "./android-java.ts";
+import { androidJava } from "../vendor/shared/tools/android/android-java.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const android = join(root, "android");

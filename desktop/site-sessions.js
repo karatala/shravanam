@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { activeSiteConfigs } from "../src/sites/index.ts";
 import { siteSessionAllowed } from "../src/sites/fetch-policy.ts";
 
@@ -38,8 +39,7 @@ async function createSiteSessions(profile) {
       hosts = next;
       writes = writes.then(async () => {
         await mkdir(profile, { recursive: true, mode: 0o700 });
-        await writeFile(`${path}.pending`, JSON.stringify(hosts), { mode: 0o600 });
-        await rename(`${path}.pending`, path);
+        await writeFileAtomic(path, JSON.stringify(hosts));
       }).catch(() => console.error("Cannot save site sign-in; it stays available until the app closes"));
     },
     /** Cookie header for one site-session request, or null. */

@@ -1,7 +1,8 @@
 import { spawn, execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { createConfigFile } from "./config-file.js";
 import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
@@ -60,7 +61,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   const snapshot = () => structuredClone({ config, job });
   function persist() {
     const data = JSON.stringify({ job });
-    const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFile(filename + ".tmp", data); await rename(filename + ".tmp", filename); });
+    const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFileAtomic(filename, data); });
     writes = next.catch(() => {}); return next;
   }
   async function executable(value, binary, message) {

@@ -1,5 +1,6 @@
-import { readFile, writeFile, rename, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { validFolderRequest } from "../src/data/folder-sync.ts";
 import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
 
@@ -22,8 +23,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     config = { path: saved.path, prompted: saved.prompted };
   } catch (error) { if (error.code !== "ENOENT") throw failure(); }
   async function save(next) {
-    await writeFile(`${configPath}.pending`, JSON.stringify(next), { mode: 0o600 });
-    await rename(`${configPath}.pending`, configPath);
+    await writeFileAtomic(configPath, JSON.stringify(next));
     config = next;
   }
   const selected = () => exchange()?.folder() || null;

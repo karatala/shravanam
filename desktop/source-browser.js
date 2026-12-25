@@ -1,5 +1,6 @@
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { playlistAddress, sourceAddress, sourceFailure, sourceNavigation, sourceNewWindow, sourceUpgradeLimit, validSourceCommand } from "../src/sources.ts";
 import { youtubeSource } from "./youtube.js";
 import { createSourceScripts } from "./source-scripts.js";
@@ -49,9 +50,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   media.setSourceIdRules?.(idRules);
   function savePreferences(nextRules) {
     const next = profileWrites.then(async () => {
-      const temporary = preferencesPath + ".pending";
-      await writeFile(temporary, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory, readerHosts }), { mode: 0o600 });
-      await rename(temporary, preferencesPath);
+      await writeFileAtomic(preferencesPath, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory, readerHosts }));
       if (nextRules) { idRules = nextRules; media.setSourceIdRules?.(idRules); }
     });
     profileWrites = next.catch(() => {});
