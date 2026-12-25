@@ -97,6 +97,7 @@ final class MediaFile {
     boolean youtube() { return this.online() && !this.site; }
 
     static boolean persistedRead(ContentResolver resolver, Uri uri) {
+        if (LibraryMedia.owns(uri)) return true;
         for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
             if (!permission.isReadPermission()) continue;
             Uri granted = permission.getUri();

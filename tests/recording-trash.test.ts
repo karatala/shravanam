@@ -58,8 +58,9 @@ test("archive import and retained recovery reject a noncanonical trash identity,
   runInNewContext("Uint8Array.from = undefined", context);
   runInNewContext(script, context);
   const host = (operation: string, value: string) => operation === "sha256" ? createHash("sha256").update(value).digest("hex") : JSON.stringify(new URL(value));
-  expect(JSON.parse(context.shravanamBackground!(JSON.stringify({ type: "check-archive", text: await encodeArchive(hidden) }), host)).valid).toBe(true);
-  expect(JSON.parse(context.shravanamBackground!(JSON.stringify({ type: "check-archive", text: archive }), host)).valid).toBe(false);
+  const packaged = (library: typeof hidden) => JSON.parse(context.shravanamBackground!(JSON.stringify({ type: "project-clear", store: JSON.stringify({ ...newAndroidRecords(device), library }), expectedPending: { positions: {} } }), host));
+  expect(packaged(hidden).cleared).toBe(false);
+  expect(() => packaged(malformed)).toThrow("identity");
 });
 
 test("trash hides browse cards only, keeps every linked record, and archives restore as a causal descendant", async () => {

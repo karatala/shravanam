@@ -84,7 +84,11 @@ test("Covers and subtitles of another device are checked before they are taken",
   const phone = device();
   phone.tables.convert(JSON.stringify(oldLibrary()), { sleeps: {}, tapeRates: {} }, settings);
   phone.saved.set("incoming-subs/yt-dQw4w9WgXcQ.en.yt.srt", "1\n00:00:01,000 --> 00:00:02,000\nHello\n");
-  const result = phone.tables.accept([{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt" }], settings);
+  const result = phone.tables.accept([{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt" }], [], settings);
   expect(result.accepted).toEqual([{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt" }]);
   expect(kinds(JSON.parse(result.store!) as StoredRecords, "text")).toHaveLength(1);
+  const moved = phone.tables.accept([], [{ folder: "subs", name: "yt-dQw4w9WgXcQ.en.yt.srt", to: "yt-dQw4w9WgXcQ.de.yt.srt" }], settings);
+  expect([...phone.saved.keys()].filter(name => name.startsWith("subs/"))).toEqual(["subs/yt-dQw4w9WgXcQ.de.yt.srt"]);
+  expect(kinds(JSON.parse(moved.store!) as StoredRecords, "text")).toHaveLength(1);
+  expect(kinds(JSON.parse(phone.tables.accept([], [{ folder: "subs", name: "yt-dQw4w9WgXcQ.de.yt.srt", to: null }], settings).store!) as StoredRecords, "text")).toHaveLength(0);
 });

@@ -23,7 +23,7 @@ import { createSyncKey } from "./sync-key.js";
 
 const snapshotLimit = 128 * 1024 * 1024, fileLimit = 8 * 1024 * 1024;
 const snapshotContext = "sync/library", folders = /** @type {const} */ (["covers", "subs"]);
-const settingsLimit = 64 * 1024, usualShared = sharedSettingsText(/** @type {import("../src/data/db/config.ts").Config["Shared"]} */ (readSharedSettings("")));
+const settingsLimit = 4 * 1024 * 1024, usualShared = sharedSettingsText(/** @type {import("../src/data/db/config.ts").Config["Shared"]} */ (readSharedSettings("")));
 const tick = 60_000, closeLimit = 15_000;
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const missing = error => { if (error.code !== "ENOENT") throw error; return null; };

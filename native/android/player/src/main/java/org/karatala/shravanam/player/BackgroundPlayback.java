@@ -15,7 +15,7 @@ import org.json.JSONObject;
 // Capture and projection do not start the playback service or a WebView.
 final class BackgroundPlayback {
     static final class Sample { final JSObject facts; final boolean paused; Sample(JSObject facts, boolean paused) { this.facts = facts; this.paused = paused; } }
-    private static <Value> Value main(Callable<Value> operation) throws Exception {
+    static <Value> Value main(Callable<Value> operation) throws Exception {
         if (Looper.myLooper() == Looper.getMainLooper()) return operation.call();
         FutureTask<Value> result = new FutureTask<>(operation); new Handler(Looper.getMainLooper()).post(result); try { return result.get(10, TimeUnit.SECONDS); } catch (InterruptedException | java.util.concurrent.TimeoutException stopped) { result.cancel(false); throw stopped; }
     }
@@ -63,6 +63,11 @@ final class BackgroundPlayback {
             return null;
         });
     }
+    /** Speed and seek steps of another device. False: the player is busy. */
+    static boolean applySettings(Context context, JSONObject settings) throws Exception { return main(() -> {
+        if (PlaybackService.instance != null) { if (!PlaybackService.instance.canApplyLibraryValues()) return false; PlaybackService.instance.applyLibraryValues(new JSObject().put("positions", new JSObject()).put("settings", new JSObject(settings.toString()))); return true; }
+        return ProfilePreferences.get(context, "shravanam.playback").edit().putFloat("speed", (float) settings.getDouble("speed")).putInt("backward", settings.getInt("backward")).putInt("forward", settings.getInt("forward")).commit();
+    }); }
     static boolean project(Context context, JSONObject pending, Sample expected) throws Exception { return main(() -> {
         if (BackgroundTransfers.interfaceVisible()) return false;
         Sample current = capture(context);

@@ -1,0 +1,172 @@
+package org.karatala.shravanam.player;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Encrypted copies of audio and video in `media` of the library folder, the same as desktop/media-copies.js. The name is `<code>.<extension>`.
+ * One file is copied at a time, beside the exchange and the playback. Copies are never removed or replaced here.
+ */
+final class MediaCopies {
+    static final long MAX_BYTES = 20L * 1024 * 1024 * 1024;
+    // The name of a file is not a part of its encryption, so a recording that gets a new code does not need a new copy.
+    private static final String CONTEXT = "media";
+    private static final Pattern FILE_CODE = Pattern.compile("file-(.+)-(\\d{1,15})");
+    static final class LocalFile { final String path, extension; final long size, time; LocalFile(String path, String extension, long size, long time) { this.path = path; this.extension = extension; this.size = size; this.time = time; } }
+    private interface Action { void run() throws Exception; }
+    private final class Input extends FilterInputStream {
+        Input(InputStream input) { super(input); }
+        private int count(int size) throws IOException { if (MediaCopies.this.cancelled) throw new IOException("Cancelled"); if (size > 0) MediaCopies.this.bytes += size; return size; }
+        @Override public int read() throws IOException { int value = super.read(); this.count(value < 0 ? 0 : 1); return value; }
+        @Override public int read(byte[] data, int offset, int length) throws IOException { return this.count(super.read(data, offset, length)); }
+    }
+    private final Context context;
+    private final LibraryExchange.Player player;
+    private final JSONObject types;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Object lock = new Object();
+    private SharedFolder folder;
+    private byte[] key;
+    private JSONArray copies = new JSONArray(), available = new JSONArray();
+    private String direction = "", title = "", failure = "";
+    private long total;
+    private volatile long bytes;
+    private volatile boolean cancelled, busy;
+
+    MediaCopies(Context context, LibraryExchange.Player player) throws Exception {
+        this.context = context; this.player = player;
+        try (InputStream input = context.getResources().openRawResource(R.raw.shravanam_media_types)) { this.types = new JSONObject(new String(LibraryPlugin.readBounded(input, 131072), StandardCharsets.UTF_8)); }
+    }
+    void access(SharedFolder folder, byte[] key, String device) { synchronized (this.lock) { this.folder = folder; this.key = key; } }
+    JSONObject state() throws Exception { synchronized (this.lock) { return new JSONObject().put("job", this.direction.isEmpty() ? JSONObject.NULL : new JSONObject().put("direction", this.direction).put("title", this.title).put("bytes", this.bytes).put("total", this.total)).put("copies", this.copies).put("available", this.available).put("problem", this.failure); } }
+
+    private static String extension(String name) { return name.indexOf('.') < 0 ? "" : name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT); }
+    /** The recordings by the file name form of their codes. */
+    private Map<String, JSONObject> recordings() throws Exception {
+        JSONObject result = ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "media").put("settings", settings))), renamed = result.getJSONObject("codes").getJSONObject("renamed"); JSONArray media = result.getJSONArray("media"); Map<String, JSONObject> byCode = new LinkedHashMap<>();
+        for (int idx = 0; idx < media.length(); idx++) byCode.put(media.getJSONObject(idx).getString("name"), media.getJSONObject(idx));
+        for (Iterator<String> keys = renamed.keys(); keys.hasNext();) { String old = keys.next(); JSONObject item = byCode.get(renamed.getString(old)); if (item != null && !byCode.containsKey(old)) byCode.put(old, item); }
+        return byCode;
+    }
+    private InputStream open(String path) throws IOException { InputStream input = path.startsWith("content:") ? this.context.getContentResolver().openInputStream(Uri.parse(path)) : new FileInputStream(path); if (input == null) throw new IOException("Cannot read the file"); return input; }
+    /** The first file of a recording that is on this device now. */
+    private LocalFile localFile(JSONArray files) throws Exception {
+        for (int idx = 0; idx < files.length(); idx++) {
+            JSONObject file = files.getJSONObject(idx); String path = file.getString("path"), name = new File(path).getName(); long expected = file.optLong("size"), size = -1, time = 0;
+            if (path.startsWith("content:")) {
+                try (Cursor cursor = this.context.getContentResolver().query(Uri.parse(path), null, null, null, null)) {
+                    if (cursor == null || !cursor.moveToFirst()) continue;
+                    int nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME), sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE), timeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                    name = nameColumn < 0 ? "" : cursor.getString(nameColumn); size = sizeColumn < 0 ? -1 : cursor.getLong(sizeColumn); time = timeColumn < 0 ? 0 : cursor.getLong(timeColumn);
+                } catch (RuntimeException unavailable) { continue; /* The person removed the file or the access to it. */ }
+            } else { File local = new File(path); size = local.isFile() ? local.length() : -1; time = local.lastModified(); }
+            if (name != null && size > 0 && size <= MAX_BYTES && (expected <= 0 || size == expected) && this.types.has(extension(name))) return new LocalFile(path, extension(name), size, time);
+        }
+        return null;
+    }
+    /** Reads the folder and the files of this device again. */
+    void refresh() throws Exception {
+        SharedFolder place; synchronized (this.lock) { place = this.folder; }
+        List<JSONObject> found = new ArrayList<>(), free = new ArrayList<>();
+        if (place != null) {
+            Map<String, JSONObject> byCode = this.recordings(); Map<JSONObject, LocalFile> local = new LinkedHashMap<>(); Set<JSONObject> copied = new HashSet<>();
+            for (JSONObject item : new HashSet<>(byCode.values())) { LocalFile file = this.localFile(item.getJSONArray("files")); if (file != null) local.put(item, file); }
+            for (Map.Entry<String, SharedFolder.Item> entry : place.list("media").entrySet()) {
+                String name = entry.getKey(), extension = extension(name); JSONObject item = this.types.has(extension) ? byCode.get(name.substring(0, name.length() - extension.length() - 1)) : null;
+                if (item == null || item.isNull("mediaId")) continue;
+                copied.add(item); found.add(new JSONObject().put("name", name).put("mediaId", item.getString("mediaId")).put("title", item.getString("title")).put("size", entry.getValue().size).put("here", local.containsKey(item)));
+            }
+            for (Map.Entry<JSONObject, LocalFile> item : local.entrySet()) if (!copied.contains(item.getKey()) && !item.getKey().isNull("mediaId")) free.add(new JSONObject().put("mediaId", item.getKey().getString("mediaId")).put("title", item.getKey().getString("title")).put("size", item.getValue().size));
+        }
+        java.util.Comparator<JSONObject> order = (first, second) -> first.optString("title").compareToIgnoreCase(second.optString("title")); found.sort(order); free.sort(order);
+        synchronized (this.lock) { this.copies = new JSONArray(found); this.available = new JSONArray(free); }
+    }
+
+    private void copyFile(SharedFolder place, byte[] key, String mediaId) throws Exception {
+        for (Map.Entry<String, JSONObject> entry : this.recordings().entrySet()) {
+            JSONObject item = entry.getValue(); if (!mediaId.equals(item.optString("mediaId")) || !entry.getKey().equals(item.getString("name"))) continue;
+            LocalFile file = this.localFile(item.getJSONArray("files")); if (file == null) break;
+            this.total = file.size; String name = entry.getKey() + "." + file.extension;
+            if (place.list("media").containsKey(name)) return;
+            place.write("media", name, output -> {
+                this.bytes = 0;
+                try (InputStream input = new Input(this.open(file.path))) { FolderCrypto.encrypt(key, input, output, CONTEXT, FolderCrypto.MEDIA_CHUNK); }
+                LocalFile after = this.localFile(item.getJSONArray("files"));
+                if (this.cancelled || after == null || after.size != file.size || after.time != file.time || this.bytes != file.size) throw new IOException("The file changed");
+            });
+            return;
+        }
+        throw new IOException("No file to copy");
+    }
+    private void restoreFile(SharedFolder place, byte[] key, String name, long size) throws Exception {
+        String extension = extension(name), code = name.substring(0, name.length() - extension.length() - 1); JSONObject item = this.recordings().get(code); if (item == null) throw new IOException("No recording for this copy");
+        this.total = size;
+        // A file recording is recognized by its name and size, so its copy gets the same name again.
+        Matcher own = FILE_CODE.matcher(item.getString("name")); boolean known = own.matches(); long expected = known ? Long.parseLong(own.group(2)) : 0;
+        File folder = new File(LibraryMedia.folder(this.context), item.getString("name")), target = new File(folder, (known ? own.group(1) : item.getString("name")) + "." + extension), pending = new File(folder, target.getName() + ".pending");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create a folder for the file");
+        if (!target.isFile() || expected > 0 && target.length() != expected) {
+            try {
+                InputStream source = place.open("media", name); if (source == null) throw new IOException("The copy is not in the folder now");
+                try (InputStream input = new Input(new BufferedInputStream(source, 65536)); FileOutputStream file = new FileOutputStream(pending); OutputStream output = new java.io.BufferedOutputStream(file, 65536)) { FolderCrypto.decrypt(key, input, output, CONTEXT); output.flush(); file.getFD().sync(); }
+                if (this.cancelled || pending.length() == 0 || expected > 0 && pending.length() != expected) throw new IOException("The copy has another size");
+                if (!pending.renameTo(target)) throw new IOException("Cannot save the file");
+            } finally { if (pending.exists() && !pending.delete()) PlaybackDiagnostics.record("exchange.media.rest", "Cannot remove an incomplete file"); }
+        }
+        this.player.attach(item, target, extension);
+    }
+    private void work(String direction, String title, Action action) {
+        synchronized (this.lock) { if (this.folder == null || this.key == null) return; this.direction = direction; this.title = title; this.failure = ""; this.total = 0; }
+        this.bytes = 0;
+        try { action.run(); }
+        catch (Exception problem) {
+            if (!this.cancelled) {
+                PlaybackDiagnostics.record("exchange.media.failed", "A copy of audio or video failed", problem);
+                String text = direction.equals("copy") ? "Cannot copy \"" + title + "\" to the library folder. Check that its file opens, that the folder is available and that it has free space, then copy it again. / Не удалось скопировать «" + title + "» в папку библиотеки. Проверьте, что файл записи открывается, папка доступна и в ней есть место, затем скопируйте снова." : "Cannot use the copy of \"" + title + "\" from the library folder. Wait until your sync application finishes, check the free space on this device, then try again. / Не удалось взять копию «" + title + "» из папки библиотеки. Дождитесь окончания синхронизации папки, проверьте свободное место на устройстве и повторите.";
+                synchronized (this.lock) { this.failure = text; }
+            }
+        } finally { synchronized (this.lock) { this.direction = ""; } try { this.refresh(); } catch (Exception problem) { PlaybackDiagnostics.record("exchange.media.list", "Cannot read the media copies", problem); } }
+    }
+    private static JSONObject find(JSONArray list, String field, String value) { for (int idx = 0; idx < list.length(); idx++) if (value.equals(list.optJSONObject(idx).optString(field))) return list.optJSONObject(idx); return null; }
+    private void start(Runnable action) { synchronized (this.lock) { if (this.busy) return; this.busy = true; this.cancelled = false; } this.worker.execute(() -> { try { action.run(); } finally { this.busy = false; } }); }
+    private void copyOne(String mediaId, String title) { SharedFolder place; byte[] key; synchronized (this.lock) { place = this.folder; key = this.key; } this.work("copy", title, () -> this.copyFile(place, key, mediaId)); }
+    void copy(String mediaId) { JSONObject item; synchronized (this.lock) { item = find(this.available, "mediaId", mediaId); } if (item != null) this.start(() -> this.copyOne(mediaId, item.optString("title"))); }
+    void restore(String name) { JSONObject item; SharedFolder place; byte[] key; synchronized (this.lock) { item = find(this.copies, "name", name); place = this.folder; key = this.key; } if (item != null) this.start(() -> this.work("restore", item.optString("title"), () -> this.restoreFile(place, key, name, item.optLong("size")))); }
+    /** Each file without a copy is copied one time. A failed file waits for the next exchange. */
+    void copyMissing() { this.start(() -> {
+        Set<String> tried = new HashSet<>();
+        while (!this.cancelled) {
+            JSONObject next = null; synchronized (this.lock) { for (int idx = 0; next == null && idx < this.available.length(); idx++) if (!tried.contains(this.available.optJSONObject(idx).optString("mediaId"))) next = this.available.optJSONObject(idx); if (this.key == null) return; }
+            if (next == null) return;
+            tried.add(next.optString("mediaId")); this.copyOne(next.optString("mediaId"), next.optString("title"));
+        }
+    }); }
+    void cancel() { this.cancelled = true; }
+    void await() throws Exception { this.worker.submit(() -> { }).get(); }
+}

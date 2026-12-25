@@ -372,6 +372,7 @@ public final class PlaybackService extends MediaSessionService {
                 if (!ready && !PlaybackService.this.changingMedia) {
                     PlaybackService.this.selectionAutoplay = false;
                     PlaybackService.this.controls.refresh();
+                    LibraryExchange.soon(PlaybackService.this);
                 }
             }
             @Override public void onPlaybackSuppressionReasonChanged(int reason) {

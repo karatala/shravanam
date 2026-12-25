@@ -47,12 +47,11 @@ final class BackgroundTransfers {
     static boolean currentBusy() { return instance != null && instance.busy(); }
     private static volatile boolean visible;
     static boolean interfaceVisible() { return visible; }
-    static void interfaceVisible(Context context, boolean value) { visible = value; if (!value) scheduleAsync(context); }
+    static void interfaceVisible(Context context, boolean value) { visible = value; if (!value) { scheduleAsync(context); LibraryExchange.soon(context); } }
     static void scheduleAsync(Context context) { new Thread(() -> { try { get(context).schedule(); } catch (Exception failure) { TransferLog.failure("background.schedule", "Cannot schedule background work", failure); } }, "shravanam-background-schedule").start(); }
     static synchronized BackgroundTransfers get(Context context) throws Exception { if (instance == null) instance = new BackgroundTransfers(context.getApplicationContext()); return instance; }
     private final Context context;
     private final BackgroundRuntime runtime;
-    private final FolderAccess folder;
     private final AtomicFile file;
     private final SourceFeedBackend feeds;
     private final Object lock = new Object();
@@ -62,7 +61,6 @@ final class BackgroundTransfers {
     private String persisted;
     private volatile Thread worker;
     private volatile DownloadTransfer download;
-    private volatile FolderMediaTransfer media;
     private volatile boolean stopping;
     private long measuredAt, storedBytes;
     private volatile JSONObject active;
@@ -70,10 +68,10 @@ final class BackgroundTransfers {
     private long progressPersistedAt;
 
     private BackgroundTransfers(Context context) throws Exception {
-        this.context = context; this.runtime = new BackgroundRuntime(context); this.folder = new FolderAccess(context); this.file = new AtomicFile(new File(context.getNoBackupFilesDir(), "background-transfers.json"));
+        this.context = context; this.runtime = new BackgroundRuntime(context); this.file = new AtomicFile(new File(context.getNoBackupFilesDir(), "background-transfers.json"));
         try { byte[] bytes = this.file.readFully(); if (bytes.length > 2 * 1024 * 1024) throw new IllegalStateException("Background settings are too large"); this.state = new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
-        catch (FileNotFoundException missing) { this.state = new JSONObject().put("enabled", false).put("autoMedia", false).put("intervalMinutes", 15).put("lastRun", JSONObject.NULL).put("lastSuccess", JSONObject.NULL).put("lastError", JSONObject.NULL).put("queue", JSONObject.NULL); }
-        if (!(this.state.opt("enabled") instanceof Boolean) || !(this.state.opt("autoMedia") instanceof Boolean) || this.state.optInt("intervalMinutes", 0) < 15 || this.state.optInt("intervalMinutes", 0) > 1440) throw new IllegalStateException("Cannot read background settings. Existing data was kept");
+        catch (FileNotFoundException missing) { this.state = new JSONObject().put("intervalMinutes", 15).put("lastRun", JSONObject.NULL).put("lastSuccess", JSONObject.NULL).put("lastError", JSONObject.NULL).put("queue", JSONObject.NULL); }
+        if (this.state.optInt("intervalMinutes", 0) < 15 || this.state.optInt("intervalMinutes", 0) > 1440) throw new IllegalStateException("Cannot read background settings. Existing data was kept");
         this.dispatch(new JSONObject().put("type", "recover"));
         this.feeds = new SourceFeedBackend(context, this.runtime); isolateFeedWork(() -> this.feeds.apply(new JSONObject().put("type", "recover")), this::feedProblem);
     }
@@ -100,7 +98,7 @@ final class BackgroundTransfers {
         if (!result.isNull("stop")) this.cancelWorker(); return result;
     }
     JSObject snapshot() throws Exception { this.dispatch(new JSONObject().put("type", "tick")); synchronized (this.lock) { return new JSObject(this.state.toString()).put("supported", true).put("running", this.worker != null); } }
-    private boolean networkFolder() { android.net.Uri tree = this.folder.tree(); if (tree == null) return false; String authority = tree.getAuthority(); return !("com.android.externalstorage.documents".equals(authority) || "com.android.providers.downloads.documents".equals(authority) || "com.android.providers.media.documents".equals(authority)); }
+    private boolean networkFolder() { String tree = this.context.getSharedPreferences("shravanam.folder", Context.MODE_PRIVATE).getString("tree", ""); if (tree.isEmpty()) return false; String authority = android.net.Uri.parse(tree).getAuthority(); return !("com.android.externalstorage.documents".equals(authority) || "com.android.providers.downloads.documents".equals(authority) || "com.android.providers.media.documents".equals(authority)); }
     private JSONObject enqueue(JSONObject request, String origin) throws Exception { return this.dispatch(new JSONObject().put("type", "enqueue").put("request", request).put("origin", origin).put("resumePolicy", "automatic").put("requiresNetwork", "download".equals(request.optString("type")) || "feed".equals(request.optString("type")) || this.networkFolder())); }
     JSONObject feedCommand(JSONObject command) throws Exception {
         synchronized (this.feeds) {
@@ -138,21 +136,20 @@ final class BackgroundTransfers {
     void command(JSONObject command, boolean userAction) throws Exception {
         String type = command.getString("type");
         if ("configure".equals(type)) {
-            if (command.has("enabled") && !(command.opt("enabled") instanceof Boolean) || command.has("intervalMinutes") && (!(command.opt("intervalMinutes") instanceof Number) || command.getDouble("intervalMinutes") != command.getInt("intervalMinutes") || command.getInt("intervalMinutes") < 15 || command.getInt("intervalMinutes") > 1440) || command.has("autoMedia") && !(command.opt("autoMedia") instanceof Boolean)) throw new IllegalArgumentException("Use a background interval from 15 to 1440 minutes");
-            synchronized (this.lock) { if (command.has("enabled")) this.state.put("enabled", command.getBoolean("enabled")); if (command.has("intervalMinutes")) this.state.put("intervalMinutes", command.getInt("intervalMinutes")); if (command.has("autoMedia")) this.state.put("autoMedia", command.getBoolean("autoMedia")); this.persist(); }
+            if (command.has("intervalMinutes") && (!(command.opt("intervalMinutes") instanceof Number) || command.getDouble("intervalMinutes") != command.getInt("intervalMinutes") || command.getInt("intervalMinutes") < 15 || command.getInt("intervalMinutes") > 1440)) throw new IllegalArgumentException("Use a background interval from 15 to 1440 minutes");
+            synchronized (this.lock) { if (command.has("intervalMinutes")) this.state.put("intervalMinutes", command.getInt("intervalMinutes")); this.persist(); }
         } else if ("queue".equals(type)) {
             JSONObject queue = command.getJSONObject("command");
             if (!this.runtime.userCommand(queue)) throw new IllegalArgumentException("Unknown queue action");
-            if ("enqueue".equals(queue.optString("type"))) { JSONObject request = queue.getJSONObject("request"); if ("media".equals(request.optString("type")) || "folder-sync".equals(request.optString("type"))) queue.put("requiresNetwork", this.networkFolder()); }
+            if ("enqueue".equals(queue.optString("type"))) { JSONObject request = queue.getJSONObject("request"); if ("folder-sync".equals(request.optString("type"))) queue.put("requiresNetwork", this.networkFolder()); }
             JSONObject feedJob = java.util.Arrays.asList("cancel", "retry").contains(queue.optString("type")) ? this.job(queue.optString("id")) : null;
             if (feedJob != null && "feed".equals(feedJob.getJSONObject("request").optString("type"))) {
                 synchronized (this.feeds) { long operationId = feedJob.getJSONObject("request").getLong("operationId"); if ("retry".equals(queue.optString("type"))) this.feeds.retryOperation(operationId); this.dispatch(queue); if ("cancel".equals(queue.optString("type"))) isolateFeedWork(() -> this.feeds.cancelOperation(operationId), this::feedProblem); }
             } else this.dispatch(queue);
         } else if ("run".equals(type)) this.enqueue(new JSONObject().put("type", "folder-sync"), "manual");
         else throw new IllegalArgumentException("Unknown background command");
-        if ("configure".equals(type) && command.optBoolean("autoMedia", false) && this.folder.tree() != null) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
         if (userAction && "queue".equals(type) && java.util.Arrays.asList("enqueue", "retry", "resume", "resume-all", "batch").contains(command.getJSONObject("command").optString("type"))) this.startQueuedWork();
-        else { this.schedule(); if (userAction && (!"configure".equals(type) || command.optBoolean("autoMedia", false))) BackgroundTransferService.start(this.context); }
+        else { this.schedule(); if (userAction && !"configure".equals(type)) BackgroundTransferService.start(this.context); }
     }
     void enqueueDownload(String url, boolean audioOnly, int quality, String retryId, boolean automatic) throws Exception {
         OfflineDownloads store = OfflineDownloads.get(this.context);
@@ -216,8 +213,10 @@ final class BackgroundTransfers {
         JobScheduler scheduler = this.context.getSystemService(JobScheduler.class); if (scheduler == null) throw new IllegalStateException("Android background scheduling is unavailable"); JSONObject snapshot; synchronized (this.lock) { snapshot = new JSONObject(this.state.toString()); }
         ComponentName service = new ComponentName(this.context, BackgroundJobService.class);
         if (!BackgroundJobService.running(PERIODIC)) {
-            if (snapshot.getBoolean("enabled") || snapshot.getBoolean("autoMedia") || SourceFeedBackend.scheduled(this.context)) {
-                long interval = snapshot.getLong("intervalMinutes") * 60000;
+            int exchange = LibraryExchange.minutes(this.context); boolean subscriptions = SourceFeedBackend.scheduled(this.context);
+            if (exchange > 0 || subscriptions) {
+                // Android has no shorter period than 15 minutes.
+                long interval = Math.max(15, Math.min(exchange > 0 ? exchange : Integer.MAX_VALUE, subscriptions ? snapshot.getInt("intervalMinutes") : Integer.MAX_VALUE)) * 60000L;
                 JobInfo current = scheduler.getPendingJob(PERIODIC);
                 if (current == null || current.getIntervalMillis() != interval) {
                     JobInfo periodic = new JobInfo.Builder(PERIODIC, service).setPersisted(true).setRequiresStorageNotLow(true).setPeriodic(interval).build();
@@ -244,7 +243,7 @@ final class BackgroundTransfers {
             timeout.schedule(new java.util.TimerTask() { @Override public void run() { BackgroundTransfers.this.stop(run, "Transfer reached its execution time limit"); } }, duration);
             try {
                 synchronized (this.lock) { this.state.put("lastRun", System.currentTimeMillis()).put("lastError", JSONObject.NULL); this.persist(); }
-                if (periodic && (this.state.optBoolean("enabled") || this.state.optBoolean("autoMedia")) && this.folder.tree() != null) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
+                if (periodic && LibraryExchange.minutes(this.context) > 0) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
                 this.feedMaintenance(periodic);
                 while (!this.stopping && SystemClock.elapsedRealtime() < deadline) {
                     JSONObject next = this.dispatch(new JSONObject().put("type", "tick")); if (next.isNull("next")) break; JSONObject selected = next.getJSONObject("next");
@@ -257,8 +256,7 @@ final class BackgroundTransfers {
             } catch (Exception failure) { if (!this.stopping && !(failure instanceof InterruptedException)) this.failure("queue", failure); }
             finally {
                 timeout.cancel(); this.download = null;
-                if (this.media != null) { this.media.progress(null); this.media.publicationGuard(null); }
-                this.media = null; this.active = null;
+                this.active = null;
                 synchronized (this.workerLifecycle) { this.worker = null; }
                 Thread.interrupted();
                 if (foreground) try { this.schedule(); } catch (Exception failure) { this.failure("schedule", failure); }
@@ -267,8 +265,6 @@ final class BackgroundTransfers {
         }); return run;
     }
     private JSONObject job(String id) throws Exception { synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) if (id.equals(jobs.getJSONObject(idx).optString("id"))) return new JSONObject(jobs.getJSONObject(idx).toString()); return null; } }
-    private void autoMedia(java.util.function.LongConsumer progress) throws Exception { this.media = FolderMediaTransfer.get(this.context, this.folder::requiredTree); JSONArray requests = new JSONArray(); synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) requests.put(jobs.getJSONObject(idx).getJSONObject("request")); } JSONObject result = this.runtime.policy(new JSONObject().put("type", "plan-media").put("store", LibraryPlugin.readDocument(this.context, "library").getString("data")).put("availableIds", this.media.availableIds()).put("manifests", this.media.planManifests(progress)).put("queueRequests", requests)); JSONArray planned = result.getJSONArray("requests"); for (int idx = 0; idx < planned.length(); idx++) this.enqueue(planned.getJSONObject(idx), "auto"); this.media = null; }
-    private void checkMediaSource(JSONObject request) throws Exception { JSONObject result = this.runtime.policy(new JSONObject().put("type", "check-media-source").put("store", LibraryPlugin.readDocument(this.context, "library").getString("data")).put("mediaId", request.getString("mediaId")).put("sourceRevision", request.opt("sourceRevision"))); if (!result.getBoolean("valid")) throw new IllegalArgumentException("The queued source changed. Open the recording and add its current file again"); }
     private JSONObject event(JSONObject job, String type) throws Exception { return new JSONObject().put("type", type).put("id", job.getString("id")).put("generation", job.getLong("generation")); }
     private void progress(JSONObject job, long bytes, long total, long transferred) {
         try { long now = SystemClock.elapsedRealtime(); boolean durable = now - this.progressPersistedAt >= 500; this.dispatch(this.event(job, "progress").put("bytes", bytes).put("total", Math.max(bytes, total)).put("transferred", transferred), durable); if (durable) this.progressPersistedAt = now; } catch (Exception failure) { this.failure("progress", failure); this.cancelWorker(); }
@@ -276,17 +272,12 @@ final class BackgroundTransfers {
     private void execute(JSONObject job) throws Exception {
         JSONObject request = job.getJSONObject("request"); long size = 0;
         try {
-            if ("folder-sync".equals(request.getString("type"))) { long[] transferred = { 0 }; BackgroundLibrary library = new BackgroundLibrary(this.context, this.runtime, this.folder, bytes -> { transferred[0] = bytes; this.progress(job, bytes, bytes, bytes); }); boolean synchronize; synchronized (this.lock) { synchronize = this.state.getBoolean("enabled") || "manual".equals(job.getString("origin")); } if (synchronize) { boolean review = library.sync(); synchronized (this.lock) { this.state.put("reviewRequired", review); this.persist(); } } else library.collect(); if (this.state.optBoolean("autoMedia")) { long previous = transferred[0]; this.autoMedia(bytes -> this.progress(job, previous + bytes, previous + bytes, previous + bytes)); } }
+            if ("folder-sync".equals(request.getString("type"))) { LibraryExchange exchange = LibraryExchange.get(this.context); if (!exchange.sync()) throw new IllegalStateException("The exchange with the library folder did not finish"); exchange.waitForCopies(); }
             else if ("feed".equals(request.getString("type"))) { size = this.feeds.execute(request.getLong("operationId"), bytes -> this.progress(job, bytes, bytes, bytes)); }
             else if ("download".equals(request.getString("type"))) {
                 size = this.download(job, request);
-                this.measuredAt = 0; if (this.state.optBoolean("autoMedia") && this.folder.tree() != null) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
-            } else {
-                android.net.Uri selectedTree = this.folder.requiredTree(); this.media = FolderMediaTransfer.get(this.context, this.folder::requiredTree); this.media.progress(update -> this.progress(job, update.optLong("bytes"), update.optLong("total"), update.optLong("transferred", update.optLong("bytes")))); this.media.publicationGuard(() -> this.checkMediaSource(request)); JSONObject restored = null;
-                if ("copy".equals(request.getString("direction"))) { this.checkMediaSource(request); this.media.start(request.getString("mediaId")); while (true) { if (this.stopping || Thread.currentThread().isInterrupted()) { this.media.cancel(); throw new InterruptedException("Media work stopped"); } JSONObject copy = this.media.state().getJSONObject("job"); this.progress(job, copy.optLong("bytes"), copy.optLong("total"), copy.optLong("transferred", copy.optLong("bytes"))); if (!"copying".equals(copy.optString("status"))) { if (!"ready".equals(copy.optString("status"))) { if ("validation".equals(copy.optString("reason"))) throw new IllegalArgumentException("The source or partial copy changed. Check the file and retry"); if ("permission".equals(copy.optString("reason"))) throw new SecurityException("Choose the folder or source file again"); throw new IllegalStateException("Media copy did not finish"); } size = copy.optLong("total"); break; } Thread.sleep(500); } }
-                else { restored = this.media.restore(request.getString("manifest")); size = restored.getJSONObject("file").getLong("size"); new BackgroundLibrary(this.context, this.runtime, this.folder, bytes -> {}, selectedTree).bind(restored, request.getString("expected")); }
-                this.media.progress(null); this.media.publicationGuard(null); this.media = null;
-            }
+                this.measuredAt = 0; if (LibraryExchange.copiesMedia(this.context)) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
+            } else throw new IllegalArgumentException("Unknown background work");
             if (!this.stopping && !Thread.currentThread().isInterrupted()) { long transferred; synchronized (this.lock) { JSONObject current = this.job(job.getString("id")); transferred = current == null ? 0 : current.optLong("transferred"); } this.dispatch(this.event(job, "complete").put("bytes", size).put("total", size).put("transferred", transferred)); synchronized (this.lock) { this.state.put("lastSuccess", System.currentTimeMillis()).put("lastError", JSONObject.NULL); this.persist(); } }
             else { Thread.interrupted(); this.dispatch(this.event(job, "interrupted").put("recoverable", true)); }
         } catch (Exception failure) {
@@ -343,16 +334,16 @@ final class BackgroundTransfers {
     private void failure(String stage, Exception failure) {
         TransferLog.failure("background." + stage, "Background work failed during " + stage, failure);
         // A write conflict is not a folder access or free space problem: the library or playback changed while the work ran.
-        String message = ("folder-sync".equals(stage) || "media".equals(stage)) && LibraryChanged.in(failure) ? "The library changed during the folder exchange, so nothing was written. Retry, or wait for the next exchange. / Библиотека изменилась во время обмена с папкой, поэтому ничего не записано. Повторите или дождитесь следующего обмена." : switch (stage) {
+        String message = "folder-sync".equals(stage) && LibraryChanged.in(failure) ? "The library changed during the folder exchange, so nothing was written. Retry, or wait for the next exchange. / Библиотека изменилась во время обмена с папкой, поэтому ничего не записано. Повторите или дождитесь следующего обмена." : switch (stage) {
             case "schedule" -> "Android could not schedule the next background task. Open Shravanam to retry. / Android не запланировал следующую фоновую задачу. Откройте Shravanam, чтобы повторить.";
             case "progress" -> "Cannot save background progress. Check free space and retry. / Не удалось сохранить ход задачи. Проверьте свободное место и повторите.";
-            case "folder-sync", "media" -> "Cannot complete the folder transfer. Check folder access and free space, then retry. / Не удалось завершить передачу в папку. Проверьте доступ и свободное место, затем повторите.";
+            case "folder-sync" -> "Cannot complete the folder transfer. Check folder access and free space, then retry. / Не удалось завершить передачу в папку. Проверьте доступ и свободное место, затем повторите.";
             default -> "Cannot process the background queue. Open the local log for details. / Не удалось обработать очередь. Подробности в локальном журнале.";
         };
         synchronized (this.lock) { try { this.state.put("lastError", message); this.persist(); } catch (Exception ignored) { } }
     }
     private TransferBytes partBytes(File directory) throws Exception { HashMap<String, Long> saved = new HashMap<>(); long unassigned = 0; File[] files = directory.listFiles(); if (files == null || files.length > 1000) throw new IllegalStateException("Cannot inspect partial downloads"); for (File file : files) { if (!file.getName().endsWith(".part")) continue; if (!directory.getCanonicalFile().equals(file.getCanonicalFile().getParentFile()) || !file.isFile()) throw new SecurityException("Invalid partial download"); java.util.regex.Matcher format = java.util.regex.Pattern.compile("\\.f([A-Za-z0-9_+-]{1,100})\\.").matcher(file.getName()); if (format.find()) saved.put(format.group(1), file.length()); else unassigned += file.length(); } return new TransferBytes(saved, unassigned); }
-    private void cancelWorker() { DownloadTransfer download = this.download; if (download != null) download.cancel(true); FolderMediaTransfer media = this.media; if (media != null) try { media.cancel(); } catch (Exception ignored) { } JSONObject active = this.active; Thread worker = this.worker; if (active != null && "feed".equals(active.optJSONObject("request").optString("type")) && this.feeds != null) this.feeds.cancel(); if (active != null && "folder-sync".equals(active.optJSONObject("request").optString("type")) && worker != null) { worker.interrupt(); this.folder.cancel(); } }
+    private void cancelWorker() { DownloadTransfer download = this.download; if (download != null) download.cancel(true); JSONObject active = this.active; Thread worker = this.worker; if (active != null && "feed".equals(active.optJSONObject("request").optString("type")) && this.feeds != null) this.feeds.cancel(); if (active != null && "folder-sync".equals(active.optJSONObject("request").optString("type")) && worker != null) worker.interrupt(); }
     void stop(long owner, String reason) {
         synchronized (this.workerLifecycle) {
             if (owner == 0 || owner != this.runId || this.worker == null || this.stopping) return;

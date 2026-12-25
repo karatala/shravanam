@@ -263,6 +263,28 @@ final class OfflineDownloads {
     }
     synchronized List<Copy> readyCopies() throws IOException { List<Copy> copies = new ArrayList<>(); for (Job job : this.jobs.values()) { if (!"ready".equals(job.status)) continue; Copy copy = this.copy(job); if (copy != null) copies.add(copy); if (copies.size() > 1000) throw new IOException("Too many offline copies for one background pass"); } return copies; }
 
+    /** All downloads for the table of files. Only a ready one has a file that other code can read. */
+    synchronized JSONArray deviceFiles() throws Exception {
+        JSONArray result = new JSONArray();
+        for (Job job : this.jobs.values()) {
+            Copy copy = this.copy(job); String status = copy != null ? "ready" : this.running(job.id) ? "running" : job.status.equals("failed") ? "error" : "waiting";
+            result.put(LibraryPlayer.entry(job.source.id, job.title, "downloaded", !job.audioOnly, status, copy == null ? "download:" + job.id : copy.file.getPath(), copy == null ? 0 : job.bytes).put("url", job.source.url).put("quality", job.audioOnly ? JSONObject.NULL : job.quality));
+        }
+        return result;
+    }
+    /** Takes a complete file as the download of a recording. */
+    synchronized void adopt(String url, String title, boolean audioOnly, File file, String extension) throws IOException {
+        Job job = new Job(Source.of(url), audioOnly, 720); Job previous = this.jobs.get(job.id);
+        if (this.running(job.id)) throw new IOException("This recording is downloading now");
+        if (previous != null) { if (this.copy(previous) != null) return; job = previous; }
+        File directory = this.directory(job.id), target = DownloadProtocol.ownedFile(directory, job.source.key, new File(directory, "media." + extension).getPath());
+        if (target.exists()) this.quarantine(job.id, target);
+        if (!file.renameTo(target)) throw new IOException("Cannot move the file to the downloads");
+        if (!title.isEmpty()) job.title = title;
+        job.filename = target.getName(); job.bytes = target.length(); job.percent = 100; job.status = "ready"; job.error = "";
+        this.jobs.put(job.id, job); this.save();
+    }
+
     synchronized void requestCancel(String id) { Job job = this.jobs.get(id); if (job != null && this.running(id)) job.status = "cancelling"; }
 
     synchronized void title(String id, String title) {

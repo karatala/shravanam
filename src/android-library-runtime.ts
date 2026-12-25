@@ -24,7 +24,7 @@ export type LibraryRequest = { settings: PlaybackSettings } & (
   | { type: "files"; files: DeviceFile[] }
   | { type: "snapshot" }
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
-  | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[] }
+  | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[] }
   | { type: "media" }
 );
 let tables: AndroidTables | null = null;
@@ -45,7 +45,7 @@ export function runLibrary(raw: string, host: LibraryHost): string {
     case "files": tables.saveFiles(request.files); return "{}";
     case "snapshot": tables.snapshot(); return "{}";
     case "merge": return JSON.stringify(tables.merge(request.devices.map((device, idx) => ({ device, open: () => { host.openSnapshot(idx); return connection(1); }, close: () => host.closeSnapshot() })), request.open, settings, request.revision));
-    case "accept": return JSON.stringify(tables.accept(request.names, settings));
+    case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings));
     case "media": return JSON.stringify({ media: tables.mediaFiles(), codes: tables.codes() });
   }
 }

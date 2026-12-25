@@ -2,8 +2,8 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { TransferQueue, TransferUserCommand } from "./transfer-queue";
 import type { LogEntry } from "./local-log";
 
-export type BackgroundWorkState = { supported: boolean; enabled: boolean; autoMedia: boolean; intervalMinutes: number; lastRun: number | null; lastSuccess: number | null; lastError: string | null; reviewRequired?: boolean; running: boolean; queue: TransferQueue };
-export type BackgroundWorkCommand = { type: "queue"; command: TransferUserCommand } | { type: "configure"; enabled?: boolean; autoMedia?: boolean; intervalMinutes?: number } | { type: "run" };
+export type BackgroundWorkState = { supported: boolean; intervalMinutes: number; lastRun: number | null; lastSuccess: number | null; lastError: string | null; running: boolean; queue: TransferQueue };
+export type BackgroundWorkCommand = { type: "queue"; command: TransferUserCommand } | { type: "configure"; intervalMinutes?: number } | { type: "run" };
 interface BackgroundPlugin { getState(): Promise<BackgroundWorkState>; command(options: { command: BackgroundWorkCommand }): Promise<BackgroundWorkState>; transferLog(options: { action: "read" | "clear" }): Promise<{ entries: LogEntry[] }> }
 const plugin = registerPlugin<BackgroundPlugin>("ShravanamBackground");
 const changed = new Set<() => void>();

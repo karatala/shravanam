@@ -55,7 +55,7 @@ final class ProfileData {
     private static File home;
     private static String savedSettings = "";
     private static long versions;
-    private static boolean settingsUnsaved, exclusive, retryPlanned;
+    private static boolean settingsUnsaved, exclusive, retryPlanned, closed;
     private static Future<?> opening;
     private static LibraryDatabase database;
     private static final Map<String, String> savedFacts = new HashMap<>();
@@ -123,6 +123,14 @@ final class ProfileData {
         if (!opened(context)) convert(context, earlier, owner);
         load(context);
     }
+    /** For a new installation: replaces its empty data with the data of an earlier folder. The caller starts the application again; until then nothing is written. The replaced data stays in its own folder. */
+    static synchronized void adopt(Context context, Folder earlier, String owner) throws Exception {
+        waitForLibrary(); save();
+        synchronized (lock) { closed = true; }
+        writer.submit(() -> { }).get(); libraryWorker.submit(() -> { database.close(); }).get();
+        try { convert(context, earlier, owner); }
+        catch (Exception failure) { synchronized (lock) { entries = null; closed = false; } load(context); throw failure; }
+    }
     /** Work continues in a new folder that gets its final name last, so an interrupted conversion starts again from the untouched source. */
     private static void convert(Context context, Folder earlier, String owner) throws Exception {
         Map<String, byte[]> texts = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>(); JSONObject combined = null;
@@ -158,7 +166,8 @@ final class ProfileData {
         for (String name : documents) if (!name.equals("library") && texts.get(name) != null) write(documentFile(next, name), texts.get(name));
         for (String store : stores) write(storeFile(next, store), encoded(store, SettingsFile.state(store, values.get(store))));
         write(new File(next, "config.ini"), utf8(SettingsFile.render(SettingsFile.sections(values))));
-        remove(target);
+        if (opened(context)) { if (!target.renameTo(new File(target.getPath() + ".before-" + System.currentTimeMillis()))) throw new IOException("Cannot prepare your data on this device. Free some space and try again."); }
+        else remove(target);
         if (!next.renameTo(target)) throw new IOException("Cannot prepare your data on this device. Free some space and try again.");
     }
     /** The starts of confirmed sleep, by the key of the recording. */
@@ -291,7 +300,7 @@ final class ProfileData {
             Entry entry = null; File target = null; byte[] bytes = null; String settings = null;
             try {
                 synchronized (lock) {
-                    if (entries == null) return;
+                    if (entries == null || closed) return;
                     if (settingsUnsaved) { settingsUnsaved = false; settings = SettingsFile.render(settingsOf(entries)); if (settings.equals(savedSettings)) settings = null; }
                     if (settings == null) for (Map.Entry<String, Entry> item : entries.entrySet()) if (item.getValue().unsaved && !item.getKey().equals("library")) {
                         entry = item.getValue(); entry.unsaved = false;
@@ -315,7 +324,7 @@ final class ProfileData {
     /** Runs on the library thread. Changes that came together are saved in one step. */
     private static void saveLibrary() {
         Entry entry; byte[] bytes; LibraryDatabase target;
-        synchronized (lock) { if (entries == null || database == null) return; entry = entries.get("library"); if (!entry.unsaved) return; entry.unsaved = false; bytes = entry.bytes; target = database; }
+        synchronized (lock) { if (entries == null || database == null || closed) return; entry = entries.get("library"); if (!entry.unsaved) return; entry.unsaved = false; bytes = entry.bytes; target = database; }
         try { saveFacts(target.call(new JSONObject().put("type", "save").put("store", new String(bytes, StandardCharsets.UTF_8)).put("settings", playerSettings()))); report(null, ""); }
         catch (Exception error) {
             synchronized (lock) { entry.unsaved = true; }
@@ -370,7 +379,7 @@ final class ProfileData {
     static void forget() throws Exception {
         Future<?> work; synchronized (lock) { work = opening; }
         if (work != null) try { work.get(); } catch (ExecutionException ignored) { /* The test checks this failure itself. */ }
-        writer.submit(() -> { }).get(); libraryWorker.submit(() -> { if (database != null) database.close(); }).get();
-        synchronized (lock) { entries = null; home = null; database = null; opening = null; settingsUnsaved = false; storeFailure = ""; libraryFailure = ""; }
+        writer.submit(() -> { }).get(); libraryWorker.submit(() -> { if (database != null && !closed) database.close(); }).get();
+        synchronized (lock) { entries = null; home = null; database = null; opening = null; closed = false; settingsUnsaved = false; storeFailure = ""; libraryFailure = ""; }
     }
 }

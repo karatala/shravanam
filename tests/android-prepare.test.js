@@ -210,7 +210,7 @@ test("standard Android preparation includes runtime server settings and the debu
   const background = {};
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_background.js"), "utf8"), background);
   runInNewContext(await readFile(join(modulePath, "src/main/res/raw/shravanam_transfers.js"), "utf8"), background);
-  expect(JSON.parse(background.shravanamBackground('{"type":"check-archive","text":"broken"}', () => "0".repeat(64)))).toEqual({valid:false});
+  expect(() => background.shravanamBackground('{"type":"project-clear","store":"broken","expectedPending":{"positions":{}}}', () => "0".repeat(64))).toThrow();
   expect(JSON.parse(background.shravanamTransferUserCommand('{"type":"complete","id":"t1","generation":1,"bytes":0}'))).toEqual({valid:false});
   expect(await Bun.file(join(modulePath, "src/test/java/org/karatala/shravanam/player/TransferPrefixTest.java")).exists()).toBe(true);
   expect(mainManifest).toContain('android.permission.FOREGROUND_SERVICE_DATA_SYNC');

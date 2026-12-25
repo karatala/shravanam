@@ -21,12 +21,11 @@
   import type { MediaFolderState } from "./data/media-folder";
   import LibraryExchangeSettings from "./LibraryExchangeSettings.svelte";
   import MediaFolderSettings from "./MediaFolderSettings.svelte";
-  import BackgroundWorkSettings from "./BackgroundWorkSettings.svelte";
-  import { backgroundWork, backgroundWorkAvailable } from "./background-client";
 
   let { active = false, playing = false, connectionStatus = "", beforeExport, beforeChange, afterChange, onrefresh }: { active?: boolean; playing?: boolean; connectionStatus?: string; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void>; onrefresh: () => Promise<unknown> } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
+  const android = Capacitor.getPlatform() === "android";
   const native = Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.isNativePlatform());
   let folder = $state<DataFolderState | null>(null);
   let busy = $state(false);
@@ -40,7 +39,6 @@
   let sessionReady = false;
   let folderEpoch = $state(0);
   let importDeferred = false;
-  let backgroundOwned = $state(false);
   onDestroy(registerApplicationWriter(async () => { if (busy || reviewOpen || setup) throw new Error(text("Finish the folder operation before continuing.", "Завершите действие с папкой перед продолжением.")); }));
   function closeReview() { if (busy) return; importDeferred = true; reviewOpen = false; preview = null; }
 
@@ -60,7 +58,6 @@
     else await (await browserLibrary()).acknowledge(changes);
   }
   async function publish() {
-    if (backgroundOwned) { await backgroundWork.command({ type: "run" }); message = text("Sync added to the queue", "Синхронизация добавлена в очередь"); return; }
     const current = await local();
     await publishFolder(dataFolder, current.deviceId, current.archive);
     await acknowledge(publicationChanges(current.library));
@@ -71,9 +68,8 @@
     try { await flushApplicationWrites(); }
     catch (error) { const labels = libraryFailure(error).split(" / "); failure = labels[russian ? 1 : 0] ?? labels[0]; return; }
     await action(async () => {
-      if (Capacitor.getPlatform() === "android") await requestLibrary({type:"register-offline-recordings"});
       const current = await local();
-      const state: MediaFolderState = await mediaFolderRequest({type:"state"}, true);
+      const state: MediaFolderState = await mediaFolderRequest({type:"state"});
       if (!state.supported || state.job?.status === "copying") throw new Error("Wait for the current media copy or select a folder with media access. / Дождитесь текущего копирования или выберите папку с доступом к медиа.");
       const ids = new Set(current.library.records.filter(record => record.kind === "media").map(record => record.id));
       const available = state.availableIds.filter(id => ids.has(id));
@@ -156,19 +152,16 @@
     let disposed = false;
     void action(async () => {
       folder = await dataFolder.state();
-      backgroundOwned = await backgroundWorkAvailable();
       if (disposed) return;
       setup = folder.supported && !folder.prompted;
       sessionReady = folder.configured && folder.available && !folder.database;
-      if (sessionReady && !backgroundOwned) await exchange();
+      if (sessionReady) await exchange();
     });
     const timer = setInterval(() => {
-      if (disposed || backgroundOwned || busy || document.hidden || !sessionReady || !folder?.available || reviewOpen) return;
+      if (disposed || busy || document.hidden || !sessionReady || !folder?.available || reviewOpen) return;
       void action(exchange);
     }, 60000);
-    const visible = () => { if (!document.hidden && backgroundOwned) void onrefresh().catch(error => { failure = libraryFailure(error); }); };
-    document.addEventListener("visibilitychange", visible);
-    return () => { disposed = true; clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+    return () => { disposed = true; clearInterval(timer); };
   });
 </script>
 
@@ -179,7 +172,8 @@
     <UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[
       ...(folder?.database ? [
         { title: text("Exchange between devices", "Обмен между устройствами"), text: text("Choose a folder that Google Drive, Syncthing or another sync app keeps equal on your devices. Shravanam writes the library of this device there and reads the libraries of your other devices. The later change of a recording, note or cover wins, a removal is repeated on each device, and listening counts take the larger value. Changes of other devices wait while a recording plays.", "Выберите папку, которую Google Drive, Syncthing или другая программа держит одинаковой на ваших устройствах. Shravanam записывает туда библиотеку этого устройства и читает библиотеки других. Побеждает более позднее изменение записи, заметки или обложки, удаление повторяется на каждом устройстве, а из счётчиков прослушивания берётся больший. Во время воспроизведения изменения других устройств ждут.") },
-        { title: text("Password", "Пароль"), text: text("The library, covers, subtitles and copies of recordings in the folder are encrypted with its password; only file names are visible. The copy of the settings is plain text without passwords. The library on this computer is not encrypted. Audio and video files do not go to the folder. A phone with the earlier library format does not take part in this exchange yet.", "Библиотека, обложки, субтитры и копии записей в папке зашифрованы её паролем, видны только имена файлов. Копия настроек - обычный текст без паролей. Библиотека на этом компьютере не шифруется. Аудио и видео в папку не попадают. Телефон с прежним форматом библиотеки в этом обмене пока не участвует.") },
+        { title: text("Password", "Пароль"), text: text("The library, covers, subtitles and copies of recordings in the folder are encrypted with its password; only file names are visible. The copy of the settings is plain text without passwords. The library on this device is not encrypted. Copies of audio and video go to the folder only when you ask for them or turn on Auto.", "Библиотека, обложки, субтитры и копии записей в папке зашифрованы её паролем, видны только имена файлов. Копия настроек - обычный текст без паролей. Библиотека на этом устройстве не шифруется. Копии аудио и видео попадают в папку, только если вы их попросите или включите «Авто».") },
+        ...(android ? [{ title: text("New installation", "Новая установка"), text: text("Install Shravanam and choose the same folder. The settings return at once and the application starts again. Then type the folder password, and the library, positions, notes and bookmarks return. Changes made after the last exchange are not in the folder.", "Установите Shravanam и выберите ту же папку. Настройки вернутся сразу, и приложение откроется заново. Затем введите пароль папки - вернутся библиотека, позиции, заметки и закладки. Изменений после последнего обмена в папке нет.") }] : []),
       ] : [
       { title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder for library texts and positions. Google Drive, Syncthing or another sync app can transfer it between devices. The app merges only complete copies and keeps different edits for review. Playback caches and credentials stay on this device. Folder access requires a browser with folder selection or an updated APK.", "Выберите папку для текстов и позиций библиотеки. Google Drive, Syncthing или другой синхронизатор может переносить её между устройствами. Приложение объединяет целые копии и сохраняет разные правки для проверки. Кэш воспроизведения и пароли остаются на устройстве. Для доступа к папке нужен браузер с выбором папок или обновлённый APK.") },
       { title: text("Backup with files", "Копия с файлами"), text: text("Back up the library and available audio or video files to this folder. To restore on another device, review the library changes first, then select audio and video copies in the media section.", "Сохраните библиотеку и доступные аудио- и видеофайлы в эту папку. Для восстановления на другом устройстве сначала проверьте изменения библиотеки, затем выберите копии в разделе медиафайлов.") },
@@ -195,7 +189,7 @@
   </div>
   {#if folder?.configured && !folder.database}
     <div class="setting-row wide"><span>{text("Library synchronization", "Синхронизация библиотеки")}</span><div class="folder-actions">
-      <BusyButton busy={busyAction === "publish"} label={text("Saving to folder…", "Сохранение в папку…")}><UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish, "publish")} /></BusyButton>
+      <BusyButton busy={busyAction === "publish"} label={text("Saving to folder…", "Сохранение в папку…")}><UiButton label={text("Save to folder", "Сохранить в папку")} text={text("Save to folder", "Сохранить в папку")} path={iconPaths.save} disabled={busy || !folder.available} onclick={() => action(publish, "publish")} /></BusyButton>
       <BusyButton busy={busyAction === "inspect"} label={text("Reading folder changes…", "Чтение изменений из папки…")}><UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect, "inspect")} /></BusyButton>
     </div></div>
     <div class="setting-row wide"><span>{text("Folder copies", "Копии в папке")}</span><div class="folder-actions">
@@ -209,12 +203,12 @@
 {/if}
 {#if folder?.database}<LibraryExchangeSettings {active} folder={folder.label} {russian} {onrefresh} />{/if}
 {#if folder?.configured && folder.available && !folder.database}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
-<div hidden={!active || !folder?.configured || folder.database}><BackgroundWorkSettings {active} {russian} onreview={() => { void action(inspect); }} /></div>
 <ErrorNotice message={failure} />
 {#if setup}
 <UiModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
   <ErrorNotice message={failure} />
   <p>{text("Choose a library folder. Your Google Drive, Syncthing or another sync app can transfer it between devices. You can change it in Settings → Data.", "Выберите папку библиотеки. Google Drive, Syncthing или другой синхронизатор сможет переносить её между устройствами. Изменить выбор можно в Настройки → Данные.")}</p>
+  {#if android}<p>{text("If you used Shravanam on this phone before, choose the same folder: your settings and library return from it.", "Если вы уже пользовались Shravanam на этом телефоне, выберите ту же папку: из неё вернутся настройки и библиотека.")}</p>{/if}
   {#snippet actions()}<UiButton label={text("Keep on this device", "Оставить на устройстве")} text={text("Keep on device", "Оставить на устройстве")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} /><UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} tone="primary" onclick={choose} />{/snippet}
 </UiModalDialog>
 {/if}

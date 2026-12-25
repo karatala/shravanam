@@ -19,7 +19,7 @@ export function previewDownloads(): { downloads: AndroidDownloadsState; backgrou
   const working: AndroidDownload = { id: "dQw4w9WgXcQ-video-720", sourceId: "dQw4w9WgXcQ", url: queuedUrl, title: "Sample video", audioOnly: false, quality: 720,
     status: "downloading", downloaded, total, speed: megabyte, eta: 15, percent: Math.floor(downloaded / total * 100), part: 1, error: "" };
 
-  let background: BackgroundWorkState = { supported: true, enabled: true, autoMedia: false, intervalMinutes: 60, lastRun: null, lastSuccess: null, lastError: null, running: false, queue: createTransferQueue() };
+  let background: BackgroundWorkState = { supported: true, intervalMinutes: 60, lastRun: null, lastSuccess: null, lastError: null, running: false, queue: createTransferQueue() };
   background = previewTransfer(background, { type: "enqueue", request: { type: "download", url: queuedUrl, audioOnly: false, quality: 720 }, origin: "manual", total });
   const queued = background.queue.jobs[0];
   background = previewTransfer(background, { type: "start", id: queued.id });

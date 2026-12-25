@@ -103,7 +103,12 @@ async function projectPlayback() {
   await persist();
 }
 
+/** The native exchange with other devices can save the library between a read and a write. */
 async function load(skipCollection = false) {
+  try { await loadOnce(skipCollection); }
+  catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await loadOnce(skipCollection); }
+}
+async function loadOnce(skipCollection: boolean) {
   const doc = await readAndroidData("library");
   version = doc.version;
   // The text of the previous read or save passed validation; persisted changes only after a successful read or save.
@@ -155,7 +160,7 @@ async function session() {
 
 function state(): NativeLibraryState {
   const mediaId = facts.currentId && store.bindings[facts.currentId]?.mediaId;
-  return { sync: {deviceId:store.deviceId,pending:store.sync?.pending.length ?? 0}, library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null, webdav: dav!.state() };
+  return { sync: {deviceId:store.deviceId,pending:store.sync?.pending.length ?? 0,disabled:true}, library: store.library, mediaId: mediaId && store.library.records.some(record => record.id === mediaId) ? mediaId : null, recovery: store.previous, playlistId: null, webdav: dav!.state() };
 }
 
 async function dispatch(request: LibraryRequest) {
@@ -254,7 +259,7 @@ async function dispatch(request: LibraryRequest) {
       if (!store.previous || canonical(store.previous) !== request.expected) throw new DataError("changed");
       await replaceLibrary(store.previous.library, true);
       break;
-    case "sync-configure": await sync.configure(request); break;
+    case "sync-configure": throw new Error("WebDAV is off in this version. Use the library folder in Settings, Data to exchange the library with other devices. / WebDAV в этой версии отключён. Для обмена библиотекой с другими устройствами используйте папку библиотеки в Настройках, раздел «Данные».");
     case "sync-disconnect": sync.disconnect(); break;
     case "sync-preview": await sync.inspect(); break;
     case "sync-apply-idle": {

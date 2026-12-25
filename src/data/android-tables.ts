@@ -1,7 +1,7 @@
 import { validTapeRate } from "../playback";
 import { newSyncState } from "./causal";
 import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValues } from "./android-records";
-import { codeFileName, identityKey, itemCode } from "./db/codes";
+import { codeFileName, identityKey, itemCode, itemUrl } from "./db/codes";
 import { convertLibrary, type ConvertedFile } from "./db/convert";
 import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
@@ -171,8 +171,8 @@ export class AndroidTables {
     return JSON.stringify(store);
   }
 
-  /** Takes checked covers and subtitles of other devices from the incoming folders. A file that would break the library is left out. */
-  accept(names: { folder: "covers" | "subs"; name: string }[], settings: PlaybackSettings): { accepted: { folder: string; name: string }[]; store: string | null } & Partial<TableState> {
+  /** Takes checked covers and subtitles of other devices from the incoming folders. A file that would break the library is left out. `moves` are files that get the new code of their recording, or are removed when `to` is null. */
+  accept(names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings): { accepted: { folder: string; name: string }[]; store: string | null } & Partial<TableState> {
     const before = this.load(settings), files = names.map(({ folder, name }): ConvertedFile => ({ folder, name, data: folder === "covers" ? this.files.bytes("incoming-covers", name) : this.files.text("incoming-subs", name) }));
     const take = (group: ConvertedFile[]): ConvertedFile[] => {
       if (!group.length) return [];
@@ -181,14 +181,20 @@ export class AndroidTables {
       this.write(group);
       return group;
     };
+    for (const { folder, name, to } of moves) {
+      const present = this.files.list(folder);
+      if (!present.includes(name)) continue;
+      if (to && !present.includes(to)) this.files.write(folder, to, this.files.bytes(folder, name));
+      this.files.remove(folder, name);
+    }
     const accepted = take(files).map(({ folder, name }) => ({ folder, name }));
-    return accepted.length ? { accepted, store: this.reload(before, settings), ...this.saved() } : { accepted, store: null };
+    return accepted.length || moves.length ? { accepted, store: this.reload(before, settings), ...this.saved() } : { accepted, store: null };
   }
 
   /** Recordings of the library with the name of their copies in the shared folder, and their ready files on this device. */
   mediaFiles() {
     const files = new Map<number, { path: string; size: number; video: boolean }[]>();
     for (const row of this.sql.all<{ media: number; path: string; size: number; flags: number }>("SELECT media, path, size, flags FROM media_file WHERE status = ? AND kind IN (?, ?) ORDER BY kind, flags & ?", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.video)) files.set(row.media, [...files.get(row.media) ?? [], { path: row.path, size: row.size, video: (row.flags & mediaFileFlags.video) !== 0 }]);
-    return this.sql.all<{ media: number; code: string; ext: string; title: string }>("SELECT media.id AS media, provider.code, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, files: files.get(row.media) ?? [] }));
+    return this.sql.all<{ media: number; code: string; template: string | null; ext: string; title: string }>("SELECT media.id AS media, provider.code, provider.url_template AS template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0 AND media.flags & ? = 0 ORDER BY media.id", mediaFlags.trashed).map(row => ({ mediaId: this.tables.mediaId(row.media) ?? null, name: codeFileName(itemCode(row.code, row.ext)), title: row.title, url: itemUrl(row.template, row.ext), files: files.get(row.media) ?? [] }));
   }
 }

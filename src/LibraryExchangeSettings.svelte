@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { Capacitor } from "@capacitor/core";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiSwitch from "@karatala/ui-rachana/UiSwitch.svelte";
@@ -15,7 +16,7 @@
   import { encryptionMessage } from "./library-encryption";
   import type { ExchangeCommand, ExchangeState } from "./library-exchange";
 
-  /** Settings Data: the exchange of a desktop library with other devices through the chosen folder, and the password of the copies there. */
+  /** Settings Data: the exchange of the library with other devices through the chosen folder, and the password of the copies there. */
   let { active = false, folder, russian, onrefresh }: { active?: boolean; folder: string | null; russian: boolean; onrefresh: () => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let current = $state.raw<ExchangeState | null>(null);
@@ -53,10 +54,10 @@
   const stopped = $derived(!current ? "" : current.status === "unavailable" ? text("The library folder is not available. Connect its drive or start your sync application, or choose the folder again.", "Папка библиотеки недоступна. Подключите её диск или запустите программу синхронизации либо выберите папку снова.") : current.status === "key-damaged" ? text("The file sync/library.key in the library folder is damaged, so the exchange is stopped and nothing is changed there. Restore this file from a copy in your cloud storage.", "Файл sync/library.key в папке библиотеки повреждён, поэтому обмен остановлен и в папке ничего не меняется. Восстановите этот файл из копии в вашем облачном хранилище.") : current.status === "locked" ? text("The exchange with other devices needs the password of the library folder.", "Для обмена с другими устройствами нужен пароль папки библиотеки.") : current.status === "new" ? text("Set a password for the library folder. Copies of the library go there only encrypted.", "Задайте пароль папки библиотеки. Копии библиотеки попадают туда только в зашифрованном виде.") : "");
   const titles = $derived({ set: text("Password of the library folder", "Пароль папки библиотеки"), unlock: text("Password of the library folder", "Пароль папки библиотеки"), change: text("Change password", "Смена пароля"), recover: text("New password with the recovery key", "Новый пароль по ключу восстановления"), remember: text("Remember on this device", "Запомнить на этом устройстве") });
   const details = $derived({
-    set: text("Copies of the library, covers and subtitles in the folder are encrypted with this password. Type the same password on your other devices. The library on this computer is not encrypted. File names in the folder stay readable.", "Копии библиотеки, обложки и субтитры в папке шифруются этим паролем. Введите тот же пароль на других ваших устройствах. Библиотека на этом компьютере не шифруется. Имена файлов в папке остаются видны."),
+    set: text("Copies of the library, covers and subtitles in the folder are encrypted with this password. Type the same password on your other devices. The settings and the library on this device are not encrypted. File names in the folder stay readable.", "Копии библиотеки, обложки и субтитры в папке шифруются этим паролем. Введите тот же пароль на других ваших устройствах. Настройки и библиотека на этом устройстве не шифруются. Имена файлов в папке остаются видны."),
     unlock: text("Type the password that you set for this folder on another device.", "Введите пароль, который вы задали для этой папки на другом устройстве."),
     recover: text("Type the recovery key that was shown when the password was set, then a new password.", "Введите ключ восстановления, который был показан при создании пароля, затем новый пароль."),
-    remember: text("The key is kept in the protected storage of your user account on this computer. The password itself is not saved.", "Ключ хранится в защищённом хранилище вашей учётной записи на этом компьютере. Сам пароль не сохраняется."),
+    remember: text("The key is kept in the protected storage of this device. The password itself is not saved.", "Ключ хранится в защищённом хранилище этого устройства. Сам пароль не сохраняется."),
   });
 </script>
 
@@ -64,7 +65,7 @@
   <div class="exchange" hidden={!active}>
     <div class="setting-row wide"><span>{text("Exchange with devices", "Обмен с устройствами")}</span><BusyButton busy={busy || current.running} label={text("Exchange in progress…", "Идёт обмен…")}><UiButton label={text("Exchange with other devices now", "Обменяться с другими устройствами сейчас")} text={text("Sync now", "Обменяться сейчас")} path={iconPaths.refresh} disabled={busy || current.running || current.status !== "open" && current.status !== "waiting" && current.status !== "unavailable"} onclick={() => action({ type: "sync" })} /></BusyButton></div>
     <small class="status" role="status" title={status}>{status}</small>
-    <div class="setting-row"><span>{text("Name of this device", "Имя этого устройства")}</span><UiTextInput maxlength={40} spellcheck="false" autocomplete="off" aria-label={text("Name of this device", "Имя этого устройства")} placeholder="home-pc" bind:value={device} onchange={saveSettings} /></div>
+    <div class="setting-row"><span>{text("Name of this device", "Имя этого устройства")}</span><UiTextInput maxlength={40} spellcheck="false" autocomplete="off" aria-label={text("Name of this device", "Имя этого устройства")} placeholder={Capacitor.getPlatform() === "android" ? "phone" : "home-pc"} bind:value={device} onchange={saveSettings} /></div>
     <div class="setting-row"><span>{text("Exchange every (0 = by button)", "Обмен каждые (0 = кнопкой)")}</span><UiNumberStepper label={text("Minutes between exchanges", "Минут между обменами")} min={0} max={10080} step={15} value={minutes} suffix={text("min", "мин")} field={{ required: true, onchange: event => { if (event.currentTarget.validity.valid) { minutes = event.currentTarget.valueAsNumber; saveSettings(); } } }} /></div>
     <div class="setting-row wide"><span>{text("Folder password", "Пароль папки")}</span><div class="actions">
       {#if current.status === "new"}<UiButton tone="primary" label={text("Set the folder password", "Задать пароль папки")} text={text("Set…", "Задать…")} onclick={() => { dialog = "set"; }} />

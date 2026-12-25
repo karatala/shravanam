@@ -22,6 +22,7 @@
         </receiver>
         <activity android:name="org.karatala.shravanam.player.NativeVideoActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <activity android:name="org.karatala.shravanam.player.SourceBrowserActivity" android:exported="false" />
+        <provider android:name="org.karatala.shravanam.player.LibraryMedia" android:authorities="${applicationId}.library" android:exported="false" />
         <service android:name="org.karatala.shravanam.player.BackgroundTransferService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <service android:name="org.karatala.shravanam.player.BackgroundJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name="org.karatala.shravanam.player.PlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback" android:stopWithTask="false">
