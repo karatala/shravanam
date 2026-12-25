@@ -34,7 +34,10 @@ export type LibraryEncryptionRequest =
   | { type: "reset-password"; recoveryKey: string; password: string }
   | { type: "remember"; value: boolean; password?: string };
 
-export type LibraryEncryptionReply = LibraryEncryptionState & { recoveryKey?: string };
+/** The forms of the encryption window: the first-start choice, turning on in Settings, the password at start, a new password with the recovery key, turning off, a password change and saving the key on the device. */
+export type EncryptionDialogMode = "offer" | "enable" | "unlock" | "recover" | "disable" | "change" | "remember";
+
+export type LibraryEncryptionReply =LibraryEncryptionState & { recoveryKey?: string };
 
 const fieldsOf: Record<LibraryEncryptionRequest["type"], string[]> = {
   state: [], decline: [], enable: ["password", "remember"], unlock: ["password"], disable: ["password"],

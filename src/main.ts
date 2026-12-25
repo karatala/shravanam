@@ -6,6 +6,7 @@ import "@karatala/ui-theme/tokens.css";
 import "./theme.css";
 import { openAppDataFolder } from "./app-data-folder";
 import { startAppTheme } from "./app-theme";
+import { openLibraryEncryption } from "./library-encryption-client";
 
 document.documentElement.dataset.appearance = "rachana-dark";
 document.documentElement.dataset.karatalaTheme = "rachana";
@@ -15,6 +16,8 @@ suppressNativeContextMenu(document);
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
 const demo = new URLSearchParams(location.search).get("demo") === "cards";
 if (!demo) await openAppDataFolder();
+// On desktop a locked library asks for its password here, and a new installation selects between an encrypted and a plain library.
+if (!demo) await openLibraryEncryption();
 const { default: App } = demo ? await import("./CardsDemo.svelte") : await import("./App.svelte");
 mount(App, { target: document.getElementById("app")! });
 await tick();
