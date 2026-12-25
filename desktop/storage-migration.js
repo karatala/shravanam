@@ -141,7 +141,7 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
       // Startup restores the last opened recording, so it is first in the list.
       if (last !== undefined) opened.set(last, Math.max(...opened.values()) + 1);
       for (const [media, at] of [...opened].sort((first, second) => second[1] - first[1]).slice(0, recentLimit)) sql.run("INSERT INTO recent VALUES (?, ?)", media, at);
-      for (const file of ownFiles) sql.run("INSERT OR IGNORE INTO media_file VALUES (?, ?, ?, NULL, ?, ?, ?, ?)", file.media, mediaFileKinds.own, file.flags, fileStatus.ready, file.path, file.size, opened.get(file.media) ?? 0);
+      for (const file of ownFiles) sql.run("INSERT OR IGNORE INTO media_file (media, kind, flags, status, path, size, used) VALUES (?, ?, ?, ?, ?, ?, ?)", file.media, mediaFileKinds.own, file.flags, fileStatus.ready, file.path, file.size, opened.get(file.media) ?? 0);
       let order = 0;
       const readyIds = new Set(readyDownloads.map(item => item.entry.id)), savedIds = new Set();
       for (const { source, downloads } of old) for (const entry of downloads) {

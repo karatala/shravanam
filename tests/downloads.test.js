@@ -15,13 +15,14 @@ test("download formats are bounded and do not accept page-supplied selectors", (
   expect(() => downloadFormat("false", 1080)).toThrow();
 });
 
-test("failed downloads stay failed after a restart and tell what to do", async () => {
+test("failed downloads keep their reason after a restart", async () => {
   await mkdir(resolve("tmp"), { recursive: true });
   const profile = await mkdtemp(join(resolve("tmp"), "download-errors-"));
   const source = youtubeSource("https://youtu.be/dQw4w9WgXcQ");
   const id = createHash("sha256").update([source.id, false, 720].join("\0")).digest("hex");
-  const downloads = await createDownloads(profile, await downloadMedia(profile, {}, [{ id, url: source.url, name: "Video", audioOnly: false, quality: 720, status: "failed", error: "Install ffmpeg and retry." }]));
-  try { expect(downloads.snapshot()[0]).toMatchObject({ status: "failed", error: expect.stringContaining("then retry") }); }
+  const error = "Install ffmpeg and retry. / Установите ffmpeg и повторите попытку.";
+  const downloads = await createDownloads(profile, await downloadMedia(profile, {}, [{ id, url: source.url, name: "Video", audioOnly: false, quality: 720, status: "failed", error }]));
+  try { expect(downloads.snapshot()[0]).toMatchObject({ status: "failed", error }); }
   finally { await downloads.close(); }
 });
 

@@ -57,9 +57,9 @@ export function saveDownload(sql, profile, entry, order, folder = join(profile, 
   const path = inside.startsWith("..") || isAbsolute(inside) ? file : inside.replaceAll("\\", "/"), facts = checkedDownloadFacts(entry);
   const media = mediaAt(sql, entry.url, entry.name, !entry.audioOnly);
   if (facts.duration) sql.run("UPDATE media SET duration = ? WHERE id = ? AND duration = 0", Math.round(facts.duration), media);
-  const status = ready ? fileStatus.ready : entry.status === "queued" ? fileStatus.waiting : entry.status === "failed" ? fileStatus.error : fileStatus.running;
+  const status = ready ? fileStatus.ready : entry.status === "queued" ? fileStatus.waiting : entry.status === "failed" ? fileStatus.error : entry.status === "paused" ? fileStatus.paused : fileStatus.running;
   const quality = Math.round((ready ? entry.audioOnly ? facts.audioBitrateKbps : facts.height : entry.audioOnly ? 0 : entry.quality) ?? 0) || null;
-  sql.run("INSERT OR REPLACE INTO media_file VALUES (?, ?, ?, ?, ?, ?, ?, ?)", media, mediaFileKinds.downloaded, (entry.audioOnly ? 0 : mediaFileFlags.video) | (entry.explicit === true ? mediaFileFlags.explicit : 0) | (entry.trashedAt ? mediaFileFlags.trashed : 0), quality, status, path, facts.bytes ?? 0, entry.trashedAt ? Math.floor(entry.trashedAt / 1000) : order);
+  sql.run("INSERT OR REPLACE INTO media_file (media, kind, flags, quality, status, path, size, used, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", media, mediaFileKinds.downloaded, (entry.audioOnly ? 0 : mediaFileFlags.video) | (entry.explicit === true ? mediaFileFlags.explicit : 0) | (entry.trashedAt ? mediaFileFlags.trashed : 0), quality, status, path, facts.bytes ?? 0, entry.trashedAt ? Math.floor(entry.trashedAt / 1000) : order, status === fileStatus.error ? entry.error ?? null : null);
   return { media, path };
 }
 
@@ -149,7 +149,7 @@ export async function openLibraryTables(profile) {
     for (const { media, path } of wanted.values()) {
       let size = 0;
       try { size = statSync(path).size; } catch { /* The file can be on a drive that is not connected now. */ }
-      sql.run("INSERT OR REPLACE INTO media_file VALUES (?, ?, ?, NULL, ?, ?, ?, 0)", media, mediaFileKinds.own, mediaKind(path) === "video" ? mediaFileFlags.video : 0, fileStatus.ready, path, size);
+      sql.run("INSERT OR REPLACE INTO media_file (media, kind, flags, status, path, size) VALUES (?, ?, ?, ?, ?, ?)", media, mediaFileKinds.own, mediaKind(path) === "video" ? mediaFileFlags.video : 0, fileStatus.ready, path, size);
     }
   }
 
@@ -314,7 +314,7 @@ export async function openLibraryTables(profile) {
         if (quality === undefined) { console.warn("A saved download has an unknown folder and is not shown"); return []; }
         const ready = row.status === fileStatus.ready, folder = parts.slice(0, at).join(sep);
         const facts = ready ? checkedDownloadFacts({ bytes: row.size || undefined, duration: row.duration || undefined, ...(audioOnly ? { audioBitrateKbps: row.quality ?? undefined } : { height: row.quality ?? undefined }) }) : {};
-        return [{ id, url: source.url, name: row.title.slice(0, 300), audioOnly, quality, ...(ready ? { filename: parts.slice(at).join("/") } : {}), ...(resolve(folder) === resolve(downloads) ? {} : { folder }), status: ready ? "ready" : row.status === fileStatus.waiting ? "queued" : row.status === fileStatus.error ? "failed" : "interrupted", ...(row.status === fileStatus.error ? { error: downloadFailed } : {}), ...((row.flags & mediaFileFlags.explicit) ? { explicit: true } : {}), ...((row.flags & mediaFileFlags.trashed) ? { trashedAt: row.used * 1000 } : {}), ...facts }];
+        return [{ id, url: source.url, name: row.title.slice(0, 300), audioOnly, quality, ...(ready ? { filename: parts.slice(at).join("/") } : {}), ...(resolve(folder) === resolve(downloads) ? {} : { folder }), status: ready ? "ready" : row.status === fileStatus.waiting ? "queued" : row.status === fileStatus.error ? "failed" : row.status === fileStatus.paused ? "paused" : "interrupted", ...(row.status === fileStatus.error ? { error: row.error ?? downloadFailed } : {}), ...((row.flags & mediaFileFlags.explicit) ? { explicit: true } : {}), ...((row.flags & mediaFileFlags.trashed) ? { trashedAt: row.used * 1000 } : {}), ...facts }];
       });
     },
     /** @param {any[]} entries */

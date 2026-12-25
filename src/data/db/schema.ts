@@ -27,8 +27,8 @@ export const effectFlags = { enabled: 1 } as const;
 export const providerRules = { builtin: 0, user: 1 } as const;
 export const sourceKinds = { page: 0, playlist: 1, channel: 2 } as const;
 export const subtitleOrigins = { source: 0, auto: 1, whisper: 2, import: 3 } as const;
-/** `running`: started and not finished. After a restart the person continues it. */
-export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3 } as const;
+/** `running`: started and not finished. After a restart the person continues it. `paused`: the person stopped it to continue later. */
+export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3, paused: 4 } as const;
 export const transferKinds = { download: 0, copy: 1 } as const;
 export const mediaFileKinds = { own: 0, downloaded: 1, cache: 2 } as const;
 export const effectTypes = { tape: 1, equalizer: 2, compressor: 3, limiter: 4, denoise: 5 } as const;
@@ -63,7 +63,7 @@ CREATE TABLE renamed (old_provider INTEGER NOT NULL REFERENCES provider(id), old
 CREATE TABLE recent (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, opened INTEGER NOT NULL);
 CREATE TABLE queue (pos INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE);
 CREATE INDEX queue_media ON queue(media);
-CREATE TABLE media_file (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, kind INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, quality INTEGER, status INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, path)) WITHOUT ROWID;
+CREATE TABLE media_file (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, kind INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, quality INTEGER, status INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (media, path)) WITHOUT ROWID;
 CREATE TABLE transfer (kind INTEGER NOT NULL DEFAULT 0, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, status INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, media)) WITHOUT ROWID;
 CREATE INDEX transfer_media ON transfer(media);
 CREATE TABLE sub_check (source INTEGER PRIMARY KEY REFERENCES source(id) ON DELETE CASCADE, at INTEGER NOT NULL);
@@ -87,7 +87,11 @@ export class DatabaseVersionError extends Error {
 export function openSchema(sql: Sql) {
   sql.exec("PRAGMA foreign_keys = ON");
   const found = sql.all<{ user_version: number }>("PRAGMA user_version")[0].user_version;
-  if (found === databaseVersion) return;
+  if (found === databaseVersion) {
+    // The first databases of format 1 have no error column. It is a table of this device only, so the format number and the exchange stay the same.
+    if (!sql.all<{ name: string }>("PRAGMA table_info(media_file)").some(column => column.name === "error")) sql.exec("ALTER TABLE media_file ADD COLUMN error TEXT");
+    return;
+  }
   if (found !== 0) throw new DatabaseVersionError(found);
   transaction(sql, () => {
     sql.exec(tables);

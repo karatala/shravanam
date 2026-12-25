@@ -49,7 +49,7 @@ test("an old profile becomes shravanam.db one time, and its files stay unchanged
     const id = ext => sql.all("SELECT id FROM media WHERE ext = ?", ext)[0].id, local = id("book-5"), online = id("dQw4w9WgXcQ");
     expect(sql.all("SELECT pos, media FROM queue ORDER BY pos")).toEqual([{ pos: -1, media: local }, { pos: 0, media: online }, { pos: 1, media: local }]);
     expect(sql.all("SELECT media FROM recent ORDER BY opened DESC")).toEqual([{ media: online }, { media: local }]);
-    expect(sql.all("SELECT media, kind, flags, quality, status, path, size FROM media_file ORDER BY kind, flags")).toEqual([{ media: local, kind: 0, flags: 0, quality: null, status: 1, path: book, size: 5 }, { media: online, kind: 1, flags: 0, quality: 128, status: 1, path: `downloads/${downloadId("dQw4w9WgXcQ", true, 720)}/track.m4a`, size: 9 }, { media: id("aBcDeFgHiJk"), kind: 1, flags: 2, quality: 720, status: 2, path: `downloads/${downloadId("aBcDeFgHiJk", false, 720)}`, size: 0 }]);
+    expect(sql.all("SELECT media, kind, flags, quality, status, path, size FROM media_file ORDER BY kind, flags")).toEqual([{ media: local, kind: 0, flags: 0, quality: null, status: 1, path: book, size: 5 }, { media: online, kind: 1, flags: 0, quality: 128, status: 1, path: `downloads/${downloadId("dQw4w9WgXcQ", true, 720)}/track.m4a`, size: 9 }, { media: id("aBcDeFgHiJk"), kind: 1, flags: 2, quality: 720, status: 4, path: `downloads/${downloadId("aBcDeFgHiJk", false, 720)}`, size: 0 }]);
     expect(Buffer.from(sql.all("SELECT sleeps FROM listening WHERE media = ?", online)[0].sleeps).readUInt16BE()).toBe(80);
     expect(sql.all("SELECT params FROM effect")).toEqual([{ params: "rate=96" }]);
   } finally { sql.close(); }

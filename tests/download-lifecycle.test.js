@@ -136,8 +136,7 @@ test("queue control changes the order, pauses the running download and keeps the
     await until(() => states()[1] === "2 interrupted");
     await downloads.close();
     downloads = await createDownloads(profile, await downloadMedia(profile));
-    // After a restart a paused download is an interrupted one. It also waits for the person.
-    expect(states()).toEqual(["0 interrupted", "2 interrupted", "1 interrupted"]);
+    expect(states()).toEqual(["0 paused", "2 interrupted", "1 paused"]);
     await downloads.control("resume", [ids[1]]);
     await until(() => started.length === 3);
     expect(started[2].url).toBe(urls[1]);

@@ -24,6 +24,14 @@ test("the schema has every planned table, opens again and refuses a newer format
   expect(() => openSchema(sql)).toThrow("format 99");
 });
 
+test("a database without the error column gets it and keeps its files", () => {
+  const sql = memory(); openSchema(sql);
+  sql.run("INSERT INTO media_file (media, path) VALUES (?, 'downloads/a.m4a')", addMedia(sql, 2, "dQw4w9WgXcQ"));
+  sql.exec("ALTER TABLE media_file DROP COLUMN error");
+  openSchema(sql); openSchema(sql);
+  expect(sql.all("SELECT path, error FROM media_file")).toEqual([{ path: "downloads/a.m4a", error: null }]);
+});
+
 test("a removed recording takes its own rows with it, and a failed transaction changes nothing", () => {
   const sql = memory(); openSchema(sql);
   const media = addMedia(sql, 2, "dQw4w9WgXcQ");
