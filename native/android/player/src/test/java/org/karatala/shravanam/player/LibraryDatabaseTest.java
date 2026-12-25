@@ -54,6 +54,38 @@ public final class LibraryDatabaseTest {
         }
     }
 
+    private static String everyKind() throws Exception { try (java.io.InputStream input = LibraryDatabaseTest.class.getResourceAsStream("/every-record-kind.json")) { return new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); } }
+    /** The old library with these records. */
+    static JSONObject store(JSONObject library) throws Exception { return library(0).put("library", library); }
+    private JSONObject convert(File folder, JSONObject store) throws Exception { try (LibraryDatabase database = this.open(folder)) { return database.call(new JSONObject().put("type", "convert").put("store", store.toString()).put("sleeps", new JSONObject()).put("tapeRates", new JSONObject()).put("settings", settings())); } }
+
+    @Test public void eachKindOfRecordMovesInThisEngine() throws Exception {
+        JSONObject library = new JSONObject(everyKind()); java.util.Set<String> kinds = new java.util.TreeSet<>(); JSONArray records = library.getJSONArray("records");
+        for (int idx = 0; idx < records.length(); idx++) kinds.add(records.getJSONObject(idx).getString("kind"));
+        assertEquals("[audio-effects, bookmark, chapter, history, image, media, note, playlist, progress, recording-state, settings, source, text, youtube-materials]", kinds.toString());
+        File folder = this.folders.newFolder(); JSONObject converted = this.convert(folder, store(library)); String store = converted.getString("store");
+        assertEquals(0, converted.getInt("skipped")); assertEquals("{\"text:no-comment-id\":1}", converted.getJSONObject("reasons").toString());
+        for (String kind : kinds) if (!kind.equals("settings")) assertTrue(kind, count(store, kind) > 0);
+        assertEquals(3, count(store, "media")); assertEquals(2, count(store, "playlist"));
+        assertTrue(store.contains("&lc=Ugx-test")); assertTrue(store.contains("https:\\/\\/site.example\\/%zz?q=1") || store.contains("https://site.example/%zz?q=1")); assertTrue(store.contains("https://www.youtube.com/c/Lectures"));
+        assertEquals(1, new File(folder, "covers").list().length); assertEquals(3, new File(folder, "subs").list().length);
+    }
+
+    @Test public void aRecordThatBreaksTheRulesStaysBehindAndIsCounted() throws Exception {
+        JSONObject library = new JSONObject(everyKind()); JSONArray records = library.getJSONArray("records");
+        records.put(record("x-bookmark", "bookmark", new JSONObject().put("mediaId", "m-video").put("time", "late").put("label", "")));
+        records.put(record("m-broken", "media", new JSONObject().put("title", 5)));
+        records.put(record("x-place", "bookmark", new JSONObject().put("mediaId", "m-broken").put("time", 7).put("label", "")));
+        records.put(record("x-list", "playlist", new JSONObject().put("title", "Mixed").put("mediaIds", new JSONArray().put("m-broken").put("m-file"))));
+        JSONObject store = store(library); String key = String.format("%064x", 7); store.getJSONObject("bindings").put(key, new JSONObject().put("mediaId", "m-broken").put("progressId", "p-broken"));
+        JSONObject converted = this.convert(this.folders.newFolder(), store);
+        assertEquals(3, converted.getInt("skipped")); JSONObject reasons = converted.getJSONObject("reasons"); assertEquals(1, reasons.getInt("bookmark:damaged")); assertEquals(1, reasons.getInt("media:damaged")); assertEquals(1, reasons.getInt("bookmark:no-place"));
+        assertEquals(3, count(converted.getString("store"), "media")); assertEquals(3, count(converted.getString("store"), "playlist"));
+        // The person did not remove this recording, so the player can add it again.
+        assertFalse(converted.getString("state").contains(key));
+        assertThrows(Exception.class, () -> this.convert(this.folders.newFolder(), store(new JSONObject().put("schemaVersion", 1).put("records", new JSONArray().put(record("x", "bookmark", new JSONObject()))))));
+    }
+
     @Test public void addressesHaveTheSamePartsAsInABrowser() throws Exception {
         String[][] addresses = {
             { "https://User:pw@Example.ORG:8443/a/b c?x=1&y=%20#end", "https:|User|pw|example.org|8443|/a/b%20c|?x=1&y=%20|#end" },

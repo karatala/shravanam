@@ -5,12 +5,14 @@ import { createSettingsStore, dataFolderRussian, openNativeProfile, type Profile
 import { recordLog } from "./app-log";
 
 type Values = Record<string, string>;
-interface AppProfileBridge extends ProfileBridge<ProfileStatus> { saveState(): Promise<{ failure: string }>; saveNow(): Promise<void>; readSettings(): Promise<{ values: Values | null }>; writeSettings(options: { values: Values }): Promise<unknown>; addListener(event: "saveFailure", changed: (state: { message: string }) => void): Promise<unknown> }
+interface AppProfileBridge extends ProfileBridge<ProfileStatus> { saveState(): Promise<{ failure: string; notMoved?: number }>; saveNow(): Promise<void>; readSettings(): Promise<{ values: Values | null }>; writeSettings(options: { values: Values }): Promise<unknown>; addListener(event: "saveFailure", changed: (state: { message: string }) => void): Promise<unknown> }
 
 // Present while the last settings change is not saved. Then this browser storage is newer than config.ini.
 const unsavedKey = "shravanam-profile-unsaved";
+// The number of records that did not move, after the person saw it.
+const notMovedKey = "shravanam-not-moved-seen";
 // Data of this device only: logs, covers, downloads and the open page.
-const deviceOnly = ["shravanam-profile-folder", unsavedKey, "shravanam-local-log-v1", "shravanam-last-view", "shravanam-playback-returns", "shravanam.player.cover", "shravanam.player.download", "shravanam.position.", "shravanam.playback.settings"];
+const deviceOnly = ["shravanam-profile-folder", unsavedKey, notMovedKey, "shravanam-local-log-v1", "shravanam-last-view", "shravanam-playback-returns", "shravanam.player.cover", "shravanam.player.download", "shravanam.position.", "shravanam.playback.settings"];
 
 export function synchronizedSettings(storage: Storage): Values {
   const values: Values = {};
@@ -64,6 +66,10 @@ let settings: SettingsStore | undefined;
 let libraryFailure = "", settingsFailed = false, settingsChanges = 0;
 /** Why new changes are not saved yet, or an empty text. */
 export const dataFolderFailure = writable("");
+/** Records of the earlier version that did not move to the new library, until the person confirms the notice. */
+export const recordsNotMoved = writable(0);
+export function confirmNotMoved(storage: Storage, count: number) { storage.setItem(notMovedKey, String(count)); recordsNotMoved.set(0); }
+export const unseenNotMoved = (storage: Storage, count = 0) => storage.getItem(notMovedKey) === String(count) ? 0 : count;
 const settingsFailure = "Cannot save your data on this device. Free some space and try again.";
 const showFailure = () => dataFolderFailure.set(libraryFailure || (settingsFailed ? settingsFailure : ""));
 async function saveSettings() {
@@ -101,7 +107,9 @@ export async function openAppDataFolder(): Promise<void> {
   await openNativeProfile(bridge, askLocation);
   const native = bridge;
   await native.addListener("saveFailure", state => { libraryFailure = state.message; showFailure(); });
-  libraryFailure = (await native.saveState()).failure;
+  const state = await native.saveState();
+  libraryFailure = state.failure;
+  recordsNotMoved.set(unseenNotMoved(localStorage, state.notMoved));
   showFailure();
   const saved = (await native.readSettings()).values, unsaved = localStorage.getItem(unsavedKey) !== null;
   // config.ini is the owner of the settings. Browser storage wins only for changes that are not saved there.

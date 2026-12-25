@@ -50,7 +50,7 @@ final class ProfileData {
     /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
     private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
     private static final int retrySeconds = 60, idleSeconds = 60;
-    private static final String releasedPath = "state/library.text";
+    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;
@@ -89,9 +89,10 @@ final class ProfileData {
         }
         return utf8(new JSONObject().put("version", 1).put("values", values));
     }
-    private static Map<String, Object> decode(JSONObject values) throws Exception {
-        Map<String, Object> result = new HashMap<>();
-        for (Iterator<String> keys = values.keys(); keys.hasNext();) {
+    /** A value that this version cannot read is left out, and the others are used. The log gets no name and no value. */
+    private static Map<String, Object> decode(String store, JSONObject values) {
+        Map<String, Object> result = new HashMap<>(); int unknown = 0;
+        for (Iterator<String> keys = values.keys(); keys.hasNext();) try {
             String name = keys.next(), value = values.getJSONObject(name).getString("value");
             switch (values.getJSONObject(name).getString("type")) {
                 case "string": result.put(name, value); break;
@@ -99,9 +100,10 @@ final class ProfileData {
                 case "int": result.put(name, Integer.parseInt(value)); break;
                 case "float": result.put(name, Float.parseFloat(value)); break;
                 case "boolean": result.put(name, Boolean.parseBoolean(value)); break;
-                default: throw new Exception("Unknown value type");
+                default: unknown++;
             }
-        }
+        } catch (org.json.JSONException | NumberFormatException damaged) { unknown++; }
+        if (unknown > 0) PlaybackDiagnostics.record("profile.values.skipped", store + ": " + unknown + " values cannot be read");
         return result;
     }
 
@@ -143,12 +145,12 @@ final class ProfileData {
             if (earlier == null) { Map<String, Object> saved = new HashMap<>(context.getSharedPreferences(store, Context.MODE_PRIVATE).getAll()); saved.keySet().removeIf(name -> local(store, name)); values.put(store, saved); continue; }
             byte[] bytes = earlier(context, earlier, owner, earlierPath(store));
             try {
-                if (bytes != null) { values.put(store, decode(parsed(bytes).getJSONObject("values"))); continue; }
+                if (bytes != null) { values.put(store, decode(store, parsed(bytes).getJSONObject("values"))); continue; }
                 // The first version of the data folder had all stores in one file.
                 if (combined == null) { byte[] old = earlier.read("state.json"); combined = old == null ? new JSONObject() : parsed(old); }
                 JSONObject saved = combined.optJSONObject("stores") == null ? null : combined.getJSONObject("stores").optJSONObject(store);
-                values.put(store, saved == null ? new HashMap<>() : decode(saved));
-            } catch (org.json.JSONException | NumberFormatException damaged) { throw new Exception("Cannot read the saved player data. In the data folder rename the player folder to player-damaged, then select the folder again.", damaged); }
+                values.put(store, saved == null ? new HashMap<>() : decode(store, saved));
+            } catch (org.json.JSONException damaged) { throw new Exception("Cannot read the saved player data. In the data folder rename the player folder to player-damaged, then select the folder again.", damaged); }
         }
         for (String store : settingStores) values.put(store, new HashMap<>());
         byte[] settings = earlier == null ? null : earlier.read("settings.json");
@@ -163,7 +165,9 @@ final class ProfileData {
             } catch (Exception damaged) { throw new Exception("Cannot read library.json in the data folder. Wait until your cloud application finishes downloading, or rename the newest library.json.shravanam-old file to library.json.", damaged); }
             try (LibraryDatabase created = new LibraryDatabase(context, next)) {
                 JSONObject result = created.call(new JSONObject().put("type", "convert").put("store", new String(texts.get("library"), StandardCharsets.UTF_8)).put("sleeps", sleeps(values.get("shravanam.sleep"))).put("tapeRates", tapeRates(values.get("shravanam.playback"))).put("settings", player(values.get("shravanam.playback"))));
-                if (result.getInt("skipped") > 0) PlaybackDiagnostics.record("profile.convert.skipped", "Records without a place in the new library: " + result.getInt("skipped"));
+                int left = result.getInt("skipped"); String reasons = result.getJSONObject("reasons").toString();
+                if (!reasons.equals("{}")) PlaybackDiagnostics.record("profile.convert.skipped", "Records that did not move to the new library: " + left + ". Kinds and reasons: " + reasons);
+                if (left > 0) write(new File(next, notMovedPath), utf8(left));
                 write(new File(next, "state/library.json"), utf8(result.getString("state"))); write(new File(next, "state/previous.json"), utf8(result.getString("previous")));
             }
         }
@@ -174,9 +178,13 @@ final class ProfileData {
         else remove(target);
         if (!next.renameTo(target)) throw new IOException("Cannot prepare your data on this device. Free some space and try again.");
     }
+    /** The number of old records that did not move to the new library. They are still in the old files. */
+    static int notMoved(Context context) throws IOException { String text = LibraryFiles.readText(new File(home(context), notMovedPath)); return text == null ? 0 : Integer.parseInt(text); }
     /** The starts of confirmed sleep, by the key of the recording. */
     private static JSONObject sleeps(Map<String, Object> store) throws Exception {
-        JSONObject result = new JSONObject(), markers = new JSONObject(store.get("state") instanceof String ? (String) store.get("state") : "{}").optJSONObject("timelineMarkers");
+        JSONObject result = new JSONObject(), markers;
+        try { markers = new JSONObject(store.get("state") instanceof String ? (String) store.get("state") : "{}").optJSONObject("timelineMarkers"); }
+        catch (org.json.JSONException damaged) { PlaybackDiagnostics.record("profile.sleep.damaged", "The earlier places of sleep cannot be read"); return result; }
         if (markers != null) for (Iterator<String> keys = markers.keys(); keys.hasNext();) {
             String key = keys.next(); JSONArray items = markers.optJSONArray(key), times = new JSONArray();
             for (int idx = 0; items != null && idx < items.length(); idx++) { JSONObject marker = items.optJSONObject(idx); if (marker != null && "sleep".equals(marker.optString("kind"))) times.put(marker.optDouble("from", marker.optDouble("time", 0))); }
@@ -192,7 +200,7 @@ final class ProfileData {
 
     private static void load(Context context) throws Exception {
         File folder = home(context); Map<String, Entry> loaded = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>();
-        for (String store : stores) { byte[] bytes = bytes(storeFile(folder, store)); values.put(store, bytes == null ? new HashMap<>() : decode(parsed(bytes).getJSONObject("values"))); }
+        for (String store : stores) { byte[] bytes = bytes(storeFile(folder, store)); values.put(store, bytes == null ? new HashMap<>() : decode(store, parsed(bytes).getJSONObject("values"))); }
         for (String store : settingStores) values.put(store, new HashMap<>());
         SettingsFile.apply(SettingsFile.parse(LibraryFiles.readText(new File(folder, "config.ini"))), values);
         for (String name : documents) { Entry entry = new Entry(); if (!name.equals("library")) entry.bytes = bytes(documentFile(folder, name)); loaded.put(name, entry); }

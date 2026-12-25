@@ -37,7 +37,10 @@ public final class ShravanamProfilePlugin extends NativeProfilePlugin {
         return new JSObject().put("ready", true).put("configured", true).put("internal", true);
     }
 
-    @PluginMethod public void saveState(PluginCall call) { call.resolve(new JSObject().put("failure", ProfileData.failure())); }
+    @PluginMethod public void saveState(PluginCall call) {
+        try { call.resolve(new JSObject().put("failure", ProfileData.failure()).put("notMoved", ProfileData.notMoved(this.getContext()))); }
+        catch (java.io.IOException error) { call.reject(error.getMessage(), error); }
+    }
     @PluginMethod public void saveNow(PluginCall call) {
         this.getBridge().execute(() -> {
             try { ProfileData.save(); call.resolve(); }

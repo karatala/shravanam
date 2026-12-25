@@ -2,7 +2,7 @@ import { validTapeRate } from "../playback";
 import { newSyncState } from "./causal";
 import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValues } from "./android-records";
 import { codeFileName, identityKey, itemCode, originalFile, itemUrl } from "./db/codes";
-import { convertLibrary, type ConvertedFile } from "./db/convert";
+import { convertLibrary, grouped, type ConvertedFile } from "./db/convert";
 import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
 import { importCounts, joinedFiles } from "./db/import";
@@ -10,7 +10,7 @@ import { addressMediaId, fileMediaId, homelessRecords, LibraryTables, tableProgr
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
 import { recordingCover, recordingMediaId } from "../recording-cover";
 import { trashedRecordingIds } from "../recording-trash";
-import { canonical, DataError, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
+import { canonical, DataError, MAX_RECORDS, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
 
 export type TableFolder = "covers" | "subs" | "incoming-covers" | "incoming-subs";
 export type TableFiles = { list(folder: TableFolder): string[]; bytes(folder: TableFolder, name: string): Uint8Array; text(folder: TableFolder, name: string): string; write(folder: TableFolder, name: string, data: Uint8Array | string): void; remove(folder: TableFolder, name: string): void };
@@ -25,6 +25,25 @@ type DeviceState = {
 };
 export type TableState = { state: string; previous: string };
 export type OtherSnapshot = { device: string; open(): Sql; close(): void };
+
+type LeftRecord = { id: string; kind: string; reason: string };
+/** The old library without the records that break a rule. A library with no good record is refused, so it is never opened as an empty one. */
+function readEarlierRecords(text: string): { store: StoredRecords; left: LeftRecord[]; lostCopy: boolean } {
+  try { return { store: readAndroidRecords(text) as StoredRecords, left: [], lostCopy: false }; }
+  catch (error) {
+    if (!(error instanceof DataError)) throw error;
+    const store = JSON.parse(text) as StoredRecords, { records, tombstones } = store.library ?? {}, left: LeftRecord[] = [];
+    if (store.library?.schemaVersion !== 1 || !Array.isArray(records) || records.length > MAX_RECORDS || !store.bindings) throw error;
+    const valid = (check: () => void) => { try { check(); return true; } catch (problem) { return problem instanceof DataError && problem.code === "reference"; } };
+    const kept = records.filter(record => valid(() => validateLibrary({ schemaVersion: 1, records: [record] })) || !left.push({ id: String(record?.id), kind: String(record?.kind), reason: "damaged" }));
+    if (!kept.length) throw error;
+    const marks = Array.isArray(tombstones) ? tombstones.filter(mark => valid(() => validateLibrary({ schemaVersion: 1, records: [], tombstones: [mark] }))) : [];
+    const lostCopy = Boolean(store.previous) && !valid(() => validateLibrary(store.previous!.library));
+    return { store: readable({ ...store, library: { schemaVersion: 1, records: kept, ...(marks.length ? { tombstones: marks } : {}) }, previous: lostCopy ? null : store.previous, omitted: store.omitted ?? {} }), left, lostCopy };
+  }
+}
+/** The positions that wait for the player are used only with a correct revision. */
+const readable = (store: StoredRecords): StoredRecords => store.pending?.expectedRevision === undefined || /^r[0-9]{1,20}$/.test(store.pending.expectedRevision) ? store : { ...store, pending: null };
 
 /**
  * The library of the Android application in `shravanam.db`, `covers` and `subs`. The Java owner saves each new state here.
@@ -139,20 +158,33 @@ export class AndroidTables {
     return this.saved();
   }
 
-  /** Moves the library of the earlier JSON form into the empty tables, one time. The keys of `facts` are native keys of recordings. */
-  convert(text: string, facts: { sleeps: Record<string, number[]>; tapeRates: Record<string, number> }, settings: PlaybackSettings): { store: string; skipped: number } & TableState {
-    const store = readAndroidRecords(text) as StoredRecords, byMedia = <Value>(values: Record<string, Value>) => Object.fromEntries(Object.entries(values).flatMap(([key, value]) => { const mediaId = store.bindings[key]?.mediaId; return mediaId ? [[mediaId, value]] : []; }));
+  /**
+   * Moves the library of the earlier JSON form into the empty tables, one time. The keys of `facts` are native keys of recordings.
+   * `skipped` is the number of records that did not move. `reasons` counts them, and records that moved without a part, by kind and reason, for the log.
+   */
+  convert(text: string, facts: { sleeps: Record<string, number[]>; tapeRates: Record<string, number> }, settings: PlaybackSettings): { store: string; skipped: number; reasons: Record<string, number> } & TableState {
+    const { store, left, lostCopy } = readEarlierRecords(text), byMedia = <Value>(values: Record<string, Value>) => Object.fromEntries(Object.entries(values).flatMap(([key, value]) => { const mediaId = store.bindings[key]?.mediaId; return mediaId ? [[mediaId, value]] : []; }));
     const tapeRates = Object.fromEntries(Object.entries(byMedia(facts.tapeRates)).filter(([, rate]) => validTapeRate(rate)));
     const result = transaction(this.sql, () => {
-      const next = convertLibrary(this.sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(store.bindings).map(binding => binding.progressId)), sleeps: byMedia(facts.sleeps), tapeRates });
+      const next = convertLibrary(this.sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(store.bindings).map(binding => binding.progressId)), sleeps: byMedia(facts.sleeps), tapeRates, keepGoing: true });
       this.savePlayed(store.library.records, mediaId => next.media.get(mediaId));
       this.write(next.files);
       return next;
     });
-    this.remember(store, mediaId => result.media.get(mediaId), {}, homelessRecords(store.library, target => result.media.has(target)));
+    const other = homelessRecords(store.library, target => result.media.has(target)), kinds = new Map(store.library.records.map(record => [record.id, record.kind]));
+    this.remember(store, mediaId => result.media.get(mediaId), {}, other);
+    // Notes of lists are in the private file of this device. A mark of a removed recording is not a record of the person.
+    const kept = new Set(other.filter(record => "targetId" in record.value && ["playlist", "source"].includes(kinds.get(record.value.targetId) ?? "")).map(record => record.id));
+    left.push(...result.skipped.filter(item => item.reason !== "no-key" && !kept.has(item.id)));
+    const reasons = Object.fromEntries([...grouped(left, item => `${item.kind}:${item.reason}`)].map(([name, items]) => [name, items.length]));
+    if (result.withoutCommentId) reasons["text:no-comment-id"] = result.withoutCommentId;
+    if (lostCopy) reasons["previous:damaged"] = 1;
+    // The person did not remove these recordings, so the player can add them again.
+    const leftMedia = new Set(left.filter(item => item.kind === "media").map(item => item.id));
+    this.state.purged = this.state.purged.filter(key => !leftMedia.has(store.bindings[key]?.mediaId));
     this.load(settings);
     this.state.items = this.tables.feedItems(store.library, result.media);
-    return { store: JSON.stringify(this.load(settings)), skipped: result.skipped.length, ...this.saved() };
+    return { store: JSON.stringify(this.load(settings)), skipped: left.length, reasons, ...this.saved() };
   }
 
   /** The row and the ID of a new file recording. `last` is the largest row that this device used, so a removed recording does not give its ID to another one. */

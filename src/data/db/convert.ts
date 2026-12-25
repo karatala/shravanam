@@ -11,10 +11,10 @@ import { deletedKinds, mediaFlags, sourceFlags, sourceKinds, subtitleOrigins, ty
 
 /** Facts of this device that the library records do not contain. All keys are recording IDs of the library. */
 /** `prefer` selects the side that wins for a recording that both sides have. Without it the later change wins. */
-export type ConvertOptions = { previous?: Library | null; progressIds?: ReadonlySet<string>; sleeps?: Record<string, number[]>; tapeRates?: Record<string, number>; prefer?: "saved" | "incoming" };
+export type ConvertOptions = { previous?: Library | null; progressIds?: ReadonlySet<string>; sleeps?: Record<string, number[]>; tapeRates?: Record<string, number>; prefer?: "saved" | "incoming"; /** For the move of an old library: a record that cannot be converted goes to `skipped` and the others move. Without it an error stops the work. */ keepGoing?: boolean };
 export type ConvertedFile = { folder: "covers" | "subs"; name: string; data: Uint8Array | string };
-export type SkippedRecord = { id: string; kind: RecordKind; reason: "variant" | "no-place" | "no-key" | "damaged-text" | "same-name" };
-export type ConvertResult = { media: Map<string, number>; settings: PlaybackSettings | null; files: ConvertedFile[]; skipped: SkippedRecord[] };
+export type SkippedRecord = { id: string; kind: RecordKind; reason: "variant" | "no-place" | "no-key" | "damaged-text" | "same-name" | "failed" };
+export type ConvertResult = { media: Map<string, number>; settings: PlaybackSettings | null; files: ConvertedFile[]; skipped: SkippedRecord[]; /** Comments that moved with their link in the text, because it does not name a comment. */ withoutCommentId: number };
 
 export type RecordOf<Kind extends RecordKind> = Extract<LibraryRecord, { kind: Kind }>;
 type MediaRow = { id: number; title: string; album: string | null; author: string | null; duration: number; flags: number; chain: number | null; pos: number; changed: number };
@@ -46,10 +46,13 @@ export function descriptionRow(items: RecordOf<"text">[]) {
   const visible = [...new Set(items.filter(item => item.value.edited !== null || !replaced.has(item.value.original)).map(visibleText))];
   return { original: items[0].value.original, edited: visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null };
 }
+/** The ID in the link of a comment, or null for any other address. */
+function commentId(address: string) { try { return new URL(address).searchParams.get("lc") || null; } catch { return null; } }
 export function commentRow(record: RecordOf<"text">) {
-  const address = /\n\n(https:\/\/\S+)$/, url = address.exec(record.value.original)?.[1];
-  const body = visibleText(record).replace(address, ""), { author, body: text } = savedCommentEditorText(body, body);
-  return { ext: url ? new URL(url).searchParams.get("lc") : null, author: author ?? "", text };
+  const address = /\n\n(https:\/\/\S+)$/.exec(record.value.original)?.[1], ext = address ? commentId(address) : null, visible = visibleText(record);
+  // Only the link to the comment itself has a column. Any other link is a part of the text.
+  const body = ext && visible.endsWith(`\n\n${address}`) ? visible.slice(0, -address!.length - 2) : visible, { author, body: text } = savedCommentEditorText(body, body);
+  return { ext, author: author ?? "", text, unknownLink: address !== undefined && !ext };
 }
 /** Files of one subtitle record: the source text, and the text that the person edited. A second record of the same language gets a number, so no text is lost. */
 export function subtitleFiles(record: RecordOf<"text">, key: Key, taken: (name: string) => boolean): ConvertedFile[] {
@@ -64,13 +67,19 @@ export function subtitleFiles(record: RecordOf<"text">, key: Key, taken: (name: 
  * It can run for more than one library: the same recording is then one row, the later change wins, and lists are joined.
  * A record with no place in the new tables is in `skipped`; nothing is left out silently.
  */
-export function convertLibrary(sql: Sql, library: Library, options: ConvertOptions = {}): ConvertResult {
-  const result: ConvertResult = { media: new Map(), settings: null, files: [], skipped: [] };
+export function convertLibrary(database: Sql, library: Library, options: ConvertOptions = {}): ConvertResult {
+  const result: ConvertResult = { media: new Map(), settings: null, files: [], skipped: [], withoutCommentId: 0 };
+  let databaseFailed = false;
+  const inDatabase = <Result>(work: () => Result) => { try { return work(); } catch (error) { databaseFailed = true; throw error; } };
+  const sql: Sql = { exec: text => inDatabase(() => database.exec(text)), run: (text, ...values) => inDatabase(() => database.run(text, ...values)), all: (text, ...values) => inDatabase(() => database.all(text, ...values)) };
   const records: LibraryRecord[] = [], byId = new Map<string, LibraryRecord>();
   const skip = (record: { id: string; kind: RecordKind }, reason: SkippedRecord["reason"]) => result.skipped.push({ id: record.id, kind: record.kind, reason });
   // The first record of an ID is the current one; the others are unresolved variants of it.
   for (const record of library.records) { if (byId.has(record.id)) { skip(record, "variant"); continue; } byId.set(record.id, record); records.push(record); }
-  const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind);
+  /** An error of the database always stops the work: with a full disk each record would fail and the library would be empty. */
+  const attempt = (record: LibraryRecord, work: () => void) => { try { work(); } catch (error) { if (!options.keepGoing || databaseFailed) throw error; skip(record, "failed"); } };
+  const homeless = new Set<LibraryRecord>();
+  const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind && !homeless.has(record));
   const keys = new Map<string, Key>();
   const wins = (incoming: number, saved: number) => saved === 0 || (options.prefer ? options.prefer === "incoming" : incoming > saved);
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
@@ -91,7 +100,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   const effects = new Map(ofKind("audio-effects").map(record => [record.value.mediaId, record]));
   const progress = grouped(ofKind("progress"), record => record.value.mediaId);
 
-  for (const media of ofKind("media")) {
+  for (const media of ofKind("media")) attempt(media, () => {
     const key = mediaKey(media, id => byId.get(id));
     // Two recordings without a file and an address can have one title, but they are not the same recording.
     if (key.code === "file" && !media.value.file) { const base = key.ext; for (let idx = 2; usedNames.has(key.ext); idx++) key.ext = `${base}-${idx}`; usedNames.add(key.ext); }
@@ -106,7 +115,8 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
       pos: Math.round(Math.min(position?.value.position ?? 0, maxMediaDuration) * 10), changed: unixSeconds(Math.max(media.updatedAt, position?.updatedAt ?? 0, state?.updatedAt ?? 0, effect?.updatedAt ?? 0)),
     };
     const saved = sql.all<MediaRow>("SELECT id, title, album, author, duration, flags, chain, pos, changed FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
-    const rows = settings ? effectRows(settings) : [];
+    let rows: ReturnType<typeof effectRows> = [];
+    if (settings) attempt(effect ?? media, () => { rows = effectRows(settings); });
     let chain = saved?.chain ?? null;
     // A recording that only came from a list does not replace one that the person listened to.
     if (!next.pos && !(next.flags & (mediaFlags.completed | mediaFlags.trashed)) && !next.album && !next.author && !rows.length) next.flags |= mediaFlags.untouched;
@@ -128,10 +138,12 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     keys.set(media.id, key);
     // Covers and texts of a video source belong to its recording.
     if (media.value.sourceId !== null && !keys.has(media.value.sourceId)) { keys.set(media.value.sourceId, key); result.media.set(media.value.sourceId, result.media.get(media.id)!); }
-  }
+  });
+  // Without its recording a record has no row to belong to.
+  for (const record of records) if ("mediaId" in record.value && !result.media.has(record.value.mediaId)) { homeless.add(record); skip(record, "no-place"); }
 
   const heats = new Map<number, Uint8Array>();
-  for (const { value } of ofKind("history")) { const media = result.media.get(value.mediaId)!; heats.set(media, addHeat(heats.get(media) ?? new Uint8Array(), value.from, value.to)); }
+  for (const record of ofKind("history")) attempt(record, () => { const { value } = record, media = result.media.get(value.mediaId)!; heats.set(media, addHeat(heats.get(media) ?? new Uint8Array(), value.from, value.to)); });
   const sleeps = new Map<number, Uint8Array>();
   for (const [mediaId, places] of Object.entries(options.sleeps ?? {})) { const media = result.media.get(mediaId); if (media !== undefined && places.length) sleeps.set(media, encodeSleeps(places)); }
   for (const media of new Set([...heats.keys(), ...sleeps.keys()])) {
@@ -141,7 +153,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   }
 
   const sources = ofKind("source").filter(source => !keys.has(source.id));
-  for (const source of sources) if (source.value.sourceType !== "video") keys.set(source.id, sourceKey(source)); else skip(source, "no-place");
+  for (const source of sources) if (source.value.sourceType !== "video") attempt(source, () => { keys.set(source.id, sourceKey(source)); }); else skip(source, "no-place");
 
   const playlists = new Map<string, number>(), taken = new Set<number>();
   for (const playlist of ofKind("playlist")) {
@@ -156,7 +168,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     taken.add(id); playlists.set(playlist.id, id);
     const present = sql.all<{ pos: number; media: number }>("SELECT pos, media FROM playlist_item WHERE playlist = ? ORDER BY pos", id), known = new Set(present.map(item => item.media));
     let pos = present.at(-1)?.pos ?? 0;
-    for (const mediaId of playlist.value.mediaIds) { const media = result.media.get(mediaId)!; if (!known.has(media)) sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, ++pos, media); known.add(media); }
+    for (const mediaId of playlist.value.mediaIds) { const media = result.media.get(mediaId); if (media === undefined) continue; if (!known.has(media)) sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, ++pos, media); known.add(media); }
     if (known.size !== present.length || !present.length) sql.run("UPDATE playlist SET changed = max(changed, ?) WHERE id = ?", unixSeconds(playlist.updatedAt), id);
   }
   for (const source of sources) {
@@ -200,8 +212,10 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   for (const record of texts.filter(text => text.value.role === "comment")) {
     const media = result.media.get(record.value.targetId);
     if (media === undefined) { skip(record, "no-place"); continue; }
-    const { ext, author, text } = commentRow(record);
-    if (sql.all("SELECT id FROM comment WHERE media = ? AND (ext = ? OR text = ?)", media, ext, text).length) continue;
+    const { ext, author, text, unknownLink } = commentRow(record);
+    if (unknownLink) result.withoutCommentId++;
+    // Two people can write the same words, so equal texts are one comment only when one of them has no ID.
+    if (sql.all("SELECT id FROM comment WHERE media = ? AND (ext = ? OR author = ? AND text = ? AND (ext IS NULL OR ? IS NULL))", media, ext, author, text, ext).length) continue;
     sql.run("INSERT INTO comment (media, ext, author, text, posted) VALUES (?, ?, ?, ?, NULL)", media, ext, author, text);
   }
   for (const record of texts.filter(text => text.value.role === "subtitle" || text.value.role === "transcript")) {
@@ -210,14 +224,14 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     try { for (const file of subtitleFiles(record, key, name => names.has(name))) { names.add(file.name); result.files.push(file); } }
     catch { skip(record, "damaged-text"); }
   }
-  for (const record of ofKind("image")) {
+  for (const record of ofKind("image")) attempt(record, () => {
     const key = keys.get(record.value.targetId);
-    if (!key) { skip(record, "no-place"); continue; }
+    if (!key) { skip(record, "no-place"); return; }
     const { type, data } = imageFile(record.value.dataUrl);
     // A recording has one cover file, whatever its type is.
-    if (names.has(itemCode(key.code, key.ext))) { skip(record, "same-name"); continue; }
+    if (names.has(itemCode(key.code, key.ext))) { skip(record, "same-name"); return; }
     names.add(itemCode(key.code, key.ext)); result.files.push({ folder: "covers", name: coverFileName(itemCode(key.code, key.ext), type), data });
-  }
+  });
 
   const before = new Map((options.previous?.records ?? []).map(record => [record.id, record]));
   const find = (id: string) => before.get(id) ?? byId.get(id);

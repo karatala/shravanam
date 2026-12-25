@@ -109,6 +109,44 @@ public final class ProfileDataTest {
         assertEquals(2, this.library().getJSONObject("bindings").length());
     }
 
+    private static JSONObject comment(String original) throws Exception { return new JSONObject().put("id", "yt-comment-1").put("kind", "text").put("updatedAt", 1700000000000L).put("value", new JSONObject().put("targetId", "m-0").put("role", "comment").put("language", "").put("original", original).put("edited", JSONObject.NULL).put("cues", new JSONArray())); }
+    private static EarlierFolder withRecords(JSONObject... added) throws Exception { EarlierFolder folder = earlier(); JSONObject store = LibraryDatabaseTest.library(2); for (JSONObject record : added) store.getJSONObject("library").getJSONArray("records").put(record); folder.put("library.json", store.toString()); return folder; }
+    private int notMoved() throws Exception { return ProfileData.notMoved(this.context); }
+
+    @Test public void aSavedCommentWithItsLinkMoves() throws Exception {
+        ProfileData.open(this.context, withRecords(comment("@name\nThanks\n\nhttps://www.youtube.com/watch?v=00000000000&lc=Ugx-test")), "profile-1");
+        assertEquals(2, this.library().getJSONObject("bindings").length()); assertEquals(0, this.notMoved()); ProfileData.forget();
+        try (androidx.sqlite.SQLiteConnection database = new androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(new File(ProfileData.home(this.context), "shravanam.db").getAbsolutePath()); androidx.sqlite.SQLiteStatement row = database.prepare("SELECT ext, author, text FROM comment")) {
+            assertTrue(row.step()); assertEquals("Ugx-test", row.getText(0)); assertEquals("@name", row.getText(1)); assertEquals("Thanks", row.getText(2)); assertFalse(row.step());
+        }
+    }
+
+    @Test public void aRecordThatCannotMoveIsCountedAndStaysInTheOldFile() throws Exception {
+        JSONObject broken = comment("text"); broken.getJSONObject("value").put("cues", "none"); EarlierFolder folder = withRecords(broken); byte[] before = folder.files.get("library.json").clone();
+        ProfileData.open(this.context, folder, "profile-1");
+        for (int round = 0; round < 2; round++) { assertEquals(2, this.library().getJSONObject("bindings").length()); assertEquals(1, this.notMoved()); this.restart(); }
+        assertArrayEquals(before, folder.files.get("library.json"));
+    }
+
+    @Test public void anUnknownPlayerValueIsLeftOutAndTheOthersMove() throws Exception {
+        EarlierFolder folder = earlier(); folder.store("playback", "future", "double", "1.5", "backward", "int", "many", "speed", "float", "1.5", "position." + KEY, "long", "7000");
+        ProfileData.open(this.context, folder, "profile-1");
+        assertEquals(1.5f, this.playback().getFloat("speed", 0), 0); assertEquals(7000, this.playback().getLong("position." + KEY, 0)); assertFalse(this.playback().contains("future")); assertEquals(15, this.playback().getInt("backward", 15));
+    }
+
+    @Test public void aMoveWorksAgainAfterAFailedOne() throws Exception {
+        EarlierFolder folder = earlier(); byte[] good = folder.files.get("library.json"); File next = new File(ProfileData.home(this.context).getPath() + ".new");
+        // The library has the right form, but no record of it can be read, so the work stops after the new folder was made.
+        folder.put("library.json", LibraryDatabaseTest.store(new JSONObject().put("schemaVersion", 1).put("records", new JSONArray().put(new JSONObject().put("id", "x").put("kind", "unknown")))).toString()); Map<String, byte[]> before = new HashMap<>(folder.files);
+        assertThrows(Exception.class, () -> ProfileData.open(this.context, folder, "profile-1"));
+        assertTrue(new File(next, "shravanam.db").isFile()); assertFalse(ProfileData.ready(this.context));
+        for (String path : before.keySet()) assertArrayEquals(before.get(path), folder.files.get(path));
+        for (String path : new String[] { "shravanam.db", "shravanam.db-journal", "shravanam.db-wal", "covers/old.png", "state/library.json" }) Files.write(new File(next, path).toPath(), new byte[] { 1, 2, 3 });
+        folder.files.put("library.json", good);
+        ProfileData.open(this.context, folder, "profile-1");
+        assertEquals(2, this.library().getJSONObject("bindings").length()); assertFalse(next.exists()); assertFalse(new File(ProfileData.home(this.context), "covers/old.png").exists());
+    }
+
     @Test public void changesThatTheEarlierFolderDidNotAcceptAreNewer() throws Exception {
         File kept = new File(this.context.getNoBackupFilesDir(), "profile-unsaved/" + FolderCrypto.hex(FolderCrypto.sha256("profile-1".getBytes(StandardCharsets.UTF_8))).substring(0, 32)); assertTrue(kept.mkdirs());
         Files.write(new File(kept, "library.json").toPath(), LibraryDatabaseTest.library(5).toString().getBytes(StandardCharsets.UTF_8));

@@ -1,7 +1,7 @@
 <script lang="ts">
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
-  import { dataFolderError, dataFolderFailure, retryDataFolder } from "./app-data-folder";
+  import { confirmNotMoved, dataFolderError, dataFolderFailure, recordsNotMoved, retryDataFolder } from "./app-data-folder";
   import { desktopProfileFolder } from "./data-folder-client";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -24,6 +24,7 @@
 </section>
 {/if}
 <ErrorNotice message={$dataFolderFailure && dataFolderError(russian, $dataFolderFailure)} action={{ label: text("Retry", "Повторить"), run: retryDataFolder }} />
+<ErrorNotice message={$recordsNotMoved ? text(`Some records did not move to the new library: ${$recordsNotMoved}. They stay unchanged in the old files. Copy the report with the Copy button to find the reason.`, `Не удалось перенести в новую библиотеку записи: ${$recordsNotMoved}. Они остались без изменений в старых файлах. Скопируйте отчёт кнопкой «Копировать», чтобы узнать причину.`) : ""} action={{ label: text("OK", "Понятно"), run: () => confirmNotMoved(localStorage, $recordsNotMoved) }} />
 <ErrorNotice message={openFailed ? text("Cannot open the app data folder.", "Не удалось открыть папку данных приложения.") : ""} action={{ label: text("Retry", "Повторить"), run: openDesktopFolder }} />
 
 <style>

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { applySettings, dataFolderError, dataFolderText, failureFacts, synchronizedSettings, watchSettings } from "../src/app-data-folder";
+import { applySettings, confirmNotMoved, dataFolderError, dataFolderText, failureFacts, synchronizedSettings, unseenNotMoved, watchSettings } from "../src/app-data-folder";
 
 function storage(values: Record<string, string>): Storage {
   const entries = new Map(Object.entries(values));
@@ -48,4 +48,12 @@ test("the report gets only the facts that Android made, never other text of an e
   const raw = "Value Private Book Title at deviceId of type java.lang.String cannot be converted";
   expect(failureFacts(raw)).toBe(`Unknown error text (${raw.length} characters)`);
   expect(failureFacts(raw)).not.toContain("Private");
+});
+test("the number of records that did not move is shown until the person confirms it", () => {
+  const target = storage({});
+  expect(unseenNotMoved(target, 3)).toBe(3);
+  confirmNotMoved(target, 3);
+  expect(unseenNotMoved(target, 3)).toBe(0);
+  expect(unseenNotMoved(target, undefined)).toBe(0);
+  expect(synchronizedSettings(target)).toEqual({});
 });

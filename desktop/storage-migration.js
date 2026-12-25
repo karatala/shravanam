@@ -112,7 +112,7 @@ export async function migrateStorage(profile, sources = [profile], opened = new 
         const mediaIdOf = key => typeof key === "string" && Object.hasOwn(bindings, key) ? bindings[key].mediaId : undefined;
         const sleeps = Object.fromEntries(Object.entries(savedTimelineMarkers(sleep.timelineMarkers)).map(([mediaId, markers]) => [mediaId, markers.filter(marker => marker.kind === "sleep").sort((first, second) => first.createdAt - second.createdAt).map(marker => marker.from ?? marker.time)]));
         const tapeRates = Object.fromEntries(Object.entries(plain(playback.tapeRates)).flatMap(([key, rate]) => { const mediaId = mediaIdOf(key); return mediaId && validTapeRate(rate) ? [[mediaId, rate]] : []; }));
-        const result = convertLibrary(sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(bindings).map(binding => binding.progressId)), sleeps, tapeRates });
+        const result = convertLibrary(sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(bindings).map(binding => binding.progressId)), sleeps, tapeRates, keepGoing: true });
         converted.set(source, result.media);
         // Notes of lists have no table; they go to the private files.
         const homeless = homelessRecords(store.library, target => result.media.has(target)).filter(record => !device.other.some(item => item.id === record.id));

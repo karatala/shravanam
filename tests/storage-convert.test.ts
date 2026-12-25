@@ -140,3 +140,23 @@ test("a tape rate kept by the player becomes an effect when the library has none
   expect(sql.all("SELECT params FROM effect JOIN media ON media.chain = effect.chain WHERE media.id = 2")).toEqual([{ params: "rate=96" }]);
   expect(sql.all("SELECT count(*) AS count FROM effect")).toEqual([{ count: 1 }]);
 });
+
+test("one record that cannot be converted is left out of a move, but an error of the database stops it", () => {
+  const plain = library(), broken: LibraryRecord = { id: "i-broken", kind: "image", updatedAt: 0, value: { targetId: "m-file", role: "cover", dataUrl: "not a picture" } }, damaged = { ...plain, records: [...plain.records, broken] };
+  expect(() => convert(memory(), damaged)).toThrow();
+  const result = convert(memory(), damaged, { keepGoing: true });
+  expect(result.media.size).toBe(convert(memory(), plain).media.size);
+  expect(result.skipped).toContainEqual({ id: "i-broken", kind: "image", reason: "failed" });
+  const sql = memory(), full: Sql = { ...sql, run: (text, ...values) => { if (text.startsWith("INSERT INTO bookmark")) throw new Error("disk is full"); sql.run(text, ...values); } };
+  expect(() => convert(full, plain, { keepGoing: true })).toThrow("disk is full");
+  expect(sql.all("SELECT id FROM media")).toEqual([]);
+});
+
+test("comments keep every link that is not their own, and equal words of two people are two comments", () => {
+  const sql = memory(), plain = library(), comment = (id: string, original: string, edited: string | null = null): LibraryRecord => ({ id, kind: "text", updatedAt: 0, value: { targetId: "m-file", role: "comment", language: "", original, edited, cues: [] } });
+  const result = convert(sql, { ...plain, records: [...plain.records, comment("one", `@a\nThanks\n\n${video}&lc=A`), comment("two", `@b\nThanks\n\n${video}&lc=B`), comment("three", "@c\nLook\n\nhttps://example.org/page"), comment("four", "@d\nBad\n\nhttps://[bad"), comment("five", `@e\nOld\n\n${video}&lc=E`, "@e\nNew\n\nhttps://example.org/other")] });
+  expect(sql.all("SELECT ext, author, text FROM comment WHERE media = 2 ORDER BY id")).toEqual([
+    { ext: "A", author: "@a", text: "Thanks" }, { ext: "B", author: "@b", text: "Thanks" }, { ext: null, author: "@c", text: "Look\n\nhttps://example.org/page" }, { ext: null, author: "@d", text: "Bad\n\nhttps://[bad" }, { ext: "E", author: "@e", text: "New\n\nhttps://example.org/other" },
+  ]);
+  expect(result.withoutCommentId).toBe(2);
+});
