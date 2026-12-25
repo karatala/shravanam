@@ -42,7 +42,7 @@ test("private configuration survives restart and disabled media keys retain devi
   const current = fixture(profile);
   try {
     await current.controls.configure(selected);
-    expect(JSON.parse(await readFile(join(profile, "system-controls.json"), "utf8"))).toEqual(selected);
+    expect(await readFile(join(profile, "config.ini"), "utf8")).toBe("[Hotkeys]\nMediaKeys=0\nPlayPause=\nBack=Ctrl+Alt+B\nForward=\nOpen=\n");
     expect(current.sent.filter(message => message.type === "configure").at(-1)).toMatchObject({ mediaEnabled: false, shortcuts: [{ action: "back", key: "Ctrl+Alt+B" }] });
     current.receive({ type: "action", action: "play" });
     current.receive({ type: "action", action: "back", origin: "shortcut" });
@@ -66,15 +66,14 @@ test("private configuration survives restart and disabled media keys retain devi
 });
 test("failed settings write retains the accepted configuration and can recover", async () => {
   const profile = await mkdtemp(join(process.cwd(), "tmp", "system-controls-failure-"));
-  const pending = join(profile, "system-controls.json.pending");
-  await mkdir(pending);
-  const current = fixture(profile);
+  const current = fixture(profile), blocked = join(profile, "config.ini");
+  await mkdir(blocked);
   try {
     await current.controls.configure({ mediaEnabled: false, shortcuts: [] });
     expect(current.controls.snapshot().settings).toEqual(defaultSystemControlSettings());
     expect(current.controls.snapshot().error).toContain("Cannot save");
     const { rename } = await import("node:fs/promises");
-    await rename(pending, join(profile, "blocked-write-fixture"));
+    await rename(blocked, join(profile, "blocked-write-fixture"));
     await current.controls.configure({ mediaEnabled: false, shortcuts: [] });
     expect(current.controls.snapshot().settings.mediaEnabled).toBe(false);
     expect(current.controls.snapshot().error).toBe("");

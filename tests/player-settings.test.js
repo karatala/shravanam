@@ -25,7 +25,7 @@ test("mpv path persists locally, restores after restart, stays out of archives, 
   const { binary, profile } = context;
   expect((await context.media.command({ type: "mpv-path", value: `  ${binary}  ` })).mpvPath).toBe(binary);
   expect(context.engine.executablePath).toBe(binary);
-  expect(JSON.parse(await readFile(join(profile, "player.json"), "utf8")).mpvPath).toBe(binary);
+  expect(await readFile(join(profile, "config.ini"), "utf8")).toContain(`MpvPath=${binary}\n`);
   expect((await context.media.libraryRequest({ type: "export" })).archive).not.toContain(binary);
   await context.restart();
   expect(context.media.snapshot().mpvPath).toBe(binary);
@@ -46,18 +46,18 @@ test("invalid executable paths leave the prior setting unchanged and report the 
     expect(state.mpvPath).toBe(binary);
     expect(engine.executablePath).toBe(binary);
   }
-  expect(JSON.parse(await readFile(join(profile, "player.json"), "utf8")).mpvPath).toBe(binary);
+  expect(await readFile(join(profile, "config.ini"), "utf8")).toContain(`MpvPath=${binary}\n`);
 }));
 
 test("a failed settings write retains the previous path and a successful retry clears its error", () => fixture(async ({ media, binary, profile, engine }) => {
   await media.command({ type: "mpv-path", value: binary });
-  await mkdir(join(profile, "player.json.pending"));
+  await rename(join(profile, "config.ini"), join(profile, "kept.ini")); await mkdir(join(profile, "config.ini"));
   const failed = await media.command({ type: "mpv-path", value: "" });
   expect(failed.error?.code).toBe("player-settings");
   expect(failed.mpvPath).toBe(binary);
   expect(engine.executablePath).toBe(binary);
-  expect(JSON.parse(await readFile(join(profile, "player.json"), "utf8")).mpvPath).toBe(binary);
-  await rename(join(profile, "player.json.pending"), join(profile, "blocked-pending"));
+  expect(await readFile(join(profile, "kept.ini"), "utf8")).toContain(`MpvPath=${binary}\n`);
+  await rename(join(profile, "config.ini"), join(profile, "blocked-config")); await rename(join(profile, "kept.ini"), join(profile, "config.ini"));
   const retry = await media.command({ type: "mpv-path", value: "" });
   expect(retry.error).toBeNull();
   expect(retry.mpvPath).toBe("");

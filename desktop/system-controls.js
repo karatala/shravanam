@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import windowsScript from "../native/windows/system-controls.ps1" with { type: "text" };
 import linuxScript from "../native/linux/system-controls.py" with { type: "text" };
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { writeFile, rename } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { systemShortcut, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue, defaultSystemControlSettings, validSystemControlSettings, normalizedSystemControlSettings } from "../src/system-controls.ts";
+import { createConfigFile, hotkeyChanges, shortcutKeys } from "./config-file.js";
+import { systemShortcut, systemShortcutActions, systemActionCommand, systemScreenLocked, systemCapabilities, systemVolumeValue, defaultSystemControlSettings, validSystemControlSettings, normalizedSystemControlSettings } from "../src/system-controls.ts";
 export { systemShortcut, systemActionCommand, systemScreenLocked } from "../src/system-controls.ts";
 
 /** @returns {[string, string[]] | null} The helper program and its arguments, or null on a system that has no helper. */
@@ -30,9 +30,10 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
   let error = "";
   let settingsError = "";
   let preferences = defaultSystemControlSettings();
-  const settingsPath = profile ? join(profile, "system-controls.json") : null;
+  const settingsFile = profile ? createConfigFile(profile) : null;
   try {
-    const saved = settingsPath && existsSync(settingsPath) ? statSync(settingsPath).size <= 8192 ? JSON.parse(readFileSync(settingsPath, "utf8")) : null : { mediaEnabled: true, shortcuts };
+    const hotkeys = settingsFile?.read().Hotkeys;
+    const saved = hotkeys ? { mediaEnabled: hotkeys.MediaKeys, shortcuts: systemShortcutActions.map(action => ({ action, key: hotkeys[shortcutKeys[action]] })).filter(shortcut => shortcut.key) } : { mediaEnabled: true, shortcuts };
     if (!validSystemControlSettings(saved)) throw new Error("Invalid system controls settings");
     preferences = normalizedSystemControlSettings(saved);
   } catch { settingsError = "Cannot read system controls settings. Choose media keys and shortcuts in Settings and apply them again. / Не удалось прочитать настройки системного управления. Выберите медиаклавиши и сочетания в Настройках и сохраните их снова."; }
@@ -148,7 +149,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       const selected = normalizedSystemControlSettings(value);
       const apply = async () => {
         try {
-          if (settingsPath) { await writeFile(`${settingsPath}.pending`, JSON.stringify(selected), { mode: 0o600 }); await rename(`${settingsPath}.pending`, settingsPath); }
+          await settingsFile?.save({ Hotkeys: hotkeyChanges(selected) });
           if (disposed) return;
           preferences = selected; settingsError = ""; error = "";
           registered = preferences.shortcuts.map(shortcut => ({ ...shortcut, registered: false }));

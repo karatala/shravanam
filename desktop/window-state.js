@@ -1,12 +1,10 @@
-import { readFile, writeFile, rename, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { createConfigFile } from "./config-file.js";
+
+/** @typedef {{ x: number, y: number, width: number, height: number }} Bounds */
 
 const finite = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
 function validBounds(bounds) {
   return bounds && Object.keys(bounds).sort().join(",") === "height,width,x,y" && [bounds.x, bounds.y, bounds.width, bounds.height].every(finite) && bounds.width > 0 && bounds.height > 0;
-}
-function validState(value) {
-  return value && Object.keys(value).sort().join(",") === "maximized,normal,version" && value.version === 1 && typeof value.maximized === "boolean" && (value.normal === null || validBounds(value.normal));
 }
 function monitorBounds(monitor) {
   return monitor && finite(monitor.position?.x) && finite(monitor.position?.y) && finite(monitor.size?.width) && monitor.size.width > 0 && finite(monitor.size?.height) && monitor.size.height > 0 && finite(monitor.scaleFactor) && monitor.scaleFactor > 0;
@@ -26,17 +24,17 @@ function fitBounds(bounds, window) {
   return { x: physicalX, y: physicalY, width, height };
 }
 
+/** The [Window] section keeps the physical position and the logical size. Width 0 means that no position was saved yet. @param {string} profile */
 export async function createWindowState(profile) {
-  const filename = join(profile, "window.json");
-  let state = { version: 1, normal: /** @type {{ x: number, y: number, width: number, height: number } | null} */ (null), maximized: false };
+  const settings = createConfigFile(profile);
+  let state = { normal: /** @type {Bounds | null} */ (null), maximized: false };
   let written = "";
   try {
-    if ((await stat(filename)).size > 65536) throw new Error("Window settings are too large");
-    const saved = JSON.parse(await readFile(filename, "utf8"));
-    if (!validState(saved)) throw new Error("Invalid window settings");
-    state = saved;
-    written = JSON.stringify(saved);
-  } catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read window settings. Move or resize the window to save new settings.", error); }
+    const { X, Y, Width, Height, Maximized } = settings.read().Window;
+    const normal = { x: X, y: Y, width: Width, height: Height };
+    state = { normal: validBounds(normal) ? normal : null, maximized: Maximized };
+    written = JSON.stringify(state);
+  } catch (error) { console.warn("Cannot read window settings.", error); }
   let timer;
   let serial = Promise.resolve();
   function capture(window) {
@@ -47,7 +45,7 @@ export async function createWindowState(profile) {
     const size = window.getInnerSize(true);
     const normal = { x: position.x, y: position.y, width: size.width, height: size.height };
     if (!validBounds(normal)) return false;
-    state = { version: 1, normal, maximized: false };
+    state = { normal, maximized: false };
     return true;
   }
   function save() {
@@ -55,8 +53,8 @@ export async function createWindowState(profile) {
       const source = JSON.stringify(state);
       if (source === written || !state.normal && !state.maximized) return true;
       try {
-        await writeFile(`${filename}.pending`, source, { mode: 0o600 });
-        await rename(`${filename}.pending`, filename);
+        const { normal, maximized } = state;
+        await settings.save({ Window: { ...(normal ? { X: normal.x, Y: normal.y, Width: normal.width, Height: normal.height } : {}), Maximized: maximized } });
         written = source;
         return true;
       } catch (error) { console.warn("Cannot save window position. Check free space and write access to the Shravanam profile, then move or resize the window to retry.", error); return false; }

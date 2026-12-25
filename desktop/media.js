@@ -1,9 +1,9 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, realpath, stat, readFile, writeFile, rename } from "node:fs/promises";
+import { access, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, extname, isAbsolute } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
@@ -28,6 +28,7 @@ import { maintenanceStorage } from "./maintenance-storage.js";
 import { createLibraryFiles } from "./library-files.js";
 import { createTranscription } from "./transcription.js";
 import { createRelinker } from "./relink.js";
+import { createConfigFile } from "./config-file.js";
 import { createSourceFeeds } from "./source-feeds.js";
 import { siteSource, isSiteSource, resolveSite } from "./site-media.js";
 import { importSiteMaterials } from "../src/sites/materials.ts";
@@ -77,7 +78,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   let opening = null;
   // The library files (library.json, progress.json, backup.json, playback.json, sleep.json) have one reader and writer, which keeps them encrypted when the person turned encryption on.
   const files = dependencies.files ?? createLibraryFiles(profile);
-  const playerSettingsPath = join(profile, "player.json");
+  const settingsFile = createConfigFile(profile);
   let currentId = null;
   let lastId = null;
   /** @type {Promise<unknown>} */
@@ -126,10 +127,10 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     }
   } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "storage" }; } }
   try {
-    const settings = JSON.parse(await readFile(playerSettingsPath, "utf8"));
-    if (!validPlaybackCommand({ type: "mpv-path", value: settings.mpvPath })) throw new Error("Invalid player settings");
-    mpvPath = settings.mpvPath;
-  } catch (error) { if (error.code !== "ENOENT") { console.error(error); state.error = { code: "player-settings" }; } }
+    const saved = settingsFile.read().Player.MpvPath;
+    if (!validPlaybackCommand({ type: "mpv-path", value: saved })) throw new Error("Invalid player settings");
+    mpvPath = saved;
+  } catch (error) { console.error(error); state.error = { code: "player-settings" }; }
   const library = await createLibraryStore(profile, files);
   // While a recording plays, the position and the listening span go to the small file progress.json; the library gets them on pause, stop, change or once a minute.
   const autosave = { interval: 5000, libraryInterval: 60000, ...dependencies.autosave };
@@ -907,8 +908,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
             } catch (error) { throw Object.assign(error, { code: "player-path", mediaName: selected }); }
           }
           try {
-            await writeFile(`${playerSettingsPath}.pending`, JSON.stringify({ mpvPath: selected }), { mode: 0o600 });
-            await rename(`${playerSettingsPath}.pending`, playerSettingsPath);
+            await settingsFile.save({ Player: { MpvPath: selected } });
           } catch (error) { throw Object.assign(error, { code: "player-settings" }); }
           mpvPath = selected;
           player.executablePath = selected;

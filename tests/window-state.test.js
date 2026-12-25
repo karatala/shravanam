@@ -24,8 +24,7 @@ test("window geometry survives restart with physical position and logical size, 
   const store = await createWindowState(directory);
   const window = fakeWindow();
   expect(await store.flush(window)).toBe(true);
-  const saved = JSON.parse(await readFile(join(directory, "window.json"), "utf8"));
-  expect(saved).toEqual({ version: 1, normal: window.bounds, maximized: false });
+  expect(await readFile(join(directory, "config.ini"), "utf8")).toBe("[Window]\nX=1000\nY=400\nWidth=900\nHeight=700\nMaximized=0\n");
   const reopened = fakeWindow({ x: 0, y: 0, width: 100, height: 100 });
   reopened.visible = false;
   expect((await createWindowState(directory)).restore(reopened)).toBe(true);
@@ -65,13 +64,13 @@ test("maximized state preserves normal bounds; hidden, minimized, and fullscreen
   window.maximized = true;
   window.bounds = { x: 0, y: 0, width: 1440, height: 900 };
   await store.flush(window);
-  const maximized = await readFile(join(directory, "window.json"), "utf8");
+  const maximized = await readFile(join(directory, "config.ini"), "utf8");
   window.maximized = false;
   window.bounds = { x: 0, y: 0, width: 1, height: 1 };
   for (const state of [{ visible: false }, { minimized: true }, { fullscreen: 0 }, { simple: true }]) {
     Object.assign(window, { visible: true, minimized: false, fullscreen: null, simple: false }, state);
     await store.flush(window);
-    expect(await readFile(join(directory, "window.json"), "utf8")).toBe(maximized);
+    expect(await readFile(join(directory, "config.ini"), "utf8")).toBe(maximized);
   }
   const reopened = fakeWindow();
   (await createWindowState(directory)).restore(reopened);
@@ -104,16 +103,16 @@ permissionTest("a failed atomic window save keeps the old file and the latest in
   const store = await createWindowState(directory);
   const window = fakeWindow();
   await store.flush(window);
-  const previous = await readFile(join(directory, "window.json"), "utf8");
+  const previous = await readFile(join(directory, "config.ini"), "utf8");
   window.bounds.x = 700;
   await chmod(directory, 0o500);
   try {
     expect(await store.flush(window)).toBe(false);
-    expect(await readFile(join(directory, "window.json"), "utf8")).toBe(previous);
+    expect(await readFile(join(directory, "config.ini"), "utf8")).toBe(previous);
     const retry = fakeWindow();
     store.restore(retry);
     expect(retry.bounds.x).toBe(700);
   } finally { await chmod(directory, 0o700); }
   expect(await store.flush(window)).toBe(true);
-  expect(JSON.parse(await readFile(join(directory, "window.json"), "utf8")).normal.x).toBe(700);
+  expect(await readFile(join(directory, "config.ini"), "utf8")).toContain("X=700\n");
 });

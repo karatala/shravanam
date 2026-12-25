@@ -51,7 +51,7 @@ test("transcription prepares local audio, reports progress and saves a new captu
     expect(saved[0]).toMatchObject({ mediaId: "media-one", value: { targetId: "media-one", role: "transcript", language: "ru" } });
     expect(calls[0].args).toContain(source); expect(calls[0].args).toContain("file,pipe"); expect(calls[1].args).toContain(model);
     expect(await readdir(join(profile, "transcription-cache"))).toEqual([]);
-    const stored = JSON.parse(await readFile(join(profile, "transcription.json"), "utf8"));
+    const stored = JSON.parse(await readFile(join(profile, "transcription-job.json"), "utf8"));
     expect(stored.job).toMatchObject({ phase: "complete", mediaId: "media-one" });
     expect(JSON.stringify(stored.job)).not.toContain(source);
   });
@@ -67,8 +67,8 @@ test("cancellation stops an active job without saving text and a restart never a
     await waitFor(() => transcriber.snapshot().job.phase === "cancelled");
     expect(saved).toEqual([]);
     await transcriber.close();
-    const stored = JSON.parse(await readFile(join(profile, "transcription.json"), "utf8")); stored.job.phase = "transcribing";
-    await writeFile(join(profile, "transcription.json"), JSON.stringify(stored));
+    const stored = JSON.parse(await readFile(join(profile, "transcription-job.json"), "utf8")); stored.job.phase = "transcribing";
+    await writeFile(join(profile, "transcription-job.json"), JSON.stringify(stored));
     const reopened = await createTranscription(profile, owner, { run: () => { throw new Error("Must not autostart"); } });
     expect(reopened.snapshot().job.phase).toBe("interrupted"); await reopened.close();
   }, async ({ options }) => { entered = true; await new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true })); });

@@ -2,6 +2,7 @@ import { spawn, execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { createConfigFile } from "./config-file.js";
 import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
 const activePhases = ["preparing", "transcribing", "saving"];
@@ -35,7 +36,9 @@ export function runTranscriptionProcess(executable, args, options) {
 }
 
 export async function createTranscription(profile, owner, dependencies = {}) {
-  const filename = join(profile, "transcription.json");
+  // The settings are in config.ini. This file keeps only the last task, so an interrupted one can be shown after a restart.
+  const filename = join(profile, "transcription-job.json");
+  const settings = createConfigFile(profile);
   let config = { ...transcriptionDefaults };
   let job = null;
   let sequence = 0;
@@ -44,9 +47,10 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   let writes = Promise.resolve();
   const run = dependencies.run ?? runTranscriptionProcess;
   try {
+    const { Whisper, Model, Ffmpeg, Language } = settings.read().Transcription, selected = { executable: Whisper, model: Model, ffmpeg: Ffmpeg, language: Language };
+    if (!validTranscriptionConfig(selected)) throw new Error("invalid-config");
+    config = selected;
     const saved = JSON.parse(await readFile(filename, "utf8"));
-    if (!validTranscriptionConfig(saved.config)) throw new Error("invalid-config");
-    config = saved.config;
     if (saved.job && Number.isSafeInteger(saved.job.id) && typeof saved.job.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(saved.job.mediaId)) {
       sequence = saved.job.id;
       job = { id: sequence, mediaId: saved.job.mediaId, phase: activePhases.includes(saved.job.phase) ? "interrupted" : ["complete", "cancelled", "failed", "interrupted"].includes(saved.job.phase) ? saved.job.phase : "interrupted", percent: 0, error: "", ...(typeof saved.job.recordId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(saved.job.recordId) ? { recordId: saved.job.recordId } : {}) };
@@ -55,7 +59,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
   const snapshot = () => structuredClone({ config, job });
   function persist() {
-    const data = JSON.stringify(snapshot());
+    const data = JSON.stringify({ job });
     const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFile(filename + ".tmp", data); await rename(filename + ".tmp", filename); });
     writes = next.catch(() => {}); return next;
   }
@@ -112,7 +116,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       if (command.type === "configure") {
         if (active) throw new Error("Wait for transcription to finish or cancel it before changing settings. / Дождитесь завершения распознавания либо отмените его перед изменением настроек.");
         const previous = config; config = structuredClone(command.config);
-        try { await persist(); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
+        try { await settings.save({ Transcription: { Whisper: config.executable, Model: config.model, Ffmpeg: config.ffmpeg, Language: config.language } }); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
       } else if (command.type === "start") {
         if (active) throw new Error("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените.");
         const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: /** @type {Promise<void> | null} */ (null) };
