@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createDownloads } from "../desktop/downloads.js";
 import { downloadId, linkSource, openLibraryTables } from "../desktop/library-tables.js";
@@ -118,7 +118,7 @@ test("the player keeps position, recent files, settings and sleep in the new fil
     expect(restored.sleep.settings.firstMinutes).toBe(33);
     const library = await second.media.libraryRequest({ type: "state" });
     expect(library.sync.disabled).toBe(true);
-    await expect(second.media.libraryRequest({ type: "sync-configure", url: "https://example.com/", username: "name", password: "word" })).rejects.toThrow("Exchange with other devices is off");
+    await expect(second.media.libraryRequest({ type: "sync-configure", url: "https://example.com/", username: "name", password: "word" })).rejects.toThrow("WebDAV is off");
     await second.media.libraryRequest({ type: "maintenance", command: { type: "state" } });
   } finally { await second.media.close(); }
 });
@@ -140,15 +140,10 @@ test("downloads keep their order, state and files in the database", async () => 
   } finally { tables.close(); }
 });
 
-test("the first start makes the database, and an encrypted or undecided library stays as it is", async () => {
+test("the first start makes the database, and the old library stays as it is", async () => {
   const profile = await folder(), old = await createLibraryStore(profile);
   await old.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
   const text = await readFile(join(profile, "library.json"), "utf8");
-  expect(await openLibrary(profile, { undecided: true })).toBeNull();
-  await writeFile(join(profile, "library.key"), "key");
-  expect(await openLibrary(profile)).toBeNull();
-  await rm(join(profile, "library.key"));
-  expect((await readdir(profile)).filter(name => name.startsWith("shravanam.db"))).toEqual([]);
   const tables = await openLibrary(profile);
   try { expect(values(await createLibraryStore(profile, undefined, tables), "media")).toMatchObject([{ title: "Lecture" }]); }
   finally { tables.close(); }

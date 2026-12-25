@@ -6,8 +6,9 @@ import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { identityKey } from "../src/data/db/codes.ts";
 import { convertLibrary } from "../src/data/db/convert.ts";
 import { recordingIdentity } from "../src/data/db/identity.ts";
+import { fileCodes, mergeSnapshot } from "../src/data/db/exchange.ts";
 import { addSleep } from "../src/data/db/listening.ts";
-import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "../src/data/db/records.ts";
+import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId, touchLibrary } from "../src/data/db/records.ts";
 import { fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction } from "../src/data/db/schema.ts";
 import { newSyncState } from "../src/data/causal.ts";
 import { canonical, DataError, validateLibrary } from "../src/data/model.ts";
@@ -16,7 +17,7 @@ import { mediaKind } from "../src/playback.ts";
 import { validRepeatMode } from "../src/playback-modes.ts";
 import { manualPlaybackQueueId } from "../src/playback-queue.ts";
 import { createConfigFile } from "./config-file.js";
-import { databaseName, openLibraryDatabase } from "./library-database.js";
+import { databaseName, openLibraryDatabase, openSnapshot } from "./library-database.js";
 import { isSiteSource, siteSource } from "./site-media.js";
 import { youtubeSource } from "./youtube.js";
 
@@ -214,9 +215,12 @@ export async function openLibraryTables(profile) {
     await savePrevious(previous);
     device = { ...device, items: {}, other: [] };
     const changes = transaction(sql, () => {
+      const latest = sql.all("SELECT max(changed) AS latest FROM (SELECT changed FROM media UNION ALL SELECT changed FROM playlist UNION ALL SELECT changed FROM source UNION ALL SELECT changed FROM note UNION ALL SELECT changed FROM bookmark UNION ALL SELECT changed FROM chapter UNION ALL SELECT changed FROM comment UNION ALL SELECT changed FROM description)")[0].latest ?? 0;
       clearLibrary(sql);
       const next = convert(snapshot, "incoming"), kept = new Set(next.result.media.values());
       for (const { id } of sql.all("SELECT id FROM media WHERE id NOT IN (SELECT media FROM media_file WHERE kind = ?)", mediaFileKinds.downloaded)) if (!kept.has(id)) sql.run("DELETE FROM media WHERE id = ?", id);
+      // Later than each change that is replaced now, also when that change came from a device whose clock is ahead.
+      touchLibrary(sql, Math.max(Date.now(), (latest + 1) * 1000));
       writeFiles(next.write);
       return next;
     });
@@ -232,6 +236,33 @@ export async function openLibraryTables(profile) {
   /** @param {import("../src/data/model.ts").PlaybackSettings | null} settings */
   async function saveSettings(settings) { if (settings) await config.save({ Shared: { Speed: settings.speed, SeekBack: settings.backward, SeekForward: settings.forward } }); }
 
+  /**
+   * Joins the libraries of other devices. Each one is a complete step: when the result is not a valid library, its changes are taken back.
+   * @param {{ device: string, bytes: Uint8Array }[]} snapshots @param {string} [openId] The recording that is open in the player.
+   */
+  function mergeSnapshots(snapshots, openId) {
+    let changed = false;
+    /** @type {{ device: string, error: Error }[]} */
+    const failed = [];
+    for (const { device: name, bytes } of snapshots) {
+      let other;
+      try {
+        other = openSnapshot(bytes);
+        const joined = transaction(sql, () => { const result = mergeSnapshot(sql, other, openId === undefined ? undefined : tables.mediaRow(openId)); if (result) validateLibrary(withMarks(new LibraryTables(sql).load(parts()))); return result; });
+        changed ||= joined;
+      } catch (error) { failed.push({ device: name, error }); }
+      finally { other?.close(); }
+    }
+    return { changed, failed };
+  }
+  /** Writes covers and subtitles of other devices and gives the written ones. A file that would break the library is left out. @param {ConvertedFile[]} files @returns {ConvertedFile[]} */
+  function acceptFiles(files) {
+    if (!files.length) return [];
+    try { validateLibrary(withMarks(new LibraryTables(sql).load(parts(files)))); }
+    catch { const middle = files.length >> 1; return middle ? [...acceptFiles(files.slice(0, middle)), ...acceptFiles(files.slice(middle))] : []; }
+    writeFiles(files);
+    return files;
+  }
   /** Queue, recent recordings and player settings in the form that media.js uses. */
   const playback = {
     read() {
@@ -301,7 +332,10 @@ export async function openLibraryTables(profile) {
   };
 
   return {
-    config, load, save, preview, merge, replace, playback, downloadIndex,
+    config, load, save, preview, merge, replace, playback, downloadIndex, mergeSnapshots, acceptFiles, removeFiles,
+    /** The library that other devices get. */
+    snapshot: () => sql.snapshot(),
+    fileCodes: () => fileCodes(sql),
     /** The number of a new file recording. A number is not used again while the application runs. */
     nextMediaId() { lastRow = Math.max(lastRow, tables.lastMediaRow()) + 1; return fileMediaId(lastRow); },
     /** Keeps the place where the person fell asleep. @param {string} mediaId @param {number} seconds */

@@ -428,10 +428,11 @@ export function clearLibrary(sql: Sql) {
   sql.exec("DELETE FROM effect_chain WHERE name IS NULL; UPDATE listening SET heat = x''; UPDATE media SET album = NULL, author = NULL, flags = 0, pos = 0, materials = 0, changed = 0");
 }
 
-/** Gives a restored library the present date, so an older state of another device does not replace it. */
+/** Gives a restored library the present date, so an older state of another device does not replace it. The person chose this state, so no recording in it is `untouched`. */
 export function touchLibrary(sql: Sql, millis: number) {
   for (const table of ["media", "playlist", "source", "bookmark", "note", "chapter", "comment"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
   sql.run("UPDATE description SET changed = max(changed + 1, ?) WHERE edited IS NOT NULL", unixSeconds(millis));
+  sql.run("UPDATE media SET flags = flags & ~?", mediaFlags.untouched);
 }
 
 /** Values in the steps that the tables keep, so a record is the same before and after the library is opened again. */

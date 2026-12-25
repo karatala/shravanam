@@ -74,14 +74,11 @@ test("the packaged and the development profile become one library", async () => 
   } finally { sql.close(); }
 });
 
-test("an encrypted or damaged library is not copied into an open file", async () => {
-  const { profile } = await oldProfile();
-  await writeFile(join(profile, "library.key"), "key");
-  await expect(migrateStorage(profile)).rejects.toMatchObject({ code: "encrypted" });
+test("a damaged library makes no new file", async () => {
   const damaged = await folder();
   await writeFile(join(damaged, "library.json"), "{}");
   await expect(migrateStorage(damaged)).rejects.toThrow();
-  for (const directory of [profile, damaged]) expect((await readdir(directory)).filter(name => name.startsWith("shravanam.db"))).toEqual([]);
+  expect((await readdir(damaged)).filter(name => name.startsWith("shravanam.db"))).toEqual([]);
 });
 
 test("a position that a crash left in progress.json is used, and an interrupted run starts again", async () => {

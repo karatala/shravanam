@@ -26,23 +26,15 @@ import { validateStore } from "./library-store.js";
 const recentLimit = 20;
 const plain = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-export class EncryptedLibraryError extends Error {
-  constructor() {
-    super("The library is encrypted, and the new library file shravanam.db has no encryption. Turn encryption off in Settings, Data, or keep the present format. Nothing was changed. / Библиотека зашифрована, а новый файл библиотеки shravanam.db не шифруется. Отключите шифрование в Настройках, раздел «Данные», или оставьте прежний формат. Ничего не изменено.");
-    this.code = "encrypted";
-  }
-}
-
 /** @param {string} path */
 async function readJson(path) {
   try { return JSON.parse(await readFile(path, "utf8")); }
   catch (error) { if (error.code === "ENOENT") return null; throw error; }
 }
 
-/** All old library data of one profile. The files are only read. @param {string} profile */
-async function readOldProfile(profile) {
-  const files = createLibraryFiles(profile);
-  if (existsSync(join(profile, "library.key")) || (await files.encryptedNames()).length) throw new EncryptedLibraryError();
+/** @typedef {ReturnType<typeof createLibraryFiles>} LibraryFiles */
+/** All old library data of one profile. The files are only read. @param {string} profile @param {LibraryFiles} files */
+async function readOldProfile(profile, files) {
   const read = async name => { try { return JSON.parse(await files.read(name)); } catch (error) { if (error.code === "ENOENT") return null; throw error; } };
   const saved = await read("library.json");
   if (!saved) return null;
@@ -68,13 +60,15 @@ async function readOldProfile(profile) {
  * The private files of this device go to `state`. The old files are only read. The database gets its final name in the last step, so an existing `shravanam.db` means that this work is complete and it is not done again.
  * @param {string} profile
  * @param {string[]} [sources]
+ * @param {Map<string, LibraryFiles>} [opened] Readers of the old files. A reader of an encrypted library has its key; without it the migration stops and writes nothing.
  * @returns {Promise<MigrationResult>}
  */
-export async function migrateStorage(profile, sources = [profile]) {
+export async function migrateStorage(profile, sources = [profile], opened = new Map()) {
+  const filesOf = source => opened.get(source) ?? createLibraryFiles(source);
   const path = join(profile, databaseName), pending = `${path}.pending`;
   if (existsSync(path)) return { created: false, counts: {}, skipped: [] };
   const old = [];
-  for (const source of sources) { const data = await readOldProfile(source); if (data) old.push({ source, ...data }); }
+  for (const source of sources) { const data = await readOldProfile(source, filesOf(source)); if (data) old.push({ source, ...data }); }
   await mkdir(profile, { recursive: true, mode: 0o700 });
   for (const folder of profileFolders) if (folder !== "scripts") await mkdir(join(profile, folder), { recursive: true, mode: 0o700 });
   await mkdir(join(profile, stateFolder), { recursive: true, mode: 0o700 });
@@ -181,9 +175,11 @@ export async function migrateStorage(profile, sources = [profile]) {
   counts.subs = files.size - counts.covers;
   await writeState(profile, device);
   if (newest) {
-    await createLibraryFiles(join(profile, stateFolder)).write("sleep.json", JSON.stringify(sleepState));
+    const state = createLibraryFiles(join(profile, stateFolder));
+    await state.write("sleep.json", JSON.stringify(sleepState));
     await writeFileAtomic(join(profile, stateFolder, "previous.json"), JSON.stringify(newest.store.previous));
-    await copyFile(join(newest.source, "backup.json"), join(profile, stateFolder, "backup.json")).catch(error => { if (error.code !== "ENOENT") throw error; });
+    const backup = await filesOf(newest.source).read("backup.json").catch(error => { if (error.code !== "ENOENT") throw error; return null; });
+    if (backup !== null) await state.write("backup.json", backup);
     await saveOldSettings(profile, newest.source, newest.playback, sleepState);
   }
   await rename(pending, path);

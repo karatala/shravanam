@@ -19,6 +19,7 @@
   import FolderCleanup from "./FolderCleanup.svelte";
   import { mediaFolderRequest } from "./media-folder-client";
   import type { MediaFolderState } from "./data/media-folder";
+  import LibraryExchangeSettings from "./LibraryExchangeSettings.svelte";
   import MediaFolderSettings from "./MediaFolderSettings.svelte";
   import BackgroundWorkSettings from "./BackgroundWorkSettings.svelte";
   import { backgroundWork, backgroundWorkAvailable } from "./background-client";
@@ -108,7 +109,7 @@
     if (busy) return;
     // dataFolder.choose invokes the browser picker before its first await.
     const result = dataFolder.choose();
-    await action(async () => { folder = await result; if (folder.configured && folder.available) { folderEpoch++; setup = false; sessionReady = true; importDeferred = false; await publish(); if (!playing) { await inspect(); if (!preview?.changed) { preview = null; reviewOpen = false; } } } }, "choose");
+    await action(async () => { folder = await result; if (folder.database) { setup = false; return; } if (folder.configured && folder.available) { folderEpoch++; setup = false; sessionReady = true; importDeferred = false; await publish(); if (!playing) { await inspect(); if (!preview?.changed) { preview = null; reviewOpen = false; } } } }, "choose");
   }
   async function inspect() {
     const current = await local();
@@ -158,7 +159,7 @@
       backgroundOwned = await backgroundWorkAvailable();
       if (disposed) return;
       setup = folder.supported && !folder.prompted;
-      sessionReady = folder.configured && folder.available;
+      sessionReady = folder.configured && folder.available && !folder.database;
       if (sessionReady && !backgroundOwned) await exchange();
     });
     const timer = setInterval(() => {
@@ -176,18 +177,23 @@
   <div class="folder-heading">
     <h3>{text("Library folder", "Папка библиотеки")}</h3>
     <UiHelp label={text("Library folder help", "Справка о папке библиотеки")} sections={[
+      ...(folder?.database ? [
+        { title: text("Exchange between devices", "Обмен между устройствами"), text: text("Choose a folder that Google Drive, Syncthing or another sync app keeps equal on your devices. Shravanam writes the library of this device there and reads the libraries of your other devices. The later change of a recording, note or cover wins, a removal is repeated on each device, and listening counts take the larger value. Changes of other devices wait while a recording plays.", "Выберите папку, которую Google Drive, Syncthing или другая программа держит одинаковой на ваших устройствах. Shravanam записывает туда библиотеку этого устройства и читает библиотеки других. Побеждает более позднее изменение записи, заметки или обложки, удаление повторяется на каждом устройстве, а из счётчиков прослушивания берётся больший. Во время воспроизведения изменения других устройств ждут.") },
+        { title: text("Password", "Пароль"), text: text("Everything in the folder is encrypted with its password; only file names are visible. The library on this computer is not encrypted. Audio and video files do not go to the folder. A phone with the earlier library format does not take part in this exchange yet.", "Всё содержимое папки зашифровано её паролем, видны только имена файлов. Библиотека на этом компьютере не шифруется. Аудио и видео в папку не попадают. Телефон с прежним форматом библиотеки в этом обмене пока не участвует.") },
+      ] : [
       { title: text("Folder sync", "Синхронизация папки"), text: text("Choose a folder for library texts and positions. Google Drive, Syncthing or another sync app can transfer it between devices. The app merges only complete copies and keeps different edits for review. Playback caches and credentials stay on this device. Folder access requires a browser with folder selection or an updated APK.", "Выберите папку для текстов и позиций библиотеки. Google Drive, Syncthing или другой синхронизатор может переносить её между устройствами. Приложение объединяет целые копии и сохраняет разные правки для проверки. Кэш воспроизведения и пароли остаются на устройстве. Для доступа к папке нужен браузер с выбором папок или обновлённый APK.") },
       { title: text("Backup with files", "Копия с файлами"), text: text("Back up the library and available audio or video files to this folder. To restore on another device, review the library changes first, then select audio and video copies in the media section.", "Сохраните библиотеку и доступные аудио- и видеофайлы в эту папку. Для восстановления на другом устройстве сначала проверьте изменения библиотеки, затем выберите копии в разделе медиафайлов.") },
+      ]),
       ...(connectionStatus ? [{title: text("Connection", "Подключение"), text: connectionStatus}] : []),
     ]} />
   </div>
   <div class="folder-choice">
     {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
-    {:else if folder}<small>{folder.disabled ? text("Exchange between devices is off in this version. Use the archive below.", "Обмен между устройствами в этой версии отключён. Используйте архив ниже.") : folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
+    {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
     <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
     {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />{/if}
   </div>
-  {#if folder?.configured}
+  {#if folder?.configured && !folder.database}
     <div class="setting-row wide"><span>{text("Library synchronization", "Синхронизация библиотеки")}</span><div class="folder-actions">
       <BusyButton busy={busyAction === "publish"} label={text("Saving to folder…", "Сохранение в папку…")}><UiButton label={backgroundOwned ? text("Sync folder now", "Синхронизировать папку") : text("Save to folder", "Сохранить в папку")} text={backgroundOwned ? text("Sync now", "Синхронизировать") : text("Save to folder", "Сохранить в папку")} path={iconPaths[backgroundOwned ? "refresh" : "save"]} disabled={busy || !folder.available} onclick={() => action(publish, "publish")} /></BusyButton>
       <BusyButton busy={busyAction === "inspect"} label={text("Reading folder changes…", "Чтение изменений из папки…")}><UiButton label={text("Review folder changes", "Проверить изменения из папки")} text={text("Review changes", "Проверить изменения")} path={iconPaths.history} disabled={busy || playing || !folder.available} onclick={() => action(inspect, "inspect")} /></BusyButton>
@@ -201,8 +207,9 @@
   {/if}
 </section>
 {/if}
-{#if folder?.configured && folder.available}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
-<div hidden={!active || !folder?.configured}><BackgroundWorkSettings {active} {russian} onreview={() => { void action(inspect); }} /></div>
+{#if folder?.database}<LibraryExchangeSettings {active} folder={folder.label} {russian} {onrefresh} />{/if}
+{#if folder?.configured && folder.available && !folder.database}{#key `${folder.label}:${folderEpoch}`}<div hidden={!active}><MediaFolderSettings {active} folderAvailable={folder.available} {russian} {onrefresh} /></div>{/key}{/if}
+<div hidden={!active || !folder?.configured || folder.database}><BackgroundWorkSettings {active} {russian} onreview={() => { void action(inspect); }} /></div>
 <ErrorNotice message={failure} />
 {#if setup}
 <UiModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
@@ -224,7 +231,7 @@
 <style>
   .folder-settings { display: grid; gap: 4px; margin-bottom: 8px; min-width: 0; }
   .folder-heading, .folder-choice, .folder-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
-  .folder-heading, .folder-choice { justify-content: space-between; }
+  .folder-heading, .folder-choice { justify-content: space-between; min-width: 0; }
   .folder-choice > small { flex: 1 1 90px; min-width: 0; }
   .folder-actions :global(.ui-button), .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   p { margin: 6px 0; font-size: var(--ui-font-normal); line-height: 1.5; }

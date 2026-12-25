@@ -1,0 +1,42 @@
+/**
+ * The protocol between the interface and the desktop host for the exchange with other devices through the shared folder.
+ * `off`: no folder. `unavailable`: the folder cannot be read. `new`: no password yet, so nothing is written. `locked`: the password is needed.
+ * `waiting`: the folder has libraries of other devices, but not their key file yet. `key-damaged`: the key file cannot be used. `open`: the exchange works.
+ */
+export type ExchangeStatus = "off" | "unavailable" | "new" | "locked" | "waiting" | "key-damaged" | "open";
+
+export interface ExchangeState {
+  status: ExchangeStatus;
+  running: boolean;
+  device: string;
+  /** Minutes between automatic exchanges. 0: only by the button. */
+  minutes: number;
+  /** The end of the last complete exchange. */
+  finishedAt: number | null;
+  /** Changes of other devices wait until playback stops. */
+  waitingForPause: boolean;
+  /** Grows when the exchange changes the library, so the interface reads it again. */
+  merged: number;
+  /** Texts in the form "English / Русский". */
+  problems: string[];
+  remember: boolean;
+  rememberSupported: boolean;
+  remembered: boolean;
+}
+export type ExchangeReply = ExchangeState & { /** Only after a new password is set, one time. */ recoveryKey?: string };
+
+export type ExchangeCommand =
+  | { type: "state" | "sync" }
+  | { type: "settings"; device: string; minutes: number }
+  | { type: "set-password" | "unlock"; password: string; remember: boolean }
+  | { type: "change-password"; current: string; next: string }
+  | { type: "reset-password"; recoveryKey: string; password: string }
+  | { type: "remember"; value: boolean; password: string };
+
+const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], settings: ["device", "minutes"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
+export function validExchangeCommand(value: unknown): value is ExchangeCommand {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const command = value as Record<string, unknown>, names = typeof command.type === "string" && Object.hasOwn(fields, command.type) ? fields[command.type as ExchangeCommand["type"]] : null;
+  if (!names || Object.keys(command).filter(name => name !== "type").sort().join() !== names.join()) return false;
+  return names.every(name => name === "minutes" ? Number.isInteger(command[name]) && Number(command[name]) >= 0 && Number(command[name]) <= 10080 : ["remember", "value"].includes(name) ? typeof command[name] === "boolean" : typeof command[name] === "string" && command[name].length <= 1024);
+}

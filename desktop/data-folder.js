@@ -2,15 +2,22 @@ import {createMediaFolder} from "./media-folder.js";
 import { readFile, writeFile, rename, realpath, stat, readdir, open, lstat, unlink } from "node:fs/promises";
 import { validCleanupNames } from "../src/data/folder-cleanup.ts";
 import { join } from "node:path";
-import { validFolderName, validFolderRequest, publishFolder } from "../src/data/folder-sync.ts";
+import { validFolderName, validFolderRequest } from "../src/data/folder-sync.ts";
 import { decodeArchive } from "../src/data/archive.ts";
-import { publicationChanges } from "../src/data/causal.ts";
 import { MAX_BYTES } from "../src/data/model.ts";
 import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
 import { createLibraryFiles } from "./library-files.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
-export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder, files = createLibraryFiles(profile), exchangeOff = () => false) {
+/**
+ * The library folder of the person. `exchange` gives the exchange of a library in shravanam.db (library-exchange.js): then config.ini has the folder, and the requests for JSON archives are not used.
+ * @param {string} profile
+ * @param {(signal: AbortSignal) => Promise<string | null>} [picker]
+ * @param {(path: string) => Promise<unknown>} [openFolder]
+ * @param {ReturnType<typeof createLibraryFiles>} [files]
+ * @param {() => Awaited<ReturnType<typeof import("./library-exchange.js").createLibraryExchange>> | null} [exchange]
+ */
+export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder, files = createLibraryFiles(profile), exchange = () => null) {
   const configPath = join(profile, "data-folder.json");
   let config = { path: null, prompted: false };
   let busy = false;
@@ -26,33 +33,44 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     await rename(`${configPath}.pending`, configPath);
     config = next;
   }
+  const selected = () => exchange() ? exchange()?.folder() || null : config.path;
   async function directory() {
-    if (!config.path || !((await stat(config.path)).isDirectory())) throw failure();
-    return realpath(config.path);
+    const path = selected();
+    if (!path || !((await stat(path)).isDirectory())) throw failure();
+    return realpath(path);
+  }
+  /** Keeps the choice of the person. @param {string | null} path */
+  async function select(path) {
+    const database = exchange();
+    await save({ path: database ? config.path : path, prompted: true });
+    await database?.setFolder(path ?? "");
   }
   async function state() {
-    if (exchangeOff()) return { supported: false, configured: false, label: null, prompted: true, available: false, disabled: true };
     let available = false;
     try { await directory(); available = true; } catch { /* Keep the user's folder selection for retry. */ }
-    return { supported: true, configured: Boolean(config.path), label: config.path, prompted: config.prompted, available };
+    const path = selected();
+    return { supported: true, configured: Boolean(path), label: path, prompted: config.prompted || Boolean(path), available, ...(exchange() ? { database: true } : {}) };
   }
+  /** @returns {Promise<any>} */
   async function perform(request) {
     if (!validFolderRequest(request)) throw failure();
-    if (request.type === "media" && exchangeOff()) return { supported: false, availableIds: [], job: null };
+    const database = exchange();
+    if (request.type === "exchange") { if (!database) throw failure(); return database.request(request.command); }
+    if (request.type === "media" && database) return { supported: false, availableIds: [], job: null };
     if (request.type === "media") return mediaFolder.request(request.command);
     if (request.type === "state") return state();
     if (request.type === "profile") return { path: profile };
     if (request.type === "open-profile") { await openFolder(profile); return {}; }
-    if (exchangeOff() && request.type !== "disconnect") throw new Error("The library folder is off in this version: the new library format has no exchange with other devices yet. Use Export archive and Import archive. / Папка библиотеки в этой версии отключена: для нового формата обмен с другими устройствами ещё не готов. Используйте экспорт и импорт архива.");
     if (request.type === "choose") {
       mediaFolder.cancel();
       if (busy) throw failure();
       busy = true;
-      try { const chosen = await picker(pickerAbort.signal); if (chosen) { const path = await realpath(chosen); if (!(await stat(path)).isDirectory()) throw failure(); await save({ path, prompted: true }); } return state(); }
+      try { const chosen = await picker(pickerAbort.signal); if (chosen) { const path = await realpath(chosen); if (!(await stat(path)).isDirectory()) throw failure(); await select(path); } return state(); }
       finally { busy = false; }
     }
     if (request.type === "dismiss") { await save({ ...config, prompted: true }); return state(); }
-    if (request.type === "disconnect") { mediaFolder.cancel(); await save({ path: null, prompted: true }); return state(); }
+    if (request.type === "disconnect") { mediaFolder.cancel(); await select(null); return state(); }
+    if (database) throw failure();
     try {
       const root = await directory();
       if (request.type === "remove") {
@@ -106,33 +124,4 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     serial = result.catch(() => {});
     return result;
   } };
-}
-
-export function startFolderPublishing(folder, media) {
-  let closed = false, running = false;
-  let stopping;
-  let operation = Promise.resolve();
-  const bridge = { list: () => folder.request({ type: "list" }), read: input => folder.request({ type: "read", ...input }), write: input => folder.request({ type: "write", ...input }) };
-  async function publish() {
-    try {
-      const selected = await folder.request({ type: "state" });
-      if (!selected.configured || !selected.available) return;
-      const state = await media.libraryRequest({ type: "state" });
-      if (!state.sync?.pending) return;
-      const { archive } = await media.libraryRequest({ type: "export" });
-      await publishFolder(bridge, state.sync.deviceId, archive);
-      await media.libraryRequest({ type: "acknowledge", changes: publicationChanges((await decodeArchive(archive)).payload) });
-    } catch (error) { console.error("Library folder publication failed", error); }
-  }
-  const timer = setInterval(() => {
-    if (closed || running) return;
-    running = true;
-    operation = publish().finally(() => { running = false; });
-  }, 60000);
-  return () => {
-    if (stopping) return stopping;
-    closed = true; clearInterval(timer); folder.close?.();
-    stopping = (async () => { await operation; await publish(); })();
-    return stopping;
-  };
 }

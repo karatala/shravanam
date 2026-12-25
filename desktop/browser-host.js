@@ -10,31 +10,33 @@ import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { validSleepCommand } from "../src/sleep.ts";
 import { createSystemControls } from "./system-controls.js";
 import { execFile } from "node:child_process";
-import { createDataFolder, startFolderPublishing } from "./data-folder.js";
+import { createDataFolder } from "./data-folder.js";
 import { validFolderRequest } from "../src/data/folder-sync.ts";
 import { createThemeFiles } from "./theme-files.js";
-import { createLibraryFiles } from "./library-files.js";
 import { createLibraryEncryption } from "./library-encryption.js";
 import { createDeviceSecrets } from "./device-secret.js";
-import { lockProfile, openLibrary } from "./library-open.js";
+import { createLibraryExchange } from "./library-exchange.js";
+import { lockProfile, oldProfiles, openLibrary } from "./library-open.js";
+import { stateFolder } from "./library-tables.js";
+import { join } from "node:path";
 
 export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
   const profile = options.profile ?? desktopProfile();
   let unlockProfile = () => {};
-  /** @type {import("./library-tables.js").OpenTables | null} */
-  let tables = null;
-  // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the page.
-  const files = createLibraryFiles(profile);
-  const encryptionReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => { unlockProfile = lockProfile(profile); return createLibraryEncryption(profile, { files, secrets: options.secrets ?? createDeviceSecrets(profile) }); });
+  const secretsOf = options.secrets ? () => options.secrets : createDeviceSecrets, sources = oldProfiles(profile);
+  // An old encrypted library starts the player only after the person types its password in the page.
+  const encryptionReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => { unlockProfile = lockProfile(profile); return createLibraryEncryption(profile, { sources, secretsOf }); });
   let libraryOpen = false;
-  const libraryReady = encryptionReady.then(async encryption => { await encryption.whenOpen(); tables = await openLibrary(profile, { undecided: encryption.state().offer }); libraryOpen = true; });
+  const libraryReady = encryptionReady.then(async encryption => { const tables = await openLibrary(profile, { sources, opened: await encryption.whenOpen() }); libraryOpen = true; return tables; });
   void libraryReady.catch(error => console.error("Cannot open the library", error));
-  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, files, () => tables !== null));
+  /** @type {Awaited<ReturnType<typeof createLibraryExchange>> | null} */
+  let exchange = null;
+  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, undefined, () => exchange));
   const themeFiles = createThemeFiles(profile);
   let systemControls;
-  let stopFolderPublishing = async () => {};
-  const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, tables, screenLocked: () => systemControls?.screenLocked() }));
+  const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
+  const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: secretsOf(join(profile, stateFolder)) }); });
   let mediaInstance;
   let application;
   let sourcesInstance;
@@ -44,14 +46,14 @@ export function createBrowserHost(origin, options = {}) {
     return application;
   } }));
   void sourcesReady.then(sources => { sourcesInstance = sources; }).catch(() => {});
-  void mediaReady.then(media => {
+  const restored = mediaReady.then(media => {
     mediaInstance = media;
     if (closing) return;
     systemControls = createSystemControls({ getPlaybackState: () => media.snapshot(), command: command => media.command(command), onScreenActivity: () => media.sleepCommand({ type: "activity", kind: "screen" }), onMediaOwner: active => media.systemMediaOwner(active), onVolume: value => media.systemVolume(value), profile, openWindow: () => new Promise((resolve, reject) => execFile(process.platform === "darwin" ? "/usr/bin/open" : process.platform === "linux" ? "xdg-open" : "rundll32.exe", process.platform === "win32" ? ["url.dll,FileProtocolHandler", origin] : [origin], { windowsHide: true }, error => error ? reject(error) : resolve(undefined))) });
     void systemControls.ready().catch(error => console.error("Could not start system media controls", error));
     return media.restoreLast();
   }).catch(error => console.error("Cannot restore local player", error));
-  void Promise.all([folderReady,mediaReady]).then(([folder,media])=>{ if (!closing) stopFolderPublishing = startFolderPublishing(folder,media); }).catch(error=>console.error("Cannot start folder publication",error));
+  void Promise.all([exchangeReady, restored]).then(() => { if (!closing) return exchange?.start(); }).catch(error => console.error("Cannot start the exchange with the library folder", error));
   const pickerAbort = new AbortController();
   let choosing = false;
   let closing = false;
@@ -73,7 +75,8 @@ export function createBrowserHost(origin, options = {}) {
       }
       try {
         if (body.method === "folder" && validFolderRequest(body.request)) {
-          try { return json(await (await folderReady).request(body.request)); }
+          // The folder of the profile can be opened also before the library is open.
+          try { if (!["profile", "open-profile"].includes(body.request.type)) await exchangeReady; return json(await (await folderReady).request(body.request)); }
           catch (error) { return json({ error: error.message }, 400); }
         }
         if (body.method === "themes") {
@@ -83,7 +86,7 @@ export function createBrowserHost(origin, options = {}) {
         if (body.method === "encryption") {
           // The request can hold a password. Log only that it failed, never the request or the error text of another layer.
           try { return json(await (await encryptionReady).request(body.request)); }
-          catch (error) { return json({ error: error.message }, 400); }
+          catch (error) { return json({ error: error.message, ...(error.code === "profile-in-use" ? { code: error.code } : {}) }, 400); }
         }
         const media = await mediaReady;
         if (body.method === "library" && validLibraryRequest(body.request)) {
@@ -111,12 +114,13 @@ export function createBrowserHost(origin, options = {}) {
       } catch (error) { console.error("Local player request failed", error); return json({ error: "host" }, 500); }
     },
     async close() {
-      closing = true; await stopFolderPublishing(); pickerAbort.abort();
+      closing = true; pickerAbort.abort(); void folderReady.then(folder => folder.close());
+      await exchange?.close();
       await systemControls?.close();
       // A locked library has no player and no sources yet, and they will not start: do not wait for them.
       if (!libraryOpen) { application?.exit(); unlockProfile(); return; }
       try { await (await sourcesReady).close(); } finally { application?.exit(); await (await mediaReady).close(); unlockProfile(); }
     },
-    terminate() { closing = true; stopFolderPublishing(); pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
+    terminate() { closing = true; pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
   };
 }

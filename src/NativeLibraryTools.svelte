@@ -142,7 +142,7 @@
       <h3>{text("WebDAV connection", "Подключение WebDAV")}</h3>
       <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{#if libraryState.webdav.busy}<InlineSpinner label={text("Synchronizing", "Синхронизация")} /> {/if}{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
     </div>
-    {#if libraryState.sync?.disabled}<p>{text("Exchange between devices is off in this version: the new library format does not have it yet. Use Export archive and Import archive.", "Обмен между устройствами в этой версии отключён: для нового формата библиотеки он ещё не готов. Используйте экспорт и импорт архива.")}</p>
+    {#if libraryState.sync?.disabled}<p>{text("WebDAV is off in this version. Use the library folder above to exchange the library with other devices.", "WebDAV в этой версии отключён. Для обмена библиотекой с другими устройствами используйте папку библиотеки выше.")}</p>
     {:else}<form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync, "connect"); }}>
       <label class="full">{text("WebDAV folder", "Папка WebDAV")}<UiTextInput type="url" required maxlength={8192} placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Username", "Имя пользователя")}<UiTextInput maxlength={1024} autocomplete="username" bind:value={username} oninput={() => { settingsDirty = true; }} /></label>

@@ -39,7 +39,7 @@ import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
 
-const noExchange = () => new Error("Exchange with other devices is off in this version: the new library format does not have it yet. Use Export archive and Import archive. / Обмен с другими устройствами в этой версии отключён: для нового формата библиотеки он ещё не готов. Используйте экспорт и импорт архива.");
+const noExchange = () => new Error("WebDAV is off in this version. Use the library folder in Settings, Data to exchange the library with other devices. / WebDAV в этой версии отключён. Для обмена библиотекой с другими устройствами используйте папку библиотеки в Настройках, раздел «Данные».");
 
 /** With `dependencies.tables` the library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. */
 export async function createMediaPlayer(profile, dependencies = {}) {
@@ -637,6 +637,45 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
     // The next tick does not wait for a link to open, only for this action.
     void queue(() => advancePlayback().finally(() => { advancing = false; }), false).catch(console.error);
   }, 250);
+  /** Removes deleted recordings from the lists of this session. @param {Set<string>} keys @param {Set<string>} mediaIds */
+  function forgetRecordings(keys, mediaIds) {
+    for (const key of keys) {
+      paths.delete(key); links.delete(key);
+      delete positions[key]; delete tapeRates[key]; delete sourceBindings[key];
+    }
+    recent = recent.filter(entry => !keys.has(entry.id));
+    state.items = state.items.filter(item => !keys.has(item.id));
+    if (activePlaylist) activePlaylist = removeQueued(activePlaylist, mediaIds);
+  }
+  /**
+   * Joins changes of other devices. Null means that a recording plays or opens now, so the changes must wait.
+   * @template {{ changed: boolean }} Result
+   * @param {(tables: import("./library-tables.js").OpenTables, openId?: string) => Result} action
+   * @returns {Promise<Result | null>}
+   */
+  async function joinDevices(action) {
+    if (closing || opening || player.state.loading || currentId && !player.state.paused) return null;
+    if (!await saveSettings()) throw new DataError("storage");
+    const openId = library.binding(currentId)?.mediaId, mediaIds = () => new Set(library.snapshot().records.flatMap(record => record.kind === "media" ? [record.id] : [])), before = mediaIds();
+    const known = [...recent.map(entry => entry.id), ...links.keys()].filter(key => library.binding(key)), savedEffects = canonical(effects());
+    const result = await library.exchangeTables(saved => action(saved, openId));
+    if (!result.changed) return result;
+    const present = mediaIds();
+    forgetRecordings(new Set(known.filter(key => !library.binding(key))), new Set([...before].filter(id => !present.has(id))));
+    rememberedProgress = null;
+    // The open recording moves to the later position of another device. Without this step the old position would replace it at the next save.
+    const binding = library.binding(currentId), progress = binding && library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value;
+    const time = progress && (progress.completed && progress.duration > 0 ? progress.duration : progress.position);
+    if (time !== undefined && Math.abs(time - player.state.time) > 1) {
+      history.reset();
+      if (player.loaded) { await player.request(["seek", time, "absolute+exact"]); if (!player.state.duration || time < player.state.duration) { player.ended = false; endedHandled = false; } }
+      player.state.time = time;
+      positions[sourceBindings[currentId] ?? currentId] = progress.position;
+    }
+    if (player.loaded && canonical(effects()) !== savedEffects) { await player.setAudioEffects(effects()); await player.setAudioRate(state.speed, tapeRate()); }
+    rememberSleepSample();
+    return result;
+  }
   /** One library request inside the queue. */
   async function runLibraryRequest(request) {
     if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
@@ -708,13 +747,7 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         if (rememberedProgress && ids.has(rememberedProgress.binding.mediaId)) rememberedProgress = null;
         if (pendingHistory && ids.has(pendingHistory.value.mediaId)) pendingHistory = null;
         if (purgedKeys.has(lastId)) lastId = null;
-        for (const key of purgedKeys) {
-          paths.delete(key); links.delete(key);
-          delete positions[key]; delete tapeRates[key]; delete sourceBindings[key];
-        }
-        recent = recent.filter(entry => !purgedKeys.has(entry.id));
-        state.items = state.items.filter(item => !purgedKeys.has(item.id));
-        if (activePlaylist) activePlaylist = removeQueued(activePlaylist, ids);
+        forgetRecordings(purgedKeys, ids);
       }
       else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
       else if (command.type === "queue") {
@@ -761,6 +794,10 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
         sourceBindings[entry.id] = source.id;
       });
     },
+    /** Saves the position and settings now, also while a recording plays. */
+    saveLibrary() { return queue(async () => { await saveSettings(); }, false); },
+    /** @type {typeof joinDevices} */
+    joinDevices(action) { const result = serial.then(() => joinDevices(action)); serial = result.catch(() => {}); return result; },
     recordLibraryFailure(request, error) { if (request.type !== "log") for (const detail of diagnosticErrorLines(error)) diagnostics.add("error", `library.${request.type}${request.command?.type ? "." + request.command.type : ""}`, detail); },
     systemMediaOwner(active) { return queue(async () => { await player.setSystemMediaOwner?.(active); }); },
     systemVolume(value) {

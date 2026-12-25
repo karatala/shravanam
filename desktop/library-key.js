@@ -1,4 +1,5 @@
-import { EncryptionError, KEY_ENVELOPE_LENGTH, MAXIMUM_ITERATIONS, MINIMUM_ITERATIONS, readEncryptedKind } from "@karatala/karatala-ts/encryption";
+import { createHash } from "node:crypto";
+import { decryptBytes, encryptBytes, EncryptionError, KEY_ENVELOPE_LENGTH, MAXIMUM_ITERATIONS, MINIMUM_ITERATIONS, readEncryptedKind } from "@karatala/karatala-ts/encryption";
 
 /** Makes the data key from its 32 bytes, in the same form as the shared encryption module: AES-256-GCM, not exportable. */
 export function importDataKey(raw) {
@@ -24,4 +25,25 @@ export async function openKeyFileForDevice(envelope, password) {
   try { raw = new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: envelope.slice(26, 38), additionalData: envelope.slice(0, 26), tagLength: 128 }, passwordKey, envelope.slice(38, 86))); }
   catch { throw new EncryptionError("wrong-password", "The password is wrong, or the key file is damaged."); }
   return { raw, dataKey: await importDataKey(raw) };
+}
+
+/** Tells key files apart. A password change keeps the recovery part, and another key file has a different one. @param {Uint8Array} envelope */
+export const keyFileId = envelope => createHash("sha256").update(envelope.subarray(86)).digest("hex");
+/** @param {Uint8Array | null} envelope */
+export const validKeyFile = envelope => envelope?.length === KEY_ENVELOPE_LENGTH && readEncryptedKind(envelope) === "key-envelope";
+
+// The check value tells if a remembered key belongs to a key file.
+const checkText = new TextEncoder().encode("shravanam library key"), checkContext = envelope => `key-check:${keyFileId(envelope)}`;
+export const makeKeyCheck = async (envelope, key) => Buffer.from(await encryptBytes(key, checkText, checkContext(envelope))).toString("base64");
+/** Gives the key that this device remembers for a key file, or null. @param {import("../src/device-secret.ts").DeviceSecretStore} secrets @param {Uint8Array} envelope @param {unknown} check */
+export async function rememberedKey(secrets, envelope, check) {
+  if (!secrets.supported || typeof check !== "string") return null;
+  const raw = await secrets.load().catch(() => null);
+  if (raw?.length !== 32) return null;
+  try {
+    const key = await importDataKey(raw);
+    await decryptBytes(key, Uint8Array.from(Buffer.from(check, "base64")), checkContext(envelope));
+    return key;
+  } catch { return null; }
+  finally { raw.fill(0); }
 }

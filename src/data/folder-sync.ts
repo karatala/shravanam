@@ -1,10 +1,11 @@
 import {validMediaFolderCommand,type MediaFolderCommand} from "./media-folder";
+import { validExchangeCommand, type ExchangeCommand } from "../library-exchange";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./archive";
 import { canonical, DataError, MAX_BYTES, type Library } from "./model";
 
-export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean; /** The library format of this device has no exchange yet. */ disabled?: boolean };
+export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean; /** This device exchanges database snapshots, not JSON archives. library-exchange.ts has the protocol. */ database?: boolean };
 export type FolderFile = { name: string; size: number };
-export type FolderRequest = {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" | "profile" | "open-profile" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
+export type FolderRequest = { type: "exchange"; command: ExchangeCommand } | {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" | "profile" | "open-profile" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
 export type FolderBridge = { state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; list(): Promise<{ files: FolderFile[] }>; read(input: { name: string }): Promise<{ text: string }>; write(input: { name: string; text: string }): Promise<unknown>; remove(input:{deviceId:string;names:string[]}):Promise<unknown> };
 export const folderFilePattern = /^([db][a-f0-9]{32})-([1-9][0-9]{0,15})\.json$/;
 export function validFolderName(value: unknown): value is string { return typeof value === "string" && folderFilePattern.test(value) && Number.isSafeInteger(Number(folderFilePattern.exec(value)![2])); }
@@ -12,6 +13,7 @@ export function validFolderRequest(value: unknown): value is FolderRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const request = value as FolderRequest;
   const keys = Object.keys(request).sort().join(",");
+  if (request.type === "exchange") return keys === "command,type" && validExchangeCommand(request.command);
   if(request.type === "media") return keys === "command,type" && validMediaFolderCommand(request.command);
   if (request.type === "remove") return keys === "deviceId,names,type" && /^[db][a-f0-9]{32}$/.test(request.deviceId) && Array.isArray(request.names) && request.names.length > 0 && request.names.length <= 500 && new Set(request.names).size === request.names.length && request.names.every(name => validFolderName(name) && name.startsWith(request.deviceId + "-"));
   if (request.type === "read") return keys === "name,type" && validFolderName(request.name);

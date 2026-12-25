@@ -207,9 +207,22 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
   }
   const beforeChange = () => ({ createdAt: Date.now(), library: clone(store.library) });
   const api = {
-    /** True when the library is in shravanam.db. It has no exchange with other devices yet. */
+    /** True when the library is in shravanam.db. */
     database: Boolean(tables),
-    /** What an import of these records adds to this library. @param {import("../src/data/model.ts").Library} incoming */
+    /**
+     * Changes the tables for the exchange with other devices and then reads the library again.
+     * @template {{ changed: boolean }} Result
+     * @param {(tables: import("./library-tables.js").OpenTables) => Result} action
+     * @returns {Promise<Result>}
+     */
+    exchangeTables(action) {
+      return exchange(async () => {
+        if (!tables) throw new DataError("storage");
+        const result = action(tables);
+        if (result.changed) { store = { ...await tables.load(), identity: store.identity }; advanceGeneration(store); store.identity.revision++; }
+        return result;
+      });
+    },    /** What an import of these records adds to this library. @param {import("../src/data/model.ts").Library} incoming */
     previewImport(incoming) {
       if (tables) return exchange(() => tables.preview(clone(validateLibrary(incoming)), store.library));
       const { added, conflicts, duplicates } = mergeLibraries(store.library, incoming);

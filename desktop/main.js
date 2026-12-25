@@ -9,12 +9,17 @@ import { createDesktopTray } from "./tray.js";
 import { createWindowState } from "./window-state.js";
 import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { createSystemControls } from "./system-controls.js";
-import { createDataFolder, startFolderPublishing } from "./data-folder.js";
+import { createDataFolder } from "./data-folder.js";
 import { createThemeFiles } from "./theme-files.js";
-import { createLibraryFiles } from "./library-files.js";
 import { createLibraryEncryption } from "./library-encryption.js";
 import { createDeviceSecrets } from "./device-secret.js";
-import { lockProfile, openLibrary } from "./library-open.js";
+import { createLibraryExchange } from "./library-exchange.js";
+import { lockProfile, oldProfiles, openLibrary } from "./library-open.js";
+import { stateFolder } from "./library-tables.js";
+import { showSystemMessage } from "./system-file-picker.js";
+
+/** The start stops before a window exists, so the operating system shows the reason. The texts have the form "English / Русский". @param {string} text */
+const showStartFailure = text => showSystemMessage(text.replace(" / ", "\n\n")).catch(error => console.error("Cannot show the message", error.code ?? error.name));
 
 export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
@@ -65,20 +70,22 @@ export async function runDesktop(assets, { development = false } = {}) {
         if (await forwardToRunningInstance()) return;
       }
     }
-    throw new Error("Cannot start Shravanam on port 47870. Close another Shravanam window or the app using this port, then try again.", { cause: error });
+    const text = "Cannot start Shravanam on port 47870. Close another Shravanam window or the app using this port, then try again. / Не удалось запустить Shravanam на порту 47870. Закройте другое окно Shravanam или программу, которая использует этот порт, и запустите снова.";
+    await showStartFailure(text);
+    throw new Error(text, { cause: error });
   }
   try {
     await mkdir(profile, { recursive: true, mode: 0o700 });
     const unlockProfile = lockProfile(profile);
-    /** @type {import("./library-tables.js").OpenTables | null} */
-    let tables = null;
-    // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the window.
-    const files = createLibraryFiles(profile);
-    const encryption = await createLibraryEncryption(profile, { files, secrets: createDeviceSecrets(profile) });
+    const profiles = oldProfiles(profile);
+    // An old encrypted library starts the player only after the person types its password in the window.
+    const encryption = await createLibraryEncryption(profile, { sources: profiles, secretsOf: createDeviceSecrets });
     let libraryOpen = false;
-    const libraryReady = encryption.whenOpen().then(async () => { tables = await openLibrary(profile, { undecided: encryption.state().offer }); libraryOpen = true; });
+    const libraryReady = encryption.whenOpen().then(async opened => { const tables = await openLibrary(profile, { sources: profiles, opened }); libraryOpen = true; return tables; });
     void libraryReady.catch(error => console.error("Cannot open the library", error));
-    const folder = await createDataFolder(profile, undefined, undefined, files, () => tables !== null);
+    /** @type {Awaited<ReturnType<typeof createLibraryExchange>> | null} */
+    let exchange = null;
+    const folder = await createDataFolder(profile, undefined, undefined, undefined, () => exchange);
     await writeFile(sessionPath, JSON.stringify({ token }), { mode: 0o600 });
     const windowState = await createWindowState(profile);
     const { Application } = await import("@webviewjs/webview");
@@ -89,9 +96,9 @@ export async function runDesktop(assets, { development = false } = {}) {
     if (process.platform === "darwin") app.setDockIcon(Buffer.from(icon));
     else window.setWindowIcon(Buffer.from(icon));
     let systemControls;
-    let stopFolderPublishing = async () => {};
-    const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, tables, screenLocked: () => systemControls?.screenLocked() }));
-    void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
+    const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
+    const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: createDeviceSecrets(join(profile, stateFolder)) }); });
+    void exchangeReady.catch(() => {});
     let closing = false;
     let content = null;
     const embedded = development ? { window, setActive(active) {
@@ -115,7 +122,8 @@ export async function runDesktop(assets, { development = false } = {}) {
     async function requestWindowClose() {
       if (closing) return null;
       closing = true;
-      await stopFolderPublishing();
+      folder.close();
+      await exchange?.close();
       clearImmediate(backgroundTimer);
       await windowState.flush(window);
       tray?.dispose();
@@ -168,7 +176,7 @@ export async function runDesktop(assets, { development = false } = {}) {
         const media = await mediaReady;
         try { return await media.libraryRequest(request); } catch (error) { media.recordLibraryFailure?.(request, error); throw new Error(libraryFailure(error)); }
       },
-      async dataFolderRequest(request) { return folder.request(request); },
+      async dataFolderRequest(request) { if (!["profile", "open-profile"].includes(request?.type)) await exchangeReady; return folder.request(request); },
       themeRequest: createThemeFiles(profile),
       encryptionRequest: request => encryption.request(request),
     };
@@ -224,16 +232,18 @@ export async function runDesktop(assets, { development = false } = {}) {
     window.show();
     windowState.schedule(window);
     for (const paths of pendingBatches) if (paths.length) acceptPaths(paths);
-    if (!pendingBatches.some(paths => paths.length)) void mediaReady.then(media => media.restoreLast()).catch(error => console.error("Could not restore last media", error));
+    const restored = pendingBatches.some(paths => paths.length) ? Promise.resolve() : mediaReady.then(media => media.restoreLast()).catch(error => console.error("Could not restore last media", error));
+    void Promise.all([exchangeReady, restored]).then(() => { if (!closing) return exchange?.start(); }).catch(error => console.error("Cannot start the exchange with the library folder", error));
     app.on("application-close-requested", () => { void requestWindowClose(); });
     // An open library starts the player before the window loop, as before. A locked library starts it later, after the password.
     let media = libraryOpen ? await mediaReady : null;
     if (!media) void mediaReady.then(value => { media = value; }).catch(error => console.error("Cannot start the player", error));
-    process.once("exit", () => { if (!closing) void stopFolderPublishing().catch(error=>console.error("Cannot finish folder publication",error)); systemControls?.terminate(); sources?.terminate(); media?.terminate(); });
+    process.once("exit", () => { systemControls?.terminate(); sources?.terminate(); media?.terminate(); });
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { void requestWindowClose().finally(() => process.exit(0)); });
     app.run();
   } catch (error) {
     server.stop(true);
+    if (error.code === "profile-in-use") await showStartFailure(error.message);
     throw error;
   }
 }

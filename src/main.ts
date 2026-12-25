@@ -16,7 +16,7 @@ suppressNativeContextMenu(document);
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
 const demo = new URLSearchParams(location.search).get("demo") === "cards";
 if (!demo) await openAppDataFolder();
-// On desktop a locked library asks for its password here, and a new installation selects between an encrypted and a plain library.
+// On desktop an encrypted library of an earlier version asks for its password here, and a library that another Shravanam uses shows the reason.
 if (!demo) await openLibraryEncryption();
 const { default: App } = demo ? await import("./CardsDemo.svelte") : await import("./App.svelte");
 mount(App, { target: document.getElementById("app")! });
