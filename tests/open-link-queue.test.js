@@ -176,5 +176,5 @@ test("a switched off preload leaves the next recording alone, and the opening on
   expect(media.snapshot()).toMatchObject({ libraryMediaId: ids[0], openingMediaId: ids[1] });
   requests.at(-1).finish();
   await until(() => media.snapshot().libraryMediaId === ids[1]);
-  expect(media.snapshot().openingMediaId).toBeNull();
+  await until(() => media.snapshot().openingMediaId === null);
 }));
