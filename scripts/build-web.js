@@ -47,6 +47,9 @@ export async function buildWeb(development = false, directory = development ? "t
   const sanitizeLicense = "licenses/dompurify-LICENSE.txt";
   await writeFile(resolve(outputDirectory, sanitizeLicense), await readFile(new URL("../LICENSE", import.meta.resolve("dompurify"))));
   files.push(sanitizeLicense);
+  const databaseNotice = "licenses/sqlite-wasm-NOTICE.txt";
+  await writeFile(resolve(outputDirectory, databaseNotice), "@sqlite.org/sqlite-wasm\n\nSQLite is in the public domain: https://www.sqlite.org/copyright.html\nThe JavaScript wrapper has the Apache License 2.0. Its text is in dompurify-LICENSE.txt.\n");
+  files.push(databaseNotice);
   for await (const filename of new Bun.Glob("**/*").scan({ cwd: "public", onlyFiles: true })) {
     if (filename === "AGENTS.md") continue;
     const destination = resolve(outputDirectory, filename);

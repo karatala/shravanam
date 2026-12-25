@@ -1,420 +1,385 @@
-import { stampLocalChanges, newSyncState, acknowledgeChanges, resolveConflict, conflictChoices, type SyncState } from "./causal";
-import { recordingAudioEffects, type AudioEffectsSettings, validAudioEffects } from "../audio-effects";
-import { canonical, DataError, defaultSettings, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type Tombstone, type PlaybackSettings, type Values } from "./model";
-import { mergeLibraries, hashText } from "./archive";
+import { defaultAudioEffects, recordingAudioEffects, validAudioEffects, type AudioEffectsSettings } from "../audio-effects";
 import type { BrowserFileHandle } from "../browser-files";
-import { tapeCorrection, validTapeRate } from "../playback";
+import { tapeCorrection } from "../playback";
 import { nextRecordingState, purgeRecordingData, recordingStateId, verifyTrashTargets, type RecordingStateChange, type TrashTarget } from "../recording-trash";
+import { AndroidTables, type StoredRecords, type TableFiles, type TableState } from "./android-tables";
+import { putPrimary } from "./android-records";
+import { hashText } from "./archive";
+import { loadBrowserSqlite, type BrowserDatabase, type BrowserSqlite } from "./browser-database";
+import { fileText, newDeviceId, readEarlierLibrary } from "./browser-migration";
+import { textHash } from "./content-identity";
+import { fileExt } from "./db/codes";
+import { changeConfig, configProblemText, readConfig, type Config, type ConfigChanges } from "./db/config";
+import { IniDocument } from "./db/ini";
+import { tableProgressId } from "./db/records";
+import type { IncomingFile, JoinedLibrary, LibraryFolder } from "../exchange-device";
+import { canonical, DataError, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
 
-type Row = { key?: number; record: LibraryRecord };
-type Identity = { prefix: string; counter: number; generation: number; skippedLegacy: number };
 export type Binding = { mediaId: string; progressId: string; generation: number };
 export type BrowserRecent = { id: string; file: FileIdentity; kind: "audio" | "video"; handle?: BrowserFileHandle };
-type Recovery = { createdAt: number; library: Library };
-const fileKey = (file: FileIdentity) => JSON.stringify([file.name, file.size, file.lastModified]);
-const documentFrom = (rows: Row[], tombstones?: Tombstone[]): Library => validateLibrary({ schemaVersion: 1, records: rows.map(row => row.record), ...(tombstones?.length ? {tombstones} : {}) });
+/** One file of the library: `shravanam.db`, `config.ini`, `covers/...`, `subs/...` or a private file in `state/`. */
+type SavedFile = { data: Uint8Array | string; time: number };
+/** Facts of this browser that are not a part of the library. `revision` changes with each saved file, `generation` when an import or a restore replaces records, `lastFile` is the largest number of a file recording. */
+type Device = { revision: number; generation: number; lastFile: number; skipped: number; recent: BrowserRecent[] };
+/** Positions that are not in the database yet. Playback saves one every few seconds, so the complete database is not written each time. */
+type Positions = Record<string, { position: number; duration: number; completed: boolean; updatedAt: number }>;
+type Loaded = { revision: number; sql: BrowserDatabase; tables: AndroidTables; files: Map<string, SavedFile>; store: StoredRecords; saved: TableState };
 
-/** The row writes that turn the saved rows into the next record list in the same order: unchanged rows stay, the rest is put, deleted or added at the end. */
-export function recordWrites(rows: Row[], next: LibraryRecord[]) {
-  const changed: Row[] = [], removed: number[] = [];
-  let position = 0;
-  for (const row of rows) {
-    const record = next[position];
-    if (record && record.id === row.record.id && row.key !== undefined) {
-      if (canonical(record) !== canonical(row.record)) changed.push({ key: row.key, record });
-      position++;
-    } else if (row.key !== undefined) removed.push(row.key);
-  }
-  return { changed, removed, added: next.slice(position) };
-}
-/** Saves the next record list inside the running transaction and touches only the rows that differ. */
-function writeRecords(store: IDBObjectStore, rows: Row[], next: LibraryRecord[]) {
-  const writes = recordWrites(rows, next);
-  for (const key of writes.removed) store.delete(key);
-  for (const row of writes.changed) store.put(row);
-  for (const record of writes.added) store.add({ record });
-}
+const databaseFile = "shravanam.db", configFile = "config.ini", stateFile = "state/device.json", previousFile = "state/previous.json";
+const recentLimit = 20;
+/** The tables keep positions to 0.1 seconds. The same rounding here keeps an unchanged position from a new time of change. */
+const tenth = (time: number) => Math.round(time * 10) / 10;
+const fileKey = (file: FileIdentity) => textHash.digest(fileText(file));
+const factOf = ({ data, time }: SavedFile) => { const size = typeof data === "string" ? new TextEncoder().encode(data).length : data.length; return { fact: `${size}:${time}`, size, time }; };
+const fileInUse = (title: string) => new Error(`This file is already in the library as "${title}". Open that recording, or move it to Trash and delete it, then link the file again. / Этот файл уже есть в библиотеке как «${title}». Откройте ту запись или удалите её через корзину, затем свяжите файл снова.`);
 
-function transaction<Result>(db: IDBDatabase, stores: string[], mode: IDBTransactionMode, body: (tx: IDBTransaction, read: <Value>(request: IDBRequest<Value>, handler: (value: Value) => void) => void, finish: (result: Result) => void) => void, local = true): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(stores, mode);
-    let result: Result;
-    let failure: unknown;
-    const fail = (error: unknown) => { failure = error; tx.abort(); };
-    const read = <Value>(request: IDBRequest<Value>, handler: (value: Value) => void) => {
-      request.onsuccess = () => { try { handler(request.result); } catch (error) { fail(error); } };
-    };
-    tx.oncomplete = () => resolve(result);
-    tx.onabort = () => reject(failure ?? tx.error ?? new DataError("storage"));
-    let baseline: Row[] = [];
-    let baselineMarkers: Tombstone[] | undefined;
-    const stamps = mode === "readwrite" && stores.includes("records") && stores.includes("meta");
-    if (stamps) {read(tx.objectStore("records").getAll(), rows => { baseline = rows; });read(tx.objectStore("meta").get("tombstones"), markers => {baselineMarkers=markers;});}
-    try { body(tx, read, value => {
-      result = value;
-      if (!stamps || !local) return;
-      const meta = tx.objectStore("meta");
-      read(tx.objectStore("records").getAll(), (rows: Row[]) => read(meta.get("identity"), (identity: Identity) => read(meta.get("sync"), (saved: SyncState | undefined) => read(meta.get("tombstones"), (tombstones: Tombstone[] | undefined) => {
-        const state = saved ?? newSyncState();
-        const before = saved ? documentFrom(baseline, baselineMarkers) : {schemaVersion:1 as const,records:[]};
-        const next = stampLocalChanges(before, documentFrom(rows, tombstones), identity.prefix, state);
-        writeRecords(tx.objectStore("records"), rows, next.records);
-        meta.put(state, "sync"); meta.put(next.tombstones ?? [], "tombstones");
-      }))));
-    }); } catch (error) { fail(error); }
-  });
-}
-function nextId(identity: Identity) {
-  if (!Number.isSafeInteger(identity.counter + 1)) throw new DataError("storage");
-  return `${identity.prefix}-${(++identity.counter).toString(36)}`;
-}
-function advanceIdentity(identity: Identity, library: Library): Identity {
-  const next = { ...identity, generation: identity.generation + 1 };
-  for (const record of library.records) {
-    if (!record.id.startsWith(identity.prefix + "-")) continue;
-    const counter = Number.parseInt(record.id.slice(identity.prefix.length + 1), 36);
-    if (Number.isSafeInteger(counter) && record.id === `${identity.prefix}-${counter.toString(36)}`) next.counter = Math.max(next.counter, counter);
-  }
-  if (next.counter >= Number.MAX_SAFE_INTEGER - 2) {
-    next.prefix = "b" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
-    next.counter = 0;
-  }
-  return next;
-}
-function makeRecord<Kind extends keyof Values>(id: string, kind: Kind, value: Values[Kind]): LibraryRecord {
-  return { id, kind, updatedAt: Date.now(), value } as LibraryRecord;
-}
-function legacyData() {
-  const positions: { file: FileIdentity; position: number }[] = [];
-  let settings = { ...defaultSettings };
-  let skipped = 0;
-  const savedSettings = localStorage.getItem("shravanam.playback.settings");
-  if (savedSettings !== null) {
-    try { const value = JSON.parse(savedSettings); if (!validSettings(value)) throw new Error(); settings = value; }
-    catch { skipped++; }
-  }
-  for (let idx = 0; idx < localStorage.length; idx++) {
-    const key = localStorage.key(idx);
-    if (!key?.startsWith("shravanam.position.")) continue;
-    try {
-      const tuple = JSON.parse(key.slice("shravanam.position.".length));
-      if (!Array.isArray(tuple) || tuple.length !== 3) throw new Error();
-      const file = { name: tuple[0], size: tuple[1], lastModified: tuple[2] };
-      const raw = localStorage.getItem(key);
-      const position = Number(raw);
-      if (!validFile(file) || raw === null || raw.trim() === "" || !Number.isFinite(position) || position < 0 || position > Number.MAX_SAFE_INTEGER) throw new Error();
-      positions.push({ file, position });
-    } catch { skipped++; }
-  }
-  return { positions, settings, skipped };
-}
-
-async function connect() {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("shravanam-library", 1);
-    request.onupgradeneeded = () => {
-      const records = request.result.createObjectStore("records", { keyPath: "key", autoIncrement: true });
-      records.createIndex("id", "record.id");
-      records.createIndex("kind", "record.kind");
-      request.result.createObjectStore("meta");
-      request.result.createObjectStore("bindings");
-      request.result.createObjectStore("recovery");
-    };
+function openStorage() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("shravanam", 1);
+    request.onupgradeneeded = () => { request.result.createObjectStore("files"); request.result.createObjectStore("meta"); };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(new DataError("storage"));
     request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result); };
   });
-  await transaction<void>(db, ["meta", "records", "bindings"], "readwrite", (tx, read, finish) => {
-    read(tx.objectStore("meta").get("identity"), (existing: Identity | undefined) => {
-      if (existing) { finish(); return; }
-      const legacy = legacyData();
-      const identity: Identity = { prefix: "b" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join(""), counter: 0, generation: 0, skippedLegacy: legacy.skipped };
-      const records: LibraryRecord[] = [makeRecord("playback-settings", "settings", legacy.settings)];
-      for (const entry of legacy.positions) {
-        const mediaId = nextId(identity);
-        const progressId = nextId(identity);
-        const mediaType = /\.(mp4|m4v|webm|mkv|mov)$/i.test(entry.file.name) ? "video" : "audio";
-        records.push(makeRecord(mediaId, "media", { title: entry.file.name, mediaType, file: entry.file, sourceId: null }));
-        records.push(makeRecord(progressId, "progress", { mediaId, position: entry.position, duration: 0, completed: false }));
-        tx.objectStore("bindings").put({ mediaId, progressId }, fileKey(entry.file));
-      }
-      validateLibrary({ schemaVersion: 1, records });
-      for (const record of records) tx.objectStore("records").add({ record });
-      tx.objectStore("meta").put(identity, "identity");
-      finish();
-    });
-  });
+}
 
-  function writePrimary(id: string, record: LibraryRecord, generation?: number) {
-    return transaction<void>(db, ["records", "meta"], "readwrite", (tx, read, finish) => {
-      read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-        if (generation !== undefined && generation !== identity.generation) throw new DataError("changed");
-        const records = tx.objectStore("records");
-        read(records.index("id").getAll(id), (rows: Row[]) => {
-          if (!rows.length && record.kind !== "settings") throw new DataError("changed");
-          if (rows.length && canonical(rows[0].record.value) === canonical(record.value)) { finish(); return; }
-          record.updatedAt = Math.max(Date.now(), ...rows.map(row => row.record.updatedAt + 1));
-          if (!Number.isSafeInteger(record.updatedAt)) throw new DataError("storage");
-          records.put(rows.length ? { key: rows[0].key, record } : { record });
-          finish();
-        });
-      });
-    });
+/** One step of work with the library inside one IndexedDB transaction. Everything in it is synchronous, so all changes are saved together or not at all, also when several tabs are open. */
+class Session {
+  /** What the end of the transaction must write. */
+  readonly changed = new Map<string, SavedFile | null>();
+  deviceChanged = false;
+  /** The tables read the records again without a new state for this library, so the next step opens the files again. */
+  stale = false;
+  positionsChanged = false;
+  constructor(readonly loaded: Loaded, readonly device: Device, public positions: Positions) {
+    for (const [mediaId, { updatedAt, ...value }] of Object.entries(positions)) if (this.media(mediaId)) this.putProgress(mediaId, value, updatedAt);
   }
+  get library() { return this.loaded.store.library; }
+  get bindings() { return this.loaded.store.bindings; }
+  record(id: string) { return this.library.records.find(record => record.id === id); }
+  media(id: string) { const record = this.record(id); return record?.kind === "media" ? record : undefined; }
+  put<Kind extends keyof Values>(id: string, kind: Kind, value: Values[Kind], updatedAt = Date.now()) { putPrimary(this.library, { id, kind, updatedAt, value } as LibraryRecord); }
+  putProgress(mediaId: string, value: Omit<Values["progress"], "mediaId">, updatedAt = Date.now()) { this.put(tableProgressId(mediaId), "progress", { mediaId, ...value }, updatedAt); }
+  check(generation: number | undefined) { if (generation !== undefined && generation !== this.device.generation) throw new DataError("changed"); }
+
+  setFile(name: string, data: SavedFile["data"] | null, time = Date.now()) {
+    const file = data === null ? null : { data, time };
+    if (file) this.loaded.files.set(name, file); else this.loaded.files.delete(name);
+    this.changed.set(name, file);
+  }
+  config() {
+    const { config, problems } = readConfig(this.document());
+    for (const problem of problems) console.warn(configProblemText(problem));
+    return config;
+  }
+  saveConfig(changes: ConfigChanges) {
+    const document = this.document(), before = document.render();
+    changeConfig(document, changes);
+    if (document.render() !== before) this.setFile(configFile, document.render());
+  }
+  private document() { return new IniDocument(configFile, String(this.loaded.files.get(configFile)?.data ?? "")); }
+  settings(): PlaybackSettings { const { Speed, SeekBack, SeekForward } = this.config().Shared; return { speed: Speed, backward: SeekBack, forward: SeekForward }; }
+  saveSettings(settings: PlaybackSettings) {
+    this.saveConfig({ Shared: { Speed: settings.speed, SeekBack: settings.backward, SeekForward: settings.forward } });
+    this.put("playback-settings", "settings", { ...settings });
+  }
+
+  /** Writes the changed records into the tables. */
+  save() { this.accept(this.loaded.tables.save(JSON.stringify(this.loaded.store))); }
+  /** Takes the state after a change that the tables made themselves. */
+  accept({ state, previous, store }: { state?: string; previous?: string; store?: string | null }) {
+    if (state === undefined || previous === undefined) { this.stale = true; return; }
+    if (store) this.loaded.store = { ...JSON.parse(store), pending: null };
+    this.loaded.saved = { state, previous };
+    this.setFile(stateFile, state);
+    if (this.loaded.files.get(previousFile)?.data !== previous) this.setFile(previousFile, previous);
+    this.setFile(databaseFile, this.loaded.sql.bytes());
+    if (Object.keys(this.positions).length) { this.positions = {}; this.positionsChanged = true; }
+  }
+  /** Puts the last positions into the database. */
+  flush() { if (Object.keys(this.positions).length) this.save(); }
+
+  bind(file: FileIdentity, mediaId: string) {
+    if (!this.record(tableProgressId(mediaId))) this.putProgress(mediaId, { position: 0, duration: 0, completed: false });
+    this.bindings[fileKey(file)] = { mediaId, progressId: tableProgressId(mediaId) };
+  }
+  binding(mediaId: string): Binding { return { mediaId, progressId: tableProgressId(mediaId), generation: this.device.generation }; }
+  /** The recording of a file. A file is known by its name and size, as on the other devices. */
+  fileMedia(file: FileIdentity) { const ext = fileExt(file.name, file.size); return this.library.records.find(record => record.kind === "media" && record.value.sourceId === null && record.value.file !== null && fileExt(record.value.file.name, record.value.file.size) === ext) as Extract<LibraryRecord, { kind: "media" }> | undefined; }
+  remember(entries: BrowserRecent[]) {
+    const saved = this.device.recent, result: BrowserRecent[] = [];
+    for (const entry of [...entries, ...saved]) {
+      if (result.some(item => item.id === entry.id)) continue;
+      const handle = entry.handle ?? saved.find(item => item.id === entry.id)?.handle;
+      result.push({ ...entry, ...(handle ? { handle } : {}) });
+      if (result.length === recentLimit) break;
+    }
+    this.device.recent = result; this.deviceChanged = true;
+    return result;
+  }
+}
+
+function openFiles(sqlite: BrowserSqlite, files: Map<string, SavedFile>, revision: number, changed: (name: string, file: SavedFile | null) => void, deviceId = newDeviceId()): Loaded {
+  const bytes = files.get(databaseFile)?.data, sql = sqlite.open(bytes instanceof Uint8Array ? bytes : null);
+  const place: TableFiles = {
+    list: folder => [...files.keys()].flatMap(name => name.startsWith(`${folder}/`) ? [name.slice(folder.length + 1)] : []),
+    bytes: (folder, name) => files.get(`${folder}/${name}`)!.data as Uint8Array,
+    text: (folder, name) => String(files.get(`${folder}/${name}`)!.data),
+    write(folder, name, data) { const file = { data, time: Date.now() }; files.set(`${folder}/${name}`, file); changed(`${folder}/${name}`, file); },
+    remove(folder, name) { files.delete(`${folder}/${name}`); changed(`${folder}/${name}`, null); },
+  };
+  try {
+    const tables = new AndroidTables(sql, place, text => textHash.digest(text)), state = files.get(stateFile), saved = { state: String(state?.data ?? "{}"), previous: String(files.get(previousFile)?.data ?? "null") };
+    const { Speed, SeekBack, SeekForward } = readConfig(new IniDocument(configFile, String(files.get(configFile)?.data ?? ""))).config.Shared;
+    const store = JSON.parse(tables.open(state ? saved : null, deviceId, { speed: Speed, backward: SeekBack, forward: SeekForward })) as StoredRecords;
+    validateLibrary(store.library);
+    return { revision, sql, tables, files, store: { ...store, pending: null }, saved };
+  } catch (error) { sql.close(); throw error; }
+}
+
+/** The library of the browser: the same `shravanam.db`, `config.ini`, `covers` and `subs` as on the other devices, as files in IndexedDB. The rules of the records are in the shared table owner. */
+export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSqlite> = loadBrowserSqlite) {
+  const [sqlite, db] = await Promise.all([loadSqlite(), openStorage()]);
+  let loaded: Loaded | null = null, serial: Promise<unknown> = Promise.resolve();
+  /** The session whose files are written now. The tables write covers and subtitles through it. */
+  let session: Session | null = null;
+  const fileChanged = (name: string, file: SavedFile | null) => { if (!name.startsWith("incoming-")) session?.changed.set(name, file); };
+  function forget() { loaded?.sql.close(); loaded = null; }
+
+  function run<Result>(mode: IDBTransactionMode, task: (session: Session) => Result, create?: () => { device: Device; loaded: Loaded; start: (session: Session) => void }): Promise<Result> {
+    const result = serial.then(() => new Promise<Result>((resolve, reject) => {
+      const tx = db.transaction(["files", "meta"], mode), files = tx.objectStore("files"), meta = tx.objectStore("meta");
+      let value: Result, failure: unknown;
+      // After an error the database in memory can differ from the saved one, so the next step reads it again.
+      const guarded = (step: () => void) => { try { step(); } catch (error) { failure = error; forget(); tx.abort(); } };
+      const read = <Value>(request: IDBRequest<Value>, next: (value: Value) => void) => { request.onsuccess = () => guarded(() => next(request.result)); };
+      tx.oncomplete = () => resolve(value);
+      tx.onabort = () => { forget(); reject(failure ?? tx.error ?? new DataError("storage")); };
+      const perform = (current: Loaded, device: Device, positions: Positions, start?: (session: Session) => void) => {
+        const work = session = new Session(current, device, positions);
+        try { start?.(work); value = task(work); } finally { session = null; }
+        if (mode === "readonly") return;
+        if (work.changed.size) { device.revision++; current.revision = device.revision; work.deviceChanged = true; }
+        for (const [name, file] of work.changed) if (file) files.put(file, name); else files.delete(name);
+        if (work.positionsChanged) meta.put(work.positions, "positions");
+        if (work.deviceChanged) meta.put(device, "device");
+        if (work.stale) forget();
+      };
+      read(meta.get("device") as IDBRequest<Device | undefined>, device => read(meta.get("positions") as IDBRequest<Positions | undefined>, positions => {
+        if (!device) {
+          if (!create) throw new DataError("storage");
+          const first = create(); loaded = first.loaded;
+          perform(first.loaded, first.device, {}, first.start);
+        } else if (loaded?.revision === device.revision) perform(loaded, device, positions ?? {});
+        else read(files.getAllKeys(), names => read(files.getAll() as IDBRequest<SavedFile[]>, contents => {
+          forget();
+          loaded = openFiles(sqlite, new Map(names.map((name, idx) => [String(name), contents[idx]])), device.revision, fileChanged);
+          perform(loaded, device, positions ?? {});
+        }));
+      }));
+    }));
+    serial = result.catch(() => {});
+    return result;
+  }
+  const look = <Result>(task: (session: Session) => Result) => run("readonly", task), change = <Result>(task: (session: Session) => Result) => run("readwrite", task);
+
+  // The library of an earlier version is read before the transaction, because it is in another database.
+  if (!await new Promise<boolean>((resolve, reject) => { const request = db.transaction("meta").objectStore("meta").get("device"); request.onsuccess = () => resolve(Boolean(request.result)); request.onerror = () => reject(request.error); })) {
+    const earlier = await readEarlierLibrary();
+    await run("readwrite", () => {}, () => ({
+      device: { revision: 0, generation: 0, lastFile: 0, skipped: earlier.skipped, recent: [] },
+      loaded: openFiles(sqlite, new Map(), 0, fileChanged, earlier.deviceId),
+      start(first) {
+        const settings = earlier.library.records.find(record => record.kind === "settings")?.value as PlaybackSettings | undefined;
+        first.saveConfig({ Shared: settings ? { Speed: settings.speed, SeekBack: settings.backward, SeekForward: settings.forward } : {} });
+        const bindings = Object.fromEntries(earlier.bindings.map(({ file, mediaId, progressId }) => [textHash.digest(file), { mediaId, progressId }]));
+        const tapeRates = Object.fromEntries(Object.entries(earlier.tapeRates).map(([file, rate]) => [textHash.digest(file), rate]));
+        const converted = first.loaded.tables.convert(JSON.stringify({ ...first.loaded.store, library: earlier.library, previous: earlier.previous, bindings }), { sleeps: {}, tapeRates }, first.settings());
+        first.accept(converted);
+        first.device.skipped += converted.skipped;
+        first.device.recent = earlier.recent.flatMap(entry => { const mediaId = first.bindings[fileKey(entry.file)]?.mediaId; return mediaId ? [{ ...entry, id: mediaId }] : []; });
+      },
+    }));
+  }
+
+  function record(binding: Binding, work: Session) { work.check(binding.generation); if (!work.media(binding.mediaId)) throw new DataError("changed"); }
+  const effectsOf = (work: Session, mediaId: string) => recordingAudioEffects(work.library.records, mediaId);
+  const saveEffects = async (binding: Binding, next: (current: AudioEffectsSettings) => AudioEffectsSettings) => {
+    const id = "fx-" + await hashText(binding.mediaId);
+    return change(work => {
+      record(binding, work);
+      const saved = work.library.records.find(item => item.kind === "audio-effects" && item.value.mediaId === binding.mediaId);
+      work.put(saved?.id ?? id, "audio-effects", { mediaId: binding.mediaId, settings: next(effectsOf(work, binding.mediaId) ?? structuredClone(defaultAudioEffects)) });
+      work.save();
+    });
+  };
 
   return {
     setRecordingTrashed(mediaId: string, trashed: boolean, generation?: number) { return this.setRecordingState(mediaId, { trashed }, generation); },
     /** Saves trash state or the listened mark of one recording and keeps the other part. */
-    setRecordingState(mediaId: string, change: RecordingStateChange, generation?: number) {
-      const id = recordingStateId(mediaId);
-      return transaction<void>(db, ["records", "meta"], "readwrite", (tx, read, finish) => {
-        read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-          if (generation !== undefined && generation !== identity.generation) throw new DataError("changed");
-          const records = tx.objectStore("records");
-          read(records.getAll(), (rows: Row[]) => {
-            if (!rows.some(row => row.record.kind === "media" && row.record.id === mediaId)) throw new DataError("changed");
-            const existing = rows.find(row => row.record.id === id);
-            if (existing && (existing.record.kind !== "recording-state" || existing.record.value.mediaId !== mediaId)) throw new DataError("identity");
-            const value = nextRecordingState(mediaId, existing?.record.kind === "recording-state" ? existing.record.value : undefined, change);
-            if (existing?.record.kind === "recording-state" && canonical(existing.record.value) === canonical(value)) { finish(); return; }
-            const record = makeRecord(id, "recording-state", value);
-            record.updatedAt = Math.max(Date.now(), existing ? existing.record.updatedAt + 1 : 0);
-            records.put(existing ? { key: existing.key, record } : { record });
-            finish();
-          });
-        });
-      });
-    },
-    purgeRecordings(targets: TrashTarget[], activeId?: string | null) {
-      return transaction<void>(db, ["records", "meta", "bindings", "recovery"], "readwrite", (tx, read, finish) => {
-        const records = tx.objectStore("records"), meta = tx.objectStore("meta"), bindings = tx.objectStore("bindings"), recovery = tx.objectStore("recovery");
-        read(records.getAll(), (rows: Row[]) => read(meta.get("tombstones"), (markers: Tombstone[] | undefined) => {
-          const before = documentFrom(rows, markers);
-          const ids = verifyTrashTargets(before, targets, activeId);
-          const next = purgeRecordingData(before, ids);
-          writeRecords(records, rows, next.records);
-          read(bindings.getAllKeys(), keys => read(bindings.getAll(), (saved: Binding[]) => {
-            for (const [idx, binding] of saved.entries()) if (ids.has(binding.mediaId)) bindings.delete(keys[idx]);
-            read(meta.get("recent"), (recent: BrowserRecent[] | undefined) => {
-              if (recent) meta.put(recent.filter(entry => !ids.has(entry.id)), "recent");
-              read(recovery.get("previous"), (previous: Recovery | undefined) => {
-                if (previous) recovery.put({ ...previous, library: purgeRecordingData(previous.library, ids) }, "previous");
-                finish();
-              });
-            });
-          }));
-        }));
-      });
-    },
-    resolveConflict(id:string,index:number,expected:string) {
-      return transaction<void>(db,["records","meta","recovery"],"readwrite",(tx,read,finish)=>read(tx.objectStore("records").getAll(),(rows:Row[])=>read(tx.objectStore("meta").get("tombstones"),(markers:Tombstone[]|undefined)=>{
-        const before=documentFrom(rows,markers);
-        if(canonical(conflictChoices(before,id))!==expected)throw new DataError("changed");
-        const next=resolveConflict(before,id,index);
-        read(tx.objectStore("meta").get("identity"),(identity:Identity)=>{
-          tx.objectStore("recovery").put({createdAt:Date.now(),library:before},"previous");
-          writeRecords(tx.objectStore("records"),rows,next.records);
-          tx.objectStore("meta").put(next.tombstones ?? [],"tombstones");tx.objectStore("meta").put(advanceIdentity(identity,next),"identity");finish();
-        });
-      })));
-    },
-    relinkFile(mediaId: string, file: FileIdentity, kind:"audio"|"video", generation:number, expected:string, handle?:BrowserFileHandle, allowSource=false) {
-      if(!validFile(file) || !file.sha256) return Promise.reject(new DataError("format"));
-      return transaction<void>(db,["records","bindings","meta"],"readwrite",(tx,read,finish)=>{
-        const records=tx.objectStore("records"), meta=tx.objectStore("meta");
-        read(meta.get("identity"),(identity:Identity)=>{
-          if(identity.generation !== generation) throw new DataError("changed");
-          read(records.index("id").getAll(mediaId),(rows:Row[])=>{
-            const row=rows[0], media=row?.record;
-            if(media?.kind !== "media" || (media.value.sourceId && !allowSource) || (!media.value.sourceId && media.value.mediaType !== kind) || canonical(media) !== expected) throw new DataError("changed");
-            records.put({...row,record:{...media,updatedAt:Date.now(),value:{...media.value,file}}});
-            read(tx.objectStore("bindings").getAll(),(bindings:Binding[])=>{
-              const existing=bindings.find(binding=>binding.mediaId===mediaId), progressId=existing?.progressId ?? nextId(identity);
-              if(!existing) records.add({record:makeRecord(progressId,"progress",{mediaId,position:0,duration:0,completed:false})});
-              tx.objectStore("bindings").put({mediaId,progressId},fileKey(file));
-              read(meta.get("recent"),(recent:BrowserRecent[]|undefined)=>{
-                meta.put([{id:mediaId,file,kind,...(handle?{handle}:{})},...(recent??[]).filter(entry=>entry.id!==mediaId)].slice(0,20),"recent");
-                meta.put(identity,"identity");finish();
-              });
-            });
-          });
-        });
-      });
-    },
-    deviceId: () => transaction<string>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("identity"), (identity: Identity) => finish(identity.prefix))),
-    pendingChanges: () => transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("sync"), (state: SyncState | undefined) => finish(state?.pending.length ?? 0))),
-    acknowledge: (changes: string[]) => transaction<void>(db, ["meta"], "readwrite", (tx, read, finish) => read(tx.objectStore("meta").get("sync"), (state: SyncState | undefined) => { if (state) { acknowledgeChanges(state, changes); tx.objectStore("meta").put(state, "sync"); } finish(); })),
-    recentFiles: () => transaction<BrowserRecent[]>(db, ["meta", "records"], "readonly", (tx, read, finish) => {
-      read(tx.objectStore("meta").get("recent"), (recent: BrowserRecent[] | undefined) => {
-        read(tx.objectStore("records").index("kind").getAll("media"), (rows: Row[]) => {
-          const primary = new Map<string, LibraryRecord>();
-          for (const row of rows) if (!primary.has(row.record.id)) primary.set(row.record.id, row.record);
-          finish((recent ?? []).filter(entry => {
-            const record = primary.get(entry.id);
-            return record?.kind === "media" && record.value.file && fileKey(record.value.file) === fileKey(entry.file);
-          }).slice(0, 20));
-        });
-      });
+    setRecordingState: (mediaId: string, state: RecordingStateChange, generation?: number) => change(work => {
+      work.check(generation);
+      if (!work.media(mediaId)) throw new DataError("changed");
+      const id = recordingStateId(mediaId), saved = work.record(id), current = saved?.kind === "recording-state" ? saved.value : undefined, next = nextRecordingState(mediaId, current, state);
+      if (current && canonical(current) === canonical(next)) return;
+      work.put(id, "recording-state", next);
+      work.save();
     }),
-    rememberRecent(entries: BrowserRecent[], generation: number) {
-      return transaction<BrowserRecent[]>(db, ["meta"], "readwrite", (tx, read, finish) => {
-        const meta = tx.objectStore("meta");
-        read(meta.get("identity"), (identity: Identity) => {
-          if (identity.generation !== generation) throw new DataError("changed");
-          read(meta.get("recent"), (recent: BrowserRecent[] | undefined) => {
-            const result: BrowserRecent[] = [];
-            for (const entry of [...entries, ...(recent ?? [])]) {
-              if (result.some(saved => saved.id === entry.id)) continue;
-              const handle = entry.handle ?? recent?.find(saved => saved.id === entry.id)?.handle;
-              result.push({ ...entry, ...(handle ? { handle } : {}) });
-              if (result.length === 20) break;
-            }
-            meta.put(result, "recent");
-            finish(result);
-          });
-        });
+    purgeRecordings: (targets: TrashTarget[], activeId?: string | null) => change(work => {
+      const { store } = work.loaded, ids = verifyTrashTargets(store.library, targets, activeId);
+      store.library = purgeRecordingData(store.library, ids);
+      if (store.previous) store.previous.library = purgeRecordingData(store.previous.library, ids);
+      work.save();
+      for (const [key, binding] of Object.entries(store.bindings)) if (ids.has(binding.mediaId)) delete store.bindings[key];
+      work.device.recent = work.device.recent.filter(entry => !ids.has(entry.id)); work.deviceChanged = true;
+    }),
+    /** Connects a file of this browser with a recording. `allowSource`: also with a recording that has an address. */
+    relinkFile(mediaId: string, file: FileIdentity, kind: "audio" | "video", generation: number, expected: string, handle?: BrowserFileHandle, allowSource = false) {
+      if (!validFile(file) || !file.sha256) return Promise.reject(new DataError("format"));
+      return change(work => {
+        work.check(generation);
+        const media = work.media(mediaId);
+        if (!media || media.value.sourceId && !allowSource || !media.value.sourceId && media.value.mediaType !== kind || canonical(media) !== expected) throw new DataError("changed");
+        const other = media.value.sourceId ? undefined : work.fileMedia(file);
+        if (other && other.id !== mediaId) throw fileInUse(other.value.title);
+        work.put(mediaId, "media", { ...media.value, file });
+        work.bind(file, mediaId);
+        work.save();
+        work.remember([{ id: mediaId, file, kind, ...(handle ? { handle } : {}) }]);
       });
     },
-    snapshot: () => transaction<Library>(db, ["records", "meta"], "readonly", (tx, read, finish) => read(tx.objectStore("records").getAll(), rows => read(tx.objectStore("meta").get("tombstones"), markers => finish(documentFrom(rows, markers))))),
-    recovery: () => transaction<Recovery | undefined>(db, ["recovery"], "readonly", (tx, read, finish) => read(tx.objectStore("recovery").get("previous"), finish)),
-    migrationWarnings: () => transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => read(tx.objectStore("meta").get("identity"), (identity: Identity) => finish(identity.skippedLegacy))),
-    playbackDefaults: () => transaction<{ settings: PlaybackSettings; generation: number }>(db, ["records", "meta"], "readonly", (tx, read, finish) => read(tx.objectStore("records").index("id").get("playback-settings"), (row: Row | undefined) => {
-      if (row && (row.record.kind !== "settings" || !validSettings(row.record.value))) throw new DataError("storage");
-      const settings = row?.record.value as PlaybackSettings ?? { ...defaultSettings };
-      read(tx.objectStore("meta").get("identity"), (identity: Identity) => finish({ settings, generation: identity.generation }));
-    })),
+    /** Connects a copy from the library folder. It takes the place of the file of this recording. */
+    attachCopy: (mediaId: string, file: FileIdentity, kind: "audio" | "video", handle: BrowserFileHandle) => change(work => {
+      const media = work.media(mediaId);
+      if (!media) throw new DataError("changed");
+      work.put(mediaId, "media", { ...media.value, file });
+      work.bind(file, mediaId);
+      work.save();
+      work.device.recent = work.device.recent.filter(entry => entry.id !== mediaId);
+      work.remember([{ id: mediaId, file, kind, handle }]);
+    }),
+    recentFiles: () => look(work => work.device.recent.filter(entry => { const file = work.media(entry.id)?.value.file; return file && fileText(file) === fileText(entry.file); })),
+    rememberRecent: (entries: BrowserRecent[], generation: number) => change(work => { work.check(generation); return work.remember(entries); }),
+    snapshot: (): Promise<Library> => look(work => structuredClone(work.library)),
+    recovery: () => look(work => structuredClone(work.loaded.store.previous) ?? undefined),
+    migrationWarnings: () => look(work => work.device.skipped),
+    playbackDefaults: () => look(work => ({ settings: work.settings(), generation: work.device.generation })),
     saveSettings(settings: PlaybackSettings, generation: number) {
       if (!validSettings(settings)) return Promise.reject(new DataError("format"));
-      return writePrimary("playback-settings", makeRecord("playback-settings", "settings", settings), generation);
+      return change(work => { work.check(generation); work.saveSettings(settings); });
     },
-    async audioEffects(binding: Binding) {
-      return transaction<AudioEffectsSettings | undefined>(db, ["records"], "readonly", (tx, read, finish) => read(tx.objectStore("records").getAll(), (rows: Row[]) => finish(recordingAudioEffects(rows.map(row => row.record), binding.mediaId))));
-    },
-    async saveAudioEffects(binding: Binding, value: AudioEffectsSettings) {
-      if (!validAudioEffects(value)) throw new DataError("format");
-      const id = "fx-" + await hashText(binding.mediaId);
-      return writePrimary(id, makeRecord(id, "audio-effects", { mediaId: binding.mediaId, settings: value }), binding.generation);
-    },
-    tapeRate(binding: Binding) {
-      return transaction<number>(db, ["meta"], "readonly", (tx, read, finish) => {
-        read(tx.objectStore("meta").get(`tape-rate.${binding.mediaId}`), value => finish(validTapeRate(value) ? value : tapeCorrection.neutral));
-      });
-    },
-    saveTapeRate(binding: Binding, value: number) {
-      return transaction<void>(db, ["meta"], "readwrite", (tx, read, finish) => {
-        const meta = tx.objectStore("meta");
-        read(meta.get("identity"), (identity: Identity) => {
-          if (identity.generation !== binding.generation) throw new DataError("changed");
-          const key = `tape-rate.${binding.mediaId}`;
-          if (value === tapeCorrection.neutral) meta.delete(key); else meta.put(value, key);
-          finish();
-        });
-      });
-    },
+    /** Undefined: the recording has no settings except its tape speed. */
+    audioEffects: (binding: Binding) => look(work => { const saved = effectsOf(work, binding.mediaId); return saved && canonical({ ...saved, tapeRate: defaultAudioEffects.tapeRate }) !== canonical(defaultAudioEffects) ? structuredClone(saved) : undefined; }),
+    saveAudioEffects(binding: Binding, value: AudioEffectsSettings) { return validAudioEffects(value) ? saveEffects(binding, () => value) : Promise.reject(new DataError("format")); },
+    tapeRate: (binding: Binding) => look(work => effectsOf(work, binding.mediaId)?.tapeRate ?? tapeCorrection.neutral),
+    saveTapeRate: (binding: Binding, value: number) => saveEffects(binding, current => ({ ...current, tapeRate: value })),
     openMedia(file: FileIdentity, mediaType: "audio" | "video", generation: number) {
       if (!validFile(file)) return Promise.reject(new DataError("format"));
-      return transaction<Binding>(db, ["records", "bindings", "meta"], "readwrite", (tx, read, finish) => {
-        const records = tx.objectStore("records");
-        read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-          if (identity.generation !== generation) throw new DataError("changed");
-          const bind = (mediaId: string, progressId: string) => {
-            tx.objectStore("bindings").put({ mediaId, progressId }, fileKey(file));
-            tx.objectStore("meta").put(identity, "identity");
-            finish({ mediaId, progressId, generation: identity.generation });
-          };
-          const locate = () => read(records.index("kind").getAll("media"), (rows: Row[]) => {
-            const primary = new Map<string, LibraryRecord>();
-            for (const row of rows) if (!primary.has(row.record.id)) primary.set(row.record.id, row.record);
-            const matches = [...primary.values()].filter(record => record.kind === "media" && record.value.file && fileKey(record.value.file) === fileKey(file));
-            const mediaId = matches.length === 1 ? matches[0].id : nextId(identity);
-            if (matches.length !== 1) records.add({ record: makeRecord(mediaId, "media", { title: file.name, mediaType, file, sourceId: null }) });
-            read(records.index("kind").getAll("progress"), (progress: Row[]) => {
-              const primaryProgress = new Map<string, Row>();
-              for (const row of progress) if (!primaryProgress.has(row.record.id)) primaryProgress.set(row.record.id, row);
-              const existing = [...primaryProgress.values()].find(row => row.record.kind === "progress" && row.record.value.mediaId === mediaId);
-              const progressId = existing?.record.id ?? nextId(identity);
-              if (!existing) records.add({ record: makeRecord(progressId, "progress", { mediaId, position: 0, duration: 0, completed: false }) });
-              bind(mediaId, progressId);
-            });
-          });
-          read(tx.objectStore("bindings").get(fileKey(file)), (binding: Binding | undefined) => {
-            if (!binding) { locate(); return; }
-            read(records.index("id").get(binding.progressId), (row: Row | undefined) => {
-              if (row?.record.kind === "progress" && row.record.value.mediaId === binding.mediaId) bind(binding.mediaId, binding.progressId);
-              else locate();
-            });
-          });
-        });
+      return change((work): Binding => {
+        work.check(generation);
+        const known = work.bindings[fileKey(file)];
+        if (known && work.media(known.mediaId)) return work.binding(known.mediaId);
+        const saved = work.fileMedia(file);
+        let mediaId = saved?.id;
+        if (!mediaId) { const next = work.loaded.tables.nextFile(work.device.lastFile); mediaId = next.id; work.device.lastFile = next.row; work.deviceChanged = true; }
+        work.put(mediaId, "media", saved ? { ...saved.value, file } : { title: file.name, mediaType, file, sourceId: null });
+        work.bind(file, mediaId);
+        work.save();
+        return work.binding(mediaId);
       });
     },
-    rebindPlayback: (binding: Binding, expectedSource: string) => transaction<Binding | undefined>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
-      const records = tx.objectStore("records");
-      read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-        read(records.index("id").get(binding.mediaId), (media: Row | undefined) => {
-          if (media?.record.kind !== "media" || canonical({ file: media.record.value.file, mediaType: media.record.value.mediaType, sourceId: media.record.value.sourceId }) !== expectedSource) { finish(undefined); return; }
-          read(records.index("id").get(binding.progressId), (progress: Row | undefined) => {
-            finish(progress?.record.kind === "progress" && progress.record.value.mediaId === binding.mediaId ? { ...binding, generation: identity.generation } : undefined);
-          });
-        });
-      });
+    rebindPlayback: (binding: Binding, expectedSource: string) => look((work): Binding | undefined => {
+      const media = work.media(binding.mediaId);
+      return media && canonical({ file: media.value.file, mediaType: media.value.mediaType, sourceId: media.value.sourceId }) === expectedSource ? work.binding(binding.mediaId) : undefined;
     }),
-    position: (binding: Binding, pausedStartup = false) => transaction<number>(db, ["records", "meta"], "readonly", (tx, read, finish) => {
-      read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-        if (identity.generation !== binding.generation) throw new DataError("changed");
-        read(tx.objectStore("records").index("id").get(binding.progressId), (row: Row | undefined) => {
-          if (row?.record.kind !== "progress") throw new DataError("changed");
-          finish(row.record.value.completed ? pausedStartup ? row.record.value.duration : 0 : row.record.value.position);
-        });
-      });
+    position: (binding: Binding, pausedStartup = false) => look(work => {
+      record(binding, work);
+      const saved = work.record(binding.progressId);
+      if (saved?.kind !== "progress") return 0;
+      return saved.value.completed ? pausedStartup ? saved.value.duration : 0 : saved.value.position;
     }),
     saveProgress(binding: Binding, position: number, duration: number, completed: boolean) {
       if (![position, duration].every(value => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER)) return Promise.reject(new DataError("format"));
-      return writePrimary(binding.progressId, makeRecord(binding.progressId, "progress", { mediaId: binding.mediaId, position: completed ? 0 : position, duration, completed }), binding.generation);
-    },
-    importLibrary(incoming: Library, preferIncoming: boolean) {
-      validateLibrary(incoming);
-      return transaction<boolean>(db, ["records", "meta", "recovery"], "readwrite", (tx, read, finish) => {
-        read(tx.objectStore("records").getAll(), (rows: Row[]) => {
-          read(tx.objectStore("meta").get("tombstones"), (markers: Tombstone[] | undefined) => {
-          const local = documentFrom(rows, markers);
-          const merged = mergeLibraries(local, incoming, preferIncoming);
-          if (!merged.changed) { finish(false); return; }
-          read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-            tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
-            writeRecords(tx.objectStore("records"), rows, merged.library.records);
-            tx.objectStore("meta").put(merged.library.tombstones ?? [], "tombstones");
-            tx.objectStore("meta").put(advanceIdentity(identity, merged.library), "identity");
-            finish(true);
-          });
-          });
-        });
-      }, false);
-    },
-    restorePrevious(expected: string) {
-      return transaction<void>(db, ["records", "meta", "recovery"], "readwrite", (tx, read, finish) => {
-        read(tx.objectStore("recovery").get("previous"), (recovery: Recovery | undefined) => {
-          if (!recovery) throw new DataError("storage");
-          if (canonical(recovery) !== expected) throw new DataError("changed");
-          validateLibrary(recovery.library);
-          read(tx.objectStore("records").getAll(), (rows: Row[]) => {
-            read(tx.objectStore("meta").get("tombstones"), (markers: Tombstone[] | undefined) => {
-            const local = documentFrom(rows, markers);
-            read(tx.objectStore("meta").get("identity"), (identity: Identity) => {
-              tx.objectStore("recovery").put({ createdAt: Date.now(), library: local }, "previous");
-              writeRecords(tx.objectStore("records"), rows, recovery.library.records);
-              tx.objectStore("meta").put([...(markers ?? []), ...(recovery.library.tombstones ?? [])], "tombstones");
-              tx.objectStore("meta").put(advanceIdentity(identity, recovery.library), "identity");
-              finish();
-            });
-            });
-          });
-        });
+      return change(work => {
+        record(binding, work);
+        const value = { position: completed ? 0 : tenth(position), duration: tenth(duration), completed }, saved = work.record(binding.progressId);
+        if (saved?.kind === "progress" && canonical(saved.value) === canonical({ mediaId: binding.mediaId, ...value })) return;
+        const updatedAt = Math.max(Date.now(), (saved?.updatedAt ?? 0) + 1);
+        work.putProgress(binding.mediaId, value, updatedAt);
+        work.positions = { ...work.positions, [binding.mediaId]: { ...value, updatedAt } }; work.positionsChanged = true;
       });
     },
+    /** What an import of these records adds to this library. Nothing is saved. */
+    previewImport: (incoming: Library) => change(work => { work.flush(); const { added, conflicts, duplicates } = work.loaded.tables.importLibrary(validateLibrary(incoming), "incoming", work.settings(), true); work.stale = true; return { added, conflicts, duplicates }; }),
+    importLibrary: (incoming: Library, preferIncoming: boolean) => change(work => {
+      work.flush();
+      const result = work.loaded.tables.importLibrary(validateLibrary(incoming), preferIncoming ? "incoming" : "saved", work.settings());
+      work.accept(result);
+      if (!result.store) return false;
+      if (result.settings) work.saveSettings(result.settings);
+      work.device.generation++;
+      return true;
+    }),
+    restorePrevious: (expected: string) => change(work => {
+      const { store } = work.loaded, { previous } = store;
+      if (!previous) throw new DataError("storage");
+      if (canonical(previous) !== expected) throw new DataError("changed");
+      validateLibrary(previous.library);
+      store.previous = { createdAt: Date.now(), library: structuredClone(store.library) };
+      store.library = structuredClone(previous.library);
+      const settings = store.library.records.find(item => item.kind === "settings")?.value;
+      if (validSettings(settings)) work.saveSettings(settings);
+      work.save();
+      work.device.generation++;
+    }),
+
+    /** What the exchange with the library folder needs. */
+    config: () => look(work => work.config()),
+    saveConfig: (changes: ConfigChanges) => change(work => { work.saveConfig(changes); if (changes.Shared) work.saveSettings(work.settings()); }),
+    deviceSnapshot: () => change(work => { work.flush(); return work.loaded.sql.snapshot(); }),
+    fileCodes: () => look(work => work.loaded.tables.codes()),
+    mediaFiles: () => look(work => work.loaded.tables.mediaFiles()),
+    files: (folder: LibraryFolder) => look(work => new Map([...work.loaded.files].flatMap(([name, file]) => name.startsWith(`${folder}/`) ? [[name.slice(folder.length + 1), factOf(file)] as const] : []))),
+    file: (id: string) => look(work => { const data = work.loaded.files.get(id)?.data; return data === undefined ? null : typeof data === "string" ? new TextEncoder().encode(data) : data; }),
+    /** Changes the library for the exchange in one transaction. */
+    join: <Result>(action: (library: JoinedLibrary) => Result | Promise<Result>): Promise<Result> => change(work => { work.flush(); return action(joined(work, sqlite)); }).then(result => result),
+    /** Private texts of this device, for example the state of the exchange. */
+    privateFile: (name: string) => look(work => work.loaded.files.get(`state/${name}`)?.data ?? null),
+    savePrivateFile: (name: string, data: Uint8Array | string) => change(work => { work.setFile(`state/${name}`, data); }),
   };
 }
-let connection: ReturnType<typeof connect> | undefined;
+
+function joined(work: Session, sqlite: BrowserSqlite): JoinedLibrary {
+  const { tables, files } = work.loaded;
+  function take(names: { folder: LibraryFolder; name: string }[], moves: { folder: LibraryFolder; name: string; to: string | null }[]) {
+    const result = tables.accept(names, moves, work.settings());
+    work.accept(result);
+    return result.accepted;
+  }
+  return {
+    mergeSnapshots(snapshots, openId) {
+      const open = Object.entries(work.bindings).find(([, binding]) => binding.mediaId === openId)?.[0] ?? null;
+      const result = tables.merge(snapshots.map(({ device, bytes }) => { let sql: ReturnType<BrowserSqlite["openSnapshot"]> | undefined; return { device, open: () => sql = sqlite.openSnapshot(bytes), close: () => sql?.close() }; }), open, work.settings());
+      work.accept(result);
+      return { changed: result.changed, failed: result.failed };
+    },
+    fact(id) { const file = files.get(id); return file ? factOf(file).fact : null; },
+    move(folder, name, to) { take([], [{ folder, name, to }]); },
+    acceptFiles(incoming: IncomingFile[]) {
+      if (!incoming.length) return [];
+      for (const { folder, name, data, time } of incoming) files.set(`incoming-${folder}/${name}`, { data, time });
+      try {
+        const accepted = take(incoming.map(({ folder, name }) => ({ folder, name })), []).map(({ folder, name }) => `${folder}/${name}`);
+        for (const { folder, name, time } of incoming) if (accepted.includes(`${folder}/${name}`)) work.setFile(`${folder}/${name}`, files.get(`${folder}/${name}`)!.data, time);
+        return accepted;
+      } finally { for (const { folder, name } of incoming) files.delete(`incoming-${folder}/${name}`); }
+    },
+    saveShared(shared: Config["Shared"]) { work.saveConfig({ Shared: shared }); work.saveSettings(work.settings()); },
+  };
+}
+
+let connection: ReturnType<typeof connectBrowserLibrary> | undefined;
 export function browserLibrary() {
-  if (!connection) connection = connect().catch(error => { connection = undefined; throw error; });
+  if (!connection) connection = connectBrowserLibrary().catch(error => { connection = undefined; throw error; });
   return connection;
 }

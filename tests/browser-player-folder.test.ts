@@ -25,7 +25,7 @@ async function fixture() {
   Object.defineProperty(globalThis,"window",{configurable:true,value:new EventTarget()});
   Object.defineProperty(globalThis,"document",{configurable:true,value:Object.assign(new EventTarget(),{hidden:false})});
   let generation=0, records: LibraryRecord[]=[]; let recent: BrowserRecent[]=[];
-  const saves: {binding:Binding;time:number}[]=[];
+  const saves: {binding:Binding;time:number}[]=[];let position=0;
   const library = {
     async playbackDefaults() { return {settings:{...defaultSettings},generation}; },
     async recentFiles() { return recent; },
@@ -35,7 +35,7 @@ async function fixture() {
       records=[{id:"media",kind:"media",updatedAt:1,value:{title:file.name,file,mediaType,sourceId:null}},{id:"progress",kind:"progress",updatedAt:1,value:{mediaId:"media",position:0,duration:240,completed:false}}];
       return {mediaId:"media",progressId:"progress",generation};
     },
-    async position() { return 0; }, async tapeRate() { return 100; }, async audioEffects() { return undefined; },
+    async position() { return position; }, async tapeRate() { return 100; }, async audioEffects() { return undefined; },
     async saveProgress(binding:Binding,time:number) { if(binding.generation!==generation)throw new DataError("changed");saves.push({binding:{...binding},time}); },
     async snapshot():Promise<Library> { return {schemaVersion:1,records:structuredClone(records)}; },
     async rebindPlayback(binding:Binding,expected:string) {
@@ -49,7 +49,7 @@ async function fixture() {
   const file=new File(["temporary file without persistent handle"],"lesson.mp3",{lastModified:12});
   await player.addFiles([{file}],false);
   media.currentTime=52;media.dispatchEvent(new Event("timeupdate"));
-  return {player,media,file,saves,state:()=>state!,merge(change?:(records:LibraryRecord[])=>LibraryRecord[]){generation++;if(change)records=change(records);}};
+  return {player,media,file,saves,state:()=>state!,otherDevice(time:number){position=time;},merge(change?:(records:LibraryRecord[])=>LibraryRecord[]){generation++;if(change)records=change(records);}};
 }
 
 test("repeat and the A-B loop work in the browser player and a seek past B does not jump back",async()=>{
@@ -90,4 +90,14 @@ test("folder merge refuses active playback and releases its hold after a no-op i
   await expect(player.beforeFolderMerge()).rejects.toThrow("changed");
   await player.command({type:"pause",value:true}); await player.beforeFolderMerge(); await player.afterFolderMerge();
   media.currentTime=67;await player.flush();expect(saves.at(-1)).toMatchObject({binding:{generation:0},time:67});
+});
+
+test("changes of other devices wait for a pause and move the open recording without playback",async()=>{
+  const {player,media,state,otherDevice}=await fixture(),loads=media.loads;let calls=0;
+  const action=async(openId?:string)=>{calls++;expect(openId).toBe("media");otherDevice(120);return {changed:true};};
+  await player.command({type:"toggle"});expect(await player.joinDevices(action)).toBeNull();expect(calls).toBe(0);
+  await player.command({type:"pause",value:true});expect(await player.joinDevices(action)).toEqual({changed:true});
+  expect(media.currentTime).toBe(120);expect(state()).toMatchObject({currentId:"media",time:120,paused:true,error:null});expect(media.plays).toBe(1);expect(media.loads).toBe(loads);
+  await expect(player.joinDevices(async()=>{throw new Error("No space");})).rejects.toThrow("No space");
+  await player.command({type:"toggle"});expect(media.plays).toBe(2);
 });

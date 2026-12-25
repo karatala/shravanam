@@ -229,8 +229,34 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       state.error = { code: "recent-access", name: entry.file.name }; emit();
     }
   }
+  async function refreshRecent() {
+    recent = await library.recentFiles();
+    state.recent = recent.map(entry => ({ id: entry.id, libraryMediaId: entry.id, name: entry.file.name, kind: entry.kind, temporary: !entry.handle }));
+    emit();
+  }
+  /** Moves the paused open recording to the later position of another device, and takes its changed sound settings. */
+  async function followLibrary() {
+    const binding = state.currentId ? bindings.get(state.currentId) : undefined;
+    if (!binding) return;
+    const [position, tapeRate, effects] = await Promise.all([library.position(binding, true), state.tapeRate === undefined ? undefined : library.tapeRate(binding), library.audioEffects(binding)]);
+    if (disposed || bindings.get(state.currentId!) !== binding) return;
+    if (Math.abs(position - state.time) > 1) { element.currentTime = position; state.time = position; }
+    const next = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
+    if (canonical(next) === canonical(state.audioEffects)) return;
+    state.audioEffects = next; state.tapeRate = effects?.tapeRate ?? tapeRate;
+    applyAudioRate();
+    if (effects || hasBrowserAudioEffects(element)) await applyEffects();
+  }
   return {
     addFiles,
+    refreshRecent,
+    /** Changes of other devices. They wait (null) while a recording plays or loads, and never start playback. */
+    async joinDevices<Result extends { changed: boolean }>(action: (openId?: string) => Promise<Result>): Promise<Result | null> {
+      if (disposed || merging || state.loading || !element.paused) return null;
+      await this.beforeFolderMerge();
+      try { return await action(state.currentId ?? undefined); }
+      finally { await this.afterFolderMerge(); await followLibrary(); emit(); }
+    },
     forgetRecordings(ids: ReadonlySet<string>) {
       recent = recent.filter(entry => !ids.has(entry.id));
       state.items = state.items.filter(item => !ids.has(item.id));

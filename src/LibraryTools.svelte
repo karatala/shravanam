@@ -12,7 +12,7 @@
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter } from "./application-writes";
   import { browserLibrary } from "./data/browser-store";
-  import { decodeArchive, encodeArchive, mergeLibraries, type Archive } from "./data/archive";
+  import { decodeArchive, encodeArchive, type Archive } from "./data/archive";
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
 
   let { enabled, beforeExport, beforeChange, afterChange }: { enabled: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void> } = $props();
@@ -29,8 +29,8 @@
   let warnings = $state(0);
   let previousDate = $state<number | null>(null);
   let preferIncoming = $state(false);
-  let preview = $state.raw<{ archive?: Archive; recovery?: { createdAt: number; library: Library }; local: Library } | null>(null);
-  const counts = $derived(preview?.archive ? mergeLibraries(preview.local, preview.archive.payload, preferIncoming) : null);
+  let preview = $state.raw<{ archive?: Archive; counts?: { added: number; conflicts: number; duplicates: number }; recovery?: { createdAt: number; library: Library } } | null>(null);
+  const counts = $derived(preview?.counts ?? null);
   const confirmation = $derived(preview?.archive ? text("Import", "Импортировать") : text("Restore copy", "Восстановить копию"));
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
 
@@ -74,10 +74,9 @@
       if (file.size > MAX_BYTES) throw new DataError("size");
       const archive = await decodeArchive(await file.text());
       const library = await browserLibrary();
-      const local = await library.snapshot();
-      mergeLibraries(local, archive.payload);
+      const counts = await library.previewImport(archive.payload);
       preferIncoming = false;
-      preview = { archive, local };
+      preview = { archive, counts };
       dialogOpen = true;
     } catch (error) { report(error); }
     finally { busy = false; busyAction = ""; input.value = ""; }
@@ -88,7 +87,7 @@
       const library = await browserLibrary();
       const recovery = await library.recovery();
       if (!recovery) throw new DataError("storage");
-      preview = { recovery, local: await library.snapshot() };
+      preview = { recovery };
       dialogOpen = true;
     } catch (error) { report(error); }
     finally { busy = false; busyAction = ""; }

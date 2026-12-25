@@ -1,9 +1,8 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import type { DataFolderState, FolderBridge, FolderRequest } from "./data/folder-sync";
+import type { DataFolderState, FolderRequest } from "./data/folder-sync";
 import type { ExchangeCommand, ExchangeReply } from "./library-exchange";
-const androidFolder = registerPlugin<Pick<FolderBridge, "state" | "choose" | "dismissSetup" | "disconnect"> & { exchange(options: { command: ExchangeCommand }): Promise<ExchangeReply> }>("ShravanamFolder");
+const androidFolder = registerPlugin<{ state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; exchange(options: { command: ExchangeCommand }): Promise<ExchangeReply> }>("ShravanamFolder");
 async function request(request: FolderRequest): Promise<any> {
-  if(request.type === "media") return (await import("./media-folder-client")).mediaFolderRequest(request.command);
   if (Capacitor.getPlatform() === "android") {
     if (request.type === "dismiss") return androidFolder.dismissSetup();
     if (request.type === "exchange") return androidFolder.exchange({ command: request.command });
@@ -22,10 +21,10 @@ async function request(request: FolderRequest): Promise<any> {
 }
 /** The folder where the desktop app keeps its library and settings. Other platforms have no such path. */
 export const desktopProfileFolder = { available: () => Boolean(window.shravanamDesktop?.dataFolderRequest || window.shravanamBunHost), path: async (): Promise<string> => (await request({ type: "profile" })).path, open: () => request({ type: "open-profile" }) };
-/** The exchange of a library in shravanam.db. The desktop hosts and the Android app have it. */
+/** The exchange of the library with other devices. */
 export const exchangeRequest = (command: ExchangeCommand): Promise<ExchangeReply> => request({ type: "exchange", command });
-export const dataFolder: FolderBridge = {
-  async state() {
+export const dataFolder = {
+  async state(): Promise<DataFolderState> {
     if (Capacitor.getPlatform() === "android") {
       const { androidPlayer } = await import("./android-player");
       const state = await androidPlayer.getPlaybackState();
@@ -33,6 +32,5 @@ export const dataFolder: FolderBridge = {
     }
     return request({ type: "state" });
   },
-  choose: () => request({ type: "choose" }), dismissSetup: () => request({ type: "dismiss" }), disconnect: () => request({ type: "disconnect" }), list: () => request({ type: "list" }), read: input => request({ type: "read", ...input }), write: input => request({ type: "write", ...input }),
-  remove: input => request({type:"remove",...input}),
+  choose: (): Promise<DataFolderState> => request({ type: "choose" }), dismissSetup: (): Promise<DataFolderState> => request({ type: "dismiss" }), disconnect: (): Promise<DataFolderState> => request({ type: "disconnect" }),
 };

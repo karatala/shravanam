@@ -23,3 +23,4 @@ interface Window {
   };
 }
 declare module "*.css";
+declare module "*.wasm" { const file: string; export default file; }

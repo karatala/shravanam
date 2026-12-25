@@ -465,6 +465,7 @@
     if (restore) await player.restoreLast();
     if (!mounted || version !== browserVersion) return;
     ready = true;
+    void import("./browser-data-folder").then(({ setExchangePlayer }) => { if (browserPlayer === player) return setExchangePlayer(player); }).catch(error => console.error("Cannot start the exchange with the library folder", error));
   }
   async function stopBrowser() {
     ready = false;
@@ -472,6 +473,7 @@
     browserVersion++;
     const player = browserPlayer;
     browserPlayer = undefined;
+    if (player) void import("./browser-data-folder").then(({ setExchangePlayer }) => { if (!browserPlayer) return setExchangePlayer(null); });
     await player?.dispose();
   }
   function beginMediaChange() {
@@ -1201,7 +1203,7 @@
     <div data-notice-settings="logs" hidden={settingsPage !== "logs"}><LogSettings bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "settings" && settingsPage === "logs"} nativeDiagnostics={playback.diagnosticsSupported ? openDiagnostics : undefined} /></div>
     <div data-notice-settings="data" hidden={settingsPage !== "data"}>
     <AppDataFolderSettings active={panel === "settings" && settingsPage === "data"} />
-    <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} playing={!playback.paused || playback.loading} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={async () => { await browserPlayer?.beforeFolderMerge(); }} afterChange={async () => { await browserPlayer?.afterFolderMerge(); }} onrefresh={refreshLibrary} />
+    <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} onrefresh={refreshLibrary} />
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} playing={!playback.paused || playback.loading} onrefresh={refreshLibrary} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
