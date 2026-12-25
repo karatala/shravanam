@@ -1,0 +1,95 @@
+/** Tables of shravanam.db. STORAGE_PLAN.md section 3 owns the meaning of each table and column. */
+export type SqlValue = string | number | null | Uint8Array;
+/** The small part of an SQLite connection that the shared code needs. Each platform supplies its own adapter. */
+export type Sql = { exec(sql: string): void; run(sql: string, ...values: SqlValue[]): void; all<Row>(sql: string, ...values: SqlValue[]): Row[] };
+
+export const databaseVersion = 1;
+
+export const providerIds = { file: 1, yt: 2, ytpl: 3, ytch: 4, web: 5 } as const;
+/** `web` keeps an address that no site rule describes: its ext is the complete address. */
+export const builtinProviders: { id: number; code: string; template: string | null }[] = [
+  { id: providerIds.file, code: "file", template: null },
+  { id: providerIds.yt, code: "yt", template: "https://youtube.com/watch?v={ext}" },
+  { id: providerIds.ytpl, code: "ytpl", template: "https://youtube.com/playlist?list={ext}" },
+  { id: providerIds.ytch, code: "ytch", template: "https://youtube.com/channel/{ext}" },
+  { id: providerIds.web, code: "web", template: "{ext}" },
+];
+export const builtinLanguages = [{ id: 1, code: "ru" }, { id: 2, code: "en" }];
+
+// Flags: the values are added together. 2 always means video.
+export const mediaFlags = { completed: 1, video: 2, trashed: 4 } as const;
+export const sourceFlags = { autoDownload: 1, video: 2, subscribed: 4 } as const;
+export const mediaFileFlags = { video: 2, trashed: 4 } as const;
+export const effectFlags = { enabled: 1 } as const;
+// Numbers: a column holds exactly one of the values.
+export const providerRules = { builtin: 0, user: 1 } as const;
+export const sourceKinds = { page: 0, playlist: 1, channel: 2 } as const;
+export const subtitleOrigins = { source: 0, auto: 1, whisper: 2, import: 3 } as const;
+export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3 } as const;
+export const transferKinds = { download: 0, copy: 1 } as const;
+export const mediaFileKinds = { own: 0, downloaded: 1, cache: 2 } as const;
+export const effectTypes = { tape: 1, equalizer: 2, compressor: 3, limiter: 4, denoise: 5 } as const;
+export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5 } as const;
+
+/** Tables that travel to other devices, parents before children. */
+export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "note", "description", "comment", "chapter", "deleted", "renamed"] as const;
+/** Tables of this device only. */
+export const localTables = ["recent", "queue", "media_file", "transfer", "sub_check", "subs_search"] as const;
+
+const tables = `
+CREATE TABLE provider (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, url_template TEXT, rules INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE lang (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE);
+CREATE TABLE effect_chain (id INTEGER PRIMARY KEY, name TEXT UNIQUE, changed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE effect (chain INTEGER NOT NULL REFERENCES effect_chain(id) ON DELETE CASCADE, pos INTEGER NOT NULL, type INTEGER NOT NULL, flags INTEGER NOT NULL DEFAULT 0, params TEXT NOT NULL DEFAULT '', data BLOB, PRIMARY KEY (chain, pos)) WITHOUT ROWID;
+CREATE TABLE media (id INTEGER PRIMARY KEY, provider INTEGER NOT NULL REFERENCES provider(id), ext TEXT NOT NULL, title TEXT NOT NULL, album TEXT, author TEXT, duration INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, chain INTEGER REFERENCES effect_chain(id) ON DELETE SET NULL, pos INTEGER NOT NULL DEFAULT 0, materials INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, ext));
+CREATE INDEX media_chain ON media(chain);
+CREATE TABLE listening (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, heat BLOB NOT NULL, sleeps BLOB NOT NULL);
+CREATE TABLE playlist (id INTEGER PRIMARY KEY, provider INTEGER REFERENCES provider(id), ext TEXT, title TEXT NOT NULL, UNIQUE (provider, ext));
+CREATE TABLE playlist_item (playlist INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, pos INTEGER NOT NULL, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, PRIMARY KEY (playlist, pos)) WITHOUT ROWID;
+CREATE INDEX playlist_item_media ON playlist_item(media);
+CREATE TABLE source (id INTEGER PRIMARY KEY, provider INTEGER NOT NULL REFERENCES provider(id), ext TEXT NOT NULL, kind INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, flags INTEGER NOT NULL DEFAULT 0, every INTEGER NOT NULL DEFAULT 24, quality INTEGER NOT NULL DEFAULT 720, playlist INTEGER REFERENCES playlist(id) ON DELETE SET NULL, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, ext));
+CREATE INDEX source_playlist ON source(playlist);
+CREATE TABLE bookmark (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, time INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, PRIMARY KEY (media, time)) WITHOUT ROWID;
+CREATE TABLE note (id INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, time INTEGER, text TEXT NOT NULL, quote TEXT, added INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (media, added));
+CREATE TABLE description (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, original TEXT NOT NULL, edited TEXT, changed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE comment (id INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, ext TEXT, author TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, posted INTEGER, UNIQUE (media, ext));
+CREATE TABLE chapter (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, start INTEGER NOT NULL, title TEXT NOT NULL, PRIMARY KEY (media, start)) WITHOUT ROWID;
+CREATE TABLE deleted (provider INTEGER REFERENCES provider(id), ext TEXT NOT NULL, what INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE UNIQUE INDEX deleted_key ON deleted(what, ifnull(provider, 0), ext);
+CREATE TABLE renamed (old_provider INTEGER NOT NULL REFERENCES provider(id), old_ext TEXT NOT NULL, new_provider INTEGER NOT NULL REFERENCES provider(id), new_ext TEXT NOT NULL, PRIMARY KEY (old_provider, old_ext)) WITHOUT ROWID;
+CREATE TABLE recent (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, opened INTEGER NOT NULL);
+CREATE TABLE queue (pos INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE);
+CREATE INDEX queue_media ON queue(media);
+CREATE TABLE media_file (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, kind INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, quality INTEGER, status INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, path)) WITHOUT ROWID;
+CREATE TABLE transfer (kind INTEGER NOT NULL DEFAULT 0, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, status INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, media)) WITHOUT ROWID;
+CREATE INDEX transfer_media ON transfer(media);
+CREATE TABLE sub_check (source INTEGER PRIMARY KEY REFERENCES source(id) ON DELETE CASCADE, at INTEGER NOT NULL);
+CREATE VIRTUAL TABLE subs_search USING fts5(text, media UNINDEXED, file UNINDEXED, start UNINDEXED);
+`;
+
+/** Runs a task in one transaction. After an error the database is as it was before. */
+export function transaction<Result>(sql: Sql, task: () => Result): Result {
+  sql.exec("BEGIN IMMEDIATE");
+  try { const result = task(); sql.exec("COMMIT"); return result; }
+  catch (error) { sql.exec("ROLLBACK"); throw error; }
+}
+
+export class DatabaseVersionError extends Error {
+  constructor(public found: number) {
+    super(`The library file shravanam.db has format ${found}, but this version of Shravanam reads format ${databaseVersion}. Install the newest Shravanam and open the library again. / Файл библиотеки shravanam.db имеет формат ${found}, а эта версия Shravanam читает формат ${databaseVersion}. Установите последнюю версию Shravanam и откройте библиотеку снова.`);
+  }
+}
+
+/** Creates the tables in an empty database. A database of another format is refused and stays unchanged. */
+export function openSchema(sql: Sql) {
+  sql.exec("PRAGMA foreign_keys = ON");
+  const found = sql.all<{ user_version: number }>("PRAGMA user_version")[0].user_version;
+  if (found === databaseVersion) return;
+  if (found !== 0) throw new DatabaseVersionError(found);
+  transaction(sql, () => {
+    sql.exec(tables);
+    for (const provider of builtinProviders) sql.run("INSERT INTO provider (id, code, url_template, rules) VALUES (?, ?, ?, ?)", provider.id, provider.code, provider.template, providerRules.builtin);
+    for (const language of builtinLanguages) sql.run("INSERT INTO lang (id, code) VALUES (?, ?)", language.id, language.code);
+    sql.exec(`PRAGMA user_version = ${databaseVersion}`);
+  });
+}
