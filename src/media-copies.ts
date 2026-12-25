@@ -31,14 +31,14 @@ export function createMediaCopies(media: MediaDevice, { access, auto, kinds }: {
     for (const [old, next] of renamed) { const item = byCode.get(next); if (item && !byCode.has(old)) byCode.set(old, item); }
     return byCode;
   }
-  /** Reads the folder and the files of this device again. */
-  async function refresh() {
+  /** Reads the folder and the files of this device again. `idle`: no copy is being written, so interrupted replacements can be finished. */
+  async function refresh(idle = !job) {
     const place = access();
     if (!place) { copies = []; available = []; encrypted = []; return; }
     const byCode = await recordings(), found: MediaCopies["copies"] = [], copied = new Set<MediaItem>(), local = new Map<MediaItem, LocalMedia>();
     for (const item of new Set(byCode.values())) { const file = await media.find(item); if (file) local.set(item, file); }
     const files = await place.folder.list("media"), kind = kinds(place.folder), coded: typeof encrypted = [];
-    if (!job) await finishReplacements(place.folder, "media", files);
+    if (idle) await finishReplacements(place.folder, "media", files);
     for (const [name, file] of files) {
       if (!mediaKind(name)) continue;
       const { size } = file, item = byCode.get(name.slice(0, -extensionOf(name).length)), locked = await kind.encrypted(`media/${name}`, file);
@@ -124,7 +124,8 @@ export function createMediaCopies(media: MediaDevice, { access, auto, kinds }: {
     job = { direction, title, bytes: 0, total: 0 }; cancelled = false; failure = "";
     try { await action(place); }
     catch (error) { if (!cancelled) { console.error("A media copy failed", error); failure = problem[direction](title); } }
-    finally { job = null; await refresh().catch(error => console.error("Cannot read the media copies", error)); }
+    // The job ends together with the new lists, so nobody sees the old lists without a job.
+    finally { await refresh(true).catch(error => console.error("Cannot read the media copies", error)); job = null; }
   }
   const start = (task: () => Promise<void>) => { work = task().catch(error => console.error("Media copies stopped", error)); };
 
