@@ -32,7 +32,7 @@ export function createWindowsDeviceSecrets(profile) {
       const done = crypt.symbols[name](source, null, extra, null, null, noWindow, output);
       data.fill(0);
       if (!done) throw new Error(`Windows refused ${name}.`);
-      const address = Number(output.readBigUInt64LE(8)), length = output.readUInt32LE(0);
+      const address = /** @type {import("bun:ffi").Pointer} */ (Number(output.readBigUInt64LE(8))), length = output.readUInt32LE(0);
       try { return new Uint8Array(ffi.toArrayBuffer(address, 0, length)).slice(); }
       finally { new Uint8Array(ffi.toArrayBuffer(address, 0, length)).fill(0); kernel.symbols.LocalFree(address); }
     } finally { crypt.close(); kernel.close(); }

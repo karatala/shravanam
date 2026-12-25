@@ -3,7 +3,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
-    "types": ["node"],
+    "types": ["node", "bun"],
     "noImplicitAny": false,
     "useUnknownInCatchVariables": false
   },

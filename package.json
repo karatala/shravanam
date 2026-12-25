@@ -42,6 +42,7 @@
     "@capacitor/android": "8.6.0",
     "@capacitor/cli": "8.6.0",
     "@capacitor/ios": "8.6.0",
+    "@types/bun": "1.4.2",
     "@webviewjs/webview": "0.6.0",
     "svelte-check": "4.7.6",
     "typescript": "6.0.3"
