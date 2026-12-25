@@ -28,12 +28,20 @@ export function lockProfile(profile) {
 /** Old profiles that become one library. The development version had its own profile. @param {string} profile */
 export const oldProfiles = profile => profile === desktopProfile() ? [profile, desktopProfile("Shravanam-dev")] : [profile];
 
+/** Opens the library of a profile. Each error has a text that the page can show. @param {Parameters<typeof prepareLibrary>} options */
+export async function openLibrary(...options) {
+  try { return await prepareLibrary(...options); }
+  catch (error) {
+    if (error.message?.includes(" / ")) throw error;
+    throw Object.assign(new Error("Cannot open the library. Check free space and access to the app data folder, then start Shravanam again. If this happens again, copy the report with the Copy button. / Не удалось открыть библиотеку. Проверьте свободное место и доступ к папке данных приложения, затем запустите Shravanam снова. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».", { cause: error }), { code: error.code });
+  }
+}
 /**
  * Opens `shravanam.db`. At the first start it is made from the old files.
  * @param {string} profile
  * @param {{ sources?: string[], opened?: Map<string, import("./storage-migration.js").LibraryFiles> }} [options] `opened`: readers of old encrypted libraries, from library-encryption.js.
  */
-export async function openLibrary(profile, { sources = oldProfiles(profile), opened } = {}) {
+async function prepareLibrary(profile, { sources = oldProfiles(profile), opened } = {}) {
   if (!existsSync(join(profile, databaseName))) {
     const { counts, skipped, reasons = {} } = await migrateStorage(profile, sources, opened).catch(error => {
       if (!(error instanceof DataError || error instanceof SyntaxError)) throw error;

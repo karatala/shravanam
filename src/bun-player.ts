@@ -1,7 +1,7 @@
 import type { PlaybackCommand, PlaybackState } from "./playback";
 
 export class BunPlayerError extends Error {
-  constructor(public code: "host" | "picker") { super(code); }
+  constructor(public code: "host" | "picker" | "library") { super(code); }
 }
 
 export function createBunPlayer(token: string) {
@@ -11,7 +11,7 @@ export function createBunPlayer(token: string) {
     catch { throw new BunPlayerError("host"); }
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
-      throw new BunPlayerError(failure?.error === "picker" ? "picker" : "host");
+      throw new BunPlayerError(failure?.error === "picker" || failure?.error === "library" ? failure.error : "host");
     }
     return response.json();
   }

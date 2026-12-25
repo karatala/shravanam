@@ -420,7 +420,7 @@
   });
   const errorText = $derived.by(() => {
     const failure = interfaceError ?? playback.error ?? playback.videoError;
-    if (!failure) return "";
+    if (!failure || failure.code === "library") return ""; // AppDataFolderSettings shows why the library did not open.
     if (failure.code === "audio-processing") return text("The player could not process the audio. Press Play to retry. If it fails again, open Settings → General → Playback diagnostics. Your link and saved position are kept.", "Плеер не смог обработать звук. Нажмите «Воспроизвести» ещё раз. Если ошибка повторяется, откройте «Настройки → Общие → Диагностика плеера». Ссылка и сохранённая позиция останутся.");
     if (failure.code === "offline") return text("Cannot open the offline file. Open Downloads and retry the download. The saved position is kept.", "Не удалось открыть офлайн-файл. Откройте «Загрузки» и скачайте его повторно. Сохранённая позиция останется.");
     const name = failure.name ? ` «${failure.name}»` : "";
@@ -950,7 +950,7 @@
           if ((nativeDesktop || (android && next.librarySupported)) && (libraryTarget !== target || libraryBookmark !== bookmark)) { libraryTarget = target; libraryBookmark = bookmark; void refreshLibrary(); }
         }
       }
-      catch (error) { if (active) { console.error(error); playback = { ...playback, error: { code: android ? "android-player" : bunPlayer ? "host" : "player" } }; } }
+      catch (error) { if (active) { console.error(error); playback = { ...playback, error: { code: android ? "android-player" : error instanceof BunPlayerError ? error.code : nativeDesktop && error instanceof Error && error.message.includes(" / ") ? "library" : "player" } }; } }
       finally { polling = false; }
     };
     void poll();

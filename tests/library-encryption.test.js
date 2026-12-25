@@ -117,3 +117,14 @@ test("a second application gets the reason that the page can show", async () => 
     expect(await response.json()).toEqual({ code: "profile-in-use", error: expect.stringContaining("Another Shravanam already uses this library") });
   } finally { await host.close(); unlock(); }
 });
+
+test("a library that cannot be opened is named as the reason, not the connection with the player", async () => {
+  const directory = await folder();
+  await writeFile(join(directory, "library.json"), "{");
+  const host = createBrowserHost(origin, { profile: directory, secrets: unsupportedDeviceSecrets });
+  try {
+    const state = await call(host, { method: "state" });
+    expect([state.status, await state.json()]).toEqual([500, { error: "library" }]);
+    expect((await (await call(host, { method: "folder", request: { type: "not-moved" } })).json()).error).toContain("Cannot read the library of the earlier version");
+  } finally { await host.close(); }
+});

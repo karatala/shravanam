@@ -88,7 +88,9 @@ export function createBrowserHost(origin, options = {}) {
           try { return json(await (await encryptionReady).request(body.request)); }
           catch (error) { return json({ error: error.message, ...(error.code === "profile-in-use" ? { code: error.code } : {}) }, 400); }
         }
-        const media = await mediaReady;
+        let media;
+        // Another request gives the page the text with the reason, so here only its kind is necessary.
+        try { media = await mediaReady; } catch (error) { return json({ error: error.message?.includes(" / ") ? "library" : "host" }, 500); }
         if (body.method === "library" && validLibraryRequest(body.request)) {
           try { return json(await media.libraryRequest(body.request)); }
           catch (error) { media.recordLibraryFailure?.(body.request, error); console.error("Library action failed", error); return json({ error: libraryFailure(error) }, 400); }
