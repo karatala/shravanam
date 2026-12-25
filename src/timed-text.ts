@@ -39,6 +39,13 @@ export function parseSubtitles(source: string): SubtitleCue[] {
   return cues.sort((first, second) => first.start - second.start);
 }
 
+/** SRT text of the cues. A cue without text is left out, and an empty line inside a cue is removed because it ends the cue in SRT. */
+export function cuesToSrt(cues: SubtitleCue[]): string {
+  const pad = (value: number, size: number) => String(value).padStart(size, "0");
+  const clock = (seconds: number) => { const millis = Math.round(seconds * 1000); return `${pad(Math.floor(millis / 3600000), 2)}:${pad(Math.floor(millis / 60000) % 60, 2)}:${pad(Math.floor(millis / 1000) % 60, 2)},${pad(millis % 1000, 3)}`; };
+  return cues.filter(cue => cue.text.trim()).map((cue, idx) => `${idx + 1}\n${clock(cue.start)} --> ${clock(cue.end)}\n${cue.text.trim().replace(/\n\s*\n/g, "\n")}\n`).join("\n");
+}
+
 export function timedTextError(error: unknown, russian: boolean): string {
   if (!(error instanceof TimedTextError)) return russian ? "Не удалось сохранить данные. Проверьте свободное место и повторите попытку." : "Cannot save the data. Check free storage and try again.";
   if (error.code === "size") return russian ? "Субтитры превышают лимит 1 МБ. Выберите меньший файл .srt или .vtt." : "The subtitles exceed the 1 MB limit. Choose a smaller .srt or .vtt file.";

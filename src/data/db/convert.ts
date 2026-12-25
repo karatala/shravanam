@@ -1,0 +1,238 @@
+import { recordingAudioEffects, type AudioEffectsSettings, defaultAudioEffects } from "../../audio-effects";
+import { cuesToSrt, parseSubtitles } from "../../timed-text";
+import { savedCommentEditorText } from "../../youtube-library";
+import { canonical, maxMediaDuration, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
+import { coverFileName, fileExt, itemCode, languageBit, languageId, providerId, subtitleFileName, titleExt, type CoverType } from "./codes";
+import { effectRows } from "./effects";
+import { collectionIdentity, recordingIdentity, type Identity } from "./identity";
+import { addHeat, encodeSleeps, mergeHeat, mergeSleeps } from "./listening";
+import { deletedKinds, mediaFlags, sourceFlags, sourceKinds, subtitleOrigins, type Sql } from "./schema";
+
+/** Facts of this device that the library records do not contain. All keys are recording IDs of the library. */
+export type ConvertOptions = { previous?: Library | null; progressIds?: ReadonlySet<string>; sleeps?: Record<string, number[]>; tapeRates?: Record<string, number> };
+export type ConvertedFile = { folder: "covers" | "subs"; name: string; data: Uint8Array | string };
+export type SkippedRecord = { id: string; kind: RecordKind; reason: "variant" | "no-place" | "no-key" | "damaged-text" | "same-name" };
+export type ConvertResult = { media: Map<string, number>; settings: PlaybackSettings | null; files: ConvertedFile[]; skipped: SkippedRecord[] };
+
+type RecordOf<Kind extends RecordKind> = Extract<LibraryRecord, { kind: Kind }>;
+type Key = { provider: number; code: string; ext: string };
+type MediaRow = { id: number; title: string; album: string | null; author: string | null; duration: number; flags: number; chain: number | null; pos: number; changed: number };
+
+const unixSeconds = (millis: number) => Math.floor(millis / 1000);
+/** Whole seconds of a position. The small margin keeps 609.98 at 610. */
+const wholeSeconds = (value: number) => Math.floor(Math.min(value, maxMediaDuration) + 0.05);
+const newest = <Kind extends RecordKind>(records: RecordOf<Kind>[]) => records.reduce<RecordOf<Kind> | undefined>((best, record) => !best || record.updatedAt > best.updatedAt ? record : best, undefined);
+function grouped<Item>(items: Item[], key: (item: Item) => string) {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+  return groups;
+}
+const visibleText = (record: RecordOf<"text">) => record.value.edited ?? record.value.original;
+
+function imageFile(dataUrl: string): { type: CoverType; data: Uint8Array } {
+  const [, type, base64] = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl)!;
+  return { type: type === "jpeg" ? "jpg" : type as CoverType, data: Uint8Array.from(atob(base64), char => char.charCodeAt(0)) };
+}
+/** Subtitles that the site supplied, that the person imported, or that whisper.cpp made. The old record IDs are the only sign of this. */
+function subtitleOrigin(record: RecordOf<"text">) {
+  if (/^(?:yt|site)-/.test(record.id)) return subtitleOrigins.source;
+  return record.value.role === "transcript" ? subtitleOrigins.whisper : subtitleOrigins.import;
+}
+
+/**
+ * Adds the records of a library of schema version 1 to the new tables. The caller owns the transaction and writes the returned files.
+ * It can run for more than one library: the same recording is then one row, the later change wins, and lists are joined.
+ * A record with no place in the new tables is in `skipped`; nothing is left out silently.
+ */
+export function convertLibrary(sql: Sql, library: Library, options: ConvertOptions = {}): ConvertResult {
+  const result: ConvertResult = { media: new Map(), settings: null, files: [], skipped: [] };
+  const records: LibraryRecord[] = [], byId = new Map<string, LibraryRecord>();
+  const skip = (record: { id: string; kind: RecordKind }, reason: SkippedRecord["reason"]) => result.skipped.push({ id: record.id, kind: record.kind, reason });
+  // The first record of an ID is the current one; the others are unresolved variants of it.
+  for (const record of library.records) { if (byId.has(record.id)) { skip(record, "variant"); continue; } byId.set(record.id, record); records.push(record); }
+  const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind);
+  const keys = new Map<string, Key>();
+  const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
+
+  function resolveKey(identity: Identity): Key {
+    const saved = sql.all<{ id: number; url_template: string | null }>("SELECT id, url_template FROM provider WHERE code = ?", identity.provider)[0];
+    // The address form of a site changed after its provider was saved, so the saved template cannot give this address.
+    if (saved && saved.url_template !== identity.template) return { provider: providerId(sql, "web"), code: "web", ext: identity.template!.replace("{ext}", () => identity.ext) };
+    return { provider: saved?.id ?? providerId(sql, identity.provider, identity.template, identity.rules), code: identity.provider, ext: identity.ext };
+  }
+  const isCollection = (source: RecordOf<"source">) => source.value.sourceType === "channel" || source.value.sourceType === "playlist";
+  const collectionKind = (source: RecordOf<"source">) => source.value.sourceType === "channel" ? sourceKinds.channel : source.value.sourceType === "playlist" ? sourceKinds.playlist : sourceKinds.page;
+  const usedNames = new Set<string>();
+  function mediaKey(media: RecordOf<"media">, find: (id: string) => LibraryRecord | undefined): Key {
+    const source = media.value.sourceId === null ? undefined : find(media.value.sourceId);
+    if (source?.kind === "source") return resolveKey(recordingIdentity(source.value.url));
+    const file = media.value.file;
+    return { provider: providerId(sql, "file"), code: "file", ext: file ? fileExt(file.name, file.size) : titleExt(media.value.title) };
+  }
+  const sourceKey = (source: RecordOf<"source">) => resolveKey(collectionIdentity(source.value.url, collectionKind(source)));
+
+  const states = new Map(ofKind("recording-state").map(record => [record.value.mediaId, record]));
+  const effects = new Map(ofKind("audio-effects").map(record => [record.value.mediaId, record]));
+  const progress = grouped(ofKind("progress"), record => record.value.mediaId);
+
+  for (const media of ofKind("media")) {
+    const key = mediaKey(media, id => byId.get(id));
+    // Two recordings without a file and an address can have one title, but they are not the same recording.
+    if (key.code === "file" && !media.value.file) { const base = key.ext; for (let idx = 2; usedNames.has(key.ext); idx++) key.ext = `${base}-${idx}`; usedNames.add(key.ext); }
+    const positions = progress.get(media.id) ?? [], own = positions.filter(record => options.progressIds?.has(record.id));
+    const position = newest(own.length ? own : positions), state = states.get(media.id), effect = effects.get(media.id);
+    const listened = state?.value.listened ?? position?.value.completed ?? false;
+    const tapeRate = options.tapeRates?.[media.id];
+    const settings: AudioEffectsSettings | undefined = recordingAudioEffects(effect ? [effect] : [], media.id) ?? (tapeRate === undefined ? undefined : { ...defaultAudioEffects, tapeRate });
+    const next = {
+      title: media.value.title, album: media.value.album ?? null, author: media.value.author ?? null, duration: Math.round(Math.min(position?.value.duration || media.value.duration || 0, maxMediaDuration)),
+      flags: (listened ? mediaFlags.completed : 0) | (media.value.mediaType === "video" ? mediaFlags.video : 0) | (state?.value.trashed ? mediaFlags.trashed : 0),
+      pos: Math.round(Math.min(position?.value.position ?? 0, maxMediaDuration) * 10), changed: unixSeconds(Math.max(media.updatedAt, position?.updatedAt ?? 0, state?.updatedAt ?? 0, effect?.updatedAt ?? 0)),
+    };
+    const saved = sql.all<MediaRow>("SELECT id, title, album, author, duration, flags, chain, pos, changed FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
+    const rows = settings ? effectRows(settings) : [];
+    let chain = saved?.chain ?? null;
+    if (rows.length && (chain === null || next.changed > saved.changed)) {
+      if (chain !== null) sql.run("DELETE FROM effect_chain WHERE id = ? AND name IS NULL", chain);
+      sql.run("INSERT INTO effect_chain (name, changed) VALUES (NULL, ?)", unixSeconds(effect?.updatedAt ?? media.updatedAt));
+      chain = rowId();
+      rows.forEach((row, idx) => sql.run("INSERT INTO effect VALUES (?, ?, ?, ?, ?, ?)", chain, idx + 1, row.type, row.flags, row.params, row.data));
+    }
+    if (!saved) {
+      sql.run("INSERT INTO media (provider, ext, title, album, author, duration, flags, chain, pos, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key.provider, key.ext, next.title, next.album, next.author, next.duration, next.flags, chain, next.pos, next.changed);
+      result.media.set(media.id, rowId());
+    } else {
+      const [chosen, other] = next.changed > saved.changed ? [next, saved] : [saved, next];
+      sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, chain = ?, pos = ?, changed = ? WHERE id = ?", chosen.title, chosen.album ?? other.album, chosen.author ?? other.author, chosen.duration || other.duration, chosen.flags, chain, chosen.pos, chosen.changed, saved.id);
+      result.media.set(media.id, saved.id);
+    }
+    keys.set(media.id, key);
+    // Covers and texts of a video source belong to its recording.
+    if (media.value.sourceId !== null && !keys.has(media.value.sourceId)) { keys.set(media.value.sourceId, key); result.media.set(media.value.sourceId, result.media.get(media.id)!); }
+  }
+
+  const heats = new Map<number, Uint8Array>();
+  for (const { value } of ofKind("history")) { const media = result.media.get(value.mediaId)!; heats.set(media, addHeat(heats.get(media) ?? new Uint8Array(), value.from, value.to)); }
+  const sleeps = new Map<number, Uint8Array>();
+  for (const [mediaId, places] of Object.entries(options.sleeps ?? {})) { const media = result.media.get(mediaId); if (media !== undefined && places.length) sleeps.set(media, encodeSleeps(places)); }
+  for (const media of new Set([...heats.keys(), ...sleeps.keys()])) {
+    const heat = heats.get(media) ?? new Uint8Array(), places = sleeps.get(media) ?? new Uint8Array();
+    const saved = sql.all<{ heat: Uint8Array; sleeps: Uint8Array }>("SELECT heat, sleeps FROM listening WHERE media = ?", media)[0];
+    sql.run("INSERT OR REPLACE INTO listening VALUES (?, ?, ?)", media, saved ? mergeHeat(saved.heat, heat) : heat, saved ? mergeSleeps(saved.sleeps, places) : places);
+  }
+
+  const sources = ofKind("source").filter(source => !keys.has(source.id));
+  for (const source of sources) if (source.value.sourceType !== "video") keys.set(source.id, sourceKey(source)); else skip(source, "no-place");
+
+  const playlists = new Map<string, number>(), taken = new Set<number>();
+  for (const playlist of ofKind("playlist")) {
+    const owner = playlist.value.sourceId ?? sources.find(source => source.value.feed?.playlistId === playlist.id)?.id, key = owner === undefined ? undefined : keys.get(owner);
+    const find = () => key ? sql.all<{ id: number }>("SELECT id FROM playlist WHERE provider = ? AND ext = ?", key.provider, key.ext) : sql.all<{ id: number }>("SELECT id FROM playlist WHERE provider IS NULL AND title = ? ORDER BY id", playlist.value.title);
+    let id = find().find(row => !taken.has(row.id))?.id;
+    if (id === undefined) {
+      const free = key && !find().length;
+      sql.run("INSERT INTO playlist (provider, ext, title) VALUES (?, ?, ?)", free ? key.provider : null, free ? key.ext : null, playlist.value.title);
+      id = rowId();
+    }
+    taken.add(id); playlists.set(playlist.id, id);
+    const present = sql.all<{ pos: number; media: number }>("SELECT pos, media FROM playlist_item WHERE playlist = ? ORDER BY pos", id), known = new Set(present.map(item => item.media));
+    let pos = present.at(-1)?.pos ?? 0;
+    for (const mediaId of playlist.value.mediaIds) { const media = result.media.get(mediaId)!; if (!known.has(media)) sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, ++pos, media); known.add(media); }
+  }
+  for (const source of sources) {
+    const key = keys.get(source.id);
+    if (!key) continue;
+    const feed = source.value.feed, subscription = feed?.subscription, changed = unixSeconds(source.updatedAt);
+    const saved = sql.all<{ changed: number }>("SELECT changed FROM source WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
+    if (saved && saved.changed >= changed) continue;
+    const flags = (subscription && subscription.autoDownload !== "off" ? sourceFlags.autoDownload : 0) | (subscription?.autoDownload === "video" ? sourceFlags.video : 0) | (subscription?.enabled ? sourceFlags.subscribed : 0);
+    sql.run("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", key.provider, key.ext, collectionKind(source), source.value.title, flags, subscription?.intervalHours ?? 24, subscription?.quality ?? 720, feed ? playlists.get(feed.playlistId) ?? null : null, changed);
+  }
+
+  for (const { value } of ofKind("youtube-materials")) sql.run("UPDATE media SET materials = materials | ? WHERE id = ?", languageBit(languageId(sql, value.language)), result.media.get(value.mediaId)!);
+
+  for (const { value, updatedAt } of ofKind("bookmark")) {
+    const media = result.media.get(value.mediaId)!, time = wholeSeconds(value.time);
+    const saved = sql.all<{ label: string }>("SELECT label FROM bookmark WHERE media = ? AND time = ?", media, time)[0];
+    if (!saved) sql.run("INSERT INTO bookmark VALUES (?, ?, ?, ?)", media, time, value.label, unixSeconds(updatedAt));
+    // One second holds one bookmark, so two names in it become one.
+    else if (value.label && !saved.label.split(" / ").includes(value.label)) sql.run("UPDATE bookmark SET label = ? WHERE media = ? AND time = ?", saved.label ? `${saved.label} / ${value.label}` : value.label, media, time);
+  }
+  for (const note of ofKind("note")) {
+    const media = result.media.get(note.value.targetId);
+    if (media === undefined) { skip(note, "no-place"); continue; }
+    const time = note.value.time ?? note.value.fragment?.start ?? null, whole = time === null ? null : wholeSeconds(time), quote = note.value.fragment?.quote ?? null;
+    if (sql.all("SELECT id FROM note WHERE media = ? AND text = ? AND time IS ? AND quote IS ?", media, note.value.text, whole, quote).length) continue;
+    let added = unixSeconds(note.updatedAt);
+    while (sql.all("SELECT id FROM note WHERE media = ? AND added = ?", media, added).length) added++;
+    sql.run("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", media, whole, note.value.text, quote, added, unixSeconds(note.updatedAt));
+  }
+  for (const { value } of ofKind("chapter")) sql.run("INSERT OR IGNORE INTO chapter VALUES (?, ?, ?)", result.media.get(value.mediaId)!, wholeSeconds(value.start), value.title);
+
+  const texts = ofKind("text"), names = new Set<string>();
+  const descriptions = grouped(texts.filter(text => text.value.role === "description"), text => text.value.targetId);
+  for (const [targetId, items] of descriptions) {
+    const media = result.media.get(targetId);
+    if (media === undefined) { items.forEach(item => skip(item, "no-place")); continue; }
+    const visible = [...new Set(items.map(visibleText))], edited = visible.length > 1 ? visible.join("\n\n") : items[0].value.edited, changed = unixSeconds(Math.max(...items.map(item => item.updatedAt)));
+    sql.run("INSERT INTO description VALUES (?, ?, ?, ?) ON CONFLICT (media) DO UPDATE SET original = excluded.original, edited = excluded.edited, changed = excluded.changed WHERE excluded.changed > changed", media, items[0].value.original, edited, changed);
+  }
+  for (const record of texts.filter(text => text.value.role === "comment")) {
+    const media = result.media.get(record.value.targetId);
+    if (media === undefined) { skip(record, "no-place"); continue; }
+    const address = /\n\n(https:\/\/\S+)$/, url = address.exec(record.value.original)?.[1], ext = url ? new URL(url).searchParams.get("lc") : null;
+    const body = visibleText(record).replace(address, ""), { author, body: text } = savedCommentEditorText(body, body);
+    if (sql.all("SELECT id FROM comment WHERE media = ? AND (ext = ? OR text = ?)", media, ext, text).length) continue;
+    sql.run("INSERT INTO comment (media, ext, author, text, posted) VALUES (?, ?, ?, ?, NULL)", media, ext, author ?? "", text);
+  }
+  function addFile(record: LibraryRecord, folder: ConvertedFile["folder"], name: string, data: ConvertedFile["data"]) {
+    if (names.has(name)) { skip(record, "same-name"); return; }
+    names.add(name); result.files.push({ folder, name, data });
+  }
+  for (const record of texts.filter(text => text.value.role === "subtitle" || text.value.role === "transcript")) {
+    const key = keys.get(record.value.targetId);
+    if (!key || !result.media.has(record.value.targetId)) { skip(record, "no-place"); continue; }
+    for (const edited of [false, true]) {
+      const source = edited ? record.value.edited : record.value.original;
+      if (source === null) continue;
+      try { addFile(record, "subs", subtitleFileName(key.code, key.ext, record.value.language, subtitleOrigin(record), edited), cuesToSrt(parseSubtitles(source))); }
+      catch { skip(record, "damaged-text"); }
+    }
+  }
+  for (const record of ofKind("image")) {
+    const key = keys.get(record.value.targetId);
+    if (!key) { skip(record, "no-place"); continue; }
+    const { type, data } = imageFile(record.value.dataUrl);
+    // A recording has one cover file, whatever its type is.
+    if (names.has(itemCode(key.code, key.ext))) { skip(record, "same-name"); continue; }
+    names.add(itemCode(key.code, key.ext)); addFile(record, "covers", coverFileName(itemCode(key.code, key.ext), type), data);
+  }
+
+  const before = new Map((options.previous?.records ?? []).map(record => [record.id, record]));
+  const find = (id: string) => before.get(id) ?? byId.get(id);
+  // A record that was added again after its removal is not deleted.
+  const present = new Set(records.map(record => canonical(deletedKey(record))));
+  for (const mark of library.tombstones ?? []) {
+    const record = before.get(mark.id);
+    if (byId.has(mark.id)) continue;
+    const key = record && deletedKey(record);
+    if (!key) { skip(mark, "no-key"); continue; }
+    if (present.has(canonical(key))) continue;
+    sql.run("INSERT INTO deleted VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = max(at, excluded.at)", key.provider, key.ext, key.what, unixSeconds(mark.deletedAt));
+  }
+  /** The key of a removed record, from the copy of the library before the removal. Notes and bookmarks add their time to the ext of the recording. */
+  function deletedKey(record: LibraryRecord): { provider: number | null; ext: string; what: number } | null {
+    if (record.kind === "media") { const { provider, ext } = mediaKey(record, find); return { provider, ext, what: deletedKinds.media }; }
+    if (record.kind === "source") { if (!isCollection(record)) return null; const { provider, ext } = sourceKey(record); return { provider, ext, what: deletedKinds.source }; }
+    if (record.kind === "playlist") { const source = record.value.sourceId === undefined ? undefined : find(record.value.sourceId); return source?.kind === "source" ? { ...pick(sourceKey(source)), what: deletedKinds.playlist } : { provider: null, ext: record.value.title, what: deletedKinds.playlist }; }
+    if (record.kind !== "note" && record.kind !== "bookmark") return null;
+    const media = find(record.kind === "note" ? record.value.targetId : record.value.mediaId);
+    if (media?.kind !== "media") return null;
+    const { provider, ext } = mediaKey(media, find);
+    return { provider, ext: `${ext}@${record.kind === "note" ? unixSeconds(record.updatedAt) : wholeSeconds(record.value.time)}`, what: deletedKinds[record.kind] };
+  }
+  function pick({ provider, ext }: Key) { return { provider, ext }; }
+
+  result.settings = ofKind("settings")[0]?.value ?? null;
+  return result;
+}
