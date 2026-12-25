@@ -106,8 +106,15 @@ test("standard Android preparation includes runtime server settings and the debu
   await mkdir(join(directory, "android/app/src/main/res/mipmap-mdpi"), { recursive: true });
   await writeFile(join(directory, "android/app/src/main/res/mipmap-mdpi/ic_launcher.png"), "template");
   await writeFile(join(directory, "android/app/build.gradle"), "// fixture app\n");
+  // Each Capacitor project has this template file. The launch theme is copied from the Capacitor template.
+  await mkdir(join(directory, "android/app/src/main/res/values"));
+  await writeFile(join(directory, "android/app/src/main/res/values/styles.xml"), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="android:background">@drawable/splash</item>\n    </style>\n</resources>\n');
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
+  const styles = await readFile(join(directory, "android/app/src/main/res/values/styles.xml"), "utf8");
+  expect(styles).not.toContain("@drawable/splash");
+  expect(styles).toContain('<item name="windowSplashScreenBackground">#000000</item>');
+  expect(styles).toContain('<item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>');
   const modulePath = join(directory, "android/shravanam-player");
   const appResources = join(directory, "android/app/src/main/res");
   for (const name of ["ic_launcher", "ic_launcher_round"]) {
