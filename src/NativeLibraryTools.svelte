@@ -142,7 +142,8 @@
       <h3>{text("WebDAV connection", "Подключение WebDAV")}</h3>
       <small class="sync-status" role="status" title={libraryState.webdav.lastSync !== null ? text("Last synchronization", "Последняя синхронизация") + " · " + date(libraryState.webdav.lastSync) : undefined}>{#if libraryState.webdav.busy}<InlineSpinner label={text("Synchronizing", "Синхронизация")} /> {/if}{libraryState.webdav.busy ? text("Synchronizing", "Синхронизация") : libraryState.webdav.connected ? text("Connected", "Подключено") : text("Disconnected", "Отключено")}</small>
     </div>
-    <form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync, "connect"); }}>
+    {#if libraryState.sync?.disabled}<p>{text("Exchange between devices is off in this version: the new library format does not have it yet. Use Export archive and Import archive.", "Обмен между устройствами в этой версии отключён: для нового формата библиотеки он ещё не готов. Используйте экспорт и импорт архива.")}</p>
+    {:else}<form class="sync-form" onsubmit={event => { event.preventDefault(); void action(configureSync, "connect"); }}>
       <label class="full">{text("WebDAV folder", "Папка WebDAV")}<UiTextInput type="url" required maxlength={8192} placeholder="https://cloud.example/Shravanam/" bind:value={webdavUrl} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Username", "Имя пользователя")}<UiTextInput maxlength={1024} autocomplete="username" bind:value={username} oninput={() => { settingsDirty = true; }} /></label>
       <label>{text("Session password", "Пароль на сеанс")}<UiTextInput type="password" maxlength={4096} autocomplete="off" bind:value={password} /></label>
@@ -150,9 +151,9 @@
         <BusyButton busy={busyAction === "inspect-sync"} label={text("Reading WebDAV changes…", "Чтение изменений WebDAV…")}><UiButton label={text("Review synchronization", "Проверить синхронизацию")} text={text("Review changes", "Проверить изменения")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(inspectSync, "inspect-sync")} path={iconPaths.refresh} /></BusyButton>
         <UiButton label={text("Disconnect WebDAV", "Отключить WebDAV")} text={text("Disconnect", "Отключить")} disabled={unavailable || !libraryState.webdav.connected} onclick={() => action(async () => { await requestLibrary({ type: "sync-disconnect" }); await onrefresh(); password = ""; message = text("Disconnected. Local library data is kept.", "Отключено. Локальные данные библиотеки сохранены."); })} path={iconPaths.disconnect} />
       </div>
-    </form>
+    </form>{/if}
   </div>
-  <LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} />
+  <div hidden={view === "sync" && libraryState.sync?.disabled}><LibrarySchedule {view} {playing} blocked={busy || dialogOpen || libraryState.webdav.busy} webdav={libraryState.webdav} onbusy={value => { scheduleBusy = value; }} {onrefresh} onrestore={inspectVersion} /></div>
   {#if view === "backup" && libraryState.recovery}
     <div class="recovery">
       <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} path={iconPaths.history} disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} />

@@ -2,7 +2,7 @@ import {validMediaFolderCommand,type MediaFolderCommand} from "./media-folder";
 import { decodeArchive, encodeArchive, hashText, mergeLibraries } from "./archive";
 import { canonical, DataError, MAX_BYTES, type Library } from "./model";
 
-export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean };
+export type DataFolderState = { supported: boolean; configured: boolean; label: string | null; prompted: boolean; available: boolean; /** The library format of this device has no exchange yet. */ disabled?: boolean };
 export type FolderFile = { name: string; size: number };
 export type FolderRequest = {type:"media";command:MediaFolderCommand}| { type: "state" | "choose" | "dismiss" | "disconnect" | "list" | "profile" | "open-profile" } | { type: "read"; name: string } | { type: "write"; name: string; text: string } | {type:"remove";deviceId:string;names:string[]};
 export type FolderBridge = { state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; list(): Promise<{ files: FolderFile[] }>; read(input: { name: string }): Promise<{ text: string }>; write(input: { name: string; text: string }): Promise<unknown>; remove(input:{deviceId:string;names:string[]}):Promise<unknown> };

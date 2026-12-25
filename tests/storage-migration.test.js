@@ -41,21 +41,20 @@ async function contents(directory) {
 test("an old profile becomes shravanam.db one time, and its files stay unchanged", async () => {
   const { profile, book } = await oldProfile(), before = await contents(profile);
   const result = await migrateStorage(profile);
-  expect(result).toMatchObject({ created: true, skipped: [], counts: { media: 3, bookmark: 1, media_file: 2, queue: 3, recent: 2, transfer: 1 } });
+  expect(result).toMatchObject({ created: true, skipped: [], counts: { media: 3, bookmark: 1, media_file: 3, queue: 3, recent: 2 } });
   const sql = openLibraryDatabase(join(profile, "shravanam.db"));
   try {
     expect(sql.all("SELECT ext, title, duration, pos FROM media ORDER BY ext")).toEqual([{ ext: "aBcDeFgHiJk", title: "Stopped", duration: 0, pos: 0 }, { ext: "book-5", title: "book", duration: 600, pos: 125 }, { ext: "dQw4w9WgXcQ", title: "Lecture", duration: 5400, pos: 1000 }]);
     const id = ext => sql.all("SELECT id FROM media WHERE ext = ?", ext)[0].id, local = id("book-5"), online = id("dQw4w9WgXcQ");
     expect(sql.all("SELECT pos, media FROM queue ORDER BY pos")).toEqual([{ pos: -1, media: local }, { pos: 0, media: online }, { pos: 1, media: local }]);
     expect(sql.all("SELECT media FROM recent ORDER BY opened DESC")).toEqual([{ media: online }, { media: local }]);
-    expect(sql.all("SELECT media, kind, flags, quality, status, path, size FROM media_file ORDER BY kind")).toEqual([{ media: local, kind: 0, flags: 0, quality: null, status: 1, path: book, size: 5 }, { media: online, kind: 1, flags: 0, quality: 128, status: 1, path: `downloads/${downloadId("dQw4w9WgXcQ", true, 720)}/track.m4a`, size: 9 }]);
-    expect(sql.all("SELECT kind, media, status FROM transfer")).toEqual([{ kind: 0, media: id("aBcDeFgHiJk"), status: 3 }]);
+    expect(sql.all("SELECT media, kind, flags, quality, status, path, size FROM media_file ORDER BY kind, flags")).toEqual([{ media: local, kind: 0, flags: 0, quality: null, status: 1, path: book, size: 5 }, { media: online, kind: 1, flags: 0, quality: 128, status: 1, path: `downloads/${downloadId("dQw4w9WgXcQ", true, 720)}/track.m4a`, size: 9 }, { media: id("aBcDeFgHiJk"), kind: 1, flags: 2, quality: 720, status: 2, path: `downloads/${downloadId("aBcDeFgHiJk", false, 720)}`, size: 0 }]);
     expect(Buffer.from(sql.all("SELECT sleeps FROM listening WHERE media = ?", online)[0].sleeps).readUInt16BE()).toBe(80);
     expect(sql.all("SELECT params FROM effect")).toEqual([{ params: "rate=96" }]);
   } finally { sql.close(); }
   const after = await contents(profile);
   for (const [name, text] of Object.entries(before)) expect(after[name]).toBe(text);
-  expect(after["config.ini"]).toBe("[Shared]\nSpeed=1.25\nSeekBack=10\nSeekForward=20\n\n[Player]\nMode=watch\n");
+  expect(after["config.ini"]).toBe("[Sleep]\nFirstDelayMin=15\nVoice=\n\n[Shared]\nSpeed=1.25\nSeekBack=10\nSeekForward=20\n\n[Player]\nMode=watch\nShuffle=0\n");
   expect(await migrateStorage(profile)).toEqual({ created: false, counts: {}, skipped: [] });
 });
 
@@ -69,8 +68,8 @@ test("the packaged and the development profile become one library", async () => 
   try {
     expect(sql.all("SELECT title, pos FROM media WHERE ext = 'dQw4w9WgXcQ'")).toEqual([{ title: "New title", pos: 700 }]);
     expect(sql.all("SELECT label FROM bookmark")).toEqual([{ label: "Old title / New title" }]);
-    const paths = sql.all("SELECT path FROM media_file").map(row => row.path);
-    expect(paths).toHaveLength(4);
+    const paths = sql.all("SELECT path FROM media_file WHERE status = 1").map(row => row.path);
+    expect(paths).toHaveLength(3);
     for (const path of paths) expect((await stat(path)).isFile()).toBe(true);
   } finally { sql.close(); }
 });

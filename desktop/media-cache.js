@@ -55,7 +55,8 @@ export async function createMediaCache(profile, options = {}) {
       entries.set(dir, { key: item.key, length: item.length, extension: typeof item.extension === "string" && /^[a-z0-9]{2,5}$/.test(item.extension) ? item.extension : null, ranges, lastUsed: Number(item.lastUsed) || 0, readers: 0, fills: 0, transfers: new Set() });
     }
   } catch { /* A missing or damaged index starts an empty store; old data files are replaced on use. */ }
-  try {
+  // With saveLimit another owner keeps the limit (config.ini), and settings.json is not used.
+  if (!options.saveLimit) try {
     const saved = JSON.parse(await readFile(settingsPath, "utf8")).limitBytes;
     if (Number.isSafeInteger(saved) && saved >= 0 && saved <= mediaCacheBounds.maxLimitBytes) limitBytes = saved;
   } catch { /* The default limit applies until the person changes it. */ }
@@ -221,8 +222,11 @@ export async function createMediaCache(profile, options = {}) {
     streams: () => [...entries.values()].map(entry => ({ url: `https://www.youtube.com/watch?v=${entry.key.split(":")[1]}`, bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0 })),
     async setLimit(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > mediaCacheBounds.maxLimitBytes) throw new Error("Choose a stream cache size from 0 to 256 GiB. / Выберите размер кэша от 0 до 256 ГиБ.");
-      await writeFile(`${settingsPath}.pending`, JSON.stringify({ limitBytes: bytes }), { mode: 0o600 });
-      await rename(`${settingsPath}.pending`, settingsPath);
+      if (options.saveLimit) await options.saveLimit(bytes);
+      else {
+        await writeFile(`${settingsPath}.pending`, JSON.stringify({ limitBytes: bytes }), { mode: 0o600 });
+        await rename(`${settingsPath}.pending`, settingsPath);
+      }
       limitBytes = bytes;
       await evict();
     },

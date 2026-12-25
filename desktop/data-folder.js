@@ -10,7 +10,7 @@ import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.j
 import { createLibraryFiles } from "./library-files.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
-export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder, files = createLibraryFiles(profile)) {
+export async function createDataFolder(profile, picker = chooseSystemDataFolder, openFolder = openSystemFolder, files = createLibraryFiles(profile), exchangeOff = () => false) {
   const configPath = join(profile, "data-folder.json");
   let config = { path: null, prompted: false };
   let busy = false;
@@ -31,6 +31,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     return realpath(config.path);
   }
   async function state() {
+    if (exchangeOff()) return { supported: false, configured: false, label: null, prompted: true, available: false, disabled: true };
     let available = false;
     try { await directory(); available = true; } catch { /* Keep the user's folder selection for retry. */ }
     return { supported: true, configured: Boolean(config.path), label: config.path, prompted: config.prompted, available };
@@ -41,6 +42,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     if (request.type === "state") return state();
     if (request.type === "profile") return { path: profile };
     if (request.type === "open-profile") { await openFolder(profile); return {}; }
+    if (exchangeOff() && request.type !== "disconnect") throw new Error("The library folder is off in this version: the new library format has no exchange with other devices yet. Use Export archive and Import archive. / Папка библиотеки в этой версии отключена: для нового формата обмен с другими устройствами ещё не готов. Используйте экспорт и импорт архива.");
     if (request.type === "choose") {
       mediaFolder.cancel();
       if (busy) throw failure();

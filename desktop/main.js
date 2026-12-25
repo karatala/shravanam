@@ -14,6 +14,7 @@ import { createThemeFiles } from "./theme-files.js";
 import { createLibraryFiles } from "./library-files.js";
 import { createLibraryEncryption } from "./library-encryption.js";
 import { createDeviceSecrets } from "./device-secret.js";
+import { lockProfile, openLibrary } from "./library-open.js";
 
 export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
@@ -68,12 +69,16 @@ export async function runDesktop(assets, { development = false } = {}) {
   }
   try {
     await mkdir(profile, { recursive: true, mode: 0o700 });
+    const unlockProfile = lockProfile(profile);
+    /** @type {import("./library-tables.js").OpenTables | null} */
+    let tables = null;
     // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the window.
     const files = createLibraryFiles(profile);
     const encryption = await createLibraryEncryption(profile, { files, secrets: createDeviceSecrets(profile) });
     let libraryOpen = false;
-    const libraryReady = encryption.whenOpen().then(() => { libraryOpen = true; });
-    const folder = await createDataFolder(profile, undefined, undefined, files);
+    const libraryReady = encryption.whenOpen().then(async () => { tables = await openLibrary(profile, { undecided: encryption.state().offer }); libraryOpen = true; });
+    void libraryReady.catch(error => console.error("Cannot open the library", error));
+    const folder = await createDataFolder(profile, undefined, undefined, files, () => tables !== null);
     await writeFile(sessionPath, JSON.stringify({ token }), { mode: 0o600 });
     const windowState = await createWindowState(profile);
     const { Application } = await import("@webviewjs/webview");
@@ -85,7 +90,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     else window.setWindowIcon(Buffer.from(icon));
     let systemControls;
     let stopFolderPublishing = async () => {};
-    const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, screenLocked: () => systemControls?.screenLocked() }));
+    const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, tables, screenLocked: () => systemControls?.screenLocked() }));
     void mediaReady.then(media => { if (!closing) stopFolderPublishing = startFolderPublishing(folder, media); }).catch(error => console.error("Cannot start folder publication",error));
     let closing = false;
     let content = null;
@@ -121,6 +126,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       try { if (libraryOpen) await (await mediaReady).close(); }
       catch (error) { console.error("Could not save playback on close", error); }
       finally {
+        unlockProfile();
         try { disposeContent(); } catch (error) { console.error("Could not close the interface", error); }
         window.dispose(); server.stop(true); app.exit();
       }

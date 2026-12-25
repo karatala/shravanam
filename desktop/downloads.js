@@ -70,23 +70,27 @@ async function findFfmpeg() {
 export async function createDownloads(profile, media, idRules = () => [], dependencies = {}) {
   const root = join(profile, "downloads");
   const indexPath = join(profile, "downloads.json");
+  // With shravanam.db the library keeps the list. A ready file of the old development profile stays in its own folder.
+  const index = media.downloadIndex;
+  const folderOf = record => record.folder ?? root;
   let records = [];
   let active = null;
   let closing = false;
   let saving = Promise.resolve();
   let factsReady = Promise.resolve();
   try {
-    const saved = JSON.parse(await readFile(indexPath, "utf8"));
+    const saved = index ? index.read() : JSON.parse(await readFile(indexPath, "utf8"));
     if (!Array.isArray(saved)) throw new Error("Invalid download index");
     records = saved.map(entry => {
       const source = downloadSource(entry.url);
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
       if (entry.id !== id || typeof entry.name !== "string" || entry.name.length > 300 || entry.filename && (isAbsolute(entry.filename) || !entry.filename.startsWith(id + "/") || entry.filename.includes(".."))) throw new Error("Invalid saved download");
-      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
+      return { id, url: source.url, name: entry.name, audioOnly: entry.audioOnly, quality: entry.quality, filename: entry.filename, ...(index && entry.folder ? { folder: entry.folder } : {}), status: ["ready", "failed", "queued", "paused"].includes(entry.status) ? entry.status : "interrupted", ...(entry.explicit === true ? { explicit: true } : {}), percent: entry.status === "ready" ? 100 : 0, error: typeof entry.error === "string" && entry.error.length <= 2048 ? entry.error : undefined, ...checkedDownloadFacts(entry) };
     });
   } catch (error) { if (error.code !== "ENOENT") throw new Error("Cannot read saved downloads. Keep downloads.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать список загрузок. Сохраните downloads.json для восстановления и исправьте его при закрытом Shravanam."); }
   function persist() {
+    if (index) { try { index.write(records); return Promise.resolve(); } catch (error) { return Promise.reject(error); } }
     const contents = JSON.stringify(records);
     const next = saving.then(async () => {
       await mkdir(profile, { recursive: true, mode: 0o700 });
@@ -99,7 +103,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   let refreshedFacts = false;
   for (const record of records.filter(entry => entry.status === "ready" && entry.filename)) {
     try {
-      const path = await checkedDownloadPath(root, record.filename);
+      const path = await checkedDownloadPath(folderOf(record), record.filename);
       try { await media.registerDownloaded?.(path, record.url, record.name); } catch (error) { console.error(error); }
       const facts = await inspectDownloadFacts(path, record, false);
       if (JSON.stringify(checkedDownloadFacts(record)) !== JSON.stringify(facts)) { Object.assign(record, facts); refreshedFacts = true; }
@@ -110,7 +114,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     for (const record of records.filter(entry => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.duration || !entry.audioOnly && !entry.height))) {
       if (closing) break;
       try {
-        const facts = await inspectDownloadFacts(await checkedDownloadPath(root, record.filename), record);
+        const facts = await inspectDownloadFacts(await checkedDownloadPath(folderOf(record), record.filename), record);
         if (!closing && record.status === "ready" && JSON.stringify(checkedDownloadFacts(record)) !== JSON.stringify(facts)) { Object.assign(record, facts); await persist(); }
       } catch { /* Optional inspection does not change readiness or interrupt playback. */ }
     }
@@ -176,6 +180,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const checked = await checkedDownloadPath(root, filename);
       if (!checked.startsWith(await realpath(directory) + sep)) throw new Error("Download returned an invalid file");
       record.filename = filename;
+      delete record.folder;
       try { await media.registerDownloaded?.(checked, record.url, record.name); } catch (error) { console.error(error); }
       Object.assign(record, await inspectDownloadFacts(checked, record));
       record.status = "ready";
@@ -316,7 +321,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   }
   pump();
   return {
-    snapshot: () => records.map(({ filename, ...record }) => ({ ...record })),
+    snapshot: () => records.map(({ filename, folder, ...record }) => ({ ...record })),
     async enqueueFeed({ url, audioOnly, quality }) { await queueDownloads([url], audioOnly, quality, false); return true; },
     download(url, audioOnly, quality) { return queueDownloads([url], audioOnly, quality, true, true); },
     /** The person asked for the whole playlist, so its stopped downloads start again. */
@@ -365,7 +370,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const record = records.find(entry => entry.id === id && entry.status === "ready");
       if (!record) throw new Error("This download is not ready. Complete or retry it first. / Загрузка ещё не готова. Дождитесь завершения или повторите её.");
       let path;
-      try { path = await checkedDownloadPath(root, record.filename); }
+      try { path = await checkedDownloadPath(folderOf(record), record.filename); }
       catch {
         record.status = "failed";
         record.error = "Cannot find the downloaded file. Restore it in the downloads folder, or retry the download. / Скачанный файл не найден. Верните его в папку downloads или повторите загрузку.";

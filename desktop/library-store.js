@@ -10,6 +10,8 @@ import { purgeRecordingData, tombstonedRecordings, verifyTrashTargets } from "..
 import { sourceFeedPolicy } from "../src/source-feed-engine.ts";
 import { feedRecordingIds } from "../src/source-feeds.ts";
 import { recordingAudioEffects } from "../src/audio-effects.ts";
+import { fileExt } from "../src/data/db/codes.ts";
+import { tableProgressId, tableRecord } from "../src/data/db/records.ts";
 import { createLibraryFiles } from "./library-files.js";
 
 const clone = value => structuredClone(value);
@@ -41,12 +43,15 @@ export function validateStore(value) {
   return value;
 }
 
-function nextId(store) {
+/** The tables of shravanam.db for a library that is not in library.json. @type {WeakMap<object, import("./library-tables.js").OpenTables>} */
+const tablesOf = new WeakMap();
+function nextId(store, kind) {
+  if (kind === "media" && tablesOf.has(store.identity)) return /** @type {import("./library-tables.js").OpenTables} */ (tablesOf.get(store.identity)).nextMediaId();
   if (!Number.isSafeInteger(store.identity.counter + 1)) throw new DataError("storage");
   return `${store.identity.prefix}-${(++store.identity.counter).toString(36)}`;
 }
 
-function putRecord(store, kind, value, id = kind === "settings" ? "playback-settings" : nextId(store)) {
+function putRecord(store, kind, value, id = kind === "settings" ? "playback-settings" : nextId(store, kind)) {
   const variants = store.library.records.filter(record => record.id === id);
   if (variants.length && variants[0].kind !== kind) throw new DataError("identity");
   if (variants.length && canonical(variants[0].value) === canonical(value)) return variants[0];
@@ -69,7 +74,7 @@ function activeBinding(store, key) {
 
 function bindMedia(store, key, mediaId, access = {}) {
   if (!keyValid(key)) throw new DataError("format");
-  const progressId = `p-${hash(`${store.identity.prefix}:${mediaId}`)}`;
+  const progressId = tablesOf.has(store.identity) ? tableProgressId(mediaId) : `p-${hash(`${store.identity.prefix}:${mediaId}`)}`;
   const progress = primary(store.library).find(record => record.id === progressId && record.kind === "progress" && record.value.mediaId === mediaId);
   if (!progress) putRecord(store, "progress", { mediaId, position: 0, duration: 0, completed: false }, progressId);
   store.bindings[key] = { mediaId, progressId, ...access };
@@ -85,8 +90,12 @@ function bindLocal(store, entry) {
     if (!media.value.file && entry.file && media.value.sourceId === null) putRecord(store, "media", { ...media.value, file: entry.file }, media.id);
     return { mediaId: existing.mediaId, progressId: existing.progressId, generation: store.identity.generation };
   }
-  const matches = entry.file ? primary(store.library).filter(record => record.kind === "media" && record.value.file && canonical(record.value.file) === canonical(entry.file)) : [];
-  const mediaId = matches.length === 1 ? matches[0].id : putRecord(store, "media", { title: entry.name, mediaType: entry.kind, file: entry.file, sourceId: null }).id;
+  // The tables know a file by its name and size, so the same file with another date is the same recording.
+  const known = tablesOf.has(store.identity) ? file => fileExt(file.name, file.size) : canonical;
+  const matches = entry.file ? primary(store.library).filter(record => record.kind === "media" && record.value.file && known(record.value.file) === known(entry.file)) : [];
+  const match = tablesOf.has(store.identity) ? matches.find(record => record.value.sourceId === null) : matches.length === 1 ? matches[0] : undefined;
+  if (match && canonical(match.value.file) !== canonical(entry.file)) putRecord(store, "media", { ...match.value, file: entry.file }, match.id);
+  const mediaId = match ? match.id : putRecord(store, "media", { title: entry.name, mediaType: entry.kind, file: entry.file, sourceId: null }).id;
   return bindMedia(store, entry.key, mediaId, entry.path ? { path: entry.path } : {});
 }
 
@@ -114,13 +123,31 @@ function advanceGeneration(store) {
   }
 }
 
-/** `files` reads and writes library.json; with a key it keeps the file encrypted. A file that cannot be read or decrypted stops here and is never replaced by a new library. */
-export async function createLibraryStore(profile, files = createLibraryFiles(profile)) {
+/** A record that one recording can have only one time at one place. */
+function oneForEachSecond(records) {
+  const taken = new Set();
+  return records.map(tableRecord).filter(record => {
+    if (record.kind !== "chapter") return true;
+    const place = `${record.value.mediaId}@${record.value.start}`;
+    return !taken.has(place) && taken.add(place);
+  });
+}
+const fileInUse = title => new Error(`This file is already in the library as "${title}". Open that recording, or move it to Trash and delete it, then link the file again. / Этот файл уже есть в библиотеке как «${title}». Откройте ту запись или удалите её через корзину, затем свяжите файл снова.`);
+
+/**
+ * `files` reads and writes library.json; with a key it keeps the file encrypted. A file that cannot be read or decrypted stops here and is never replaced by a new library.
+ * With `tables` the library is in shravanam.db: this module keeps the same records and rules, and only the loading and saving are different.
+ * @param {string} profile
+ * @param {ReturnType<typeof createLibraryFiles>} [files]
+ * @param {import("./library-tables.js").OpenTables | null} [tables]
+ */
+export async function createLibraryStore(profile, files = createLibraryFiles(profile), tables = null) {
   await mkdir(profile, { recursive: true, mode: 0o700 });
   const filename = join(profile, "library.json");
   let store;
   let created = false;
-  try {
+  if (tables) { store = validateStore(await tables.load()); tablesOf.set(store.identity, tables); }
+  else try {
     if ((await stat(filename)).size > MAX_BYTES * 3) throw new DataError("size");
     store = validateStore(JSON.parse(await files.read("library.json")));
   } catch (error) {
@@ -134,7 +161,7 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     store.library = stampLocalChanges({schemaVersion:1,records:[]}, store.library, store.identity.prefix, store.sync);
     created = true;
   }
-  if (created) {
+  if (created && !tables) {
     await files.write("library.json", JSON.stringify(store));
   }
   let serial = Promise.resolve();
@@ -144,14 +171,17 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       const saved = unchanged?.(store);
       if (saved) return clone(saved);
       const draft = clone(store);
+      if (tables) tablesOf.set(draft.identity, tables);
       const value = await action(draft);
-      if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
+      if (tables) draft.library.records = oneForEachSecond(draft.library.records);
+      else if (local) draft.library = stampLocalChanges(store.library, draft.library, draft.identity.prefix, draft.sync);
       validateStore(draft);
       if (canonical(draft) !== canonical(store)) {
         draft.identity.revision++;
         validateStore(draft);
         try {
-          await files.write("library.json", JSON.stringify(draft));
+          if (tables) await tables.save(store, draft);
+          else await files.write("library.json", JSON.stringify(draft));
         } catch (error) { throw Object.assign(new DataError("storage"), { cause: error }); }
         store = draft;
       }
@@ -160,7 +190,25 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     serial = result.catch(() => {});
     return result;
   }
+  /** Runs a change of the complete library in the tables, one after another with the other changes. */
+  function exchange(action) {
+    const result = serial.then(async () => {
+      try { return await action(); }
+      catch (error) { throw error instanceof DataError ? error : Object.assign(new DataError("storage"), { cause: error }); }
+    });
+    serial = result.catch(() => {});
+    return result;
+  }
+  const beforeChange = () => ({ createdAt: Date.now(), library: clone(store.library) });
   const api = {
+    /** True when the library is in shravanam.db. It has no exchange with other devices yet. */
+    database: Boolean(tables),
+    /** What an import of these records adds to this library. @param {import("../src/data/model.ts").Library} incoming */
+    previewImport(incoming) {
+      if (tables) return exchange(() => tables.preview(clone(validateLibrary(incoming)), store.library));
+      const { added, conflicts, duplicates } = mergeLibraries(store.library, incoming);
+      return Promise.resolve({ added, conflicts, duplicates });
+    },
     feedAction(action, now = Date.now()) {
       return transaction(draft => { const result = sourceFeedPolicy(draft.library, draft.sourceFeeds, action, now, Intl.DateTimeFormat().resolvedOptions().locale); draft.library = result.library; draft.sourceFeeds = result.local; return { state: result.state, operation: result.operation, pending: result.pending, scheduled: result.scheduled }; });
     },
@@ -181,6 +229,8 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       return transaction(draft => {
         const media = draft.library.records.find(record => record.id === mediaId && record.kind === "media");
         if (!media || media.value.sourceId || draft.identity.generation !== generation || canonical(media) !== expected || !validFile(entry.file) || !entry.file.sha256 || !pathValid(entry.path) || !keyValid(entry.key) || media.value.mediaType !== entry.kind) throw new DataError("changed");
+        const other = tables && primary(draft.library).find(record => record.kind === "media" && record.id !== mediaId && record.value.sourceId === null && record.value.file && fileExt(record.value.file.name, record.value.file.size) === fileExt(entry.file.name, entry.file.size));
+        if (other) throw fileInUse(other.value.title);
         putRecord(draft, "media", {...media.value,file:entry.file}, mediaId);
         for (const binding of Object.values(draft.bindings)) if (binding.mediaId === mediaId && binding.path) binding.path = entry.path;
         return bindMedia(draft,entry.key,mediaId,{path:entry.path});
@@ -194,6 +244,7 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     recovery: () => clone(store.previous),
     binding: key => { const binding = activeBinding(store, key); return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
     purgedBindingKeys() {
+      if (tables) { const live = new Set(store.library.records.flatMap(record => record.kind === "media" ? [record.id] : [])); return new Set(Object.keys(store.bindings).filter(key => !live.has(store.bindings[key].mediaId))); }
       const deleted = tombstonedRecordings(store.library);
       return new Set(Object.keys(store.bindings).filter(key => deleted.has(store.bindings[key].mediaId)));
     },
@@ -275,6 +326,11 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     importLibrary(incoming, preferIncoming = false, exact = false) {
       if (exact) return api.replaceLibrary(incoming, false);
       const checked = clone(validateLibrary(incoming));
+      if (tables) return exchange(async () => {
+        const counts = tables.preview(checked, store.library), changed = counts.added + counts.conflicts > 0;
+        if (changed) { store = { ...await tables.merge(checked, preferIncoming, beforeChange()), identity: store.identity }; advanceGeneration(store); store.identity.revision++; }
+        return { library: clone(store.library), changed, ...counts };
+      });
       return transaction(draft => {
         const merged = mergeLibraries(draft.library, checked, preferIncoming);
         if (merged.changed) {
@@ -286,6 +342,12 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
       }, false);
     },
     restorePrevious(expected) {
+      if (tables) return exchange(async () => {
+        if (!store.previous) throw new DataError("storage");
+        if (expected !== undefined && canonical(store.previous) !== expected) throw new DataError("changed");
+        store = { ...await tables.replace(clone(store.previous.library), beforeChange()), identity: store.identity };
+        advanceGeneration(store); store.identity.revision++;
+      });
       return transaction(draft => {
         if (!draft.previous) throw new DataError("storage");
         if (expected !== undefined && canonical(draft.previous) !== expected) throw new DataError("changed");
@@ -297,6 +359,11 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     },
     replaceLibrary(snapshot, local = true) {
       const checked = clone(validateLibrary(snapshot));
+      if (tables) return exchange(async () => {
+        if (canonical(store.library) === canonical(checked)) return;
+        store = { ...await tables.replace(checked, beforeChange()), identity: store.identity };
+        advanceGeneration(store); store.identity.revision++;
+      });
       return transaction(draft => {
         if (canonical(draft.library) === canonical(checked)) return;
         draft.previous = { createdAt: Date.now(), library: clone(draft.library) };

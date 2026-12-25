@@ -183,7 +183,7 @@
   </div>
   <div class="folder-choice">
     {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
-    {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
+    {:else if folder}<small>{folder.disabled ? text("Exchange between devices is off in this version. Use the archive below.", "Обмен между устройствами в этой версии отключён. Используйте архив ниже.") : folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
     <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
     {#if folder?.configured}<UiButton label={text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.disconnect(); sessionReady = false; })} />{/if}
   </div>

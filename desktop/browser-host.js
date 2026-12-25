@@ -16,20 +16,25 @@ import { createThemeFiles } from "./theme-files.js";
 import { createLibraryFiles } from "./library-files.js";
 import { createLibraryEncryption } from "./library-encryption.js";
 import { createDeviceSecrets } from "./device-secret.js";
+import { lockProfile, openLibrary } from "./library-open.js";
 
 export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
-  const profile = options.profile ?? desktopProfile("Shravanam-dev");
+  const profile = options.profile ?? desktopProfile();
+  let unlockProfile = () => {};
+  /** @type {import("./library-tables.js").OpenTables | null} */
+  let tables = null;
   // One owner of the library files and one owner of their key. With a locked library the player starts only after the person types the password in the page.
   const files = createLibraryFiles(profile);
-  const encryptionReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createLibraryEncryption(profile, { files, secrets: options.secrets ?? createDeviceSecrets(profile) }));
+  const encryptionReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => { unlockProfile = lockProfile(profile); return createLibraryEncryption(profile, { files, secrets: options.secrets ?? createDeviceSecrets(profile) }); });
   let libraryOpen = false;
-  const libraryReady = encryptionReady.then(encryption => encryption.whenOpen()).then(() => { libraryOpen = true; });
-  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, files));
+  const libraryReady = encryptionReady.then(async encryption => { await encryption.whenOpen(); tables = await openLibrary(profile, { undecided: encryption.state().offer }); libraryOpen = true; });
+  void libraryReady.catch(error => console.error("Cannot open the library", error));
+  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, files, () => tables !== null));
   const themeFiles = createThemeFiles(profile);
   let systemControls;
   let stopFolderPublishing = async () => {};
-  const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, screenLocked: () => systemControls?.screenLocked() }));
+  const mediaReady = libraryReady.then(() => createMediaPlayer(profile, { files, tables, screenLocked: () => systemControls?.screenLocked() }));
   let mediaInstance;
   let application;
   let sourcesInstance;
@@ -109,8 +114,8 @@ export function createBrowserHost(origin, options = {}) {
       closing = true; await stopFolderPublishing(); pickerAbort.abort();
       await systemControls?.close();
       // A locked library has no player and no sources yet, and they will not start: do not wait for them.
-      if (!libraryOpen) { application?.exit(); return; }
-      try { await (await sourcesReady).close(); } finally { application?.exit(); await (await mediaReady).close(); }
+      if (!libraryOpen) { application?.exit(); unlockProfile(); return; }
+      try { await (await sourcesReady).close(); } finally { application?.exit(); await (await mediaReady).close(); unlockProfile(); }
     },
     terminate() { closing = true; stopFolderPublishing(); pickerAbort.abort(); systemControls?.terminate(); sourcesInstance?.terminate(); mediaInstance?.terminate(); },
   };

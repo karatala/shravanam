@@ -1,18 +1,22 @@
-import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { constants, existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, rename, rm, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
-import { identityKey } from "../src/data/db/codes.ts";
 import { convertLibrary } from "../src/data/db/convert.ts";
-import { recordingIdentity } from "../src/data/db/identity.ts";
-import { fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction, transferKinds } from "../src/data/db/schema.ts";
-import { checkedDownloadFacts } from "../src/download-facts.ts";
+import { readConfig } from "../src/data/db/config.ts";
+import { IniDocument } from "../src/data/db/ini.ts";
+import { homelessRecords, LibraryTables } from "../src/data/db/records.ts";
+import { fileStatus, mediaFileFlags, mediaFileKinds, transaction } from "../src/data/db/schema.ts";
+import { defaultSettings } from "../src/data/model.ts";
+import { defaultSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { savedPlaybackQueue } from "../src/playback-queue.ts";
-import { savedTimelineMarkers } from "../src/sleep-engine.ts";
+import { savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 import { validTapeRate } from "../src/playback.ts";
+import { validRepeatMode } from "../src/playback-modes.ts";
 import { createConfigFile } from "./config-file.js";
 import { databaseName, openLibraryDatabase, profileFolders } from "./library-database.js";
 import { createLibraryFiles } from "./library-files.js";
+import { saveDownload, stateFolder, writeState } from "./library-tables.js";
 import { validateStore } from "./library-store.js";
 
 /** @typedef {import("../src/data/db/schema.ts").Sql} Sql */
@@ -59,16 +63,9 @@ async function readOldProfile(profile) {
   return { store, playback: plain(await read("playback.json")), sleep: plain(await read("sleep.json")), downloads: Array.isArray(downloads) ? downloads : [] };
 }
 
-/** The row of the recording at an address. A download can exist without a library record, so the row is added when it is missing. @param {Sql} sql */
-function mediaAt(sql, url, title, video) {
-  const key = identityKey(sql, recordingIdentity(url));
-  sql.run("INSERT OR IGNORE INTO media (provider, ext, title, flags) VALUES (?, ?, ?, ?)", key.provider, key.ext, title, video ? mediaFlags.video : 0);
-  return sql.all("SELECT id FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0].id;
-}
-
 /**
  * Builds `shravanam.db`, `covers` and `subs` in `profile` from the old JSON files of one or more profiles, for example the packaged and the development one.
- * The old files are only read. The database gets its final name in the last step, so an existing `shravanam.db` means that this work is complete and it is not done again.
+ * The private files of this device go to `state`. The old files are only read. The database gets its final name in the last step, so an existing `shravanam.db` means that this work is complete and it is not done again.
  * @param {string} profile
  * @param {string[]} [sources]
  * @returns {Promise<MigrationResult>}
@@ -80,6 +77,7 @@ export async function migrateStorage(profile, sources = [profile]) {
   for (const source of sources) { const data = await readOldProfile(source); if (data) old.push({ source, ...data }); }
   await mkdir(profile, { recursive: true, mode: 0o700 });
   for (const folder of profileFolders) if (folder !== "scripts") await mkdir(join(profile, folder), { recursive: true, mode: 0o700 });
+  await mkdir(join(profile, stateFolder), { recursive: true, mode: 0o700 });
   // An interrupted run leaves only these files, and nothing else uses them.
   for (const suffix of ["", "-journal"]) await rm(pending + suffix, { force: true });
 
@@ -93,6 +91,12 @@ export async function migrateStorage(profile, sources = [profile]) {
   /** The profile that was used last supplies the settings and the queue. */
   const lastUsed = profile => Math.max(0, ...profile.store.library.records.map(record => record.updatedAt));
   const newest = [...old].sort((first, second) => lastUsed(second) - lastUsed(first))[0];
+  /** Old recording IDs and rows of each profile. @type {Map<string, Map<string, number>>} */
+  const converted = new Map();
+  /** @type {import("./library-tables.js").DeviceState} */
+  const device = { items: {}, other: [] };
+  /** @type {Record<string, any>} */
+  const sleepState = {};
   try {
     /** @type {{ media: number, path: string, flags: number, size: number }[]} */
     const ownFiles = [];
@@ -115,7 +119,12 @@ export async function migrateStorage(profile, sources = [profile]) {
         const sleeps = Object.fromEntries(Object.entries(savedTimelineMarkers(sleep.timelineMarkers)).map(([mediaId, markers]) => [mediaId, markers.filter(marker => marker.kind === "sleep").sort((first, second) => first.createdAt - second.createdAt).map(marker => marker.from ?? marker.time)]));
         const tapeRates = Object.fromEntries(Object.entries(plain(playback.tapeRates)).flatMap(([key, rate]) => { const mediaId = mediaIdOf(key); return mediaId && validTapeRate(rate) ? [[mediaId, rate]] : []; }));
         const result = convertLibrary(sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(bindings).map(binding => binding.progressId)), sleeps, tapeRates });
-        skipped.push(...result.skipped.map(item => ({ ...item, profile: source })));
+        converted.set(source, result.media);
+        // Notes of lists have no table; they go to the private files.
+        const homeless = homelessRecords(store.library, target => result.media.has(target)).filter(record => !device.other.some(item => item.id === record.id));
+        device.other.push(...homeless);
+        const kept = new Set(homeless.map(record => record.id));
+        skipped.push(...result.skipped.filter(item => !kept.has(item.id)).map(item => ({ ...item, profile: source })));
         for (const file of result.files) if (!files.has(join(file.folder, file.name)) || source === newest.source) files.set(join(file.folder, file.name), file.data);
 
         for (const binding of Object.values(bindings)) {
@@ -139,29 +148,66 @@ export async function migrateStorage(profile, sources = [profile]) {
       if (last !== undefined) opened.set(last, Math.max(...opened.values()) + 1);
       for (const [media, at] of [...opened].sort((first, second) => second[1] - first[1]).slice(0, recentLimit)) sql.run("INSERT INTO recent VALUES (?, ?)", media, at);
       for (const file of ownFiles) sql.run("INSERT OR IGNORE INTO media_file VALUES (?, ?, ?, NULL, ?, ?, ?, ?)", file.media, mediaFileKinds.own, file.flags, fileStatus.ready, file.path, file.size, opened.get(file.media) ?? 0);
-      for (const { entry, path: file, size } of readyDownloads) {
-        const facts = checkedDownloadFacts(entry), media = mediaAt(sql, entry.url, entry.name, !entry.audioOnly), inside = relative(profile, file);
-        sql.run("UPDATE media SET duration = ? WHERE id = ? AND duration = 0", Math.round(facts.duration ?? 0), media);
-        // A file of the other profile stays in its place, so it has a complete path.
-        const saved = inside.startsWith("..") || isAbsolute(inside) ? file : inside.replaceAll("\\", "/");
-        sql.run("INSERT OR IGNORE INTO media_file VALUES (?, ?, ?, ?, ?, ?, ?, ?)", media, mediaFileKinds.downloaded, entry.audioOnly ? 0 : mediaFileFlags.video, Math.round((entry.audioOnly ? facts.audioBitrateKbps : facts.height) ?? 0) || null, fileStatus.ready, saved, size, opened.get(media) ?? 0);
-      }
-      for (const { downloads } of old) for (const entry of downloads) {
-        if (!["queued", "failed", "paused", "interrupted"].includes(entry?.status)) continue;
-        // Only a queued download may start again without the person.
-        sql.run("INSERT OR IGNORE INTO transfer VALUES (?, ?, ?)", transferKinds.download, mediaAt(sql, entry.url, entry.name, !entry.audioOnly), entry.status === "queued" ? fileStatus.waiting : fileStatus.error);
+      let order = 0;
+      const readyIds = new Set(readyDownloads.map(item => item.entry.id)), savedIds = new Set();
+      for (const { source, downloads } of old) for (const entry of downloads) {
+        const ready = readyDownloads.find(item => item.entry === entry);
+        // A ready entry without its file is not a download any more. Only a queued download may start again without the person.
+        if (!ready && !["queued", "failed", "paused", "interrupted", "downloading"].includes(entry?.status)) continue;
+        // The same download of two profiles is one entry, and a ready file wins.
+        if (savedIds.has(entry.id) || !ready && readyIds.has(entry.id)) continue;
+        savedIds.add(entry.id);
+        saveDownload(sql, profile, ready ? { ...entry, filename: ready.path, bytes: ready.size } : entry, order++, ready || source === profile ? undefined : join(profile, "downloads"));
       }
     });
     if (sql.all("PRAGMA foreign_key_check").length) throw new Error("The new library file has broken links.");
-    for (const table of ["media", "listening", "source", "bookmark", "note", "description", "comment", "chapter", "playlist", "playlist_item", "effect_chain", "effect", "deleted", "recent", "queue", "media_file", "transfer"]) counts[table] = sql.all(`SELECT count(*) AS count FROM ${table}`)[0].count;
+    for (const table of ["media", "listening", "source", "bookmark", "note", "description", "comment", "chapter", "playlist", "playlist_item", "effect_chain", "effect", "deleted", "recent", "queue", "media_file"]) counts[table] = sql.all(`SELECT count(*) AS count FROM ${table}`)[0].count;
+    const tables = new LibraryTables(sql);
+    tables.load({ settings: defaultSettings, covers: [], subs: [] });
+    const timelineMarkers = {}, markers = {};
+    for (const { source, store, sleep } of old) {
+      const media = converted.get(source) ?? new Map(), present = mediaId => { const row = media.get(mediaId); return row === undefined ? undefined : tables.mediaId(row); };
+      for (const [mediaId, list] of Object.entries(savedTimelineMarkers(sleep.timelineMarkers))) { const id = present(mediaId); if (id) timelineMarkers[id] = [...(timelineMarkers[id] ?? []), ...list]; }
+      for (const marker of Object.values(savedSleepMarkers(sleep.markers))) { const id = present(marker.mediaId); if (id) markers[id] = { ...marker, mediaId: id }; }
+      Object.assign(device.items, tables.feedItems(store.library, media));
+    }
+    if (newest) {
+      Object.assign(sleepState, { ...savedSleepPreferences(newest.sleep), markers, timelineMarkers });
+      if (newest.store.sourceFeeds) device.operations = newest.store.sourceFeeds;
+    }
   } finally { sql.close(); }
   for (const [name, data] of files) await writeFileAtomic(join(profile, name), data);
   counts.covers = [...files.keys()].filter(name => name.startsWith("covers")).length;
   counts.subs = files.size - counts.covers;
+  await writeState(profile, device);
   if (newest) {
-    const { speed, backward, forward, audioOnly } = newest.playback;
-    if ([speed, backward, forward].every(Number.isFinite)) await createConfigFile(profile).save({ Shared: { Speed: speed, SeekBack: backward, SeekForward: forward }, Player: { Mode: audioOnly === false ? "watch" : "listen" } });
+    await createLibraryFiles(join(profile, stateFolder)).write("sleep.json", JSON.stringify(sleepState));
+    await writeFileAtomic(join(profile, stateFolder, "previous.json"), JSON.stringify(newest.store.previous));
+    await copyFile(join(newest.source, "backup.json"), join(profile, stateFolder, "backup.json")).catch(error => { if (error.code !== "ENOENT") throw error; });
+    await saveOldSettings(profile, newest.source, newest.playback, sleepState);
   }
   await rename(pending, path);
   return { created: true, counts, skipped };
+}
+
+/** Settings of the profile that was used last. A value that config.ini of this profile already has stays when that profile has only the usual value. */
+async function saveOldSettings(profile, source, playback, sleep) {
+  const config = createConfigFile(profile), { speed, backward, forward, audioOnly, repeat, shuffle, preloadNext } = playback;
+  /** @type {import("../src/data/db/config.ts").ConfigChanges} */
+  const changes = { Sleep: { FirstDelayMin: sleep.settings.firstMinutes, Voice: sleep.speech.voice === defaultSpeechSettings.voice ? "" : sleep.speech.voice } };
+  if (source !== profile) {
+    const theirs = createConfigFile(source).read(), usual = readConfig(new IniDocument("config.ini", "")).config;
+    for (const section of ["Player", "Hotkeys", "Transcription", "Browser"]) for (const [key, value] of Object.entries(theirs[section])) if (JSON.stringify(value) !== JSON.stringify(usual[section][key])) changes[section] = { ...changes[section], [key]: value };
+    // Rules of file names, browser history and reading mode. An existing file of this profile stays.
+    await copyFile(join(source, "source-preferences.json"), join(profile, "source-preferences.json"), constants.COPYFILE_EXCL).catch(error => { if (!["ENOENT", "EEXIST"].includes(error.code)) throw error; });
+  }
+  if ([speed, backward, forward].every(Number.isFinite)) changes.Shared = { Speed: speed, SeekBack: backward, SeekForward: forward };
+  changes.Player = { ...changes.Player, Mode: audioOnly === false ? "watch" : "listen", ...(validRepeatMode(repeat) ? { Repeat: repeat } : {}), Shuffle: shuffle === true, ...(typeof preloadNext === "boolean" ? { PreloadNext: preloadNext } : {}) };
+  const schedule = plain(plain(await readJson(join(source, "schedule.json"))).value);
+  if ([schedule.backup, schedule.count, schedule.days].every(Number.isSafeInteger)) changes.Backup = { EveryMin: schedule.backup, Keep: schedule.count, MaxAgeDays: schedule.days };
+  const cache = plain(await readJson(join(source, "media-cache", "settings.json")));
+  if (Number.isSafeInteger(cache.limitBytes) && cache.limitBytes >= 0) changes.Cache = { MaxMb: Math.round(cache.limitBytes / 1024 ** 2) };
+  const folder = plain(await readJson(join(source, "data-folder.json")));
+  if (typeof folder.path === "string" && !/[\0\r\n]/.test(folder.path)) changes.Sync = { Folder: folder.path };
+  await config.save(changes);
 }

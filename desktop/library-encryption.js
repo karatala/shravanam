@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { changePassword, createKeyEnvelope, decryptBytes, encryptBytes, EncryptionError, KEY_ENVELOPE_LENGTH, openWithPassword, readEncryptedKind, resetPassword } from "@karatala/karatala-ts/encryption";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
 import { validLibraryEncryptionRequest } from "../src/library-encryption.ts";
+import { databaseName } from "./library-database.js";
 import { createLibraryFiles } from "./library-files.js";
 import { importDataKey, openKeyFileForDevice } from "./library-key.js";
 
@@ -16,6 +18,7 @@ const messages = {
   "key-file-format": "The key file library.key is damaged. Restore it from a copy of the app data folder. / Файл ключа library.key повреждён. Восстановите его из копии папки данных приложения.",
   "unsupported-format": "The key file was made by a newer version of Shravanam. Install the new version. / Файл ключа создан более новой версией Shravanam. Установите новую версию.",
   "data-damaged": "A library file cannot be decrypted. It is damaged or belongs to another key. Restore it from a copy of the app data folder. / Файл библиотеки не расшифровывается. Он повреждён или относится к другому ключу. Восстановите его из копии папки данных приложения.",
+  database: "The new library file shravanam.db has no encryption yet, so encryption cannot be turned on. Nothing was changed. / Новый файл библиотеки shravanam.db пока не шифруется, поэтому шифрование нельзя включить. Ничего не изменено.",
   "password-needed": "Type the library password to save the key on this device. / Введите пароль библиотеки, чтобы сохранить ключ на этом устройстве.",
   state: "This action is not available now. Reload the page and try again. / Сейчас это действие недоступно. Обновите страницу и повторите.",
   request: "Cannot use this encryption action. Reload the page and try again. / Не удалось выполнить действие с шифрованием. Обновите страницу и повторите.",
@@ -117,6 +120,7 @@ export async function createLibraryEncryption(profile, { files = createLibraryFi
   }
   async function enable(password, remember) {
     if (status !== "off") throw failure("state");
+    if (existsSync(join(profile, databaseName))) throw failure("database");
     const created = await createKeyEnvelope(password, options);
     await writeFileAtomic(keyPath, created.envelope);
     envelope = created.envelope; dataKey = created.dataKey;
@@ -174,7 +178,7 @@ export async function createLibraryEncryption(profile, { files = createLibraryFi
     if (encrypted.length) { status = "key-missing"; damagedFile = encrypted[0]; }
     else {
       // Only a new installation gets the offer. A library that exists stays plain until the person turns encryption on in Settings.
-      if (firstStart && await files.kind("library.json") === "missing") await saveSettings({ ...settings, offer: true });
+      if (firstStart && await files.kind("library.json") === "missing" && !existsSync(join(profile, databaseName))) await saveSettings({ ...settings, offer: true });
       else if (settings.turningOff) await saveSettings({ ...settings, turningOff: false, check: null });
       opened();
     }
