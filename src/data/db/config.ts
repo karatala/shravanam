@@ -71,6 +71,14 @@ export function readSharedSettings(text: string): Config["Shared"] | null {
   catch { return null; }
 }
 
+/** The readable copy of the settings in the shared folder. The time is the last line, so an incomplete copy has no time and is not used. */
+export const settingsCopyText = (settings: string, changed: number) => `${settings.trimEnd()}\n\n[Copy]\nChanged=${changed}\n`;
+/** The section [Shared] of such a copy and the time of its change. Null: the copy is not complete or a value is not correct. */
+export function readSettingsCopy(text: string): { shared: Config["Shared"]; changed: number } | null {
+  const shared = readSharedSettings(text), changed = shared ? new IniDocument("config.ini", text).get("Copy", "Changed") : undefined;
+  return shared && changed && /^\d{1,15}$/.test(changed) ? { shared, changed: Number(changed) } : null;
+}
+
 export function configProblemText({ section, key, value, expected }: ConfigProblem) {
   return `config.ini, [${section}] ${key}: the value "${value}" is not correct. Use ${expected}. The usual value is used now. / config.ini, [${section}] ${key}: значение «${value}» неверно. Укажите ${expected}. Сейчас используется обычное значение.`;
 }

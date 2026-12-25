@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { decryptChunkedBytes, encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
 import { parseSubtitleFileName } from "../src/data/db/codes.ts";
-import { readSharedSettings, sharedSettingsText } from "../src/data/db/config.ts";
+import { readSettingsCopy, readSharedSettings, settingsCopyText, sharedSettingsText } from "../src/data/db/config.ts";
 import { deviceNameExample, settingsDevice, settingsName, snapshotDevice, snapshotName, validDeviceName } from "../src/data/db/exchange.ts";
 import { DatabaseVersionError } from "../src/data/db/schema.ts";
 import { unsupportedDeviceSecrets } from "../src/device-secret.ts";
@@ -18,7 +18,7 @@ import { createSyncKey } from "./sync-key.js";
 /** @typedef {import("../src/library-exchange.ts").ExchangeCommand} ExchangeCommand */
 /** @typedef {import("../src/library-exchange.ts").ExchangeReply} ExchangeReply */
 /** `[fact of the file here, fact of the file in the folder]` after the last exchange. A fact is size and time; null means no file. @typedef {[string | null, string | null]} FileRecord */
-/** The section [Shared] of config.ini: its text, the time of its last change, and the last copy in the folder as `device`, `text` and `changed`. @typedef {{ text: string, changed: number, written: string }} SharedRecord */
+/** The section [Shared] of config.ini: its text, the time of its last change, and the last copy in the folder after the device name. @typedef {{ text: string, changed: number, written: string }} SharedRecord */
 /** @typedef {{ place: string, device: string, own: string[], library: string, files: Record<string, FileRecord>, shared: SharedRecord | null }} ExchangeRecord */
 
 const snapshotLimit = 128 * 1024 * 1024, fileLimit = 8 * 1024 * 1024;
@@ -58,7 +58,7 @@ async function listFiles(path) {
 
 /**
  * Exchange with other devices through the folder that the person chose. STORAGE_PLAN.md section 5 owns the format.
- * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. Everything there is encrypted with the key of the folder, and only file names are visible.
+ * This device writes only its own `sync/<device>.db` and `sync/<device>.ini` and reads the others; `covers` and `subs` of the folder are common. The settings in `sync/<device>.ini` are plain text and never hold a secret. Everything else is encrypted with the key of the folder, and only file names are visible.
  * All work runs one after another. Changes of other devices wait while a recording plays.
  * @param {string} profile
  * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary" | "attachCopy">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, iterations?: number }} options
@@ -192,10 +192,10 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
       if (size > settingsLimit) { found.push(problem.large(`sync/${name}`)); continue; }
       const isOwn = name.toLowerCase() === own.toLowerCase();
       try {
-        const { time, data } = await readShared(root, `sync/${name}`), shared = data && readSharedSettings(new TextDecoder().decode(data));
-        if (!shared || !Number.isFinite(time)) throw new Error("The settings are not correct");
-        const next = sharedSettingsText(shared);
-        if (time > changed || time === changed && next > text) { text = next; changed = time; }
+        const copy = readSettingsCopy(await readFile(join(root, "sync", name), "utf8"));
+        if (!copy) throw new Error("The settings are not correct");
+        const next = sharedSettingsText(copy.shared);
+        if (copy.changed > changed || copy.changed === changed && next > text) { text = next; changed = copy.changed; }
         read.push({ name, fact });
       } catch {
         // The same unreadable file for the second time is not a copy in progress, so this device writes its own file again.
@@ -214,9 +214,10 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
     if (!blocked) await publishSettings(root, device);
   }
   async function publishSettings(root, device) {
-    const shared = /** @type {SharedRecord} */ (saved.shared), name = settingsName(device), written = JSON.stringify([device, shared.text, shared.changed]);
-    if (shared.written === written && await stat(join(root, "sync", name)).catch(missing)) return;
-    seen.set(name, await writeShared(root, `sync/${name}`, shared.changed, new TextEncoder().encode(shared.text)));
+    const shared = /** @type {SharedRecord} */ (saved.shared), name = settingsName(device), path = join(root, "sync", name), copy = settingsCopyText(shared.text, shared.changed), written = `${device}\n${copy}`;
+    if (shared.written === written && await stat(path).catch(missing)) return;
+    await writeFileAtomic(path, copy);
+    seen.set(name, factOf(await stat(path)));
     saved.shared = { ...shared, written };
     await save();
   }

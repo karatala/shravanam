@@ -49,7 +49,9 @@ test("nothing is written before a password is set, and the folder shows only nam
     expect((await readdir(join(shared, "sync"))).sort()).toEqual(["first.db", "first.ini", "library.key"]);
     const names = (await readdir(shared, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
     expect(names).toHaveLength(5);
-    for (const name of names) { const bytes = await readFile(name); for (const word of ["Private", "SQLite", "PNG", "Speed", password]) expect(bytes.includes(word)).toBe(false); }
+    for (const name of names) { const bytes = await readFile(name); for (const word of ["Private", "SQLite", "PNG", password]) expect(bytes.includes(word)).toBe(false); }
+    // Only the settings are readable: the speed and seek steps with the time of their change, and no path of this device.
+    expect(await readFile(join(shared, "sync", "first.ini"), "utf8")).toBe("[Shared]\nSpeed=1\nSeekBack=15\nSeekForward=30\n\n[Copy]\nChanged=0\n");
     // The password and the recovery key are in no file of this device.
     for (const name of await readdir(first.profile, { recursive: true, withFileTypes: true })) if (name.isFile() && !name.name.startsWith("shravanam.db")) { const text = await readFile(join(name.parentPath, name.name), "latin1"); expect(text.includes(password)).toBe(false); expect(text.includes(reply.recoveryKey)).toBe(false); }
     expect(first.secrets.saved).toBeNull();
@@ -273,7 +275,7 @@ test("the later choice of speed and seek steps goes to the other device", async 
     await second.sync(); await first.sync();
     for (const target of [first, second]) expect(await speeds(target)).toEqual([1.5, 10, 60]);
     // A new device with the usual values takes the choice, and a damaged file changes nothing.
-    await writeFile(join(shared, "sync", "first.ini"), "damaged");
+    await writeFile(join(shared, "sync", "first.ini"), "[Shared]\nSpeed=3\nSeekBa");
     const third = await device("third", shared);
     try { await third.exchange.request({ type: "unlock", password, remember: false }); await third.sync(); expect(await speeds(third)).toEqual([1.5, 10, 60]); }
     finally { await third.stop(); }
