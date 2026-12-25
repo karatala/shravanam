@@ -17,7 +17,8 @@ export const builtinProviders: { id: number; code: string; template: string | nu
 export const builtinLanguages = [{ id: 1, code: "ru" }, { id: 2, code: "en" }];
 
 // Flags: the values are added together. 2 always means video.
-export const mediaFlags = { completed: 1, video: 2, trashed: 4 } as const;
+/** `untouched`: the recording came from a list or a link and the person has not listened to it or changed it yet. Such a row never replaces the work of another device. */
+export const mediaFlags = { completed: 1, video: 2, trashed: 4, untouched: 8 } as const;
 export const sourceFlags = { autoDownload: 1, video: 2, subscribed: 4 } as const;
 /** `explicit`: the person chose this link, so its download may ask yt-dlp as the last attempt. */
 export const mediaFileFlags = { explicit: 1, video: 2, trashed: 4 } as const;
@@ -31,7 +32,7 @@ export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3 } as cons
 export const transferKinds = { download: 0, copy: 1 } as const;
 export const mediaFileKinds = { own: 0, downloaded: 1, cache: 2 } as const;
 export const effectTypes = { tape: 1, equalizer: 2, compressor: 3, limiter: 4, denoise: 5 } as const;
-export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5 } as const;
+export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5, chapter: 6 } as const;
 
 /** Tables that travel to other devices, parents before children. */
 export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "note", "description", "comment", "chapter", "deleted", "renamed"] as const;
@@ -46,16 +47,16 @@ CREATE TABLE effect (chain INTEGER NOT NULL REFERENCES effect_chain(id) ON DELET
 CREATE TABLE media (id INTEGER PRIMARY KEY, provider INTEGER NOT NULL REFERENCES provider(id), ext TEXT NOT NULL, title TEXT NOT NULL, album TEXT, author TEXT, duration INTEGER NOT NULL DEFAULT 0, flags INTEGER NOT NULL DEFAULT 0, chain INTEGER REFERENCES effect_chain(id) ON DELETE SET NULL, pos INTEGER NOT NULL DEFAULT 0, materials INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, ext));
 CREATE INDEX media_chain ON media(chain);
 CREATE TABLE listening (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, heat BLOB NOT NULL, sleeps BLOB NOT NULL);
-CREATE TABLE playlist (id INTEGER PRIMARY KEY, provider INTEGER REFERENCES provider(id), ext TEXT, title TEXT NOT NULL, UNIQUE (provider, ext));
+CREATE TABLE playlist (id INTEGER PRIMARY KEY, provider INTEGER REFERENCES provider(id), ext TEXT, title TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, ext));
 CREATE TABLE playlist_item (playlist INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, pos INTEGER NOT NULL, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, PRIMARY KEY (playlist, pos)) WITHOUT ROWID;
 CREATE INDEX playlist_item_media ON playlist_item(media);
 CREATE TABLE source (id INTEGER PRIMARY KEY, provider INTEGER NOT NULL REFERENCES provider(id), ext TEXT NOT NULL, kind INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL, flags INTEGER NOT NULL DEFAULT 0, every INTEGER NOT NULL DEFAULT 24, quality INTEGER NOT NULL DEFAULT 720, playlist INTEGER REFERENCES playlist(id) ON DELETE SET NULL, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (provider, ext));
 CREATE INDEX source_playlist ON source(playlist);
-CREATE TABLE bookmark (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, time INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, PRIMARY KEY (media, time)) WITHOUT ROWID;
+CREATE TABLE bookmark (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, time INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, time)) WITHOUT ROWID;
 CREATE TABLE note (id INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, time INTEGER, text TEXT NOT NULL, quote TEXT, added INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (media, added));
 CREATE TABLE description (media INTEGER PRIMARY KEY REFERENCES media(id) ON DELETE CASCADE, original TEXT NOT NULL, edited TEXT, changed INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE comment (id INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, ext TEXT, author TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, posted INTEGER, UNIQUE (media, ext));
-CREATE TABLE chapter (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, start INTEGER NOT NULL, title TEXT NOT NULL, PRIMARY KEY (media, start)) WITHOUT ROWID;
+CREATE TABLE comment (id INTEGER PRIMARY KEY, media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, ext TEXT, author TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, posted INTEGER, changed INTEGER NOT NULL DEFAULT 0, UNIQUE (media, ext));
+CREATE TABLE chapter (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, start INTEGER NOT NULL, title TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, start)) WITHOUT ROWID;
 CREATE TABLE deleted (provider INTEGER REFERENCES provider(id), ext TEXT NOT NULL, what INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE UNIQUE INDEX deleted_key ON deleted(what, ifnull(provider, 0), ext);
 CREATE TABLE renamed (old_provider INTEGER NOT NULL REFERENCES provider(id), old_ext TEXT NOT NULL, new_provider INTEGER NOT NULL REFERENCES provider(id), new_ext TEXT NOT NULL, PRIMARY KEY (old_provider, old_ext)) WITHOUT ROWID;

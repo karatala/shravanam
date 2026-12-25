@@ -125,7 +125,7 @@ export class LibraryTables {
     }
     for (const row of sql.all<{ media: number; original: string; edited: string | null; changed: number }>("SELECT * FROM description ORDER BY media")) {
       const owner = recordingOf(row.media);
-      records.push({ id: `${owner.prefix ?? `d-${short(row.media)}`}-description`, kind: "text", updatedAt: row.changed * 1000, value: { targetId: owner.mediaId, role: "description", language: "", original: row.original, edited: row.edited, cues: [] } });
+      records.push({ id: `${owner.prefix ?? `d-${short(row.media)}`}-description`, kind: "text", updatedAt: row.changed ? row.changed * 1000 : owner.millis, value: { targetId: owner.mediaId, role: "description", language: "", original: row.original, edited: row.edited, cues: [] } });
     }
     for (const row of sql.all<{ id: number; media: number; ext: string | null; author: string; text: string }>("SELECT * FROM comment ORDER BY id")) {
       const owner = recordingOf(row.media), own = records.filter(record => record.id === owner.mediaId || record.id === `s-${owner.mediaId.slice(2)}`);
@@ -161,10 +161,10 @@ export class LibraryTables {
     const items = grouped(sql.all<{ playlist: number; pos: number; media: number }>("SELECT * FROM playlist_item ORDER BY playlist, pos"), row => String(row.playlist));
     const listItems = (row: number) => (items.get(String(row)) ?? []).flatMap(item => recordings.get(item.media)?.mediaId ?? []);
     const known = new Set(records.map(record => record.id));
-    for (const row of sql.all<{ id: number; provider: number | null; ext: string | null; title: string }>("SELECT * FROM playlist ORDER BY id")) {
+    for (const row of sql.all<{ id: number; provider: number | null; ext: string | null; title: string; changed: number }>("SELECT * FROM playlist ORDER BY id")) {
       const feed = sources.find(source => source.playlist === row.id), source = feed ?? sources.find(item => item.provider === row.provider && item.ext === row.ext), id = feed ? `pl-feed-${feedDigest(feed.url)}` : `pl-${short(row.id)}`;
       places.playlists.set(id, row.id);
-      records.push({ id, kind: "playlist", updatedAt: (source?.changed ?? 0) * 1000, value: { title: row.title, mediaIds: listItems(row.id), ...(source ? { sourceId: source.sourceId } : {}) } });
+      records.push({ id, kind: "playlist", updatedAt: (row.changed || source?.changed || 0) * 1000, value: { title: row.title, mediaIds: listItems(row.id), ...(source ? { sourceId: source.sourceId } : {}) } });
     }
     for (const row of sources) {
       const saved = parts.feedItems?.[row.sourceId]?.filter(item => known.has(item.mediaId)) ?? (row.playlist === null ? [] : [...new Set(listItems(row.playlist))].map((mediaId, idx) => ({ mediaId, index: idx + 1 })));
@@ -221,7 +221,10 @@ export class LibraryTables {
     const ownSource = (source: RecordOf<"source"> | undefined) => !!source && !usedSources.has(source.id) && source.value.sourceType !== "video";
     const sourceKey = (source: RecordOf<"source">) => identityKey(sql, collectionIdentity(source.value.url, kindOf(source)));
     const keyOf = (row: number) => sql.all<Key>("SELECT media.provider, provider.code, media.ext FROM media JOIN provider ON provider.id = media.provider WHERE media.id = ?", row)[0];
-    const remember = (provider: number | null, ext: string, what: number) => sql.run("INSERT INTO deleted VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at", provider, ext, what, unixSeconds(Date.now()));
+    // The clocks of the devices can differ. A change of a row that another device made is always later than that row.
+    const later = (millis: number, saved = 0) => Math.max(unixSeconds(millis), saved + 1);
+    const remember = (provider: number | null, ext: string, what: number, changed: number) => sql.run("INSERT INTO deleted VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at", provider, ext, what, later(Date.now(), changed));
+    const deletedAt = (provider: number | null, ext: string, what: number) => sql.all<{ at: number }>("SELECT at FROM deleted WHERE provider IS ? AND ext = ? AND what = ?", provider, ext, what)[0]?.at ?? 0;
     const forget = (provider: number | null, ext: string, what: number) => sql.run("DELETE FROM deleted WHERE provider IS ? AND ext = ? AND what = ?", provider, ext, what);
     /** Recordings with a change of one of these kinds. */
     const touched = (...kinds: RecordKind[]) => new Set([...changed, ...removed].filter(record => kinds.includes(record.kind)).flatMap(record => { const value = record.value as { mediaId?: string; targetId?: string }, mediaId = record.kind === "media" ? record.id : recordingId(value.mediaId ?? value.targetId ?? ""); return mediaId && medias.has(mediaId) ? [mediaId] : []; }));
@@ -232,7 +235,7 @@ export class LibraryTables {
         const row = places.media.get(record.id);
         if (row === undefined) continue;
         const { provider, ext } = keyOf(row);
-        remember(provider, ext, deletedKinds.media);
+        remember(provider, ext, deletedKinds.media, sql.all<{ changed: number }>("SELECT changed FROM media WHERE id = ?", row)[0].changed);
         sql.run("DELETE FROM effect_chain WHERE name IS NULL AND id = (SELECT chain FROM media WHERE id = ?)", row);
         sql.run("DELETE FROM media WHERE id = ?", row);
         places.media.delete(record.id);
@@ -245,7 +248,7 @@ export class LibraryTables {
         const freeTitle = () => { const base = titleExt(record.value.title); let ext = base; for (let idx = 2; sql.all("SELECT id FROM media WHERE provider = ? AND ext = ?", providerIds.file, ext).length; idx++) ext = `${base}-${idx}`; return ext; };
         const moved = row === undefined || saved?.kind === "media" && (saved.value.sourceId !== record.value.sourceId || !source && canonical(saved.value.file) !== canonical(file));
         const key: Key = !moved ? keyOf(row!) : source ? identityKey(sql, recordingIdentity(source.value.url)) : file ? { provider: providerIds.file, code: "file", ext: fileExt(file.name, file.size) } : row === undefined ? { provider: providerIds.file, code: "file", ext: freeTitle() } : keyOf(row);
-        const change = unixSeconds(Math.max(record.updatedAt, position?.updatedAt ?? 0, state?.updatedAt ?? 0, effect?.updatedAt ?? 0));
+        const edited = Math.max(record.updatedAt, position?.updatedAt ?? 0, state?.updatedAt ?? 0, effect?.updatedAt ?? 0);
         if (row === undefined) {
           row = sql.all<{ id: number }>("SELECT id FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0]?.id;
           if (row !== undefined && [...places.media.values()].includes(row)) throw new DataError("identity");
@@ -255,10 +258,13 @@ export class LibraryTables {
             row = rowId();
           }
           places.media.set(mediaId, row);
-          forget(key.provider, key.ext, deletedKinds.media);
-        } else if (moved) { const previous = keyOf(row); if (previous.provider !== key.provider || previous.ext !== key.ext) { renameMedia(sql, row, key.provider, key.ext, change); renamed.add(mediaId); } }
+        }
+        const kept = sql.all<{ title: string; flags: number; changed: number }>("SELECT title, flags, changed FROM media WHERE id = ?", row)[0], change = Math.max(later(edited, kept.changed), deletedAt(key.provider, key.ext, deletedKinds.media));
+        forget(key.provider, key.ext, deletedKinds.media);
+        if (moved) { const previous = keyOf(row); if (previous.provider !== key.provider || previous.ext !== key.ext) { renameMedia(sql, row, key.provider, key.ext, change); renamed.add(mediaId); } }
         const flags = ((state?.value.listened ?? position?.value.completed ?? false) ? mediaFlags.completed : 0) | (record.value.mediaType === "video" ? mediaFlags.video : 0) | (state?.value.trashed ? mediaFlags.trashed : 0);
-        sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, pos = ?, changed = ? WHERE id = ?", record.value.title, record.value.album ?? null, record.value.author ?? null, Math.round(position?.value.duration || record.value.duration || 0), flags, Math.round((position?.value.position ?? 0) * 10), change, row);
+        const untouched = !position?.value.position && !(flags & (mediaFlags.completed | mediaFlags.trashed)) && !record.value.album && !record.value.author && !effect && (kept.changed === 0 || (kept.flags & mediaFlags.untouched) !== 0 && kept.title === record.value.title);
+        sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, pos = ?, changed = ? WHERE id = ?", record.value.title, record.value.album ?? null, record.value.author ?? null, Math.round(position?.value.duration || record.value.duration || 0), flags | (untouched ? mediaFlags.untouched : 0), Math.round((position?.value.position ?? 0) * 10), change, row);
       }
       for (const mediaId of touched("audio-effects")) {
         const row = places.media.get(mediaId)!, settings = recordingAudioEffects(effects.get(mediaId) ?? [], mediaId), rows = settings ? effectRows(settings) : [];
@@ -282,79 +288,106 @@ export class LibraryTables {
       const bookmarks = of("bookmark");
       for (const mediaId of touched("bookmark")) {
         const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), times = new Set<number>();
-        const previous = sql.all<{ time: number }>("SELECT time FROM bookmark WHERE media = ?", row);
+        const previous = new Map(sql.all<{ time: number; label: string; changed: number }>("SELECT time, label, changed FROM bookmark WHERE media = ?", row).map(item => [item.time, item]));
         sql.run("DELETE FROM bookmark WHERE media = ?", row);
         for (const record of bookmarks.get(mediaId) ?? []) {
           const time = wholeSeconds(record.value.time);
           if (!places.added.has(record.id)) places.added.set(record.id, unixSeconds(record.updatedAt));
-          sql.run("INSERT INTO bookmark VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET label = CASE WHEN label = '' THEN excluded.label WHEN excluded.label = '' THEN label ELSE label || ' / ' || excluded.label END", row, time, record.value.label, places.added.get(record.id)!);
+          const saved = previous.get(time), added = places.added.get(record.id)!, changed = saved ? saved.label === record.value.label ? saved.changed : later(record.updatedAt, saved.changed) : Math.max(added, deletedAt(provider, `${ext}@${time}`, deletedKinds.bookmark));
+          sql.run("INSERT INTO bookmark VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET label = CASE WHEN label = '' THEN excluded.label WHEN excluded.label = '' THEN label ELSE label || ' / ' || excluded.label END", row, time, record.value.label, added, changed);
           times.add(time); forget(provider, `${ext}@${time}`, deletedKinds.bookmark);
         }
-        for (const { time } of previous) if (!times.has(time)) remember(provider, `${ext}@${time}`, deletedKinds.bookmark);
+        for (const { time, changed } of previous.values()) if (!times.has(time)) remember(provider, `${ext}@${time}`, deletedKinds.bookmark, changed);
       }
       const notes = of("note");
       for (const mediaId of touched("note")) {
-        const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), used = new Set<number>(), previous = sql.all<{ added: number }>("SELECT added FROM note WHERE media = ?", row);
+        const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), used = new Set<number>(), previous = new Map(sql.all<{ time: number | null; text: string; added: number; changed: number }>("SELECT time, text, added, changed FROM note WHERE media = ?", row).map(item => [item.added, item]));
         sql.run("DELETE FROM note WHERE media = ?", row);
         for (const record of notes.get(mediaId) ?? []) {
           let added = places.added.get(record.id) ?? unixSeconds(record.updatedAt);
           while (used.has(added)) added++;
           used.add(added); places.added.set(record.id, added);
-          const time = record.value.time ?? record.value.fragment?.start ?? null;
-          sql.run("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", row, time === null ? null : wholeSeconds(time), record.value.text, record.value.fragment?.quote ?? places.quotes.get(record.id) ?? null, added, unixSeconds(record.updatedAt));
+          const place = record.value.time ?? record.value.fragment?.start ?? null, time = place === null ? null : wholeSeconds(place), saved = previous.get(added);
+          sql.run("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", row, time, record.value.text, record.value.fragment?.quote ?? places.quotes.get(record.id) ?? null, added, saved && saved.time === time && saved.text === record.value.text ? saved.changed : later(record.updatedAt, saved?.changed));
         }
-        for (const { added } of previous) if (!used.has(added)) remember(provider, `${ext}@${added}`, deletedKinds.note);
+        for (const { added, changed } of previous.values()) if (!used.has(added)) remember(provider, `${ext}@${added}`, deletedKinds.note, changed);
       }
       const chapters = of("chapter");
       for (const mediaId of touched("chapter")) {
-        const row = places.media.get(mediaId)!;
+        const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), starts = new Set<number>(), previous = new Map(sql.all<{ start: number; title: string; changed: number }>("SELECT start, title, changed FROM chapter WHERE media = ?", row).map(item => [item.start, item]));
         sql.run("DELETE FROM chapter WHERE media = ?", row);
-        for (const { value } of chapters.get(mediaId) ?? []) sql.run("INSERT OR IGNORE INTO chapter VALUES (?, ?, ?)", row, wholeSeconds(value.start), value.title);
+        for (const { value, updatedAt } of chapters.get(mediaId) ?? []) {
+          const start = wholeSeconds(value.start), saved = previous.get(start), mark = `${ext}@${start}`;
+          // The site supplies the same chapters to each device, so only a later edit has a date.
+          sql.run("INSERT OR IGNORE INTO chapter VALUES (?, ?, ?, ?)", row, start, value.title, saved ? saved.title === value.title ? saved.changed : later(updatedAt, saved.changed) : deletedAt(provider, mark, deletedKinds.chapter));
+          starts.add(start); forget(provider, mark, deletedKinds.chapter);
+        }
+        for (const { start, changed } of previous.values()) if (!starts.has(start)) remember(provider, `${ext}@${start}`, deletedKinds.chapter, changed);
       }
       const materials = of("youtube-materials");
       for (const mediaId of touched("youtube-materials")) sql.run("UPDATE media SET materials = ? WHERE id = ?", [...new Set((materials.get(mediaId) ?? []).map(record => languageBit(languageId(sql, record.value.language))))].reduce((sum, bit) => sum + bit, 0), places.media.get(mediaId)!);
       const texts = of("text");
       for (const mediaId of touched("text")) {
         const row = places.media.get(mediaId)!, own = texts.get(mediaId) ?? [], descriptions = own.filter(record => record.value.role === "description"), comments = own.filter(record => record.value.role === "comment");
+        const oldDescription = sql.all<{ original: string; edited: string | null; changed: number }>("SELECT original, edited, changed FROM description WHERE media = ?", row)[0], oldComments = sql.all<{ ext: string | null; text: string; changed: number }>("SELECT ext, text, changed FROM comment WHERE media = ?", row);
         sql.run("DELETE FROM description WHERE media = ?", row);
-        if (descriptions.length) { const description = descriptionRow(descriptions); sql.run("INSERT INTO description VALUES (?, ?, ?, ?)", row, description.original, description.edited, description.changed); }
+        if (descriptions.length) {
+          const { original, edited } = descriptionRow(descriptions), updatedAt = Math.max(...descriptions.map(item => item.updatedAt));
+          // 0 means the text of the site without an edit. It never replaces an edited text of another device.
+          sql.run("INSERT INTO description VALUES (?, ?, ?, ?)", row, original, edited, oldDescription ? oldDescription.original === original && oldDescription.edited === edited ? oldDescription.changed : later(updatedAt, oldDescription.changed) : edited === null ? 0 : unixSeconds(updatedAt));
+        }
         sql.run("DELETE FROM comment WHERE media = ?", row);
-        for (const record of comments) { const { ext, author, text } = commentRow(record); sql.run("INSERT OR IGNORE INTO comment (media, ext, author, text, posted) VALUES (?, ?, ?, ?, NULL)", row, ext, author, text); }
+        for (const record of comments) {
+          const { ext, author, text } = commentRow(record), saved = oldComments.find(item => ext === null ? item.ext === null && item.text === text : item.ext === ext);
+          sql.run("INSERT OR IGNORE INTO comment (media, ext, author, text, posted, changed) VALUES (?, ?, ?, ?, NULL, ?)", row, ext, author, text, saved ? saved.text === text ? saved.changed : later(record.updatedAt, saved.changed) : 0);
+        }
       }
 
       const playlists = ofKind("playlist"), playlistOwner = (playlist: RecordOf<"playlist">) => { const source = playlist.value.sourceId === undefined ? undefined : sources.get(playlist.value.sourceId); return source && ownSource(source) ? source : [...sources.values()].find(item => item.value.feed?.playlistId === playlist.id); };
       for (const record of removed) if (record.kind === "playlist") {
         const row = places.playlists.get(record.id);
         if (row === undefined) continue;
-        const { provider, ext, title } = sql.all<{ provider: number | null; ext: string | null; title: string }>("SELECT provider, ext, title FROM playlist WHERE id = ?", row)[0];
-        remember(provider, ext ?? title, deletedKinds.playlist);
+        const { provider, ext, title, changed: date } = sql.all<{ provider: number | null; ext: string | null; title: string; changed: number }>("SELECT provider, ext, title, changed FROM playlist WHERE id = ?", row)[0];
+        remember(provider, ext ?? title, deletedKinds.playlist, date);
         sql.run("DELETE FROM playlist WHERE id = ?", row);
         places.playlists.delete(record.id);
       }
       for (const playlist of playlists) {
         if (!changed.includes(playlist)) continue;
         const source = playlistOwner(playlist), key = source && sourceKey(source);
-        let row = places.playlists.get(playlist.id);
+        let row = places.playlists.get(playlist.id), date = unixSeconds(playlist.updatedAt);
         if (row === undefined) {
           const free = key && !sql.all("SELECT id FROM playlist WHERE provider = ? AND ext = ?", key.provider, key.ext).length;
           sql.run("INSERT INTO playlist (provider, ext, title) VALUES (?, ?, ?)", free ? key.provider : null, free ? key.ext : null, playlist.value.title);
           row = rowId(); places.playlists.set(playlist.id, row);
-          forget(free ? key.provider : null, free ? key.ext : playlist.value.title, deletedKinds.playlist);
-        } else sql.run("UPDATE playlist SET title = ? WHERE id = ?", playlist.value.title, row);
+        } else {
+          const saved = sql.all<{ provider: number | null; title: string; changed: number }>("SELECT provider, title, changed FROM playlist WHERE id = ?", row)[0];
+          date = later(playlist.updatedAt, saved.changed);
+          // Other devices know an own playlist by its title only, so a new title is a new playlist there and the old one is removed.
+          if (saved.provider === null && saved.title !== playlist.value.title && sql.all("SELECT id FROM playlist WHERE provider IS NULL AND title = ?", saved.title).length === 1) remember(null, saved.title, deletedKinds.playlist, saved.changed);
+          sql.run("UPDATE playlist SET title = ? WHERE id = ?", playlist.value.title, row);
+        }
+        const named = sql.all<{ provider: number | null; ext: string | null }>("SELECT provider, ext FROM playlist WHERE id = ?", row)[0], name = named.ext ?? playlist.value.title;
+        sql.run("UPDATE playlist SET changed = ? WHERE id = ?", Math.max(date, deletedAt(named.provider, name, deletedKinds.playlist)), row);
+        forget(named.provider, name, deletedKinds.playlist);
         sql.run("DELETE FROM playlist_item WHERE playlist = ?", row);
         playlist.value.mediaIds.forEach((mediaId, idx) => sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", row!, idx + 1, places.media.get(mediaId)!));
       }
       for (const record of removed) if (record.kind === "source" && record.value.sourceType !== "video") {
         const { provider, ext } = sourceKey(record);
-        if (!sql.all("SELECT id FROM source WHERE provider = ? AND ext = ?", provider, ext).length) continue;
-        remember(provider, ext, deletedKinds.source);
+        const saved = sql.all<{ changed: number }>("SELECT changed FROM source WHERE provider = ? AND ext = ?", provider, ext)[0];
+        if (!saved) continue;
+        remember(provider, ext, deletedKinds.source, saved.changed);
         sql.run("DELETE FROM source WHERE provider = ? AND ext = ?", provider, ext);
       }
       for (const source of sources.values()) {
         if (!changed.includes(source) || !ownSource(source)) continue;
-        const { provider, ext } = sourceKey(source), { feed } = source.value, subscription = feed?.subscription;
+        const { provider, ext } = sourceKey(source), { feed } = source.value, subscription = feed?.subscription, saved = sql.all<SourceRow>("SELECT * FROM source WHERE provider = ? AND ext = ?", provider, ext)[0];
         const flags = (subscription && subscription.autoDownload !== "off" ? sourceFlags.autoDownload : 0) | (subscription?.autoDownload === "video" ? sourceFlags.video : 0) | (subscription?.enabled ? sourceFlags.subscribed : 0);
-        sql.run("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", provider, ext, kindOf(source), source.value.title, flags, subscription?.intervalHours ?? 24, subscription?.quality ?? 720, feed ? places.playlists.get(feed.playlistId) ?? null : null, unixSeconds(source.updatedAt));
+        const every = subscription?.intervalHours ?? 24, quality = subscription?.quality ?? 720;
+        // New entries of a list are not a change of its settings.
+        const date = saved ? saved.title === source.value.title && saved.flags === flags && saved.every === every && saved.quality === quality ? saved.changed : later(source.updatedAt, saved.changed) : Math.max(unixSeconds(source.updatedAt), deletedAt(provider, ext, deletedKinds.source));
+        sql.run("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", provider, ext, kindOf(source), source.value.title, flags, every, quality, feed ? places.playlists.get(feed.playlistId) ?? null : null, date);
         forget(provider, ext, deletedKinds.source);
       }
       for (const source of sources.values()) {
@@ -393,6 +426,12 @@ export function homelessRecords(library: Library, recording: (target: string) =>
 export function clearLibrary(sql: Sql) {
   for (const table of ["bookmark", "note", "description", "comment", "chapter", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
   sql.exec("DELETE FROM effect_chain WHERE name IS NULL; UPDATE listening SET heat = x''; UPDATE media SET album = NULL, author = NULL, flags = 0, pos = 0, materials = 0, changed = 0");
+}
+
+/** Gives a restored library the present date, so an older state of another device does not replace it. */
+export function touchLibrary(sql: Sql, millis: number) {
+  for (const table of ["media", "playlist", "source", "bookmark", "note", "chapter", "comment"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
+  sql.run("UPDATE description SET changed = max(changed + 1, ?) WHERE edited IS NOT NULL", unixSeconds(millis));
 }
 
 /** Values in the steps that the tables keep, so a record is the same before and after the library is opened again. */

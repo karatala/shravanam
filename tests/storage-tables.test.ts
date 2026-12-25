@@ -27,7 +27,7 @@ test("the schema has every planned table, opens again and refuses a newer format
 test("a removed recording takes its own rows with it, and a failed transaction changes nothing", () => {
   const sql = memory(); openSchema(sql);
   const media = addMedia(sql, 2, "dQw4w9WgXcQ");
-  sql.run("INSERT INTO bookmark VALUES (?, 1200, 'name', 1)", media);
+  sql.run("INSERT INTO bookmark VALUES (?, 1200, 'name', 1, 1)", media);
   sql.run("INSERT INTO playlist (title) VALUES ('Course')");
   sql.run("INSERT INTO playlist_item VALUES (1, 1, ?)", media);
   sql.run("INSERT INTO media_file (media, path) VALUES (?, 'cache/a.m4a')", media);
@@ -72,7 +72,7 @@ test("subtitle names keep language, origin and the edited mark", () => {
 test("a recognized file keeps its row, and the old key points to the newest one", () => {
   const sql = memory(); openSchema(sql);
   const media = addMedia(sql, 1, "gita_2_13-48213344"), site = providerId(sql, "audioveda", "https://audioveda.ru/audios/{ext}", 1);
-  sql.run("INSERT INTO bookmark VALUES (?, 5, '', 1)", media);
+  sql.run("INSERT INTO bookmark VALUES (?, 5, '', 1, 1)", media);
   renameMedia(sql, media, site, "4821", 100);
   renameMedia(sql, media, 2, "dQw4w9WgXcQ", 200);
   expect(sql.all("SELECT provider, ext, changed FROM media WHERE id = ?", media)).toEqual([{ provider: 2, ext: "dQw4w9WgXcQ", changed: 200 }]);

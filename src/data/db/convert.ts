@@ -43,7 +43,7 @@ export function descriptionRow(items: RecordOf<"text">[]) {
   // The old library can hold the same description two times, one of them edited. The unedited copy then adds nothing.
   const replaced = new Set(items.filter(item => item.value.edited !== null).map(item => item.value.original));
   const visible = [...new Set(items.filter(item => item.value.edited !== null || !replaced.has(item.value.original)).map(visibleText))];
-  return { original: items[0].value.original, edited: visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null, changed: unixSeconds(Math.max(...items.map(item => item.updatedAt))) };
+  return { original: items[0].value.original, edited: visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null };
 }
 export function commentRow(record: RecordOf<"text">) {
   const address = /\n\n(https:\/\/\S+)$/, url = address.exec(record.value.original)?.[1];
@@ -107,7 +107,10 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     const saved = sql.all<MediaRow>("SELECT id, title, album, author, duration, flags, chain, pos, changed FROM media WHERE provider = ? AND ext = ?", key.provider, key.ext)[0];
     const rows = settings ? effectRows(settings) : [];
     let chain = saved?.chain ?? null;
-    if (rows.length && (chain === null || wins(next.changed, saved.changed))) {
+    // A recording that only came from a list does not replace one that the person listened to.
+    if (!next.pos && !(next.flags & (mediaFlags.completed | mediaFlags.trashed)) && !next.album && !next.author && !rows.length) next.flags |= mediaFlags.untouched;
+    const mine = (next.flags & mediaFlags.untouched) !== 0, theirs = saved !== undefined && (saved.flags & mediaFlags.untouched) !== 0, incomingWins = saved !== undefined && (options.prefer || saved.changed === 0 || mine === theirs ? wins(next.changed, saved.changed) : theirs);
+    if (rows.length && (chain === null || incomingWins)) {
       if (chain !== null) sql.run("DELETE FROM effect_chain WHERE id = ? AND name IS NULL", chain);
       sql.run("INSERT INTO effect_chain (name, changed) VALUES (NULL, ?)", unixSeconds(effect?.updatedAt ?? media.updatedAt));
       chain = rowId();
@@ -117,8 +120,8 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
       sql.run("INSERT INTO media (provider, ext, title, album, author, duration, flags, chain, pos, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", key.provider, key.ext, next.title, next.album, next.author, next.duration, next.flags, chain, next.pos, next.changed);
       result.media.set(media.id, rowId());
     } else {
-      const [chosen, other] = wins(next.changed, saved.changed) ? [next, saved] : [saved, next];
-      sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, chain = ?, pos = ?, changed = ? WHERE id = ?", chosen.title, chosen.album ?? other.album, chosen.author ?? other.author, chosen.duration || other.duration, chosen.flags, chain, chosen.pos, chosen.changed, saved.id);
+      const [chosen, other] = incomingWins ? [next, saved] : [saved, next];
+      sql.run("UPDATE media SET title = ?, album = ?, author = ?, duration = ?, flags = ?, chain = ?, pos = ?, changed = ? WHERE id = ?", chosen.title, chosen.album ?? other.album, chosen.author ?? other.author, chosen.duration || other.duration, chosen.flags, chain, chosen.pos, incomingWins && options.prefer ? Math.max(next.changed, saved.changed) : chosen.changed, saved.id);
       result.media.set(media.id, saved.id);
     }
     keys.set(media.id, key);
@@ -153,6 +156,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     const present = sql.all<{ pos: number; media: number }>("SELECT pos, media FROM playlist_item WHERE playlist = ? ORDER BY pos", id), known = new Set(present.map(item => item.media));
     let pos = present.at(-1)?.pos ?? 0;
     for (const mediaId of playlist.value.mediaIds) { const media = result.media.get(mediaId)!; if (!known.has(media)) sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, ++pos, media); known.add(media); }
+    if (known.size !== present.length || !present.length) sql.run("UPDATE playlist SET changed = max(changed, ?) WHERE id = ?", unixSeconds(playlist.updatedAt), id);
   }
   for (const source of sources) {
     const key = keys.get(source.id);
@@ -169,7 +173,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   for (const { value, updatedAt } of ofKind("bookmark")) {
     const media = result.media.get(value.mediaId)!, time = wholeSeconds(value.time);
     const saved = sql.all<{ label: string }>("SELECT label FROM bookmark WHERE media = ? AND time = ?", media, time)[0];
-    if (!saved) sql.run("INSERT INTO bookmark VALUES (?, ?, ?, ?)", media, time, value.label, unixSeconds(updatedAt));
+    if (!saved) sql.run("INSERT INTO bookmark VALUES (?, ?, ?, ?, ?)", media, time, value.label, unixSeconds(updatedAt), unixSeconds(updatedAt));
     // One second holds one bookmark, so two names in it become one.
     else if (value.label && !saved.label.split(" / ").includes(value.label)) sql.run("UPDATE bookmark SET label = ? WHERE media = ? AND time = ?", saved.label ? `${saved.label} / ${value.label}` : value.label, media, time);
   }
@@ -182,15 +186,15 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
     while (sql.all("SELECT id FROM note WHERE media = ? AND added = ?", media, added).length) added++;
     sql.run("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", media, whole, note.value.text, quote, added, unixSeconds(note.updatedAt));
   }
-  for (const { value } of ofKind("chapter")) sql.run("INSERT OR IGNORE INTO chapter VALUES (?, ?, ?)", result.media.get(value.mediaId)!, wholeSeconds(value.start), value.title);
+  for (const { value } of ofKind("chapter")) sql.run("INSERT OR IGNORE INTO chapter (media, start, title) VALUES (?, ?, ?)", result.media.get(value.mediaId)!, wholeSeconds(value.start), value.title);
 
   const texts = ofKind("text"), names = new Set<string>();
   const descriptions = grouped(texts.filter(text => text.value.role === "description"), text => text.value.targetId);
   for (const [targetId, items] of descriptions) {
     const media = result.media.get(targetId);
     if (media === undefined) { items.forEach(item => skip(item, "no-place")); continue; }
-    const row = descriptionRow(items), saved = sql.all<{ changed: number }>("SELECT changed FROM description WHERE media = ?", media)[0];
-    if (!saved || wins(row.changed, saved.changed)) sql.run("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", media, row.original, row.edited, row.changed);
+    const row = descriptionRow(items), changed = row.edited === null ? 0 : unixSeconds(Math.max(...items.map(item => item.updatedAt))), saved = sql.all<{ changed: number }>("SELECT changed FROM description WHERE media = ?", media)[0];
+    if (!saved || wins(changed, saved.changed)) sql.run("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", media, row.original, row.edited, changed);
   }
   for (const record of texts.filter(text => text.value.role === "comment")) {
     const media = result.media.get(record.value.targetId);

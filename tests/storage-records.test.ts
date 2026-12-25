@@ -103,9 +103,10 @@ test("each edit reaches the tables", () => {
   step(change(saved, feed, { feed: { subscription: { enabled: false, intervalHours: 24, autoDownload: "off", quality: 720 }, playlistId: list, items: [{ mediaId: online, index: 1 }, { mediaId: local, index: 2 }] } }));
   step(without(saved, "b-2-xc", `${prefix}-sub-ru`, `${prefix}-cover`, `${prefix}-description`, "ae-2"));
   expect(place.files.size).toBe(0);
-  expect(place.sql.all("SELECT ext, what FROM deleted")).toEqual([{ ext: "dQw4w9WgXcQ@1200", what: 4 }]);
+  // The list has another title now, so other devices must remove the old one.
+  expect(place.sql.all("SELECT ext, what FROM deleted ORDER BY what")).toEqual([{ ext: "Гита, курс", what: 2 }, { ext: "dQw4w9WgXcQ@1200", what: 4 }]);
   step({ ...saved, records: [...saved.records, { id: "b-2-xc", kind: "bookmark", updatedAt: time, value: { mediaId: online, time: 1200, label: "" } }] });
-  expect(place.sql.all("SELECT * FROM deleted")).toEqual([]);
+  expect(place.sql.all("SELECT ext, what FROM deleted")).toEqual([{ ext: "Гита, курс", what: 2 }]);
 });
 
 test("a removed recording leaves a mark, and its row and files go away", () => {

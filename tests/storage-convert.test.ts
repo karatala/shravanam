@@ -63,13 +63,13 @@ test("each record kind goes to its table or file", () => {
   const listening = sql.all<{ media: number; heat: Uint8Array; sleeps: Uint8Array }>("SELECT * FROM listening");
   expect([...listening[0].heat]).toEqual([1, 2, 1]);
   expect(decodeSleeps(listening[0].sleeps)).toEqual([1830, 2410]);
-  expect(sql.all("SELECT * FROM bookmark")).toEqual([{ media: 1, time: 1200, label: "про душу / важно", added: 1797558400 }]);
+  expect(sql.all("SELECT * FROM bookmark")).toEqual([{ media: 1, time: 1200, label: "про душу / важно", added: 1797558400, changed: 1797558400 }]);
   expect(sql.all("SELECT media, time, text, quote, added FROM note ORDER BY id")).toEqual([{ media: 1, time: 1, text: "мысль", quote: "Первая", added: 1797558400 }, { media: 1, time: 7, text: "другая", quote: null, added: 1797558401 }]);
   expect(sql.all("SELECT media, original, edited FROM description")).toEqual([{ media: 1, original: "Описание", edited: "Моё описание" }]);
   expect(sql.all("SELECT media, ext, author, text, posted FROM comment")).toEqual([{ media: 1, ext: "UgxK3", author: "@имя", text: "Спасибо за лекцию", posted: null }]);
   expect(sql.all("SELECT start, title FROM chapter")).toEqual([{ start: 0, title: "Вступление" }, { start: 610, title: "Шлока 2.13" }]);
   expect(sql.all("SELECT provider, ext, kind, title, flags, every, quality, playlist FROM source")).toEqual([{ provider: 4, ext: "UC1a2b3c4d5e6f7g8h9i0j1k", kind: 2, title: "Лектор", flags: 5, every: 24, quality: 720, playlist: 1 }]);
-  expect(sql.all("SELECT * FROM playlist")).toEqual([{ id: 1, provider: 4, ext: "UC1a2b3c4d5e6f7g8h9i0j1k", title: "Лектор" }, { id: 2, provider: null, ext: null, title: "Гита, курс" }]);
+  expect(sql.all("SELECT * FROM playlist")).toEqual([{ id: 1, provider: 4, ext: "UC1a2b3c4d5e6f7g8h9i0j1k", title: "Лектор", changed: 1797558400 }, { id: 2, provider: null, ext: null, title: "Гита, курс", changed: 1797558400 }]);
   expect(sql.all("SELECT * FROM playlist_item ORDER BY playlist, pos")).toEqual([{ playlist: 1, pos: 1, media: 1 }, { playlist: 2, pos: 1, media: 2 }, { playlist: 2, pos: 2, media: 1 }]);
   expect(sql.all("SELECT chain, pos, type, flags, params FROM effect")).toEqual([{ chain: 1, pos: 1, type: 1, flags: 1, params: "rate=104" }, { chain: 1, pos: 2, type: 3, flags: 1, params: "thr=-24 ratio=3 att=10 rel=180" }]);
   expect(result.settings).toEqual({ speed: 1.25, backward: 10, forward: 30 });
