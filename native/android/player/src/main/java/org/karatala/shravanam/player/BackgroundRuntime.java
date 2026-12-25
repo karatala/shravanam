@@ -39,9 +39,10 @@ final class BackgroundRuntime {
                 try (InputStreamReader reader = new InputStreamReader(application.getResources().openRawResource(resource), StandardCharsets.UTF_8)) { runtime.evaluateReader(scope, reader, "bundled-background.js", 1, null); }
                 catch (Exception failure) { throw new IllegalStateException("Cannot load bundled background policy", failure); }
             }
+            // Rhino has no structuredClone, URL and other common functions, so the rules add them before the first request.
+            ((Function) ScriptableObject.getProperty(scope, "shravanamPrepareRuntime")).call(runtime, scope, scope, new Object[] { this.host });
             return scope;
         });
-        this.policy(new JSONObject().put("type", "check-archive").put("text", ""));
     }
     synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }

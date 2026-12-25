@@ -30,7 +30,7 @@ public final class FolderPlugin extends Plugin {
     private void run(PluginCall call, Operation operation) {
         this.operations.execute(() -> {
             try { operation.run(); }
-            catch (Exception failure) { call.reject(failure.getMessage() != null && failure.getMessage().contains(" / ") ? failure.getMessage() : "Cannot use the data folder. Check its connection and free space, or choose the folder again in Settings. Existing app data is kept. / Не удалось открыть папку данных. Проверьте соединение и свободное место или выберите папку снова в настройках. Данные приложения сохранены.", failure); }
+            catch (Exception failure) { PlaybackDiagnostics.record("folder.command.failed", "Cannot use the library folder", failure); call.reject(failure.getMessage() != null && failure.getMessage().contains(" / ") ? failure.getMessage() : "Cannot use the data folder. Check its connection and free space, or choose the folder again in Settings. Existing app data is kept. / Не удалось открыть папку данных. Проверьте соединение и свободное место или выберите папку снова в настройках. Данные приложения сохранены.", failure); }
         });
     }
     private boolean granted(Uri tree) {

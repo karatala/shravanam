@@ -86,6 +86,13 @@ public final class LibraryExchangeTest {
         ProfileData.open(this.context, path -> recordings > 0 && path.equals("library.json") ? library : null, "profile-1");
     }
     private LibraryExchange exchange() throws Exception { return new LibraryExchange(this.context, this.player, this.vault, 100000); }
+    /** The real owner of the exchange and of downloads starts with the packaged rules of the application. */
+    @Test public void packagedRulesStart() throws Exception {
+        assertNotNull(new LibraryPlayer(this.context));
+        BackgroundRuntime rules = new BackgroundRuntime(this.context);
+        assertTrue(rules.userCommand(command("clear-completed")));
+        assertTrue(rules.feeds(new JSONObject().put("store", JSONObject.NULL).put("deviceId", "d00000000000000000000000000000001").put("action", command("due")).put("now", 1700000000000L)).has("state"));
+    }
     private static JSONObject command(String type) throws Exception { return new JSONObject().put("type", type); }
     private LibraryExchange opened(String device) throws Exception {
         LibraryExchange exchange = this.exchange(); exchange.setFolder(this.folder); exchange.request(command("settings").put("device", device).put("minutes", 0));

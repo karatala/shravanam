@@ -24,4 +24,4 @@ export function runBackground(raw: string, host: BackgroundHost): string {
   const hash = (text: string) => { const result = String(host("sha256", text)); if (!/^[a-f0-9]{64}$/.test(result)) throw new Error("Cannot verify library data"); return result; };
   return JSON.stringify(backgroundRequest(JSON.parse(raw) as BackgroundRequest, hash));
 }
-(globalThis as any).shravanamBackground = runBackground;
+Object.assign(globalThis as any, { shravanamBackground: runBackground, shravanamPrepareRuntime: prepareRuntime });

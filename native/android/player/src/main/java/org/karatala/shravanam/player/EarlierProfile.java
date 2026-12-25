@@ -14,7 +14,7 @@ final class EarlierProfile {
     static boolean take(Context context, Uri tree) throws Exception {
         if (!empty(context)) return false;
         ProfileStorage chosen = ProfileStorage.external(context, tree); String key = ProfileStorage.deviceKey(context), single = null; int count = 0;
-        java.util.List<String> places = new java.util.ArrayList<>(chosen.directories("")); places.removeIf(name -> !name.startsWith("Shravanam")); places.add("");
+        java.util.List<String> places = new java.util.ArrayList<>(); for (ProfileStorage.Document entry : chosen.children(chosen.directory(new String[0], 0, false))) if (entry.directory && entry.name.startsWith("Shravanam")) places.add(entry.name); places.add("");
         for (String place : places) {
             String prefix = place.isEmpty() ? "" : place + "/"; byte[] marker = chosen.read(prefix + "shravanam-profile.json");
             if (marker == null || chosen.read(prefix + "library.json") == null) continue;
