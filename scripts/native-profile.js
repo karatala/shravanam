@@ -1,4 +1,4 @@
-// Shravanam values for the shared app data folder code. Changing names here changes the saved format.
+// Shravanam values for the shared app data folder code. Android uses it only to read the data folder of earlier versions, so these names must stay.
 export const nativeProfileOptions = {
   appName: "Shravanam",
   appId: "shravanam",

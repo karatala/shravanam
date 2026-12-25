@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Android preferences that live in the app data folder. Until the person chooses a folder, they are the usual private
- * preferences, and ProfileData moves them to the folder at the first choice. Values with local file access stay private.
+ * Android preferences that ProfileData keeps: settings in config.ini, the state of playback beside it. Before the first start of
+ * the interface they are the usual Android preferences. Values with local file access always stay there.
  */
 final class ProfilePreferences implements SharedPreferences {
     private final Context context;
@@ -24,7 +24,7 @@ final class ProfilePreferences implements SharedPreferences {
         if (!ProfileData.stores.contains(store)) throw new IllegalArgumentException("Unknown player store");
         return new ProfilePreferences(context, store);
     }
-    private boolean inFolder() { return ProfileStorage.configured(this.context); }
+    private boolean inFolder() { return ProfileData.configured(this.context); }
     private Object value(String key) {
         if (!this.inFolder() || ProfileData.local(this.store, key)) return this.local.getAll().get(key);
         ProfileData.ready(this.context);
@@ -37,11 +37,11 @@ final class ProfilePreferences implements SharedPreferences {
         for (Map.Entry<String, ?> entry : this.local.getAll().entrySet()) if (ProfileData.local(this.store, entry.getKey())) result.put(entry.getKey(), entry.getValue());
         return result;
     }
-    // A value of a wrong type throws ClassCastException, as in Android. Callers handle it.
+    // A value of a wrong type throws ClassCastException, as in Android. Callers handle it. config.ini has one kind of number.
     @Override public String getString(String key, String missing) { Object value = this.value(key); return value == null ? missing : (String) value; }
-    @Override public int getInt(String key, int missing) { Object value = this.value(key); return value == null ? missing : (Integer) value; }
-    @Override public long getLong(String key, long missing) { Object value = this.value(key); return value == null ? missing : (Long) value; }
-    @Override public float getFloat(String key, float missing) { Object value = this.value(key); return value == null ? missing : (Float) value; }
+    @Override public int getInt(String key, int missing) { Object value = this.value(key); return value == null ? missing : ((Number) value).intValue(); }
+    @Override public long getLong(String key, long missing) { Object value = this.value(key); return value == null ? missing : ((Number) value).longValue(); }
+    @Override public float getFloat(String key, float missing) { Object value = this.value(key); return value == null ? missing : ((Number) value).floatValue(); }
     @Override public boolean getBoolean(String key, boolean missing) { Object value = this.value(key); return value == null ? missing : (Boolean) value; }
     @Override public boolean contains(String key) { return this.value(key) != null; }
     @Override public Set<String> getStringSet(String key, Set<String> missing) { throw new UnsupportedOperationException(); }
@@ -81,8 +81,8 @@ final class ProfilePreferences implements SharedPreferences {
             }
             boolean saved = true;
             if (privately) { if (wait) saved = edit.commit(); else edit.apply(); }
-            // Writing to a folder can be slow, so it runs on the writer thread. A failure is shown and retried by ProfileData.
-            if (folder && (this.clear || !shared.isEmpty())) saved &= ProfileData.ready(owner.context) && ProfileData.edit(owner.context, owner.store, this.clear, shared);
+            // ProfileData writes on its own thread. It shows a failure and tries again.
+            if (folder && (this.clear || !shared.isEmpty())) saved &= ProfileData.ready(owner.context) && ProfileData.edit(owner.store, this.clear, shared);
             return saved;
         }
         @Override public boolean commit() { return this.save(true); }

@@ -8,37 +8,34 @@ import com.getcapacitor.JSObject;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Owns the library documents and the player state in the app data folder. Every change is written to the folder at once
- * with the verified write of ProfileStorage, which keeps the previous full copies. Memory holds the open values, because a
- * folder of a cloud application is too slow for each read. There is no private working copy: only changes that the folder
- * did not accept are kept privately until a retry succeeds, and the person sees the error.
- * Website sign-ins, scripts, downloaded media, local file access and passwords are never written to the folder.
+ * Owns the data of the application in one private folder: the library in `shravanam.db`, the settings in `config.ini`, the state of the player in `player` and small documents in `documents`.
+ * Memory holds the open values. The library has the form of one text document for the interface and the background work; LibraryDatabase saves its changes into the tables.
+ * LibraryExchange makes the copies in the folder that the person selected. Earlier versions kept the working files there: `open` reads them one time and does not change them.
  */
 final class ProfileData {
-    interface Folder {
-        byte[] read(String path) throws Exception;
-        void write(String path, byte[] bytes) throws Exception;
-    }
+    /** The earlier data folder. */
+    interface Folder { byte[] read(String path) throws Exception; }
     interface FailureListener { void changed(String message); }
+    interface LibraryTask { JSONObject run(LibraryDatabase database, JSONObject settings) throws Exception; }
     private static final class Entry {
         /** Text of a document, or null when it does not exist. */
         byte[] bytes;
@@ -49,44 +46,45 @@ final class ProfileData {
     }
     static final List<String> documents = Arrays.asList("library", "webdav", "backup", "schedule");
     static final List<String> stores = Arrays.asList("shravanam.playback", "shravanam.listening", "shravanam.queue", "shravanam.sleep", "shravanam-interface", "video-captions", "site-configs");
-    private static final String devicePath = "device.json";
+    /** Settings of the interface, and of the exchange with the names of the section [Sync]. */
+    private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync");
     private static final int retrySeconds = 60;
-    private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;
-    private static Folder folder;
-    private static String key = "";
-    private static String owner = "";
+    private static File home;
+    private static String savedSettings = "";
     private static long versions;
-    private static boolean frozen;
-    private static boolean staged;
-    private static boolean retireLegacy;
-    private static boolean retryPlanned;
-    private static long unavailableUntil;
-    private static String failure = "";
+    private static boolean settingsUnsaved, exclusive, retryPlanned;
+    private static Future<?> opening;
+    private static LibraryDatabase database;
+    private static final Map<String, String> savedFacts = new HashMap<>();
+    private static String storeFailure = "", libraryFailure = "";
     private static FailureListener listener;
 
-    static String path(String name) { return stores.contains(name) ? "player/" + name.replaceFirst("^shravanam[.-]", "") + ".json" : name + ".json"; }
     /** These values have file access that Android gives to one installation only. */
     static boolean local(String store, String name) { return store.equals("shravanam.playback") && name.equals("recent"); }
-    private static String hash(byte[] bytes) throws Exception {
-        StringBuilder text = new StringBuilder();
-        for (byte value : MessageDigest.getInstance("SHA-256").digest(bytes)) text.append(Character.forDigit((value >>> 4) & 15, 16)).append(Character.forDigit(value & 15, 16));
-        return text.toString();
-    }
+    static File home(Context context) { return new File(context.getNoBackupFilesDir(), "library"); }
+    private static boolean opened(Context context) { return new File(home(context), "config.ini").isFile() || new File(home(context), "config.ini.bak").isFile(); }
+    /** False before the first start of the interface. Then the usual Android preferences have the values. */
+    static boolean configured(Context context) { return opened(context) || ProfileStorage.configured(context); }
     private static byte[] utf8(Object value) { return value.toString().getBytes(StandardCharsets.UTF_8); }
+    private static JSONObject parsed(byte[] bytes) throws Exception { return new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
+    private static byte[] bytes(File file) throws IOException { String text = LibraryFiles.readText(file); return text == null ? null : text.getBytes(StandardCharsets.UTF_8); }
+    private static File documentFile(File folder, String name) { return new File(folder, "documents/" + name + ".json"); }
+    private static File storeFile(File folder, String store) { return new File(folder, "player/" + store.replaceFirst("^shravanam[.-]", "") + ".json"); }
+    private static void write(File file, byte[] bytes) throws IOException { File parent = file.getParentFile(); if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create the folder of the application data"); LibraryFiles.write(file, bytes); }
 
     // Player stores as text.
-    private static JSONObject encode(String store, Map<String, ?> source) throws Exception {
+    private static byte[] encoded(String store, Map<String, ?> source) throws Exception {
         JSONObject values = new JSONObject();
         for (Map.Entry<String, ?> entry : new TreeMap<>(source).entrySet()) {
             Object value = entry.getValue();
             String type = value instanceof String ? "string" : value instanceof Long ? "long" : value instanceof Integer ? "int" : value instanceof Float ? "float" : value instanceof Boolean ? "boolean" : null;
             if (type != null && !local(store, entry.getKey())) values.put(entry.getKey(), new JSONObject().put("type", type).put("value", value.toString()));
         }
-        return values;
+        return utf8(new JSONObject().put("version", 1).put("values", values));
     }
-    private static byte[] encoded(String store, Map<String, ?> source) throws Exception { return utf8(new JSONObject().put("version", 1).put("values", encode(store, source))); }
     private static Map<String, Object> decode(JSONObject values) throws Exception {
         Map<String, Object> result = new HashMap<>();
         for (Iterator<String> keys = values.keys(); keys.hasNext();) {
@@ -103,320 +101,276 @@ final class ProfileData {
         return result;
     }
 
-    // Data from before the app data folder. It is only read, to move it into the first chosen folder.
-    private static File legacyFile(Context context, String name) { return new File(context.getNoBackupFilesDir(), "portable-" + name); }
+    // Data of earlier versions. It is only read.
     private static byte[] legacyDocument(Context context, String name) throws Exception {
-        AtomicFile file = new AtomicFile(legacyFile(context, name));
+        AtomicFile file = new AtomicFile(new File(context.getNoBackupFilesDir(), "portable-" + name));
         try (DataInputStream input = new DataInputStream(file.openRead())) {
             input.readLong();
             return LibraryPlugin.readBounded(input, LibraryPlugin.MAX_STORE);
         } catch (FileNotFoundException missing) { if (file.getBaseFile().exists()) throw missing; return null; }
     }
-    private static Map<String, ?> legacyStore(Context context, String store) { return context.getSharedPreferences(store, Context.MODE_PRIVATE).getAll(); }
-    private static File copyState(Context context) { return new File(context.getNoBackupFilesDir(), "profile-copy.json"); }
-    /** The first version of the data folder worked with private data. Its private data is newer than the folder. */
-    private static boolean privateDataIsCurrent(Context context, String opened) {
-        try { return opened.equals(new JSONObject(new String(new AtomicFile(copyState(context)).readFully(), StandardCharsets.UTF_8)).optString("key")) && legacyDocument(context, "library") != null; }
-        catch (Exception missing) { return false; }
-    }
-    private static void retire(Context context) {
-        List<File> files = new ArrayList<>();
-        for (String name : documents) files.add(legacyFile(context, name));
-        files.add(copyState(context));
-        for (File file : files) if (file.exists() && !file.renameTo(new File(file.getPath() + ".old"))) android.util.Log.w("Shravanam", "Cannot rename old private data");
-    }
-    /** Before the first choice: existing data becomes the content of the new folder. */
-    static void stage(Context context) throws Exception {
-        if (ProfileStorage.configured(context) || legacyDocument(context, "library") == null) return;
-        File target = new File(context.getFilesDir(), "Shravanam");
-        if (!target.isDirectory() && !target.mkdirs()) throw new Exception("Cannot prepare your data for the new folder. Free some space on this device and try again.");
-        ProfileStorage profile = ProfileStorage.internal(context);
-        for (String name : documents) { byte[] bytes = legacyDocument(context, name); if (bytes != null) profile.write(path(name), bytes); }
-        for (String store : stores) if (!legacyStore(context, store).isEmpty()) profile.write(path(store), encoded(store, legacyStore(context, store)));
-        profile.write(devicePath, utf8(new JSONObject().put("version", 1).put("device", ProfileStorage.deviceKey(context))));
-        synchronized (lock) { staged = true; }
-    }
+    /** A change that the earlier data folder did not accept is newer than the folder. */
+    private static byte[] unsaved(Context context, String owner, String path) throws Exception { return bytes(new File(context.getNoBackupFilesDir(), "profile-unsaved/" + FolderCrypto.hex(FolderCrypto.sha256(utf8(owner))).substring(0, 32) + "/" + path.replace('/', '_'))); }
+    private static byte[] earlier(Context context, Folder folder, String owner, String path) throws Exception { byte[] kept = unsaved(context, owner, path); return kept != null ? kept : folder.read(path); }
+    private static String earlierPath(String store) { return "player/" + store.replaceFirst("^shravanam[.-]", "") + ".json"; }
 
-    // Changes that the folder did not accept yet.
-    private static File unsavedFile(Context context, String profileId, String path) throws Exception {
-        return new File(context.getNoBackupFilesDir(), "profile-unsaved/" + hash(utf8(profileId)).substring(0, 32) + "/" + path.replace('/', '_'));
-    }
-    private static byte[] unsaved(Context context, String profileId, String path) throws Exception {
-        AtomicFile file = new AtomicFile(unsavedFile(context, profileId, path));
-        try { return file.readFully(); }
-        catch (FileNotFoundException missing) { if (file.getBaseFile().exists()) throw missing; return null; }
-    }
-    private static void keepUnsaved(Context context, String profileId, String path, byte[] bytes) throws Exception {
-        File target = unsavedFile(context, profileId, path), parent = target.getParentFile();
-        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot keep unsaved changes");
-        AtomicFile file = new AtomicFile(target);
-        FileOutputStream output = file.startWrite();
-        try { output.write(bytes); file.finishWrite(output); }
-        catch (Exception error) { file.failWrite(output); throw error; }
-    }
+    private static void remove(File file) { File[] children = file.listFiles(); if (children != null) for (File child : children) remove(child); if (file.exists() && !file.delete()) throw new IllegalStateException("Cannot clear an incomplete copy of the data"); }
 
-    private static Exception unreadableLibrary(Exception cause) { return new Exception("Cannot read library.json in the data folder. Wait until your cloud application finishes downloading, or rename the newest library.json.shravanam-old file to library.json.", cause); }
-    private static JSONObject parsed(byte[] bytes) throws Exception { return new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
-
-    /** Reads a profile into memory. Nothing changes when a file cannot be read. */
-    static synchronized void attach(Context context, Folder next, String nextKey, String nextOwner) throws Exception {
-        boolean transferred, sameProfile;
-        synchronized (lock) {
-            if (entries != null && nextKey.equals(key) && !frozen) { folder = next; flushSoon(context); return; }
-            transferred = entries != null && frozen;
-            sameProfile = entries != null && !frozen && nextOwner.equals(owner);
-            if (sameProfile) {
-                // The person selected the same data again after its access was lost. The open values are the newest.
-                folder = next; key = nextKey;
-                for (Entry entry : entries.values()) if (entry.values != null || entry.bytes != null) entry.unsaved = true;
-                flushSoon(context);
-                return;
-            }
-            if (!transferred && !staged && PlaybackService.instance != null) throw new Exception("Close Shravanam, open it again and select the same folder to restore your saved data.");
-        }
-        boolean legacy = privateDataIsCurrent(context, nextKey);
-        Map<String, Entry> loaded = new HashMap<>();
-        byte[] savedDevice = next.read(devicePath);
-        String device = savedDevice == null ? "" : parsed(savedDevice).optString("device");
-        JSONObject oldState = null;
-        for (String name : documents) {
-            Entry entry = new Entry();
-            entry.bytes = unsaved(context, nextOwner, path(name));
-            if (entry.bytes == null && legacy) entry.bytes = legacyDocument(context, name);
-            entry.unsaved = entry.bytes != null;
-            if (entry.bytes == null) entry.bytes = next.read(path(name));
-            loaded.put(name, entry);
-        }
+    /** Opens the data. The first time it is made from the earlier folder, or from the private data of an installation without a folder. Nothing changes in the source. */
+    static void open(Context context, ProfileStorage earlier) throws Exception { open(context, earlier == null ? null : earlier::read, ProfileStorage.preferences(context).getString("profile-id", "")); if (earlier != null) keepFolder(context, earlier); }
+    static synchronized void open(Context context, Folder earlier, String owner) throws Exception {
+        synchronized (lock) { if (entries != null) return; }
+        if (!opened(context)) convert(context, earlier, owner);
+        load(context);
+    }
+    /** Work continues in a new folder that gets its final name last, so an interrupted conversion starts again from the untouched source. */
+    private static void convert(Context context, Folder earlier, String owner) throws Exception {
+        Map<String, byte[]> texts = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>(); JSONObject combined = null;
+        for (String name : documents) texts.put(name, earlier == null ? legacyDocument(context, name) : earlier(context, earlier, owner, name + ".json"));
         for (String store : stores) {
-            Entry entry = new Entry();
-            byte[] bytes = unsaved(context, nextOwner, path(store));
-            entry.unsaved = bytes != null;
-            if (bytes == null && legacy) { bytes = encoded(store, legacyStore(context, store)); entry.unsaved = true; }
-            if (bytes == null) bytes = next.read(path(store));
+            if (earlier == null) { Map<String, Object> saved = new HashMap<>(context.getSharedPreferences(store, Context.MODE_PRIVATE).getAll()); saved.keySet().removeIf(name -> local(store, name)); values.put(store, saved); continue; }
+            byte[] bytes = earlier(context, earlier, owner, earlierPath(store));
             try {
-                if (bytes != null) entry.values = decode(parsed(bytes).getJSONObject("values"));
-                else {
-                    // The first version of the data folder had all stores in one file.
-                    if (oldState == null) { byte[] old = next.read("state.json"); oldState = old == null ? new JSONObject() : parsed(old); if (device.isEmpty()) device = oldState.optString("device"); }
-                    JSONObject values = oldState.optJSONObject("stores") == null ? null : oldState.getJSONObject("stores").optJSONObject(store);
-                    entry.values = values == null ? new HashMap<>() : decode(values);
-                    entry.unsaved = values != null;
-                }
+                if (bytes != null) { values.put(store, decode(parsed(bytes).getJSONObject("values"))); continue; }
+                // The first version of the data folder had all stores in one file.
+                if (combined == null) { byte[] old = earlier.read("state.json"); combined = old == null ? new JSONObject() : parsed(old); }
+                JSONObject saved = combined.optJSONObject("stores") == null ? null : combined.getJSONObject("stores").optJSONObject(store);
+                values.put(store, saved == null ? new HashMap<>() : decode(saved));
             } catch (org.json.JSONException | NumberFormatException damaged) { throw new Exception("Cannot read the saved player data. In the data folder rename the player folder to player-damaged, then select the folder again.", damaged); }
-            loaded.put(store, entry);
         }
-        Entry library = loaded.get("library");
-        if (library.bytes != null) {
-            JSONObject records;
+        for (String store : settingStores) values.put(store, new HashMap<>());
+        byte[] settings = earlier == null ? null : earlier.read("settings.json");
+        if (settings != null) try { JSONObject saved = parsed(settings).getJSONObject("values"); for (Iterator<String> keys = saved.keys(); keys.hasNext();) { String key = keys.next(); values.get(SettingsFile.INTERFACE).put(key, saved.getString(key)); } } catch (org.json.JSONException damaged) { PlaybackDiagnostics.record("profile.settings.damaged", "The earlier interface settings cannot be read; the usual ones are used", damaged); }
+
+        File target = home(context), next = new File(target.getPath() + ".new"); remove(next);
+        if (texts.get("library") != null) {
             try {
-                records = parsed(library.bytes);
+                JSONObject records = parsed(texts.get("library"));
                 if (!records.getString("deviceId").matches("d[a-f0-9]{32}")) throw new Exception("Unknown library");
                 records.getJSONObject("library").getJSONArray("records");
-            } catch (Exception damaged) { throw unreadableLibrary(damaged); }
-            if (!device.isEmpty() && !device.equals(ProfileStorage.deviceKey(context))) {
-                // Two devices must not publish changes under one name, so data from another device gets a new name here.
-                byte[] id = new byte[16];
-                new SecureRandom().nextBytes(id);
-                records.put("deviceId", "d" + hash(id).substring(0, 32)).remove("sync");
-                library.bytes = utf8(records);
-                library.unsaved = true;
+            } catch (Exception damaged) { throw new Exception("Cannot read library.json in the data folder. Wait until your cloud application finishes downloading, or rename the newest library.json.shravanam-old file to library.json.", damaged); }
+            try (LibraryDatabase created = new LibraryDatabase(context, next)) {
+                JSONObject result = created.call(new JSONObject().put("type", "convert").put("store", new String(texts.get("library"), StandardCharsets.UTF_8)).put("sleeps", sleeps(values.get("shravanam.sleep"))).put("tapeRates", tapeRates(values.get("shravanam.playback"))).put("settings", player(values.get("shravanam.playback"))));
+                if (result.getInt("skipped") > 0) PlaybackDiagnostics.record("profile.convert.skipped", "Records without a place in the new library: " + result.getInt("skipped"));
+                write(new File(next, "state/library.json"), utf8(result.getString("state"))); write(new File(next, "state/previous.json"), utf8(result.getString("previous")));
             }
         }
-        Entry current = new Entry();
-        current.bytes = utf8(new JSONObject().put("version", 1).put("device", ProfileStorage.deviceKey(context)));
-        current.unsaved = !Arrays.equals(current.bytes, savedDevice);
-        loaded.put("device", current);
+        for (String name : documents) if (!name.equals("library") && texts.get(name) != null) write(documentFile(next, name), texts.get(name));
+        for (String store : stores) write(storeFile(next, store), encoded(store, SettingsFile.state(store, values.get(store))));
+        write(new File(next, "config.ini"), utf8(SettingsFile.render(SettingsFile.sections(values))));
+        remove(target);
+        if (!next.renameTo(target)) throw new IOException("Cannot prepare your data on this device. Free some space and try again.");
+    }
+    /** The starts of confirmed sleep, by the key of the recording. */
+    private static JSONObject sleeps(Map<String, Object> store) throws Exception {
+        JSONObject result = new JSONObject(), markers = new JSONObject(store.get("state") instanceof String ? (String) store.get("state") : "{}").optJSONObject("timelineMarkers");
+        if (markers != null) for (Iterator<String> keys = markers.keys(); keys.hasNext();) {
+            String key = keys.next(); JSONArray items = markers.optJSONArray(key), times = new JSONArray();
+            for (int idx = 0; items != null && idx < items.length(); idx++) { JSONObject marker = items.optJSONObject(idx); if (marker != null && "sleep".equals(marker.optString("kind"))) times.put(marker.optDouble("from", marker.optDouble("time", 0))); }
+            if (times.length() > 0) result.put(key, times);
+        }
+        return result;
+    }
+    private static JSONObject tapeRates(Map<String, Object> store) throws Exception { JSONObject result = new JSONObject(); for (Map.Entry<String, Object> value : store.entrySet()) if (value.getKey().startsWith("tape-rate.") && value.getValue() instanceof Number) result.put(value.getKey().substring(10), value.getValue()); return result; }
+    private static JSONObject player(Map<String, Object> values) throws Exception {
+        Object speed = values.get("speed"), backward = values.get("backward"), forward = values.get("forward");
+        return new JSONObject().put("speed", speed instanceof Number ? Double.parseDouble(speed.toString()) : 1).put("backward", backward instanceof Number ? ((Number) backward).intValue() : 15).put("forward", forward instanceof Number ? ((Number) forward).intValue() : 30);
+    }
+
+    private static void load(Context context) throws Exception {
+        File folder = home(context); Map<String, Entry> loaded = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>();
+        for (String store : stores) { byte[] bytes = bytes(storeFile(folder, store)); values.put(store, bytes == null ? new HashMap<>() : decode(parsed(bytes).getJSONObject("values"))); }
+        for (String store : settingStores) values.put(store, new HashMap<>());
+        SettingsFile.apply(SettingsFile.parse(LibraryFiles.readText(new File(folder, "config.ini"))), values);
+        for (String name : documents) { Entry entry = new Entry(); if (!name.equals("library")) entry.bytes = bytes(documentFile(folder, name)); loaded.put(name, entry); }
+        for (Map.Entry<String, Map<String, Object>> store : values.entrySet()) { Entry entry = new Entry(); entry.values = store.getValue(); loaded.put(store.getKey(), entry); }
         synchronized (lock) {
-            // The caller stopped waiting and continued without data, so late data must not appear under it.
-            if (Thread.currentThread().isInterrupted()) throw new InterruptedException("The data folder answered too late");
-            // Move and Merge keep player changes that came while the files were copied.
-            if (transferred) for (String store : stores) if (entries.get(store).unsaved) loaded.put(store, entries.get(store));
             for (Entry entry : loaded.values()) entry.version = entry.bytes == null && entry.values == null ? 0 : ++versions;
-            entries = loaded; folder = next; key = nextKey; owner = nextOwner;
-            retireLegacy = legacy || staged;
-            frozen = false; staged = false;
-            flushSoon(context);
+            entries = loaded; home = folder; savedSettings = SettingsFile.render(settingsOf(loaded)); settingsUnsaved = false;
+            opening = libraryWorker.submit(() -> { openLibrary(context.getApplicationContext(), folder); return null; });
         }
     }
-    static String key(ProfileStorage profile) { return profile.isInternal() ? "internal" : profile.root.toString(); }
-    static void open(Context context, ProfileStorage profile) throws Exception {
-        String opened = key(profile);
-        Context application = context.getApplicationContext();
-        attach(application, new Folder() {
-            // Each operation checks the folder access again.
-            private ProfileStorage current() throws Exception {
-                ProfileStorage now = ProfileStorage.current(application);
-                if (!key(now).equals(opened)) throw new Exception("The profile folder changed or its transfer is incomplete. Select the original profile folder again.");
-                return now;
-            }
-            @Override public byte[] read(String path) throws Exception { return this.current().read(path); }
-            @Override public void write(String path, byte[] bytes) throws Exception { this.current().write(path, bytes); }
-        }, opened, ProfileStorage.preferences(context).getString("profile-id", ""));
-        shareExchangeFolder(application, profile);
+    private static void openLibrary(Context context, File folder) throws Exception {
+        savedFacts.clear();
+        String state = LibraryFiles.readText(new File(folder, "state/library.json")), previous = LibraryFiles.readText(new File(folder, "state/previous.json"));
+        LibraryDatabase next = new LibraryDatabase(context, folder);
+        try {
+            byte[] id = new byte[16]; new SecureRandom().nextBytes(id);
+            JSONObject saved = state == null ? null : new JSONObject().put("state", state).put("previous", previous == null ? "null" : previous);
+            String store = next.call(new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("settings", playerSettings())).getString("store");
+            savedFacts.put("state", state); savedFacts.put("previous", previous);
+            synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(store); entry.version = ++versions; database = next; }
+        } catch (Exception failure) { next.close(); throw failure; }
     }
+    /** The library opens after the player data, because it takes longer. */
+    private static void waitForLibrary() throws Exception {
+        Future<?> work; synchronized (lock) { work = opening; }
+        try { work.get(); }
+        catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; }
+    }
+    /** The exchange continues in the folder that had the working data. */
+    private static void keepFolder(Context context, ProfileStorage earlier) throws Exception {
+        SharedPreferences exchange = context.getSharedPreferences("shravanam.folder", Context.MODE_PRIVATE); String tree = earlier.isInternal() ? null : ProfileStorage.preferences(context).getString("tree", null);
+        if (tree == null || !exchange.getString("tree", "").isEmpty()) return;
+        if (!exchange.edit().putBoolean("prompted", true).putString("tree", tree).putString("label", ProfileStorage.external(context, Uri.parse(tree)).name()).commit()) throw new Exception("Cannot remember the selected folder. Free some space and try again.");
+    }
+
     private static boolean loaded() { synchronized (lock) { return entries != null; } }
-    private static void require(Context context) throws Exception { if (!loaded()) open(context, ProfileStorage.current(context)); }
-    /** For work without the interface. The wait is limited, because Android stops a service or receiver that blocks too long. */
+    private static void require(Context context) throws Exception { if (!loaded()) { if (!opened(context)) throw new IllegalStateException("Open Shravanam once to prepare its data"); open(context, null, ""); } }
+    /** For work without the interface. */
     static boolean ready(Context context) {
         if (loaded()) return true;
-        // One slow or missing folder must not stop the caller again for each value.
-        synchronized (lock) { if (android.os.SystemClock.elapsedRealtime() < unavailableUntil) return false; }
-        if (!ProfileStorage.configured(context)) return false;
-        Future<?> opening = ProfileStorage.readers.submit(() -> { require(context); return null; });
-        try { opening.get(6, TimeUnit.SECONDS); return true; }
-        catch (Exception error) { opening.cancel(true); synchronized (lock) { unavailableUntil = android.os.SystemClock.elapsedRealtime() + 30000; } PlaybackDiagnostics.record("folder.profile.unavailable", "Cannot open the data folder", error); return false; }
+        if (!opened(context)) return false;
+        try { require(context); return true; }
+        catch (Exception error) { PlaybackDiagnostics.record("profile.unavailable", "Cannot open the application data", error); return false; }
     }
 
     // Documents.
     static JSObject read(Context context, String name) throws Exception {
-        if (!ProfileStorage.configured(context)) { byte[] old = legacyDocument(context, name); return new JSObject().put("version", old == null ? 0 : 1).put("data", old == null ? JSONObject.NULL : new String(old, StandardCharsets.UTF_8)); }
-        require(context);
-        synchronized (lock) {
-            Entry entry = entries.get(name);
-            return new JSObject().put("version", entry.version).put("data", entry.bytes == null ? JSONObject.NULL : new String(entry.bytes, StandardCharsets.UTF_8));
-        }
+        if (!configured(context)) { byte[] old = legacyDocument(context, name); return new JSObject().put("version", old == null ? 0 : 1).put("data", old == null ? JSONObject.NULL : new String(old, StandardCharsets.UTF_8)); }
+        require(context); if (name.equals("library")) waitForLibrary();
+        byte[] bytes; long version;
+        synchronized (lock) { Entry entry = entries.get(name); bytes = entry.bytes; version = entry.version; }
+        return new JSObject().put("version", version).put("data", bytes == null ? JSONObject.NULL : new String(bytes, StandardCharsets.UTF_8));
     }
     static long version(Context context, String name) throws Exception {
-        if (!ProfileStorage.configured(context)) return legacyDocument(context, name) == null ? 0 : 1;
-        require(context);
+        if (!configured(context)) return legacyDocument(context, name) == null ? 0 : 1;
+        require(context); if (name.equals("library")) waitForLibrary();
         synchronized (lock) { return entries.get(name).version; }
     }
+    /** While changes of other devices are joined, a change of the library waits and is then refused, so the caller makes it again in the new state. */
     static long write(Context context, String name, long expected, byte[] bytes) throws Exception {
-        if (!ProfileStorage.configured(context)) throw new IllegalStateException("Choose the data folder first");
-        require(context);
+        if (!configured(context)) throw new IllegalStateException("Open Shravanam once to prepare its data");
+        require(context); boolean library = name.equals("library"); if (library) waitForLibrary();
+        long version;
         synchronized (lock) {
-            if (frozen) throw new IllegalStateException("Data folder transfer is running");
+            while (library && exclusive) lock.wait();
             Entry entry = entries.get(name);
-            if (entry.version != expected) throw new IllegalStateException("Library changed");
-            entry.bytes = bytes; entry.version = ++versions; entry.unsaved = true;
-            flushSoon(context);
-            return entry.version;
+            if (entry.version != expected) throw new LibraryChanged("Library changed");
+            entry.bytes = bytes; entry.version = version = ++versions; entry.unsaved = true;
         }
+        if (library) libraryWorker.execute(ProfileData::saveLibrary); else flushSoon();
+        return version;
     }
 
     // Player stores. ProfilePreferences gives them the usual Android preferences interface.
     /** A change replaces the map and never edits it, so a reader needs no copy. */
-    static Map<String, Object> values(String store) { synchronized (lock) { return entries == null ? java.util.Collections.emptyMap() : java.util.Collections.unmodifiableMap(entries.get(store).values); } }
-    static boolean edit(Context context, String store, boolean clear, Map<String, Object> changes) {
+    static Map<String, Object> values(String store) { synchronized (lock) { return entries == null ? Collections.emptyMap() : Collections.unmodifiableMap(entries.get(store).values); } }
+    static boolean edit(String store, boolean clear, Map<String, Object> changes) {
         synchronized (lock) {
             if (entries == null) return false;
             Entry entry = entries.get(store);
             Map<String, Object> next = clear ? new HashMap<>() : new HashMap<>(entry.values);
             for (Map.Entry<String, Object> change : changes.entrySet()) if (change.getValue() == null) next.remove(change.getKey()); else next.put(change.getKey(), change.getValue());
             if (next.equals(entry.values)) return true;
-            entry.values = next; entry.unsaved = true;
-            flushSoon(context);
-            return true;
+            entry.values = next; entry.unsaved = stores.contains(store); settingsUnsaved = true;
         }
+        flushSoon();
+        return true;
     }
 
-    // Writing. One thread writes, so a newer value is never replaced by an older one.
-    private static void flushSoon(Context context) { Context application = context.getApplicationContext(); ProfileStorage.writer.execute(() -> flush(application, false)); }
-    /** Runs the action after the changes up to now were written or kept for a retry. */
-    static void afterWrite(Runnable action) { ProfileStorage.writer.execute(action); }
-    private static void flush(Context context, boolean transfer) {
+    // Settings.
+    private static Map<String, Map<String, Object>> valuesOf(Map<String, Entry> source) { Map<String, Map<String, Object>> result = new HashMap<>(); for (Map.Entry<String, Entry> entry : source.entrySet()) if (entry.getValue().values != null) result.put(entry.getKey(), entry.getValue().values); return result; }
+    private static Map<String, Map<String, String>> settingsOf(Map<String, Entry> source) throws Exception { return SettingsFile.sections(valuesOf(source)); }
+    static Map<String, Map<String, String>> settings() throws Exception { synchronized (lock) { return settingsOf(entries); } }
+    /** Puts the settings of a copy in place, for a new installation. */
+    static void restoreSettings(Map<String, Map<String, String>> sections) throws Exception {
+        Map<String, Map<String, Object>> next = new HashMap<>();
+        synchronized (lock) { for (Map.Entry<String, Map<String, Object>> store : valuesOf(entries).entrySet()) next.put(store.getKey(), new HashMap<>(store.getValue())); }
+        SettingsFile.apply(sections, next);
+        for (Map.Entry<String, Map<String, Object>> store : next.entrySet()) edit(store.getKey(), false, store.getValue());
+    }
+    private static JSONObject playerSettings() throws Exception { return player(values("shravanam.playback")); }
+
+    // Writing. One thread writes each kind of data, so a newer value is never replaced by an older one.
+    private static void flushSoon() { writer.execute(ProfileData::flush); }
+    /** Runs the action after the changes up to now were saved or failed. */
+    static void afterWrite(String name, Runnable action) { (name.equals("library") ? libraryWorker : writer).execute(action); }
+    private static void flush() {
         for (;;) {
-            Entry entry = null;
-            String name = null, target;
-            Folder destination;
-            byte[] bytes;
-            boolean finished;
-            synchronized (lock) {
-                if (entries == null || frozen && !transfer) return;
-                for (Map.Entry<String, Entry> item : entries.entrySet()) if (item.getValue().unsaved) { name = item.getKey(); entry = item.getValue(); break; }
-                finished = entry == null;
-                destination = folder; target = owner;
-                if (finished) {
-                    if (retireLegacy) { retire(context); retireLegacy = false; }
-                    bytes = null;
-                } else {
-                    entry.unsaved = false;
-                    try { bytes = entry.values == null ? entry.bytes : encoded(name, entry.values); }
-                    catch (Exception impossible) { throw new IllegalStateException(impossible); }
-                }
-            }
-            if (finished) { report(""); return; }
+            Entry entry = null; File target = null; byte[] bytes = null; String settings = null;
             try {
-                destination.write(path(name), bytes);
-                File kept = unsavedFile(context, target, path(name));
-                if (kept.exists() && !kept.delete()) throw new IOException("Cannot clear a saved change");
+                synchronized (lock) {
+                    if (entries == null) return;
+                    if (settingsUnsaved) { settingsUnsaved = false; settings = SettingsFile.render(settingsOf(entries)); if (settings.equals(savedSettings)) settings = null; }
+                    if (settings == null) for (Map.Entry<String, Entry> item : entries.entrySet()) if (item.getValue().unsaved && !item.getKey().equals("library")) {
+                        entry = item.getValue(); entry.unsaved = false;
+                        target = entry.values == null ? documentFile(home, item.getKey()) : storeFile(home, item.getKey());
+                        bytes = entry.values == null ? entry.bytes : encoded(item.getKey(), SettingsFile.state(item.getKey(), entry.values));
+                        break;
+                    }
+                    if (settings != null) { target = new File(home, "config.ini"); bytes = utf8(settings); }
+                }
+                if (target == null) { report("", null); return; }
+                write(target, bytes);
+                if (settings != null) savedSettings = settings;
             } catch (Exception error) {
-                synchronized (lock) { entry.unsaved = true; }
-                PlaybackDiagnostics.record("folder.profile.failed", "Cannot write app data to the data folder", error);
-                keepAll(context, target);
-                report(error.getMessage() == null ? "Cannot write to the data folder." : error.getMessage());
-                retryLater(context);
+                synchronized (lock) { if (entry != null) entry.unsaved = true; else settingsUnsaved = true; }
+                PlaybackDiagnostics.record("profile.failed", "Cannot save the application data", error);
+                report("Cannot save your data on this device. Free some space and try again.", null); retryLater();
                 return;
             }
         }
     }
-    private static void keepAll(Context context, String profileId) {
-        Map<String, byte[]> waiting = new HashMap<>();
-        synchronized (lock) {
-            if (!profileId.equals(owner)) return;
-            try { for (Map.Entry<String, Entry> item : entries.entrySet()) if (item.getValue().unsaved) waiting.put(path(item.getKey()), item.getValue().values == null ? item.getValue().bytes : encoded(item.getKey(), item.getValue().values)); }
-            catch (Exception impossible) { throw new IllegalStateException(impossible); }
-        }
-        for (Map.Entry<String, byte[]> item : waiting.entrySet()) {
-            try { keepUnsaved(context, profileId, item.getKey(), item.getValue()); }
-            catch (Exception error) { PlaybackDiagnostics.record("folder.profile.keep.failed", "Cannot keep unsaved changes on this device", error); }
+    /** Runs on the library thread. Changes that came together are saved in one step. */
+    private static void saveLibrary() {
+        Entry entry; byte[] bytes; LibraryDatabase target;
+        synchronized (lock) { if (entries == null || database == null) return; entry = entries.get("library"); if (!entry.unsaved) return; entry.unsaved = false; bytes = entry.bytes; target = database; }
+        try { saveFacts(target.call(new JSONObject().put("type", "save").put("store", new String(bytes, StandardCharsets.UTF_8)).put("settings", playerSettings()))); report(null, ""); }
+        catch (Exception error) {
+            synchronized (lock) { entry.unsaved = true; }
+            PlaybackDiagnostics.record("profile.library.failed", "Cannot save the library", error);
+            report(null, "Cannot save your data on this device. Free some space and try again."); retryLater();
         }
     }
-    private static void retryLater(Context context) {
+    private static void saveFacts(JSONObject result) throws Exception {
+        File folder; synchronized (lock) { folder = home; }
+        for (String[] fact : new String[][] { { "state", "state/library.json" }, { "previous", "state/previous.json" } }) if (result.has(fact[0]) && !result.getString(fact[0]).equals(savedFacts.get(fact[0]))) { write(new File(folder, fact[1]), utf8(result.getString(fact[0]))); savedFacts.put(fact[0], result.getString(fact[0])); }
+    }
+    /**
+     * Work with the tables, after all changes are saved. A result with a new `store` replaces the library in memory.
+     * `changes`: the work can change the library, so other changes wait.
+     */
+    static JSONObject withLibrary(Context context, boolean changes, LibraryTask task) throws Exception {
+        require(context); waitForLibrary();
+        Future<JSONObject> work = libraryWorker.submit(() -> {
+            if (changes) synchronized (lock) { exclusive = true; }
+            try {
+                saveLibrary();
+                LibraryDatabase target; synchronized (lock) { if (entries.get("library").unsaved) throw new IOException("The library is not saved"); target = database; }
+                JSONObject result = task.run(target, playerSettings());
+                if (changes && !result.isNull("store")) { saveFacts(result); synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(result.getString("store")); entry.version = ++versions; } }
+                return result;
+            } finally { if (changes) synchronized (lock) { exclusive = false; lock.notifyAll(); } }
+        });
+        try { return work.get(); }
+        catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; }
+    }
+
+    private static void retryLater() {
         synchronized (lock) { if (retryPlanned) return; retryPlanned = true; }
-        timer.schedule(() -> { synchronized (lock) { retryPlanned = false; } flushSoon(context); }, retrySeconds, TimeUnit.SECONDS);
+        timer.schedule(() -> { synchronized (lock) { retryPlanned = false; } flushSoon(); libraryWorker.execute(ProfileData::saveLibrary); }, retrySeconds, TimeUnit.SECONDS);
     }
-    private static void report(String message) {
-        FailureListener target;
-        synchronized (lock) { if (message.equals(failure)) return; failure = message; target = listener; }
+    private static void report(String stores, String library) {
+        FailureListener target; String message;
+        synchronized (lock) { String before = failure(); if (stores != null) storeFailure = stores; if (library != null) libraryFailure = library; message = failure(); if (message.equals(before)) return; target = listener; }
         if (target != null) target.changed(message);
     }
-    static String failure() { synchronized (lock) { return failure; } }
+    static String failure() { synchronized (lock) { return libraryFailure.isEmpty() ? storeFailure : libraryFailure; } }
     static void listen(FailureListener next) { synchronized (lock) { listener = next; } }
     /** A new Activity can start before the old one ends, so the old one removes only its own listener. */
     static void unlisten(FailureListener old) { synchronized (lock) { if (listener == old) listener = null; } }
-    /** Writes now and reports why a change is still waiting. */
-    static void save(Context context, boolean transfer) throws Exception {
-        Context application = context.getApplicationContext();
-        ProfileStorage.writer.submit(() -> flush(application, transfer)).get();
-        synchronized (lock) {
-            if (entries != null) for (Entry entry : entries.values()) if (entry.unsaved) throw new Exception(failure.isEmpty() ? "Cannot write to the data folder." : failure);
-        }
+    /** Saves now and reports why a change is still waiting. */
+    static void save() throws Exception {
+        writer.submit(ProfileData::flush).get(); libraryWorker.submit(ProfileData::saveLibrary).get();
+        synchronized (lock) { if (entries != null) { boolean waiting = settingsUnsaved; for (Entry entry : entries.values()) waiting |= entry.unsaved; if (waiting) throw new Exception(failure()); } }
     }
-
-    /** Before Move, Merge or Back up: write everything and refuse library changes until the transfer ends. */
-    static void freeze(Context context) throws Exception {
-        if (PlaybackService.instance != null && PlaybackService.instance.playing()) throw new Exception("Pause playback before you change the data folder.");
-        synchronized (lock) { frozen = true; }
-        try { save(context, true); }
-        catch (Exception error) { synchronized (lock) { frozen = false; } throw error; }
-    }
-    static void transferEnded(Context context) {
-        // After a finished Move or Merge the page opens the new folder. Until then no change may reach only the old one.
-        if (ProfileStorage.preferences(context).contains("next-tree")) return;
-        synchronized (lock) { frozen = false; }
-        flushSoon(context);
-    }
-
-    /** The device exchange uses the same folder, unless the person chose a different one for it. */
-    private static void shareExchangeFolder(Context context, ProfileStorage profile) throws Exception {
-        SharedPreferences exchange = context.getSharedPreferences("shravanam.folder", Context.MODE_PRIVATE);
-        if (key(profile).equals(exchange.getString("profile", ""))) return;
-        SharedPreferences.Editor edit = exchange.edit().putBoolean("prompted", true).putString("profile", key(profile));
-        String tree = profile.isInternal() ? null : ProfileStorage.preferences(context).getString("tree", null), current = exchange.getString("tree", "");
-        if (tree != null && !tree.equals(current) && (current.isEmpty() || current.equals(exchange.getString("adopted", "")) || !granted(context, current))) {
-            BackgroundTransfers.get(context).folderChanged();
-            edit.putString("tree", tree).putString("adopted", tree).putString("label", ProfileStorage.external(context, Uri.parse(tree)).name());
-        }
-        synchronized (FolderAccess.lock) { if (!edit.commit()) throw new Exception("Cannot remember the selected folder. Free some space and try again."); }
-    }
-    private static boolean granted(Context context, String tree) {
-        for (android.content.UriPermission permission : context.getContentResolver().getPersistedUriPermissions()) if (permission.getUri().toString().equals(tree) && permission.isReadPermission() && permission.isWritePermission()) return true;
-        return false;
-    }
-    /** The data folder needs its write access even when the device exchange stops using the same folder. */
-    static boolean uses(Context context, Uri tree) { return tree.toString().equals(ProfileStorage.preferences(context).getString("tree", "")); }
 
     /** Tests start with the state of a new process. */
-    static void forget() { synchronized (lock) { entries = null; folder = null; key = ""; owner = ""; frozen = false; staged = false; retireLegacy = false; unavailableUntil = 0; failure = ""; } }
+    static void forget() throws Exception {
+        Future<?> work; synchronized (lock) { work = opening; }
+        if (work != null) try { work.get(); } catch (ExecutionException ignored) { /* The test checks this failure itself. */ }
+        writer.submit(() -> { }).get(); libraryWorker.submit(() -> { if (database != null) database.close(); }).get();
+        synchronized (lock) { entries = null; home = null; database = null; opening = null; settingsUnsaved = false; storeFailure = ""; libraryFailure = ""; }
+    }
 }

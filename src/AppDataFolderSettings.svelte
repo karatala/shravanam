@@ -1,23 +1,19 @@
 <script lang="ts">
-  import UiDataFolderSettings from "@karatala/ui-rachana/UiDataFolderSettings.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
-  import { appDataFolderSettings, dataFolderError, dataFolderFailure, dataFolderText, retryDataFolder } from "./app-data-folder";
+  import { dataFolderError, dataFolderFailure, retryDataFolder } from "./app-data-folder";
   import { desktopProfileFolder } from "./data-folder-client";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
 
-  let { active = false, playing = false }: { active?: boolean; playing?: boolean } = $props();
+  let { active = false }: { active?: boolean } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
-  const storage = appDataFolderSettings(() => playing);
   const desktop = desktopProfileFolder.available();
   let path = $state("");
   let openFailed = $state(false);
   async function openDesktopFolder() { openFailed = false; try { await desktopProfileFolder.open(); } catch { openFailed = true; } }
   $effect(() => { if (active && desktop && !path) void desktopProfileFolder.path().then(value => { path = value; }, () => {}); });
-  // The shared component translates texts by itself. Unknown Android errors get one clear message.
-  const known = $derived(storage && { ...storage, notice: storage.notice && dataFolderError(russian, storage.notice) });
 </script>
 
 {#if active && desktop}
@@ -25,19 +21,6 @@
   <div class="heading"><h3>{text("App data folder", "Папка данных приложения")}</h3>
     <UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[{ title: text("What is saved", "Что сохраняется"), text: text("The desktop app keeps its library, positions and settings in this folder. Removing the program does not delete it.", "Программа на компьютере хранит в этой папке библиотеку, позиции и настройки. При удалении программы папка остаётся.") }]} /></div>
   <div class="row"><span class="path">{path}</span><UiButton label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openDesktopFolder} /></div>
-</section>
-{/if}
-{#if active && known}
-<section class="app-data-folder" aria-label={text("App data folder", "Папка данных приложения")}>
-  <div class="heading"><h3>{text("App data folder", "Папка данных приложения")}</h3>
-    <UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[
-      { title: text("What is saved", "Что сохраняется"), text: text("Library, notes, texts, positions, history and settings. After a new installation, select the same folder and they return.", "Библиотека, заметки, тексты, позиции, история и настройки. После новой установки выберите ту же папку, и они вернутся.") },
-      { title: text("What stays only on this device", "Что остаётся только на устройстве"), text: text("Website sign-ins, passwords, scripts, downloaded files and access to your media files. After a new installation, sign in and select media files again.", "Входы на сайты, пароли, скрипты, скачанные файлы и доступ к вашим медиафайлам. После новой установки войдите на сайты и выберите медиафайлы снова.") },
-      { title: text("When it is saved", "Когда сохраняется"), text: text("At once, directly to the selected folder. If the folder is not available, you see a message, and the changes wait on this device and are saved later. The app needs access to the folder when it starts.", "Сразу и прямо в выбранную папку. Если папка недоступна, появится сообщение, а изменения подождут на устройстве и запишутся позже. При запуске приложению нужен доступ к папке.") },
-    ]} /></div>
-  <UiDataFolderSettings storage={known} translate={(label, values) => dataFolderText(russian, label, values)}>
-    {#snippet notice(message)}<ErrorNotice {message} />{/snippet}
-  </UiDataFolderSettings>
 </section>
 {/if}
 <ErrorNotice message={$dataFolderFailure && dataFolderError(russian, $dataFolderFailure)} action={{ label: text("Retry", "Повторить"), run: retryDataFolder }} />

@@ -279,8 +279,8 @@ public final class PlaybackService extends MediaSessionService {
         super.onCreate();
         PlaybackDiagnostics.initialize(this);
         PlaybackDiagnostics.record("audio.service.create", "Native audio owner created");
-        // Without its saved data the service must not start: new values would replace the positions in the folder.
-        if (ProfileStorage.configured(this) && !ProfileData.ready(this)) { this.error = PlaybackService.failure("storage", null); this.stopSelf(); }
+        // Without its saved data the service must not start: new values would replace the saved positions.
+        if (ProfileData.configured(this) && !ProfileData.ready(this)) { this.error = PlaybackService.failure("storage", null); this.stopSelf(); }
         this.settings = ProfilePreferences.get(this, "shravanam.playback");
         this.listeningLog = ProfilePreferences.get(this, "shravanam.listening");
         this.savedQueue = ProfilePreferences.get(this, "shravanam.queue");

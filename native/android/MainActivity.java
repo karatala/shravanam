@@ -11,7 +11,6 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         SharedYouTubeIntent.restore(this, savedInstanceState);
         this.registerPlugin(org.karatala.shravanam.player.ShravanamProfilePlugin.class);
-        this.registerPlugin(org.karatala.shravanam.player.NativeSettingsPlugin.class);
         this.registerPlugin(ShravanamPlayerPlugin.class);
         this.registerPlugin(org.karatala.shravanam.player.LibraryPlugin.class);
         this.registerPlugin(org.karatala.shravanam.player.FolderPlugin.class);

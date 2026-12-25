@@ -42,6 +42,8 @@ public final class LibraryPlugin extends Plugin {
     private boolean saving;
     private boolean choosingRelink;
     private int relinkSequence;
+    // The library can still open or join changes of other devices, so its reads and writes do not hold the thread of all plugins.
+    private final java.util.concurrent.ExecutorService documents = java.util.concurrent.Executors.newSingleThreadExecutor();
     private String relinkToken;
     private MediaFile relinkMedia;
 
@@ -73,22 +75,23 @@ public final class LibraryPlugin extends Plugin {
 
     @PluginMethod
     public void read(PluginCall call) {
-        try { call.resolve(readDocument(this.getContext(), call.getString("name", ""))); }
-        catch (Exception failure) { call.reject("Cannot read library file", "storage"); }
+        this.documents.execute(() -> {
+            try { call.resolve(readDocument(this.getContext(), call.getString("name", ""))); }
+            catch (Exception failure) { PlaybackDiagnostics.record("library.read.failed", "Cannot read the library", failure); call.reject("Cannot read library file", "storage"); }
+        });
     }
 
     @PluginMethod
     public void write(PluginCall call) {
-        try {
-            String name = call.getString("name", "");
-            long version;
-            synchronized (fileLock) {
-                if (documentVersion(this.getContext(), name) != call.getData().optLong("version", -1)) { call.reject("Library changed", "changed"); return; }
-                version = writeDocument(this.getContext(), name, call.getData().optLong("version", -1), call.getString("data", ""));
-            }
-            // The answer comes after the folder write, so "saved" in the interface means saved in the folder.
-            ProfileData.afterWrite(() -> call.resolve(new JSObject().put("version", version)));
-        } catch (Exception failure) { call.reject("Cannot save library file", "storage"); }
+        this.documents.execute(() -> {
+            try {
+                String name = call.getString("name", "");
+                long version = writeDocument(this.getContext(), name, call.getData().optLong("version", -1), call.getString("data", ""));
+                // The answer comes after the write, so "saved" in the interface means saved on the device.
+                ProfileData.afterWrite(name, () -> call.resolve(new JSObject().put("version", version)));
+            } catch (LibraryChanged changed) { call.reject("Library changed", "changed"); }
+            catch (Exception failure) { PlaybackDiagnostics.record("library.write.failed", "Cannot save the library", failure); call.reject("Cannot save library file", "storage"); }
+        });
     }
 
     @PluginMethod
@@ -252,6 +255,7 @@ public final class LibraryPlugin extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        this.documents.shutdown();
         this.client.dispatcher().cancelAll();
         this.network.shutdownNow();
         super.handleOnDestroy();

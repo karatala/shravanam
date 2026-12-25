@@ -25,7 +25,7 @@ export function mergeHeat(left: Uint8Array, right: Uint8Array): Uint8Array {
 export function encodeSleeps(seconds: number[]): Uint8Array {
   const steps = seconds.map(value => Math.max(0, Math.min(65535, Math.round(value / sleepStep))));
   const kept = steps.filter((step, idx) => steps.lastIndexOf(step) === idx).slice(-sleepLimit);
-  return Uint8Array.from(kept.flatMap(step => [step >> 8, step & 255]));
+  return new Uint8Array(kept.flatMap(step => [step >> 8, step & 255]));
 }
 export function decodeSleeps(sleeps: Uint8Array): number[] {
   return Array.from({ length: Math.floor(sleeps.length / 2) }, (_, idx) => (sleeps[idx * 2] * 256 + sleeps[idx * 2 + 1]) * sleepStep);

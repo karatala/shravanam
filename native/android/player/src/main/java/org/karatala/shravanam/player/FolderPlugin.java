@@ -141,7 +141,7 @@ public final class FolderPlugin extends Plugin {
                 if (added != 0) try { this.getContext().getContentResolver().releasePersistableUriPermission(selected, added); } catch (Exception ignored) { /* Retain the original failure. */ }
                 throw failure;
             }
-            if (previous != null && !previous.equals(selected) && !ProfileData.uses(this.getContext(), previous)) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Keep read access for media already linked from the old folder. */ }
+            if (previous != null && !previous.equals(selected)) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Keep read access for media already linked from the old folder. */ }
             call.resolve(this.snapshot());
         });
     }
@@ -150,7 +150,7 @@ public final class FolderPlugin extends Plugin {
         BackgroundTransfers.get(this.getContext()).folderChanged();
         Uri previous = this.tree();
         synchronized (FolderAccess.lock) { if (!this.preferences().edit().remove("tree").remove("label").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot clear folder choice"); }
-        if (previous != null && !ProfileData.uses(this.getContext(), previous)) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Read grants keep already linked media playable after disconnect. */ }
+        if (previous != null) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Read grants keep already linked media playable after disconnect. */ }
         call.resolve(this.snapshot());
     }); }
     @PluginMethod public void list(PluginCall call) { this.run(call, () -> {

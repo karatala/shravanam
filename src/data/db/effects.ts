@@ -13,7 +13,7 @@ function readNumbers(params: string): Record<string, number> {
 }
 
 /** One byte for each frequency: 0 is silence, 1 to 255 are -127 to 0 dB in steps of 0.5 dB. */
-const encodePower = (power: number[]) => Uint8Array.from(power, value => value <= 0 ? 0 : Math.max(1, Math.min(255, Math.round(255 + 20 * Math.log10(value)))));
+const encodePower = (power: number[]) => new Uint8Array(power.map(value => value <= 0 ? 0 : Math.max(1, Math.min(255, Math.round(255 + 20 * Math.log10(value))))));
 const decodePower = (data: Uint8Array) => Array.from(data, value => value === 0 ? 0 : Math.pow(10, (value - 255) / 20));
 
 /** Rows of an effect chain. An effect that is off and has the default values gets no row. */
