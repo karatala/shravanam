@@ -9,7 +9,9 @@ import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.cache.CacheDataSource;
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.Cache;
+import androidx.media3.datasource.cache.CacheEvictor;
+import androidx.media3.datasource.cache.CacheSpan;
 import androidx.media3.datasource.cache.SimpleCache;
 import com.getcapacitor.JSObject;
 import java.io.BufferedReader;
@@ -18,10 +20,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -31,11 +36,44 @@ import org.json.JSONObject;
 final class MediaCache {
     private static SimpleCache cache;
     private static JSONObject policy;
-    private static final Set<String> filling = new HashSet<>();
+    // The evictor reads these two while the cache is locked, so they need no lock of this class.
+    private static final Set<String> filling = ConcurrentHashMap.newKeySet();
+    private static volatile long limitBytes;
     private static final Map<String, YouTubeResolver.Stream> streams = new LinkedHashMap<>();
     private static final Map<String, YouTubeResolver.Stream> videoStreams = new LinkedHashMap<>();
 
+    /** Removes the least recently used bytes over the limit. The bytes that a download fills now stay until the download takes them. */
+    private static final class Evictor implements CacheEvictor {
+        private final TreeSet<CacheSpan> spans = new TreeSet<>((first, second) -> first.lastTouchTimestamp == second.lastTouchTimestamp ? first.compareTo(second) : Long.compare(first.lastTouchTimestamp, second.lastTouchTimestamp));
+        private long size;
+        @Override public boolean requiresCacheSpanTouches() { return true; }
+        @Override public void onCacheInitialized() { }
+        @Override public void onStartFile(Cache cache, String key, long position, long length) { if (length != C.LENGTH_UNSET) this.evict(cache, length); }
+        @Override public void onSpanAdded(Cache cache, CacheSpan span) { this.spans.add(span); this.size += span.length; this.evict(cache, 0); }
+        @Override public void onSpanRemoved(Cache cache, CacheSpan span) { this.spans.remove(span); this.size -= span.length; }
+        @Override public void onSpanTouched(Cache cache, CacheSpan oldSpan, CacheSpan newSpan) { this.onSpanRemoved(cache, oldSpan); this.onSpanAdded(cache, newSpan); }
+        private void evict(Cache cache, long required) {
+            List<CacheSpan> old = new ArrayList<>(); long rest = this.size + required;
+            for (CacheSpan span : this.spans) { if (rest <= limitBytes) break; if (filled(span.key)) continue; old.add(span); rest -= span.length; }
+            for (CacheSpan span : old) cache.removeSpan(span);
+        }
+    }
+
     private MediaCache() {}
+    static boolean belongs(String key, String recordingId) { return key.startsWith("yt:" + recordingId + ":") || key.equals("site:" + recordingId); }
+    private static boolean filled(String key) { for (String recordingId : filling) if (belongs(key, recordingId)) return true; return false; }
+    static void limit(long bytes) { limitBytes = bytes; }
+    static boolean enabled(Context context) throws IOException { return StorageCleanup.cacheBytes(context) > 0; }
+    static synchronized long usedBytes() { return cache == null ? 0 : cache.getCacheSpace(); }
+    /** Cached streams for the rules of the cache. */
+    static synchronized List<JSONObject> files(String currentKey) throws Exception {
+        List<JSONObject> result = new ArrayList<>(); if (cache == null) return result;
+        for (String key : cache.getKeys()) {
+            long bytes = 0, used = 0; for (CacheSpan span : cache.getCachedSpans(key)) { bytes += span.length; used = Math.max(used, span.lastTouchTimestamp); }
+            if (bytes > 0) result.add(new JSONObject().put("id", key).put("bytes", bytes).put("used", used).put("busy", key.equals(currentKey) || filled(key) || NativeVideoActivity.readingCache(key)));
+        }
+        return result;
+    }
 
     static synchronized JSONObject policy(Context context) throws IOException {
         if (policy == null) {
@@ -51,9 +89,8 @@ final class MediaCache {
 
     static synchronized SimpleCache get(Context context) throws IOException {
         if (cache == null) {
-            long limit = policy(context).optLong("cacheBytes", 0);
-            if (limit <= 0) throw new IOException("Invalid media cache limit");
-            cache = new SimpleCache(new File(context.getApplicationContext().getNoBackupFilesDir(), "media-cache"), new LeastRecentlyUsedCacheEvictor(limit), new StandaloneDatabaseProvider(context.getApplicationContext()));
+            limitBytes = StorageCleanup.cacheBytes(context);
+            cache = new SimpleCache(new File(context.getApplicationContext().getNoBackupFilesDir(), "media-cache"), new Evictor(), new StandaloneDatabaseProvider(context.getApplicationContext()));
         }
         return cache;
     }
@@ -68,6 +105,7 @@ final class MediaCache {
 
     // A reading source does not write. It reads cached ranges and switches to the cache when a download fills the range it streams.
     static DataSource.Factory factory(Context context, DataSource.Factory upstream, boolean writing) throws IOException {
+        if (!enabled(context)) throw new IOException("The cache is off");
         CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(get(context)).setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
         if (!writing) factory.setCacheWriteDataSinkFactory(null);
         return factory;
@@ -77,9 +115,9 @@ final class MediaCache {
         return new CacheDataSource.Factory().setCache(get(context)).setUpstreamDataSourceFactory(upstream).createDataSource();
     }
 
-    static synchronized boolean filling(String videoId) { return filling.contains(videoId); }
+    static boolean filling(String videoId) { return filling.contains(videoId); }
 
-    static synchronized void filling(String videoId, boolean active) { if (active) filling.add(videoId); else filling.remove(videoId); }
+    static void filling(String videoId, boolean active) { if (active) filling.add(videoId); else filling.remove(videoId); }
 
     static synchronized void remember(String videoId, YouTubeResolver.Stream stream) {
         streams.remove(videoId);

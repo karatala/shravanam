@@ -1,10 +1,11 @@
+import type { FileAction } from "./storage-policy";
 export const defaultDownloadPreferences = { autoAudio: true };
 // Streaming and audio downloads select the same format, so cached stream bytes are reused by the download.
-export const mediaCachePolicy = { audioFormat: "bestaudio[protocol=https]/best[protocol=https]", cacheBytes: 4 * 1024 ** 3, saveAfterSeconds: 30 } as const;
-export type DownloadStatus = { url: string; audioOnly: boolean; quality: number; status: string; error?: string };
+export const mediaCachePolicy = { audioFormat: "bestaudio[protocol=https]/best[protocol=https]", cacheBytes: 4 * 1024 ** 3, keepDays: 14, saveAfterSeconds: 30 } as const;
+export type DownloadStatus = { url: string; audioOnly: boolean; quality: number; status: string; error?: string; /** Saved by the application itself. It can disappear, so it is not a download yet. */ cached?: boolean };
 export type DownloadAvailability = "unknown" | "none" | "ready" | "pending";
 export function downloadAvailabilityFor(items: readonly DownloadStatus[]): DownloadAvailability {
-  if (items.some(item => item.status === "ready")) return "ready";
+  if (items.some(item => item.status === "ready" && !item.cached)) return "ready";
   return items.some(item => ["queued", "waiting", "downloading", "finishing"].includes(item.status)) ? "pending" : "none";
 }
 export function downloadFailureText(problem: unknown, russian: boolean): string {
@@ -19,13 +20,13 @@ export function downloadFailureText(problem: unknown, russian: boolean): string 
     default: return text("Cannot complete the download request. See Settings → Log.", "Не удалось обработать загрузку. Подробности в разделе «Настройки → Журнал».");
   }
 }
-export type DownloadCommand = { type: "start"; url: string; audioOnly: boolean; quality: number } | { type: "cancel" | "retry"; id: string } | { type: "favorite"; id: string; value: boolean } | { type: "remove"; ids: string[] } | { type: "auto-audio"; value: boolean };
-export const validDownloadId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{11}-(?:audio|video-(?:480|720|1080))$/.test(value);
+export type DownloadCommand = { type: "start"; url: string; audioOnly: boolean; quality: number } | { type: "cancel" | "retry"; id: string } | { type: "favorite"; id: string; value: boolean } | { type: "files"; action: FileAction; ids: string[] } | { type: "auto-audio"; value: boolean };
+export const validDownloadId = (value: unknown): value is string => typeof value === "string" && /^(?:[A-Za-z0-9_-]{11}|site-[a-f0-9]{24})-(?:audio|video-(?:480|720|1080))$/.test(value);
 export function validDownloadCommand(value: unknown): value is DownloadCommand {
   if (!value || typeof value !== "object") return false;
   const command = value as DownloadCommand;
   if (command.type === "auto-audio") return typeof command.value === "boolean";
-  if (command.type === "remove") return Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 100 && command.ids.every(validDownloadId) && new Set(command.ids).size === command.ids.length;
+  if (command.type === "files") return ["trash", "restore", "purge"].includes(command.action) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 100 && command.ids.every(validDownloadId) && new Set(command.ids).size === command.ids.length;
   if (command.type === "favorite") return validDownloadId(command.id) && typeof command.value === "boolean";
   if (command.type === "cancel" || command.type === "retry") return validDownloadId(command.id);
   return command.type === "start" && typeof command.url === "string" && command.url.length > 0 && command.url.length <= 2048 && typeof command.audioOnly === "boolean" && [480, 720, 1080].includes(command.quality);

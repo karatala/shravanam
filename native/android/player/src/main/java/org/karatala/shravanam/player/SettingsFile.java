@@ -18,13 +18,15 @@ import org.json.JSONTokener;
  * The copy is plain text, so `copy` leaves out everything that looks like a secret, a path or a file permission.
  */
 final class SettingsFile {
-    static final String SHARED = "Shared", SYNC = "Sync", COPY = "Copy", INTERFACE = "interface";
+    static final String SHARED = "Shared", SYNC = "Sync", CACHE = "Cache", TRASH = "Trash", COPY = "Copy", INTERFACE = "interface";
     /** Player stores with settings and their sections. */
     private static final Map<String, String> SECTIONS = new LinkedHashMap<>();
     static {
         SECTIONS.put("shravanam.playback", "Android player"); SECTIONS.put("shravanam.sleep", "Android sleep"); SECTIONS.put("shravanam-interface", "Android language");
-        SECTIONS.put("video-captions", "Android captions"); SECTIONS.put("site-configs", "Android site rules"); SECTIONS.put(INTERFACE, "Android interface"); SECTIONS.put("sync", SYNC);
+        SECTIONS.put("video-captions", "Android captions"); SECTIONS.put("site-configs", "Android site rules"); SECTIONS.put(INTERFACE, "Android interface"); SECTIONS.put("sync", SYNC); SECTIONS.put("cache", CACHE); SECTIONS.put("trash", TRASH);
     }
+    /** Sections with the names and the plain values of the desktop application. */
+    private static final List<String> PLAIN = Arrays.asList("sync", "cache", "trash");
     private static final String[][] SHARED_KEYS = { { "Speed", "speed" }, { "SeekBack", "backward" }, { "SeekForward", "forward" } };
     private static final List<String> PLAYER = Arrays.asList("speed", "backward", "forward", "repeat", "shuffle", "preload-next", "notification-buttons"), SLEEP = Arrays.asList("defaultsVersion", "settings", "speech");
     private static final Pattern SECRET_NAME = Pattern.compile("(?i).*(password|passwd|secret|token|cookie|credential|authorization|api-?key|private-?key).*");
@@ -36,7 +38,7 @@ final class SettingsFile {
         switch (store) {
             case "shravanam.playback": return PLAYER.contains(key);
             case "video-captions": return key.equals("languages");
-            case "shravanam-interface": case "site-configs": case INTERFACE: case "sync": return true;
+            case "shravanam-interface": case "site-configs": case INTERFACE: case "sync": case "cache": case "trash": return true;
             default: return false;
         }
     }
@@ -73,7 +75,7 @@ final class SettingsFile {
             if (store.equals("shravanam.sleep")) { if (values.get("state") instanceof String) { JSONObject state = new JSONObject((String) values.get("state")); for (String key : SLEEP) if (state.has(key)) section.put(key, state.get(key).toString()); } continue; }
             for (Map.Entry<String, Object> value : values.entrySet()) {
                 boolean common = store.equals("shravanam.playback") && Arrays.asList("speed", "backward", "forward").contains(value.getKey());
-                if (!common && isSetting(store, value.getKey())) section.put(value.getKey(), store.equals("sync") ? value.getValue().toString() : write(value.getValue()));
+                if (!common && isSetting(store, value.getKey())) section.put(value.getKey(), PLAIN.contains(store) ? value.getValue().toString() : write(value.getValue()));
             }
         }
         return result;
@@ -96,7 +98,7 @@ final class SettingsFile {
                 JSONObject state = new JSONObject(values.get("state") instanceof String ? (String) values.get("state") : "{}");
                 for (String key : SLEEP) if (section.containsKey(key)) state.put(key, new JSONTokener(section.get(key)).nextValue());
                 values.put("state", state.toString());
-            } else for (Map.Entry<String, String> value : section.entrySet()) if (isSetting(store, value.getKey())) values.put(value.getKey(), store.equals("sync") ? value.getValue() : read(value.getValue()));
+            } else for (Map.Entry<String, String> value : section.entrySet()) if (isSetting(store, value.getKey())) values.put(value.getKey(), PLAIN.contains(store) ? value.getValue() : read(value.getValue()));
         }
     }
 
@@ -104,7 +106,7 @@ final class SettingsFile {
     static String copy(Map<String, Map<String, String>> sections, String device, long changed) {
         Map<String, Map<String, String>> result = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, String>> section : sections.entrySet()) {
-            if (!section.getKey().equals(SHARED) && !section.getKey().startsWith("Android ")) continue;
+            if (!Arrays.asList(SHARED, CACHE, TRASH).contains(section.getKey()) && !section.getKey().startsWith("Android ")) continue;
             Map<String, String> safe = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             if (section.getKey().equals(SHARED)) safe = section.getValue();
             else for (Map.Entry<String, String> value : section.getValue().entrySet()) if (!SECRET_NAME.matcher(value.getKey()).matches() && !SECRET_VALUE.matcher(value.getValue().replace("\\/", "/").replace("\\\"", "\"")).find()) safe.put(value.getKey(), value.getValue());

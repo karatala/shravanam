@@ -92,6 +92,7 @@ final class BackgroundTransfers {
         if (SystemClock.elapsedRealtime() - this.measuredAt > 10000 || this.measuredAt == 0) { this.storedBytes = storedBytes(new File(this.context.getNoBackupFilesDir(), "youtube-downloads")); this.measuredAt = SystemClock.elapsedRealtime(); }
         return new JSONObject().put("now", System.currentTimeMillis()).put("connected", connected).put("wifi", connected && network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)).put("metered", connected && manager.isActiveNetworkMetered()).put("storedBytes", this.storedBytes).put("freeBytes", Math.max(0, this.context.getNoBackupFilesDir().getUsableSpace()));
     }
+    JSONObject storage(JSONObject files) throws Exception { return this.runtime.storage(files); }
     private JSONObject dispatch(JSONObject command) throws Exception { return this.dispatch(command, true); }
     private JSONObject dispatch(JSONObject command, boolean durable) throws Exception {
         JSONObject result; synchronized (this.lock) { result = this.runtime.queue(new JSONObject().put("state", this.state.opt("queue")).put("command", command).put("context", this.facts())); this.state.put("queue", result.getJSONObject("state")); if (durable || !result.isNull("stop")) this.persist(); }
@@ -125,6 +126,7 @@ final class BackgroundTransfers {
         for (int index = 0; index < Math.min(pending.length(), 32); index++) {
             if (this.stopping || Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
             JSONObject item = pending.getJSONObject(index); boolean audio = item.getBoolean("audioOnly"); int quality = item.getInt("quality"); YouTubeSource source = YouTubeSource.parse(item.getString("url"));
+            OfflineDownloads.get(this.context).keep(source.videoId + (audio ? "-audio" : "-video-" + quality));
             if (OfflineDownloads.get(this.context).ready(source.id, !audio, audio ? null : source.videoId + "-video-" + quality) == null) {
                 synchronized (this.lock) { if (this.state.getJSONObject("queue").getJSONArray("jobs").length() >= 256) break; }
                 this.enqueue(new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audio).put("quality", audio ? 0 : quality), "auto");
@@ -159,7 +161,8 @@ final class BackgroundTransfers {
         if (previous != null) { url = previous.source.url; audioOnly = previous.audioOnly; quality = previous.quality; }
         // A site link is checked by the packaged parsers; only links they accept, in their canonical form, reach the queue.
         if (!SiteMedia.isYouTube(url)) { SiteMedia.Source site = SiteMedia.parse(this.context, url); if (site == null) throw new IllegalArgumentException("Cannot download this link. Paste a link to one YouTube video or one recording page, for example https://audioveda.ru/audios/1762."); url = site.url; audioOnly = true; }
-        OfflineDownloads.Source source = OfflineDownloads.Source.of(url); if (store.ready(source.id, !audioOnly, audioOnly ? null : source.key + "-video-" + DownloadProtocol.quality(quality)) != null) return;
+        OfflineDownloads.Source source = OfflineDownloads.Source.of(url); if (automatic) store.cacheOnly(downloadId(source, audioOnly, quality)); else store.keep(downloadId(source, audioOnly, quality));
+        if (store.ready(source.id, !audioOnly, audioOnly ? null : source.key + "-video-" + DownloadProtocol.quality(quality)) != null) return;
         JSONObject request = new JSONObject().put("type", "download").put("url", source.url).put("audioOnly", audioOnly).put("quality", audioOnly ? 0 : quality);
         if (source.site && !automatic) request.put("explicit", true);
         this.enqueue(request, automatic ? "auto" : "manual");
@@ -276,7 +279,7 @@ final class BackgroundTransfers {
             else if ("feed".equals(request.getString("type"))) { size = this.feeds.execute(request.getLong("operationId"), bytes -> this.progress(job, bytes, bytes, bytes)); }
             else if ("download".equals(request.getString("type"))) {
                 size = this.download(job, request);
-                this.measuredAt = 0; if (LibraryExchange.copiesMedia(this.context)) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
+                this.measuredAt = 0; StorageCleanup.soon(this.context, true); if (LibraryExchange.copiesMedia(this.context)) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
             } else throw new IllegalArgumentException("Unknown background work");
             if (!this.stopping && !Thread.currentThread().isInterrupted()) { long transferred; synchronized (this.lock) { JSONObject current = this.job(job.getString("id")); transferred = current == null ? 0 : current.optLong("transferred"); } this.dispatch(this.event(job, "complete").put("bytes", size).put("total", size).put("transferred", transferred)); synchronized (this.lock) { this.state.put("lastSuccess", System.currentTimeMillis()).put("lastError", JSONObject.NULL); this.persist(); } }
             else { Thread.interrupted(); this.dispatch(this.event(job, "interrupted").put("recoverable", true)); }
@@ -301,6 +304,7 @@ final class BackgroundTransfers {
         try {
             store = OfflineDownloads.get(this.context);
             boolean audio = request.getBoolean("audioOnly");
+            if ("manual".equals(job.optString("origin"))) store.keep(downloadId(OfflineDownloads.Source.of(request.getString("url")), audio, audio ? 720 : request.getInt("quality")));
             copy = store.start(request.getString("url"), audio, audio ? 720 : request.getInt("quality"), null);
             if ("ready".equals(copy.status)) return copy.bytes;
             TransferBytes bytes = this.partBytes(store.directory(copy.id));

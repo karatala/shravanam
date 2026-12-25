@@ -31,7 +31,7 @@ import org.json.JSONObject;
 
 /**
  * Encrypted copies of audio and video in `media` of the library folder, the same as desktop/media-copies.js. The name is `<code>.<extension>`.
- * One file is copied at a time, beside the exchange and the playback. Copies are never removed or replaced here.
+ * One file is copied at a time, beside the exchange and the playback. A copy is removed only with its recording or by the person.
  */
 final class MediaCopies {
     static final long MAX_BYTES = 20L * 1024 * 1024 * 1024;
@@ -167,6 +167,12 @@ final class MediaCopies {
             tried.add(next.optString("mediaId")); this.copyOne(next.optString("mediaId"), next.optString("title"));
         }
     }); }
+    /** Removes the copies of recordings that were deleted for ever. */
+    void removeDeleted(SharedFolder place, Set<String> deleted) throws Exception {
+        for (String name : new ArrayList<>(place.list("media").keySet())) { String extension = extension(name); if (this.types.has(extension) && deleted.contains(name.substring(0, name.length() - extension.length() - 1))) place.remove("media", name); }
+    }
+    /** The file of the recording on this device stays. */
+    void remove(String name) throws Exception { SharedFolder place; synchronized (this.lock) { place = find(this.copies, "name", name) == null ? null : this.folder; } if (place != null) { place.remove("media", name); this.refresh(); } }
     void cancel() { this.cancelled = true; }
     void await() throws Exception { this.worker.submit(() -> { }).get(); }
 }

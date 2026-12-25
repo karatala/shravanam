@@ -8,8 +8,6 @@
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
-  import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
-  let pendingRemoval = $state<string>();
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { requestLibrary } from "./library-client";
@@ -28,6 +26,7 @@
   import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadProgress } from "./download-groups";
   import { libraryPlaylistIndex } from "./library-playlists";
   import { trashedRecordingIds } from "./recording-trash";
+  import type { FileAction, TrashedFile } from "./storage-policy";
 
   let { preview = false, sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist }: { onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; preview?: boolean; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
@@ -90,6 +89,7 @@
         run: () => action({type: active ? "cancel" : "retry", id:item.id}),
       });
     }
+    if (item.cached && item.status === "ready") actions.push({ label: text("Keep on the device", "Оставить на устройстве"), path: iconPaths.download, disabled: pending, run: () => action({ type: "start", url: item.url, audioOnly: item.audioOnly, quality: 720 }) });
     if (downloads.managementSupported) {
       actions.push({
         label: item.favorite ? text("Remove from favorites", "Убрать из избранного") : text("Add to favorites", "В избранное"),
@@ -97,11 +97,11 @@
       });
       const protectedFile = item.id === downloads.playingId || (!!downloads.playingSourceId && item.sourceId === downloads.playingSourceId);
       actions.push({
-        label: item.favorite ? text("Remove from favorites to delete file", "Чтобы удалить файл, уберите из избранного") :
-          protectedFile ? text("Open file is protected", "Открытый файл защищён") : text("Delete offline file", "Удалить офлайн-файл"),
+        label: item.favorite ? text("Remove from favorites to delete the file", "Чтобы удалить файл, уберите из избранного") :
+          protectedFile ? text("Open file is protected", "Открытый файл защищён") : item.status !== "ready" ? text("Remove from the list", "Убрать из списка") : item.cached ? text("Delete from the cache", "Удалить из кэша") : text("Move file to Trash", "Файл в корзину"),
         path: iconPaths.delete,
         disabled: pending || !removableDownloads([item], downloads.activeId, downloads.playingId, undefined, downloads.playingSourceId).length,
-        run: () => remove(item.id),
+        run: () => action({ type: "files", action: item.status === "ready" && !item.cached ? "trash" : "purge", ids: [item.id] }),
       });
     }
     return actions;
@@ -182,7 +182,7 @@
     const urls = [...new Set(playlist.value.mediaIds.flatMap(mediaId => { const source = trashed.has(mediaId) ? undefined : cards.get(mediaId)?.sourceUrl, url = source && browserDownloadUrl(source); return url ? [url] : []; }))];
     if (!urls.length) throw new Error("No downloadable recordings in this playlist. / В плейлисте нет записей для скачивания.");
     const quality = choice.audioOnly ? 0 : choice.quality;
-    const wanted = urls.filter(url => !downloads.items.some(item => item.status === "ready" && (browserDownloadUrl(item.url) ?? item.url) === url && item.audioOnly === choice.audioOnly && (choice.audioOnly || item.quality === quality)));
+    const wanted = urls.filter(url => !downloads.items.some(item => item.status === "ready" && !item.cached && (browserDownloadUrl(item.url) ?? item.url) === url && item.audioOnly === choice.audioOnly && (choice.audioOnly || item.quality === quality)));
     if (!wanted.length) throw new Error("All recordings of this playlist are already in Downloads. / Все записи этого плейлиста уже скачаны.");
     const jobs = background.queue.jobs, finished = jobs.filter(job => ["ready", "cancelled"].includes(job.status));
     const known = new Map(jobs.flatMap(job => job.request.type === "download" && job.request.audioOnly === choice.audioOnly && job.request.quality === quality ? [[job.request.url, job] as const] : []));
@@ -218,12 +218,20 @@
   export function transferItems(): TransferItem[] | undefined {
     if (!loaded) return undefined;
     const jobs = background?.queue.jobs.flatMap(job => job.request.type === "download" && job.status !== "ready" && !downloads.items.some(item => matchingDownload(job, item)) ? [{ url: job.request.url, status: job.status, ...(job.total > 0 ? { percent: job.bytes / job.total * 100 } : {}) }] : []) ?? [];
-    return [...downloads.items.map(item => ({ url: item.url, status: item.status, ...(item.total > 0 ? { percent: item.percent } : {}) })), ...jobs];
+    return [...downloads.items.map(item => ({ url: item.url, status: item.status, cached: item.cached, ...(item.total > 0 ? { percent: item.percent } : {}) })), ...jobs];
   }
   export async function download(url: string, choice: DownloadChoice) {
     if (!canDownload()) return false;
     await action({ type: "start", url, ...choice });
     return !error;
+  }
+
+  export function trashedFiles(): TrashedFile[] { return downloads.trash ?? []; }
+  /** Changes files for the Trash page, which shows a failure itself. */
+  export async function changeFiles(change: FileAction, ids: string[]) {
+    ++version;
+    try { downloads = await androidPlayer.downloadCommand({ command: { type: "files", action: change, ids } }); }
+    catch (cause) { throw new Error(failure(cause)); }
   }
 
   async function action(command: AndroidDownloadCommand) {
@@ -237,20 +245,10 @@
       else if (command.type === "auto-audio") downloads = { ...downloads, autoAudio: command.value };
       else if (command.type === "start" && background) background = previewTransfer(background, { type: "enqueue", request: { type: "download", url: command.url, audioOnly: command.audioOnly, quality: command.quality }, origin: "manual" });
       else if (command.type === "favorite") downloads = { ...downloads, items: downloads.items.map(item => item.id === command.id ? { ...item, favorite: command.value } : item) };
-      else if (command.type === "remove") downloads = { ...downloads, items: downloads.items.filter(item => !command.ids.includes(item.id)) };
+      else if (command.type === "files") downloads = { ...downloads, items: downloads.items.filter(item => !command.ids.includes(item.id)) };
     }
-    catch (cause) { error = failure(cause); if (command.type !== "remove") failureRetry = () => action(command); }
+    catch (cause) { error = failure(cause); failureRetry = () => action(command); }
     finally { pending = false; }
-  }
-  function remove(id: string) {
-    if (pending) return;
-    const items = removableDownloads(downloads.items, downloads.activeId, downloads.playingId, [id], downloads.playingSourceId);
-    if (items.length) pendingRemoval = id;
-  }
-  async function confirmRemoval() {
-    if (pending || !pendingRemoval) return;
-    await action({ type: "remove", ids: [pendingRemoval] });
-    if (!error) pendingRemoval = undefined;
   }
   async function open(id: string, audioOnly: boolean) {
     if (pending || preview) return;
@@ -317,22 +315,11 @@
       primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:preview || pending,run:() => open(item.id, item.audioOnly || playback?.audioOnly !== false)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:pending,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:pending,run:() => onshare?.(data.mediaId!)} : undefined}>
-      {#snippet footer()}{#if item.status !== "ready"}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
+      {#snippet footer()}{#if item.cached && item.status === "ready"}<span>{text("Temporarily in the cache", "Временно в кэше")}</span>{:else if item.status !== "ready"}<span aria-live="polite">{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {status(item.status)}{item.status === "downloading" && item.part > 0 ? ` · ${text("part", "часть")} ${item.part}${item.total > 0 ? `: ${item.percent}%` : ""}` : ""}</span>{/if}{/snippet}
       {#if item.status === "downloading"}<progress aria-label={text("Current part progress", "Прогресс текущей части")} max="100" value={item.total > 0 ? item.percent : undefined}></progress><small>{bytes(item.downloaded)}{item.total > 0 ? ` / ${bytes(item.total)}` : ""}{item.speed > 0 ? ` · ${bytes(item.speed)}/${text("s", "с")}` : ""}{item.eta > 0 ? ` · ${Math.ceil(item.eta / 60)} ${text("min left", "мин осталось")}` : ""}</small>{/if}
       {#if active && item.status === "failed" && item.error}<ErrorNotice message={failedDownloadMessage(group.title, issue(item.error).message)} action={{label:text("Retry", "Повторить"),run:() => action({type:"retry",id:item.id})}} />{/if}</RecordingCard>
     </div>
 {/snippet}
-
-{#if pendingRemoval}
-  <UiModalDialog title={text("Delete offline file", "Удалить офлайн-файл")} layoutKey="offline-file-removal" onclose={() => { if (!pending) pendingRemoval = undefined; }}>
-    <p>{text("Delete the offline file from this device? Positions, notes and bookmarks stay.", "Удалить офлайн-файл с устройства? Позиции, заметки и закладки останутся.")}</p>
-    <ErrorNotice message={error} />
-    {#snippet actions()}
-      <UiButton tone="danger" label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} disabled={pending} onclick={confirmRemoval} />
-      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={pending} onclick={() => pendingRemoval = undefined} />
-    {/snippet}
-  </UiModalDialog>
-{/if}
 
 <style>
   .management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }

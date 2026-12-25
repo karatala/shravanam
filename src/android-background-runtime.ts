@@ -1,5 +1,6 @@
 import { backgroundRequest, type BackgroundRequest } from "./data/android-background";
 import { utf8Bytes } from "./data/utf8";
+import { expiredCache, keptLongEnough, type CachedFile } from "./storage-policy";
 
 export type BackgroundHost = (operation: "sha256" | "url", value: string) => string;
 export function prepareRuntime(host: BackgroundHost) {
@@ -24,4 +25,10 @@ export function runBackground(raw: string, host: BackgroundHost): string {
   const hash = (text: string) => { const result = String(host("sha256", text)); if (!/^[a-f0-9]{64}$/.test(result)) throw new Error("Cannot verify library data"); return result; };
   return JSON.stringify(backgroundRequest(JSON.parse(raw) as BackgroundRequest, hash));
 }
-Object.assign(globalThis as any, { shravanamBackground: runBackground, shravanamPrepareRuntime: prepareRuntime });
+type StorageRequest = { cache: CachedFile[]; trash: { id: string; trashedAt: number }[]; keepDays: number; limitBytes: number; trashDays: number; now: number };
+/** The positions of the cached files and the IDs of the files in Trash that Android deletes now. */
+export function runExpiredStorage(raw: string): string {
+  const { cache, trash, trashDays, ...limits } = JSON.parse(raw) as StorageRequest;
+  return JSON.stringify({ cache: expiredCache(cache, limits).map(file => cache.indexOf(file)), trash: trash.filter(file => keptLongEnough(file.trashedAt, trashDays, limits.now)).map(file => file.id) });
+}
+Object.assign(globalThis as any, { shravanamBackground: runBackground, shravanamPrepareRuntime: prepareRuntime, shravanamExpiredStorage: runExpiredStorage });

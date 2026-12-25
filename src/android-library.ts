@@ -299,6 +299,9 @@ async function dispatch(request: LibraryRequest) {
         }
       } else if (command.type === "purge-recordings") {
         const ids = verifyTrashTargets(store.library, command.targets, facts.currentId ? store.bindings[facts.currentId]?.mediaId : null);
+        const sources = new Map(store.library.records.flatMap(record => record.kind === "source" && record.value.url ? [[record.id, record.value.url] as const] : []));
+        const urls = store.library.records.flatMap(record => { const url = record.kind === "media" && ids.has(record.id) && record.value.sourceId ? sources.get(record.value.sourceId) : undefined; return url ? [url] : []; });
+        const keys = Object.keys(store.bindings).filter(key => ids.has(store.bindings[key].mediaId));
         store.library = purgeRecordingData(store.library, ids);
         if (store.previous) store.previous.library = purgeRecordingData(store.previous.library, ids);
         if (store.preferred) for (const id of ids) delete store.preferred[id];
@@ -308,6 +311,8 @@ async function dispatch(request: LibraryRequest) {
           if (store.pending?.positions) delete store.pending.positions[key];
         }
         await persist();
+        // The records are gone already. A file that could not be deleted stays in Downloads, where the person can delete it.
+        await androidPlayer.removeRecordingFiles({ urls, keys }).catch(failure => recordLog("warning", "storage.purge", failure instanceof Error ? failure.message : "Cannot delete the files of deleted recordings"));
       } else if (command.type === "remove-bookmarks") {
         const next = removeBookmarksById(store.library, command.ids);
         if (next.records.length !== store.library.records.length) {

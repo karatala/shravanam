@@ -3,7 +3,7 @@ import { browserDownloadUrl } from "./download-choice";
 /** One entry of the private stream cache. active: bytes are written to the cache now. */
 export type CachedStream = { url: string; bytes: number; total: number; active: boolean };
 /** One download of one format. status accepts the desktop, Android and transfer queue names. */
-export type TransferItem = { url: string; status: string; percent?: number };
+export type TransferItem = { url: string; status: string; percent?: number; /** A ready file that the application saved by itself. */ cached?: boolean };
 export type TransferState = "downloading" | "queued" | "saved" | "failed" | "stopped" | "caching" | "cached" | "online";
 export type RecordingTransfer = { state: TransferState; percent?: number };
 
@@ -14,8 +14,8 @@ const downloadStates: Record<string, TransferState> = {
 const priority: TransferState[] = ["downloading", "queued", "saved", "caching", "cached", "failed", "stopped", "online"];
 const wholePercent = (value: number) => Math.max(0, Math.min(100, Math.floor(value)));
 
-export function downloadTransfer(item: Pick<TransferItem, "status" | "percent">): RecordingTransfer | undefined {
-  const state = downloadStates[item.status];
+export function downloadTransfer(item: Pick<TransferItem, "status" | "percent" | "cached">): RecordingTransfer | undefined {
+  const state = item.cached && item.status === "ready" ? "cached" : downloadStates[item.status];
   return state && { state, ...(state === "downloading" && item.percent !== undefined && Number.isFinite(item.percent) ? { percent: wholePercent(item.percent) } : {}) };
 }
 

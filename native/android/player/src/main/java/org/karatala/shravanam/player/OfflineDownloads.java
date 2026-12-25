@@ -22,6 +22,8 @@ final class OfflineDownloads {
     private final File root;
     private final AtomicFile index;
     private final LinkedHashMap<String, Job> jobs = new LinkedHashMap<>();
+    /** Audio that the application saved by itself while it played. It is a cache: old files are deleted without a question, until the person asks for the download. */
+    private final java.util.LinkedHashSet<String> cached = new java.util.LinkedHashSet<>();
     private String active = "";
     private boolean autoAudio;
 
@@ -74,6 +76,8 @@ final class OfflineDownloads {
         String format = "";
         long reused;
         boolean favorite;
+        /** Milliseconds: the last use, and the time in Trash or 0. */
+        long used, trashedAt;
         Job(Source source, boolean audioOnly, int quality) {
             if (source.site && !audioOnly) throw new IllegalArgumentException("Site recordings download as one file. Choose Audio.");
             this.source = source;
@@ -111,7 +115,8 @@ final class OfflineDownloads {
             JSONObject saved = new JSONObject(new String(data, StandardCharsets.UTF_8));
             if (saved.getInt("version") != 1) throw new IOException("Unsupported download index");
             this.autoAudio = saved.optBoolean("autoAudio", autoAudio);
-            JSONArray entries = saved.getJSONArray("items");
+            JSONArray entries = saved.getJSONArray("items"), cached = saved.optJSONArray("cached");
+            for (int idx = 0; cached != null && idx < cached.length(); idx++) this.cached.add(cached.getString(idx));
             for (int idx = 0; idx < entries.length(); idx++) {
                 JSONObject value = entries.getJSONObject(idx);
                 Job job = new Job(Source.of(value.getString("url")), value.getBoolean("audioOnly"), value.getInt("quality"));
@@ -125,13 +130,14 @@ final class OfflineDownloads {
                 if (!Double.isFinite(job.duration) || job.duration < 0 || job.duration > DownloadProtocol.MAX_DURATION) job.duration = 0;
                 if (job.height < 0 || job.height > 16384 || !Double.isFinite(job.audioBitrateKbps) || job.audioBitrateKbps < 0 || job.audioBitrateKbps > 100000) throw new IOException("Invalid download format facts");
                 job.favorite = value.optBoolean("favorite", false);
+                job.used = Math.max(0, value.optLong("used")); job.trashedAt = Math.max(0, value.optLong("trashedAt"));
                 job.status = value.getString("status");
                 if (!Arrays.asList("ready", "cancelled", "interrupted", "failed").contains(job.status)) job.status = "interrupted";
                 job.error = value.optString("error", job.status.equals("failed") ? "download" : "");
                 if (!DownloadFailure.validCode(job.error)) job.error = "download";
                 if (job.title.length() > 300) throw new IOException("Invalid download title");
                 this.jobs.put(job.id, job);
-                if (job.status.equals("ready") && this.copy(job) == null) { job.status = "failed"; job.error = "missing"; }
+                if (job.status.equals("ready") && this.file(job) == null) { job.status = "failed"; job.error = "missing"; }
             }
         } catch (FileNotFoundException missing) { /* First use. */ }
         catch (Exception failure) { throw new IOException("Cannot read offline downloads; existing files were kept", failure); }
@@ -140,8 +146,8 @@ final class OfflineDownloads {
     private void save() throws IOException {
         JSONArray entries = new JSONArray();
         for (Job job : this.jobs.values()) entries.put(new JSObject().put("id", job.id).put("url", job.source.url).put("title", job.title).put("audioOnly", job.audioOnly).put("quality", job.quality)
-            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes).put("height", job.height).put("audioBitrateKbps", job.audioBitrateKbps).put("duration", job.duration).put("favorite", job.favorite));
-        byte[] data = new JSObject().put("version", 1).put("autoAudio", this.autoAudio).put("items", entries).toString().getBytes(StandardCharsets.UTF_8);
+            .put("status", job.status).put("error", job.error).put("filename", job.filename).put("bytes", job.bytes).put("height", job.height).put("audioBitrateKbps", job.audioBitrateKbps).put("duration", job.duration).put("favorite", job.favorite).put("used", job.used).put("trashedAt", job.trashedAt));
+        byte[] data = new JSObject().put("version", 1).put("autoAudio", this.autoAudio).put("cached", new JSONArray(this.cached)).put("items", entries).toString().getBytes(StandardCharsets.UTF_8);
         if (data.length > 2 * 1024 * 1024) throw new IOException("Download index is full");
         FileOutputStream output = this.index.startWrite();
         try { output.write(data); this.index.finishWrite(output); }
@@ -153,7 +159,7 @@ final class OfflineDownloads {
         Job job = retryId == null ? new Job(Source.of(url), audioOnly, quality) : this.jobs.get(retryId);
         if (job == null) throw new IllegalArgumentException("This download is not in the list. Add its YouTube link again.");
         Job previous = this.jobs.get(job.id);
-        if (previous != null && previous.status.equals("ready") && this.copy(previous) != null) return previous;
+        if (previous != null && previous.status.equals("ready") && this.file(previous) != null) { if (previous.trashedAt != 0) { previous.trashedAt = 0; this.save(); } return previous; }
         if (previous != null) job = previous;
         this.directory(job.id);
         if (!job.filename.isEmpty()) {
@@ -169,6 +175,7 @@ final class OfflineDownloads {
         job.duration = 0;
         job.format = "";
         job.reused = 0;
+        job.trashedAt = 0;
         this.jobs.put(job.id, job);
         try { this.save(); }
         catch (IOException failure) { job.status = "failed"; job.error = "storage"; throw failure; }
@@ -198,10 +205,54 @@ final class OfflineDownloads {
     synchronized void favorite(String id, boolean favorite) throws IOException {
         Job job = this.jobs.get(id);
         if (job == null) throw new IllegalArgumentException("This download is not in the list");
-        boolean previous = job.favorite;
+        boolean previous = job.favorite, cached = favorite && this.cached.remove(id);
         job.favorite = favorite;
         try { this.save(); }
-        catch (IOException failure) { job.favorite = previous; throw failure; }
+        catch (IOException failure) { job.favorite = previous; if (cached) this.cached.add(id); throw failure; }
+    }
+
+    /** The next download with this identity is only a cache. A download that the person asked for stays as it is. */
+    synchronized void cacheOnly(String id) throws IOException { if (!this.jobs.containsKey(id) && this.cached.add(id)) this.save(); }
+    /** The person wants this download: it leaves the cache and Trash. */
+    synchronized void keep(String id) throws IOException {
+        Job job = this.jobs.get(id); boolean changed = this.cached.remove(id);
+        if (job != null && job.trashedAt != 0) { job.trashedAt = 0; changed = true; }
+        if (changed) this.save();
+    }
+    /** Playback opened the file. */
+    synchronized void used(String id) throws IOException { Job job = this.jobs.get(id); if (job != null) { job.used = System.currentTimeMillis(); this.save(); } }
+    synchronized long cachedBytes() { long bytes = 0; for (String id : this.cached) { Job job = this.jobs.get(id); if (job != null && job.status.equals("ready")) bytes += job.bytes; } return bytes; }
+    /** Ready cached files for the rules of the cache. */
+    synchronized JSONArray cachedFiles(StorageCleanup.Playing playing) throws Exception {
+        JSONArray result = new JSONArray();
+        for (String id : this.cached) { Job job = this.jobs.get(id); if (job != null && job.status.equals("ready")) result.put(new JSONObject().put("id", id).put("bytes", job.bytes).put("used", job.used).put("busy", id.equals(playing.downloadId) || job.source.id.equals(playing.sourceId))); }
+        return result;
+    }
+    /** Files in Trash, see TrashedFile in src/storage-policy.ts. */
+    synchronized JSArray trashedFiles() { JSArray result = new JSArray(); for (Job job : this.jobs.values()) if (job.trashedAt != 0) result.put(new JSObject().put("id", job.id).put("url", job.source.url).put("name", job.title).put("trashedAt", job.trashedAt).put("audioOnly", job.audioOnly).put("bytes", job.bytes)); return result; }
+    synchronized List<String> ofSource(String sourceId) { List<String> result = new ArrayList<>(); for (Job job : this.jobs.values()) if (job.source.id.equals(sourceId)) result.add(job.id); return result; }
+
+    /** Moves complete files to Trash and back, or deletes them for ever. A complete file is deleted only from Trash or from the cache. */
+    synchronized void files(String action, List<String> ids, String playingId, String playingSourceId) throws IOException {
+        checkIds(ids);
+        if (action.equals("purge")) {
+            List<String> selected = new ArrayList<>(); for (String id : ids) { Job job = this.jobs.get(id); if (job != null && (job.trashedAt != 0 || this.cached.contains(id) || this.file(job) == null)) selected.add(id); }
+            if (!selected.isEmpty()) this.remove(selected, playingId, playingSourceId);
+            return;
+        }
+        if (!action.equals("trash") && !action.equals("restore")) throw new IllegalArgumentException("Unknown file action");
+        LinkedHashMap<Job, Long> before = new LinkedHashMap<>();
+        for (String id : ids) {
+            Job job = this.jobs.get(id); boolean trash = action.equals("trash");
+            if (job == null || trash == (job.trashedAt != 0) || trash && (job.favorite || id.equals(playingId) || job.source.id.equals(playingSourceId) || this.file(job) == null)) continue;
+            before.put(job, job.trashedAt); job.trashedAt = trash ? System.currentTimeMillis() : 0;
+        }
+        try { if (!before.isEmpty()) this.save(); }
+        catch (IOException failure) { before.forEach((job, time) -> job.trashedAt = time); throw failure; }
+    }
+    private static void checkIds(List<String> ids) {
+        if (ids.isEmpty() || ids.size() > 100 || new java.util.LinkedHashSet<>(ids).size() != ids.size()) throw new IllegalArgumentException("Select one to 100 downloads");
+        for (String id : ids) if (id == null || !id.matches(ID_PATTERN)) throw new IllegalArgumentException("Invalid download identity");
     }
 
     private void removalFiles(File directory, File file, List<File> files, int depth) throws IOException {
@@ -218,8 +269,7 @@ final class OfflineDownloads {
     synchronized int remove(List<String> ids, String playingId) throws IOException { return this.remove(ids, playingId, ""); }
 
     synchronized int remove(List<String> ids, String playingId, String playingSourceId) throws IOException {
-        if (ids.isEmpty() || ids.size() > 100 || new java.util.LinkedHashSet<>(ids).size() != ids.size()) throw new IllegalArgumentException("Select one to 100 downloads");
-        for (String id : ids) if (id == null || !id.matches(ID_PATTERN)) throw new IllegalArgumentException("Invalid download identity");
+        checkIds(ids);
         int removed = 0;
         for (String id : ids) {
             Job job = this.jobs.get(id);
@@ -227,11 +277,11 @@ final class OfflineDownloads {
             File directory = this.directory(id);
             List<File> files = new ArrayList<>();
             this.removalFiles(directory, directory, files, 0);
-            this.jobs.remove(id);
+            this.jobs.remove(id); boolean cached = this.cached.remove(id);
             try { this.save(); }
-            catch (IOException failure) { this.jobs.put(id, job); throw failure; }
+            catch (IOException failure) { this.jobs.put(id, job); if (cached) this.cached.add(id); throw failure; }
             try { for (File file : files) if (file.exists() && !file.delete()) throw new IOException("Cannot remove offline media"); }
-            catch (IOException failure) { job.status = "failed"; job.error = "storage"; job.filename = ""; this.jobs.put(id, job); this.save(); throw failure; }
+            catch (IOException failure) { job.status = "failed"; job.error = "storage"; job.filename = ""; job.trashedAt = 0; this.jobs.put(id, job); this.save(); throw failure; }
             removed++;
         }
         return removed;
@@ -258,7 +308,7 @@ final class OfflineDownloads {
         if (saved == null) return null;
         Job copy = new Job(saved.source, saved.audioOnly, saved.quality);
         copy.title = saved.title; copy.status = saved.status; copy.error = saved.error; copy.percent = saved.percent; copy.total = saved.total; copy.part = saved.part;
-        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.duration = saved.duration; copy.format = saved.format; copy.reused = saved.reused;
+        copy.favorite = saved.favorite; copy.bytes = saved.bytes; copy.height = saved.height; copy.audioBitrateKbps = saved.audioBitrateKbps; copy.duration = saved.duration; copy.format = saved.format; copy.reused = saved.reused; copy.used = saved.used; copy.trashedAt = saved.trashedAt;
         return copy;
     }
     synchronized List<Copy> readyCopies() throws IOException { List<Copy> copies = new ArrayList<>(); for (Job job : this.jobs.values()) { if (!"ready".equals(job.status)) continue; Copy copy = this.copy(job); if (copy != null) copies.add(copy); if (copies.size() > 1000) throw new IOException("Too many offline copies for one background pass"); } return copies; }
@@ -267,8 +317,8 @@ final class OfflineDownloads {
     synchronized JSONArray deviceFiles() throws Exception {
         JSONArray result = new JSONArray();
         for (Job job : this.jobs.values()) {
-            Copy copy = this.copy(job); String status = copy != null ? "ready" : this.running(job.id) ? "running" : job.status.equals("failed") ? "error" : "waiting";
-            result.put(LibraryPlayer.entry(job.source.id, job.title, "downloaded", !job.audioOnly, status, copy == null ? "download:" + job.id : copy.file.getPath(), copy == null ? 0 : job.bytes).put("url", job.source.url).put("quality", job.audioOnly ? JSONObject.NULL : job.quality));
+            Copy copy = this.file(job); String status = copy != null ? "ready" : this.running(job.id) ? "running" : job.status.equals("failed") ? "error" : "waiting";
+            result.put(LibraryPlayer.entry(job.source.id, job.title, this.cached.contains(job.id) ? "cache" : "downloaded", !job.audioOnly, status, copy == null ? "download:" + job.id : copy.file.getPath(), copy == null ? 0 : job.bytes).put("url", job.source.url).put("quality", job.audioOnly ? JSONObject.NULL : job.quality).put("used", (job.trashedAt != 0 ? job.trashedAt : job.used) / 1000).put("trashed", job.trashedAt != 0));
         }
         return result;
     }
@@ -276,13 +326,13 @@ final class OfflineDownloads {
     synchronized void adopt(String url, String title, boolean audioOnly, File file, String extension) throws IOException {
         Job job = new Job(Source.of(url), audioOnly, 720); Job previous = this.jobs.get(job.id);
         if (this.running(job.id)) throw new IOException("This recording is downloading now");
-        if (previous != null) { if (this.copy(previous) != null) return; job = previous; }
+        if (previous != null) { if (this.file(previous) != null) { this.keep(job.id); return; } job = previous; }
         File directory = this.directory(job.id), target = DownloadProtocol.ownedFile(directory, job.source.key, new File(directory, "media." + extension).getPath());
         if (target.exists()) this.quarantine(job.id, target);
         if (!file.renameTo(target)) throw new IOException("Cannot move the file to the downloads");
         if (!title.isEmpty()) job.title = title;
-        job.filename = target.getName(); job.bytes = target.length(); job.percent = 100; job.status = "ready"; job.error = "";
-        this.jobs.put(job.id, job); this.save();
+        job.filename = target.getName(); job.bytes = target.length(); job.percent = 100; job.status = "ready"; job.error = ""; job.trashedAt = 0; job.used = System.currentTimeMillis();
+        this.cached.remove(job.id); this.jobs.put(job.id, job); this.save();
     }
 
     synchronized void requestCancel(String id) { Job job = this.jobs.get(id); if (job != null && this.running(id)) job.status = "cancelling"; }
@@ -322,7 +372,7 @@ final class OfflineDownloads {
         Job job = this.jobs.get(id);
         try {
             if (job.status.equals("cancelling")) { status = "cancelled"; error = ""; file = null; }
-            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), job.source.key, file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; }
+            if (file != null) { job.filename = DownloadProtocol.completedFile(this.directory(id), job.source.key, file.getPath()).getName(); job.bytes = file.length(); job.percent = 100; job.used = System.currentTimeMillis(); }
             job.status = status;
             job.error = error;
             this.save();
@@ -331,7 +381,9 @@ final class OfflineDownloads {
         finally { this.active = ""; }
     }
 
-    private Copy copy(Job job) {
+    /** The file for playback and other uses. A file in Trash is not used. */
+    private Copy copy(Job job) { return job.trashedAt != 0 ? null : this.file(job); }
+    private Copy file(Job job) {
         if (!job.status.equals("ready") || job.filename.isEmpty()) return null;
         try {
             File file = DownloadProtocol.completedFile(this.directory(job.id), job.source.key, new File(this.directory(job.id), job.filename).getPath());
@@ -361,9 +413,9 @@ final class OfflineDownloads {
         List<Job> entries = new ArrayList<>(this.jobs.values());
         for (int idx = entries.size() - 1; idx >= 0; idx--) {
             Job job = entries.get(idx);
-            if (job.status.equals("ready") && this.copy(job) == null) { job.status = "failed"; job.error = "missing"; }
-            items.put(job.snapshot());
+            if (job.status.equals("ready") && this.file(job) == null) { job.status = "failed"; job.error = "missing"; job.trashedAt = 0; }
+            if (job.trashedAt == 0) items.put(job.snapshot().put("cached", this.cached.contains(job.id)));
         }
-        return new JSObject().put("items", items).put("activeId", this.active.isEmpty() ? JSONObject.NULL : this.active).put("autoAudio", this.autoAudio).put("managementSupported", true);
+        return new JSObject().put("items", items).put("activeId", this.active.isEmpty() ? JSONObject.NULL : this.active).put("autoAudio", this.autoAudio).put("managementSupported", true).put("trash", this.trashedFiles());
     }
 }

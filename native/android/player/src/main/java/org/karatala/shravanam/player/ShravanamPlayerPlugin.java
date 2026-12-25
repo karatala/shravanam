@@ -182,6 +182,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private JSObject downloadsSnapshot(OfflineDownloads store) throws java.io.IOException {
         String playing = PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload();
         MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
+        StorageCleanup.soon(this.getContext().getApplicationContext(), false);
         try { return BackgroundTransfers.get(this.getContext()).downloadsSnapshot(store).put("playingId", playing.isEmpty() ? org.json.JSONObject.NULL : playing).put("playingSourceId", current != null && current.online() ? current.id : org.json.JSONObject.NULL); }
         catch (Exception failure) { throw new java.io.IOException("Cannot read the transfer queue", failure); }
     }
@@ -214,14 +215,15 @@ public final class ShravanamPlayerPlugin extends Plugin {
                     if (type.equals("favorite")) store.favorite(command.getString("id", ""), command.getBool("value"));
                     else store.autoAudio(command.getBool("value"));
                 }
-                else if (type.equals("remove")) {
+                else if (type.equals("files")) {
+                    String action = command.getString("action", "");
                     org.json.JSONArray requested = command.getJSONArray("ids");
                     if (requested.length() < 1 || requested.length() > 100) throw new IllegalArgumentException("Select one to 100 downloads");
                     ArrayList<String> ids = new ArrayList<>();
                     for (int idx = 0; idx < requested.length(); idx++) ids.add(requested.getString(idx));
                     MediaFile current = PlaybackService.instance == null ? null : PlaybackService.instance.currentMedia();
-                    for (String id : ids) { OfflineDownloads.Job download = store.job(id); if (download == null || !download.favorite && !store.running(id) && (current == null || !current.online() || !current.id.equals(download.source.id)) && (PlaybackService.instance == null || !id.equals(PlaybackService.instance.offlineDownload()))) BackgroundTransfers.get(this.getContext()).forgetDownload(id); }
-                    store.remove(ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.online() ? current.id : "");
+                    if (!action.equals("restore")) for (String id : ids) { OfflineDownloads.Job download = store.job(id); if (download == null || !download.favorite && !store.running(id) && (current == null || !current.online() || !current.id.equals(download.source.id)) && (PlaybackService.instance == null || !id.equals(PlaybackService.instance.offlineDownload()))) BackgroundTransfers.get(this.getContext()).forgetDownload(id); }
+                    store.files(action, ids, PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload(), current != null && current.online() ? current.id : "");
                 }
                 else if (type.equals("start") || type.equals("retry")) {
                     boolean audioOnly = true;
@@ -242,6 +244,15 @@ public final class ShravanamPlayerPlugin extends Plugin {
                 call.reject("Cannot complete the download request.", code);
             }
         });
+    }
+
+    @PluginMethod
+    public void removeRecordingFiles(PluginCall call) {
+        android.content.Context context = this.getContext().getApplicationContext();
+        new Thread(() -> {
+            try { StorageCleanup.removeRecordings(context, call.getArray("urls"), call.getArray("keys")); call.resolve(); }
+            catch (Exception failure) { PlaybackDiagnostics.record("storage.purge.failed", "Cannot delete the files of deleted recordings", failure); call.reject("Cannot delete the files of these recordings."); }
+        }, "shravanam-storage-purge").start();
     }
 
     @PluginMethod
@@ -316,7 +327,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private void cacheOpenedAudio(PlaybackService service, JSObject command) {
         try {
             OfflineDownloads store = OfflineDownloads.get(this.getContext());
-            if (!store.autoAudio()) return;
+            if (!store.autoAudio() || !MediaCache.enabled(this.getContext())) return;
             String url = service.audioCacheSource(command);
             if (url.isEmpty()) return;
             if (PlaybackService.SITE_AUDIO.equals(url)) { service.armSiteAudioSave(); return; }

@@ -21,7 +21,8 @@ final class BackgroundLibrary {
     }
     private JSONObject call(String type, String store) throws Exception { return new JSONObject().put("type", type).put("store", store == null ? JSONObject.NULL : store); }
     void collect() throws Exception {
-        for (int attempt = 0; attempt < 3; attempt++) {
+        // The interface can write the library at the same time. The work starts again with the newer data.
+        for (int attempt = 0; attempt < 3; attempt++) try {
             this.check();
             JSONObject document = LibraryPlugin.readDocument(this.context, "library");
             BackgroundPlayback.Sample playback = BackgroundPlayback.capture(this.context);
@@ -31,7 +32,7 @@ final class BackgroundLibrary {
             this.check(); BackgroundPlayback.acknowledge(this.context, result.getJSONObject("ack"));
             this.project(result.optJSONObject("pending"), playback);
             return;
-        }
+        } catch (LibraryChanged changed) { if (attempt == 2) throw changed; }
         throw new LibraryChanged("Playback changed during background collection");
     }
     /** Gives the player the positions that wait in the library. */

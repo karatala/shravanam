@@ -33,7 +33,7 @@
   // While a link opens, its address is not known yet. It must not look like a saved local file.
   const opening = $derived(!url && !!playback.loading);
   const local = $derived(!url && !!playback.currentId && !opening);
-  $effect(() => { const state = local || playback.offline ? "ready" : download, address = url, items = matches; untrack(() => onavailability?.(state, address, items)); });
+  $effect(() => { const state = local || playback.offline && download !== "none" ? "ready" : download, address = url, items = matches; untrack(() => onavailability?.(state, address, items)); });
   function canonical(value: string) { try { return canonicalTransferUrl(value); } catch { return ""; } }
   // Library records and the native snapshot may spell the same address differently; only a different recording restarts the check.
   const target = $derived(canonical(url));

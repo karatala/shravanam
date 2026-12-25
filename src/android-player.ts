@@ -3,12 +3,14 @@ import type { PlaybackCommand, PlaybackState } from "./playback";
 import type { YouTubeLibraryMetadata } from "./youtube-library";
 import type { PlaybackQueueEdit } from "./playback-queue";
 
+import type { TrashedFile } from "./storage-policy";
+
 export type AndroidDownload = {
   id: string; sourceId: string; url: string; title: string; audioOnly: boolean; quality: number;
   status: "queued" | "waiting" | "paused" | "downloading" | "finishing" | "cancelling" | "cancelled" | "interrupted" | "ready" | "failed";
-  error: string; percent: number; downloaded: number; total: number; speed: number; eta: number; part: number; favorite?: boolean; bytes?: number; height?: number; audioBitrateKbps?: number; duration?: number;
+  error: string; percent: number; downloaded: number; total: number; speed: number; eta: number; part: number; favorite?: boolean; /** Saved by the application itself and deleted by the rules of the cache. */ cached?: boolean; bytes?: number; height?: number; audioBitrateKbps?: number; duration?: number;
 };
-export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null; autoAudio?: boolean; playingId?: string | null; playingSourceId?: string | null; managementSupported?: boolean };
+export type AndroidDownloadsState = { items: AndroidDownload[]; activeId: string | null; autoAudio?: boolean; playingId?: string | null; playingSourceId?: string | null; managementSupported?: boolean; /** Downloaded files in Trash. */ trash?: TrashedFile[] };
 export type AndroidDownloadCommand = import("./offline-downloads").DownloadCommand;
 
 type PlaylistTarget = { mediaId: string; key?: string; url?: string };
@@ -36,6 +38,8 @@ interface AndroidPlayerPlugin {
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
+  /** Deletes downloads, cached audio and files from the library folder of deleted recordings. `keys`: the player IDs of these recordings. */
+  removeRecordingFiles(options: { urls: string[]; keys: string[] }): Promise<void>;
   openDownload(options: { id: string; audioOnly: boolean }): Promise<PlaybackState>;
   /** Older APKs reject these four methods. */
   youtubeLinks(): Promise<YouTubeLinksState>;

@@ -171,6 +171,31 @@ public final class OfflineDownloadsTest {
         assertNotNull(restarted.exact(job.id));
     }
 
+    @Test public void trashKeepsTheFileUntilItIsRestoredOrDeletedForEver() throws Exception {
+        File root = this.files.newFolder(); OfflineDownloads store = new OfflineDownloads(root);
+        OfflineDownloads.Job job = store.start(URL, true, 720, null); File file = this.complete(store, job); java.util.List<String> ids = java.util.Collections.singletonList(job.id);
+        store.files("purge", ids, "", ""); assertTrue(file.isFile());
+        store.files("trash", ids, job.id, ""); assertEquals(0, store.trashedFiles().length());
+        store.files("trash", ids, "", ""); assertTrue(file.isFile()); assertNull(store.exact(job.id)); assertNull(store.ready(job.source.id, false, null)); assertEquals(0, store.readyCopies().size());
+        OfflineDownloads restarted = new OfflineDownloads(root); JSONObject trashed = restarted.trashedFiles().getJSONObject(0);
+        assertEquals(job.id, trashed.getString("id")); assertTrue(trashed.getLong("trashedAt") > 0); assertEquals(0, restarted.snapshot().getJSONArray("items").length()); assertEquals(1, restarted.snapshot().getJSONArray("trash").length());
+        JSONObject place = restarted.deviceFiles().getJSONObject(0); assertTrue(place.getBoolean("trashed")); assertEquals("downloaded", place.getString("kind"));
+        restarted.files("restore", ids, "", ""); assertNotNull(restarted.exact(job.id));
+        restarted.files("trash", ids, "", ""); assertEquals("ready", restarted.start(URL, true, 720, null).status); assertNotNull(restarted.exact(job.id));
+        restarted.files("trash", ids, "", ""); restarted.files("purge", ids, "", ""); assertFalse(file.exists()); assertNull(restarted.job(job.id));
+        assertThrows(IllegalArgumentException.class, () -> restarted.files("delete", ids, "", ""));
+    }
+
+    @Test public void automaticAudioIsACacheUntilThePersonAsksForIt() throws Exception {
+        File root = this.files.newFolder(); OfflineDownloads store = new OfflineDownloads(root); String id = "dQw4w9WgXcQ-audio"; java.util.List<String> ids = java.util.Collections.singletonList(id);
+        store.cacheOnly(id); OfflineDownloads.Job job = store.start(URL, true, 720, null); File file = this.complete(store, job);
+        OfflineDownloads restarted = new OfflineDownloads(root);
+        assertEquals(3, restarted.cachedBytes()); assertTrue(restarted.snapshot().getJSONArray("items").getJSONObject(0).getBoolean("cached")); assertEquals("cache", restarted.deviceFiles().getJSONObject(0).getString("kind")); assertNotNull(restarted.exact(id));
+        restarted.keep(id); assertEquals(0, restarted.cachedBytes()); assertEquals("downloaded", new OfflineDownloads(root).deviceFiles().getJSONObject(0).getString("kind"));
+        restarted.cacheOnly(id); assertEquals(0, restarted.cachedBytes()); restarted.files("purge", ids, "", ""); assertTrue(file.isFile());
+        store.files("purge", ids, id, ""); assertTrue(file.isFile()); store.files("purge", ids, "", ""); assertFalse(file.exists()); assertEquals(0, store.cachedBytes());
+    }
+
     @Test public void removalFreesOnlySelectedOwnedFilesAndProtectsOpenedAndActiveCopies() throws Exception {
         File root = this.files.newFolder();
         OfflineDownloads store = new OfflineDownloads(root);

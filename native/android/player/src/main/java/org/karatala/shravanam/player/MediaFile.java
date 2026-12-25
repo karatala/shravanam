@@ -39,6 +39,8 @@ final class MediaFile {
         this.temporary = temporary;
     }
 
+    static String id(Uri uri, long size) throws Exception { return FolderCrypto.hex(MessageDigest.getInstance("SHA-256").digest((uri.toString() + "\0" + size).getBytes(StandardCharsets.UTF_8))); }
+
     static MediaFile read(ContentResolver resolver, Uri uri, JSONObject types, CancellationSignal cancellation) throws Exception {
         if (!"content".equals(uri.getScheme())) throw new SecurityException("Only granted content URIs are accepted");
         String name = uri.getLastPathSegment();
@@ -67,13 +69,7 @@ final class MediaFile {
             if (descriptor == null) throw new IOException("Cannot read selected media");
         }
         boolean temporary = !persistedRead(resolver, uri);
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest((uri.toString() + "\0" + size).getBytes(StandardCharsets.UTF_8));
-        StringBuilder id = new StringBuilder();
-        for (byte value : digest) {
-            id.append(Character.forDigit((value & 255) >> 4, 16));
-            id.append(Character.forDigit(value & 15, 16));
-        }
-        MediaFile file = new MediaFile(id.toString(), uri, name, kind, temporary);
+        MediaFile file = new MediaFile(id(uri, size), uri, name, kind, temporary);
         file.byteSize = size;
         file.modified = modified;
         return file;

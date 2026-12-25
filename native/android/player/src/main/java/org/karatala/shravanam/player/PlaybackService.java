@@ -970,6 +970,10 @@ public final class PlaybackService extends MediaSessionService {
         return file != null && !file.online() ? file : null;
     }
     JSONObject metadataTypes() { return this.types; }
+    private void openedDownload(OfflineDownloads.Copy copy) {
+        this.offlineDownload = copy == null ? "" : copy.id;
+        if (copy != null) try { OfflineDownloads.get(this).used(copy.id); } catch (java.io.IOException failure) { PlaybackDiagnostics.record("download.used.failed", "Cannot save the time of the last use", failure); }
+    }
     String offlineDownload() { return this.offlineDownload; }
     String audioCacheSource(JSObject command) {
         if (this.videoRequested) return "";
@@ -1193,6 +1197,7 @@ public final class PlaybackService extends MediaSessionService {
         return new DefaultMediaSourceFactory(this).setDataSourceFactory(upstream).createMediaSource(item);
     }
 
+    String cacheKey() { return this.cacheKey; }
     boolean readingCache(String key) { return key.equals(this.cacheKey); }
 
     // A download fills the key of the opened stream. Reopen playback as a reader at the same position, so only the download writes these bytes.
@@ -1366,7 +1371,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.changingMedia = true;
                         this.player.pause();
                         this.current = file;
-                        this.offlineDownload = local == null ? "" : local.id;
+                        this.openedDownload(local);
                         this.cacheHeaders = null; this.cacheFillId = null; this.cacheKey = null; this.cacheWriting = false;
                         this.files.put(file.id, file);
                         // Site audio uses the same shared cache as YouTube: a download of this recording fills the key that playback reads.
@@ -1457,7 +1462,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.changingMedia = true;
                         this.player.pause();
                         this.current = file;
-                        this.offlineDownload = local == null ? "" : local.id;
+                        this.openedDownload(local);
                         this.files.put(file.id, file);
                         String key = local == null ? MediaCache.key(source.videoId, stream) : null;
                         MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
@@ -1561,6 +1566,7 @@ public final class PlaybackService extends MediaSessionService {
                 this.listeningSpeed = (float) PlaybackService.number(command, "value", 0.25, 3);
                 this.applyAudioRate();
                 break;
+            case "stream-cache": case "cache-days": case "trash-days": case "clear-cache": StorageCleanup.command(this, command); break;
             case "audio-effects": {
                 String effectsId = command.getString("id", "");
                 if (!effectsId.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid effects recording");
@@ -1753,7 +1759,7 @@ public final class PlaybackService extends MediaSessionService {
         MediaFile shown = this.shownMedia();
         long duration = this.resuming != null ? SavedPlayback.duration(this.settings, this.resuming) : this.player.getDuration();
         return new JSObject().put("items", items).put("recent", recent).put("recentLinks", recentLinks).put("playlistQueueSupported", true).put("manualQueueSupported", true).put("playlistQueueEditingSupported", true).put("playlistQueueRevision", this.playlistRevision()).put("playlistQueue", this.playlistSnapshot()).put("youtubeSupported", true).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id)
-            .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("cachedStreams", MediaCache.streams(this.cacheKey, this.current != null && this.current.online() ? this.current.uri.toString() : "", this.cacheWriting && this.player.isLoading())).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested)
+            .put("audioEffectsSupported", true).put("audioAuditionReady", this.current != null && this.player.getPlaybackState() != Player.STATE_IDLE).put("audioEffects", this.audioEffects(this.resuming != null ? this.resuming : this.current)).put("audioLoop", this.audioLoopStart == null ? JSONObject.NULL : new JSObject().put("start", this.audioLoopStart).put("end", this.audioLoopEnd)).put("noiseLearning", this.recordingEffects.learning()).put("noiseLearnedDb", this.recordingEffects.learnedDb() == null ? JSONObject.NULL : this.recordingEffects.learnedDb()).put("noiseLearnedProfile", this.recordingEffects.learnedProfile() == null ? JSONObject.NULL : this.recordingEffects.learnedProfile()).put("librarySupported", true).put("videoSupported", true).put("sourceBrowserSupported", true).put("sourceScriptsSupported", true).put("dataFolderSupported", true).put("backgroundWorkSupported", true).put("downloadsSupported", true).put("offline", !this.offlineDownload.isEmpty()).put("cachedStreams", MediaCache.streams(this.cacheKey, this.current != null && this.current.online() ? this.current.uri.toString() : "", this.cacheWriting && this.player.isLoading())).put("diagnosticsSupported", PlaybackDiagnostics.enabled(this)).put("audioOnly", !this.videoRequested).put("streamCache", StorageCleanup.cacheState(this)).put("trashDays", StorageCleanup.trashDays())
             .put("sourceUrl", shown != null && shown.online() ? shown.uri.toString() : "")
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError).put("insecureSource", this.current != null && this.current.id.equals(this.insecureSourceId))
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)

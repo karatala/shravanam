@@ -140,6 +140,7 @@ public final class ProfileDataTest {
         ProfileData.open(this.context, earlier(), "profile-1");
         Map<String, Object> interfaceValues = new HashMap<>(ProfileData.values(SettingsFile.INTERFACE)); interfaceValues.put("shravanam-access-token", "abc"); interfaceValues.put("shravanam-place", "content://tree/1"); interfaceValues.put("shravanam-form", "{\"password\":\"four words\"}");
         ProfileData.edit(SettingsFile.INTERFACE, true, interfaceValues); ProfileData.edit("sync", false, java.util.Collections.singletonMap("DeviceName", "Phone"));
+        ProfileData.edit("cache", false, java.util.Collections.singletonMap("KeepDays", "30")); ProfileData.edit("trash", false, java.util.Collections.singletonMap("KeepDays", "7")); assertEquals(7, StorageCleanup.trashDays());
         String text = SettingsFile.copy(ProfileData.settings(), "device-1", 1700000000000L);
         for (String secret : new String[] { "abc", "content:", "four words", "example.org", "Phone", KEY }) assertFalse(secret, text.contains(secret));
         assertTrue(text.endsWith("\nChanged=1700000000000\n"));
@@ -147,6 +148,7 @@ public final class ProfileDataTest {
         this.removeApplicationData(); ProfileData.open(this.context, null);
         SettingsFile.Copy copy = SettingsFile.readCopy(text); assertEquals("device-1", copy.device); assertEquals(1700000000000L, copy.changed); assertEquals("[Shared]\nSpeed=1.5\nSeekBack=20\nSeekForward=30\n", copy.shared);
         ProfileData.restoreSettings(copy.sections); ProfileData.save(); this.restart();
+        assertEquals("30", ProfileData.values("cache").get("KeepDays")); assertEquals(7, StorageCleanup.trashDays());
         assertEquals(1.5f, this.playback().getFloat("speed", 0), 0); assertTrue(this.playback().getBoolean("shuffle", false)); assertEquals("150", ProfileData.values(SettingsFile.INTERFACE).get("shravanam-ui-scale"));
         assertEquals(20, new JSONObject(ProfilePreferences.get(this.context, "shravanam.sleep").getString("state", "")).getJSONObject("settings").getInt("firstMinutes"));
     }

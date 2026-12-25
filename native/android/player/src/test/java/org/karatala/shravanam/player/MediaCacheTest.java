@@ -11,6 +11,11 @@ public class MediaCacheTest {
         YouTubeResolver.Stream refreshed = new YouTubeResolver.Stream("https://rr2.googlevideo.com/videoplayback?expire=2&sig=other", "Title", Map.of(), "251", "webm", 12345);
         assertEquals(MediaCache.key("dQw4w9WgXcQ", stream), MediaCache.key("dQw4w9WgXcQ", refreshed));
     }
+    @Test public void aKeyBelongsToOneRecording() throws Exception {
+        String site = SiteMedia.id("https://audioveda.ru/audios/1762");
+        assertTrue(MediaCache.belongs("yt:dQw4w9WgXcQ:251:12345", "dQw4w9WgXcQ")); assertFalse(MediaCache.belongs("yt:dQw4w9WgXcQ:251:12345", "jNQXAC9IVRw"));
+        assertTrue(MediaCache.belongs(MediaCache.siteKey(site), site)); assertFalse(MediaCache.belongs(MediaCache.siteKey(site), "dQw4w9WgXcQ"));
+    }
     @Test public void unknownLengthFormatOrSourceHasNoKey() {
         assertNull(MediaCache.key("dQw4w9WgXcQ", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of())));
         assertNull(MediaCache.key("dQw4w9WgXcQ", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of(), "../251", "webm", 10)));

@@ -333,6 +333,7 @@ final class LibraryExchange {
         }
         if (!incoming.isEmpty() || moves.length() > 0) this.takeFiles(incoming, moves, records, bad);
         if (!bad.isEmpty()) this.found.add(filesProblem(bad));
+        if (!this.waiting) this.copies.removeDeleted(this.folder, deleted);
         this.saved.put("files", records); this.save();
     }
     private void takeFiles(List<Incoming> incoming, JSONArray moves, JSONObject records, List<String> bad) throws Exception {
@@ -411,6 +412,7 @@ final class LibraryExchange {
             case "cancel-media": this.copies.cancel(); return this.state();
             case "copy-media": this.copies.copy(command.getString("mediaId")); return this.state();
             case "restore-media": this.copies.restore(command.getString("name")); return this.state();
+            case "remove-media": this.run(() -> { this.copies.remove(command.getString("name")); return null; }); return this.state();
             case "media": case "media-mode":
                 this.run(() -> { if (type.equals("media-mode")) ProfileData.edit("sync", false, Collections.singletonMap("CopyMedia", command.getBoolean("auto") ? "auto" : "manual")); this.copies.refresh(); return null; });
                 if (this.automatic()) this.copies.copyMissing();

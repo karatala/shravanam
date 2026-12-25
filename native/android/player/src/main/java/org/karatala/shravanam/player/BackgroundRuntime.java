@@ -46,6 +46,7 @@ final class BackgroundRuntime {
     }
     synchronized JSONObject policy(JSONObject input) throws Exception { return this.call("shravanamBackground", input, true); }
     synchronized JSONObject queue(JSONObject input) throws Exception { return this.call("shravanamTransferQueue", input, false); }
+    synchronized JSONObject storage(JSONObject input) throws Exception { return this.call("shravanamExpiredStorage", input, false); }
     synchronized JSONObject downloadPreview(JSONObject input) throws Exception { return this.call("shravanamDownloadPreview", input, false); }
     // A subscription check reads, validates and writes the whole library in the interpreted runtime; on a large library this takes longer than the other policies.
     // It runs on a worker thread, never on the interface thread, so it gets a longer bound.

@@ -46,8 +46,8 @@ final class ProfileData {
     }
     static final List<String> documents = Arrays.asList("library", "webdav", "backup", "schedule");
     static final List<String> stores = Arrays.asList("shravanam.playback", "shravanam.listening", "shravanam.queue", "shravanam.sleep", "shravanam-interface", "video-captions", "site-configs");
-    /** Settings of the interface, and of the exchange with the names of the section [Sync]. */
-    private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync");
+    /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
+    private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
     private static final int retrySeconds = 60;
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();

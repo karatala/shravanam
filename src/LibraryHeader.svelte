@@ -63,7 +63,7 @@
       {/if}
       {#if middleAction}
         <UiButton label={middleAction.label} title={middleAction.title} path={middleAction.path} disabled={middleAction.disabled}
-          text={width >= 240 ? middleAction.label : undefined} variant={width >= 240 ? "control" : "icon"} onclick={middleAction.run} />
+          text={width >= 340 ? middleAction.label : undefined} variant={width >= 340 ? "control" : "icon"} onclick={middleAction.run} />
       {/if}
       <div class="display-actions">
         <span class="group-covers"><UiButton label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} /></span>

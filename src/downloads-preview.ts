@@ -15,7 +15,7 @@ export function previewTransfer(state: BackgroundWorkState, command: TransferQue
 export function previewDownloads(): { downloads: AndroidDownloadsState; background: BackgroundWorkState } {
   const total = 24 * megabyte, downloaded = 9 * megabyte;
   const ready: AndroidDownload = { id: "jNQXAC9IVRw-audio", sourceId: "jNQXAC9IVRw", url: previewDownloadUrl, title: "Sample audio", audioOnly: true, quality: 720,
-    status: "ready", bytes: 4 * megabyte, downloaded: 4 * megabyte, total: 4 * megabyte, audioBitrateKbps: 128, speed: 0, eta: 0, percent: 100, part: 0, error: "" };
+    status: "ready", bytes: 4 * megabyte, downloaded: 4 * megabyte, total: 4 * megabyte, audioBitrateKbps: 128, speed: 0, eta: 0, percent: 100, part: 0, error: "", cached: true };
   const working: AndroidDownload = { id: "dQw4w9WgXcQ-video-720", sourceId: "dQw4w9WgXcQ", url: queuedUrl, title: "Sample video", audioOnly: false, quality: 720,
     status: "downloading", downloaded, total, speed: megabyte, eta: 15, percent: Math.floor(downloaded / total * 100), part: 1, error: "" };
 
@@ -25,7 +25,7 @@ export function previewDownloads(): { downloads: AndroidDownloadsState; backgrou
   background = previewTransfer(background, { type: "start", id: queued.id });
   background = previewTransfer(background, { type: "progress", id: queued.id, generation: background.queue.jobs[0].generation, bytes: downloaded, total });
   // A playlist: two recordings are saved, the first one of the rest is the sample video above, the others wait.
-  const saved = previewTracks.slice(0, 2).map((track): AndroidDownload => ({ ...ready, id: `${track.id}-video-720`, sourceId: track.id, url: track.url, title: track.title, audioOnly: false }));
+  const saved = previewTracks.slice(0, 2).map((track): AndroidDownload => ({ ...ready, id: `${track.id}-video-720`, sourceId: track.id, url: track.url, title: track.title, audioOnly: false, cached: false }));
   background = previewTransfer(background, { type: "batch", commands: previewTracks.slice(3).map(track => ({ type: "enqueue", request: { type: "download", url: track.url, audioOnly: false, quality: 720 }, origin: "manual" })) });
   return { downloads: { items: [ready, working, ...saved], activeId: working.id, autoAudio: true, managementSupported: true }, background };
 }

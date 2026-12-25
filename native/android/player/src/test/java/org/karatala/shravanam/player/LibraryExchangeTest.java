@@ -93,6 +93,13 @@ public final class LibraryExchangeTest {
         assertTrue(rules.userCommand(command("clear-completed")));
         assertTrue(rules.feeds(new JSONObject().put("store", JSONObject.NULL).put("deviceId", "d00000000000000000000000000000001").put("action", command("due")).put("now", 1700000000000L)).has("state"));
     }
+    @Test public void packagedRulesChooseOldFiles() throws Exception {
+        long now = 1700000000000L, day = 86400000L; JSONArray cache = new JSONArray();
+        for (long[] file : new long[][] { { 10, 20, 0 }, { 10, 20, 1 }, { 60, 3, 0 }, { 60, 1, 0 } }) cache.put(new JSONObject().put("id", "f" + cache.length()).put("bytes", file[0]).put("used", now - file[1] * day).put("busy", file[2] == 1));
+        JSONArray trash = new JSONArray().put(new JSONObject().put("id", "old").put("trashedAt", now - 8 * day)).put(new JSONObject().put("id", "new").put("trashedAt", now - 6 * day));
+        JSONObject old = new BackgroundRuntime(this.context).storage(new JSONObject().put("cache", cache).put("trash", trash).put("keepDays", 14).put("limitBytes", 100).put("trashDays", 7).put("now", now));
+        assertEquals("[0,2]", old.getJSONArray("cache").toString()); assertEquals("[\"old\"]", old.getJSONArray("trash").toString());
+    }
     private static JSONObject command(String type) throws Exception { return new JSONObject().put("type", type); }
     private LibraryExchange opened(String device) throws Exception {
         LibraryExchange exchange = this.exchange(); exchange.setFolder(this.folder); exchange.request(command("settings").put("device", device).put("minutes", 0));
@@ -176,6 +183,15 @@ public final class LibraryExchangeTest {
         this.player.files = new JSONArray(); assertTrue(audio.delete()); state = synced(exchange).getJSONObject("media"); assertFalse(state.getJSONArray("copies").getJSONObject(0).getBoolean("here"));
         exchange.request(command("restore-media").put("name", copy.getString("name"))); exchange.waitForCopies();
         assertEquals("", exchange.state().getJSONObject("media").getString("problem")); assertEquals(Collections.singletonList(media + ":mp3:sound of a talk"), this.player.attached);
+        exchange.request(command("remove-media").put("name", "../sync/library.key")); assertTrue(this.folder.file("media", copy.getString("name")).isFile());
+        assertEquals(0, exchange.request(command("remove-media").put("name", copy.getString("name"))).getJSONObject("media").getJSONArray("copies").length()); assertFalse(this.folder.file("media", copy.getString("name")).exists());
+    }
+
+    @Test public void copiesOfDeletedRecordingsLeaveTheFolder() throws Exception {
+        MediaCopies copies = new MediaCopies(this.context, this.player); File media = this.folder.file("media", "yt-one.mp3"); media.getParentFile().mkdirs();
+        for (String name : new String[] { "yt-one.mp3", "yt-two.mp3", "yt-one.txt" }) Files.write(this.folder.file("media", name).toPath(), new byte[] { 1 });
+        copies.removeDeleted(this.folder, new java.util.HashSet<>(java.util.Arrays.asList("yt-one", "yt-none")));
+        assertFalse(media.exists()); assertTrue(this.folder.file("media", "yt-two.mp3").isFile()); assertTrue(this.folder.file("media", "yt-one.txt").isFile());
     }
 
     @Test public void theEarlierFolderReplacesOnlyTheDataOfANewInstallation() throws Exception {
