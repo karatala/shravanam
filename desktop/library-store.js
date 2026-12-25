@@ -18,7 +18,8 @@ const primary = library => [...new Map([...library.records].reverse().map(record
 const keyValid = key => typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key) && !["__proto__", "constructor", "prototype"].includes(key);
 const pathValid = path => typeof path === "string" && isAbsolute(path) && !path.includes("\0");
 
-function validateStore(value) {
+/** Checks the complete contents of library.json and gives them back. */
+export function validateStore(value) {
   if (!value || Object.keys(value).filter(key => key !== "sync" && key !== "sourceFeeds").sort().join(",") !== "bindings,identity,library,migrated,previous,version" || value.version !== 1 || typeof value.migrated !== "boolean") throw new DataError("format");
   const identity = value.identity;
   if (!identity || Object.keys(identity).sort().join(",") !== "counter,generation,prefix,revision" || !/^d[a-f0-9]{32}$/.test(identity.prefix) || ![identity.counter, identity.generation, identity.revision].every(number => Number.isSafeInteger(number) && number >= 0)) throw new DataError("format");

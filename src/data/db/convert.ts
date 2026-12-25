@@ -2,7 +2,7 @@ import { recordingAudioEffects, type AudioEffectsSettings, defaultAudioEffects }
 import { cuesToSrt, parseSubtitles } from "../../timed-text";
 import { savedCommentEditorText } from "../../youtube-library";
 import { canonical, maxMediaDuration, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
-import { coverFileName, fileExt, itemCode, languageBit, languageId, providerId, subtitleFileName, titleExt, type CoverType } from "./codes";
+import { coverFileName, fileExt, identityKey, itemCode, languageBit, languageId, providerId, subtitleFileName, titleExt, type CoverType, type Key } from "./codes";
 import { effectRows } from "./effects";
 import { collectionIdentity, recordingIdentity, type Identity } from "./identity";
 import { addHeat, encodeSleeps, mergeHeat, mergeSleeps } from "./listening";
@@ -15,7 +15,6 @@ export type SkippedRecord = { id: string; kind: RecordKind; reason: "variant" | 
 export type ConvertResult = { media: Map<string, number>; settings: PlaybackSettings | null; files: ConvertedFile[]; skipped: SkippedRecord[] };
 
 type RecordOf<Kind extends RecordKind> = Extract<LibraryRecord, { kind: Kind }>;
-type Key = { provider: number; code: string; ext: string };
 type MediaRow = { id: number; title: string; album: string | null; author: string | null; duration: number; flags: number; chain: number | null; pos: number; changed: number };
 
 const unixSeconds = (millis: number) => Math.floor(millis / 1000);
@@ -54,12 +53,7 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   const keys = new Map<string, Key>();
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
 
-  function resolveKey(identity: Identity): Key {
-    const saved = sql.all<{ id: number; url_template: string | null }>("SELECT id, url_template FROM provider WHERE code = ?", identity.provider)[0];
-    // The address form of a site changed after its provider was saved, so the saved template cannot give this address.
-    if (saved && saved.url_template !== identity.template) return { provider: providerId(sql, "web"), code: "web", ext: identity.template!.replace("{ext}", () => identity.ext) };
-    return { provider: saved?.id ?? providerId(sql, identity.provider, identity.template, identity.rules), code: identity.provider, ext: identity.ext };
-  }
+  const resolveKey = (identity: Identity) => identityKey(sql, identity);
   const isCollection = (source: RecordOf<"source">) => source.value.sourceType === "channel" || source.value.sourceType === "playlist";
   const collectionKind = (source: RecordOf<"source">) => source.value.sourceType === "channel" ? sourceKinds.channel : source.value.sourceType === "playlist" ? sourceKinds.playlist : sourceKinds.page;
   const usedNames = new Set<string>();
@@ -174,7 +168,9 @@ export function convertLibrary(sql: Sql, library: Library, options: ConvertOptio
   for (const [targetId, items] of descriptions) {
     const media = result.media.get(targetId);
     if (media === undefined) { items.forEach(item => skip(item, "no-place")); continue; }
-    const visible = [...new Set(items.map(visibleText))], edited = visible.length > 1 ? visible.join("\n\n") : items[0].value.edited, changed = unixSeconds(Math.max(...items.map(item => item.updatedAt)));
+    // The old library can hold the same description two times, one of them edited. The unedited copy then adds nothing.
+    const replaced = new Set(items.filter(item => item.value.edited !== null).map(item => item.value.original));
+    const visible = [...new Set(items.filter(item => item.value.edited !== null || !replaced.has(item.value.original)).map(visibleText))], edited = visible.length > 1 || visible[0] !== items[0].value.original ? visible.join("\n\n") : null, changed = unixSeconds(Math.max(...items.map(item => item.updatedAt)));
     sql.run("INSERT INTO description VALUES (?, ?, ?, ?) ON CONFLICT (media) DO UPDATE SET original = excluded.original, edited = excluded.edited, changed = excluded.changed WHERE excluded.changed > changed", media, items[0].value.original, edited, changed);
   }
   for (const record of texts.filter(text => text.value.role === "comment")) {

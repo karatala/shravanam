@@ -125,6 +125,15 @@ test("variants, damaged subtitles and recordings without a file or address are n
   expect(result.skipped).toEqual([{ id: "m-one", kind: "media", reason: "variant" }, { id: "t", kind: "text", reason: "damaged-text" }]);
 });
 
+test("two description records of one recording become one without a repeated text", () => {
+  const description = (id: string, original: string, edited: string | null): LibraryRecord => ({ id, kind: "text", updatedAt: time, value: { targetId: "m-file", role: "description", language: "", original, edited, cues: [] } });
+  const saved = (...items: LibraryRecord[]) => { const sql = memory(), plain = library(); convert(sql, { ...plain, records: [...plain.records, ...items] }); return sql.all("SELECT original, edited FROM description WHERE media = 2"); };
+  expect(saved(description("d-one", "A", "A2"), description("d-two", "A", null))).toEqual([{ original: "A", edited: "A2" }]);
+  expect(saved(description("d-one", "A", null), description("d-two", "A", "A2"))).toEqual([{ original: "A", edited: "A2" }]);
+  expect(saved(description("d-one", "A", null), description("d-two", "A", null))).toEqual([{ original: "A", edited: null }]);
+  expect(saved(description("d-one", "A", null), description("d-two", "B", null))).toEqual([{ original: "A", edited: "A\n\nB" }]);
+});
+
 test("a tape rate kept by the player becomes an effect when the library has none", () => {
   const sql = memory(), plain = library();
   convert(sql, { ...plain, records: plain.records.filter(record => record.kind !== "audio-effects") }, { tapeRates: { "m-file": 96, "m-video": 100 } });

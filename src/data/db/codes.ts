@@ -1,5 +1,6 @@
 import { DataError } from "../model";
-import { subtitleOrigins, transaction, type Sql } from "./schema";
+import type { Identity } from "./identity";
+import { providerIds, subtitleOrigins, transaction, type Sql } from "./schema";
 
 /** Readable code of a recording or source, for example yt-dQw4w9WgXcQ. It is computed and never stored. */
 export const itemCode = (provider: string, ext: string) => `${provider}-${ext}`;
@@ -47,6 +48,14 @@ export function providerId(sql: Sql, code: string, template: string | null = nul
   if (existing !== undefined) return existing;
   sql.run("INSERT INTO provider (code, url_template, rules) VALUES (?, ?, ?)", code, template, rules);
   return found()!;
+}
+/** The key of a recording or source in the tables. */
+export type Key = { provider: number; code: string; ext: string };
+export function identityKey(sql: Sql, identity: Identity): Key {
+  const saved = sql.all<{ id: number; url_template: string | null }>("SELECT id, url_template FROM provider WHERE code = ?", identity.provider)[0];
+  // The address form of a site changed after its provider was saved, so the saved template cannot give this address.
+  if (saved && saved.url_template !== identity.template) return { provider: providerIds.web, code: "web", ext: itemUrl(identity.template, identity.ext)! };
+  return { provider: saved?.id ?? providerId(sql, identity.provider, identity.template, identity.rules), code: identity.provider, ext: identity.ext };
 }
 export function languageId(sql: Sql, code: string): number {
   sql.run("INSERT OR IGNORE INTO lang (code) VALUES (?)", code);
