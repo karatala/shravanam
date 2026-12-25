@@ -2,6 +2,7 @@ package org.karatala.shravanam.player;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -51,6 +52,24 @@ public final class LibraryDatabaseTest {
             assertEquals(converted.getString("store"), store);
             assertEquals(3, count(store, "media")); assertEquals(15, count(store, "bookmark")); assertEquals(3, count(store, "image"));
         }
+    }
+
+    @Test public void addressesHaveTheSamePartsAsInABrowser() throws Exception {
+        String[][] addresses = {
+            { "https://User:pw@Example.ORG:8443/a/b c?x=1&y=%20#end", "https:|User|pw|example.org|8443|/a/b%20c|?x=1&y=%20|#end" },
+            { "https://my_site.example", "https:|||my_site.example||/||" },
+            { "https://site.example/%zz?q=[1]|2", "https:|||site.example||/%zz|?q=[1]|2|" },
+            { "https://пример.рф/книга?", "https:|||xn--e1afmkfd.xn--p1ai||/%D0%BA%D0%BD%D0%B8%D0%B3%D0%B0||" } };
+        for (String[] address : addresses) { JSONObject parts = BackgroundRuntime.address(address[0]); StringBuilder text = new StringBuilder(); for (String name : new String[] { "protocol", "username", "password", "hostname", "port", "pathname", "search", "hash" }) text.append(text.length() == 0 ? "" : "|").append(parts.getString(name)); assertEquals(address[1], text.toString()); }
+        for (String address : new String[] { "", "book.mp3", "/watch?v=1", "mailto:a@example.org", "https://", "https://?x", "https://a b/", "https://a:port/" }) assertThrows(address, IllegalArgumentException.class, () -> BackgroundRuntime.address(address));
+    }
+
+    @Test public void aNamedFileFindsItsVideoInTheBackground() throws Exception {
+        BackgroundRuntime runtime = new BackgroundRuntime(RuntimeEnvironment.getApplication());
+        JSONObject file = new JSONObject().put("id", String.format("%064x", 9)).put("name", "yt_00000000001 - Lecture.mp3").put("kind", "audio").put("position", 5).put("duration", 60).put("completed", false).put("file", new JSONObject().put("name", "yt_00000000001 - Lecture.mp3").put("size", 5).put("lastModified", 1));
+        JSONObject facts = new JSONObject().put("revision", "r1").put("currentId", JSONObject.NULL).put("files", new JSONArray().put(file)).put("history", new JSONArray()).put("settings", settings());
+        JSONObject result = runtime.policy(new JSONObject().put("type", "collect").put("store", library(2).toString()).put("deviceId", DEVICE).put("now", 1700000001000L).put("facts", facts));
+        assertEquals("m-1", new JSONObject(result.getString("store")).getJSONObject("bindings").getJSONObject(file.getString("id")).getString("mediaId"));
     }
 
     @Test public void aSnapshotGoesToAnotherDevice() throws Exception {

@@ -1,9 +1,12 @@
 package org.karatala.shravanam.player;
 
 import java.io.InputStreamReader;
-import java.net.URI;
+import java.net.IDN;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 import org.mozilla.javascript.BaseFunction;
 import org.mozilla.javascript.Context;
@@ -21,12 +24,29 @@ final class BackgroundRuntime {
     };
     private final ScriptableObject scope;
     private final BaseFunction host = primitives();
+    private static final Pattern ADDRESS = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*)://(?:([^/?#]*)@)?([^/?#@:]+)(?::(\\d{1,5}))?(/[^?#]*)?(\\?[^#]*)?(#.*)?"), HOST = Pattern.compile("[a-z0-9._-]+");
+    /**
+     * The parts of an address that a browser gives in its URL class. java.net.URI is not used, because it refuses addresses that a browser accepts and the library can therefore contain:
+     * with a space, a letter of another alphabet, a bracket, a single percent sign or a host with "_".
+     */
+    static JSONObject address(String value) throws org.json.JSONException {
+        Matcher parts = ADDRESS.matcher(value.trim()); if (!parts.matches()) throw new IllegalArgumentException("Invalid URL");
+        String login = parts.group(2) == null ? "" : parts.group(2), host = IDN.toASCII(parts.group(3)).toLowerCase(Locale.ROOT); int colon = login.indexOf(':');
+        if (!HOST.matcher(host).matches()) throw new IllegalArgumentException("Invalid URL");
+        return new JSONObject().put("protocol", parts.group(1).toLowerCase(Locale.ROOT) + ":").put("username", colon < 0 ? login : login.substring(0, colon)).put("password", colon < 0 ? "" : login.substring(colon + 1)).put("hostname", host).put("port", parts.group(4) == null ? "" : parts.group(4))
+            .put("pathname", parts.group(5) == null ? "/" : encoded(parts.group(5))).put("search", parts.group(6) == null || parts.group(6).length() == 1 ? "" : encoded(parts.group(6))).put("hash", parts.group(7) == null || parts.group(7).length() == 1 ? "" : encoded(parts.group(7)));
+    }
+    private static String encoded(String part) {
+        StringBuilder text = new StringBuilder();
+        for (byte code : part.getBytes(StandardCharsets.UTF_8)) if (code <= 32 || code == 127) text.append(String.format(Locale.ROOT, "%%%02X", code & 255)); else text.append((char) code);
+        return text.toString();
+    }
     static BaseFunction primitives() { return new BaseFunction() {
         @Override public Object call(Context runtime, Scriptable scope, Scriptable self, Object[] arguments) {
             try {
                 String operation = Context.toString(arguments[0]), value = Context.toString(arguments[1]);
                 if ("sha256".equals(operation)) { byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)); StringBuilder text = new StringBuilder(); for (byte part : hash) text.append(Character.forDigit((part >>> 4) & 15, 16)).append(Character.forDigit(part & 15, 16)); return text.toString(); }
-                if ("url".equals(operation)) { URI uri = new URI(value); if (!uri.isAbsolute() || uri.getHost() == null) throw new IllegalArgumentException("Invalid URL"); String credentials = uri.getRawUserInfo(); return new JSONObject().put("protocol", uri.getScheme().toLowerCase(java.util.Locale.ROOT) + ":").put("username", credentials == null ? "" : credentials).put("password", "").toString(); }
+                if ("url".equals(operation)) return address(value).toString();
                 throw new IllegalArgumentException("Unknown host operation");
             } catch (Exception failure) { throw new IllegalArgumentException("Invalid background primitive", failure); }
         }

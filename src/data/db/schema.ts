@@ -80,6 +80,7 @@ export function transaction<Result>(sql: Sql, task: () => Result): Result {
 export class DatabaseVersionError extends Error {
   constructor(public found: number) {
     super(`The library file shravanam.db has format ${found}, but this version of Shravanam reads format ${databaseVersion}. Install the newest Shravanam and open the library again. / Файл библиотеки shravanam.db имеет формат ${found}, а эта версия Shravanam читает формат ${databaseVersion}. Установите последнюю версию Shravanam и откройте библиотеку снова.`);
+    Object.setPrototypeOf(this, DatabaseVersionError.prototype);
   }
 }
 

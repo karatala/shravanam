@@ -44,7 +44,7 @@ export function validImageDataUrl(value: unknown): value is string {
 }
 export const defaultSettings: PlaybackSettings = { speed: 1, backward: 15, forward: 30 };
 export class DataError extends Error {
-  constructor(public code: "format" | "version" | "size" | "integrity" | "reference" | "identity" | "changed" | "storage") { super(code); }
+  constructor(public code: "format" | "version" | "size" | "integrity" | "reference" | "identity" | "changed" | "storage") { super(code); Object.setPrototypeOf(this, DataError.prototype); /* Android runs these rules as ES5, where a class made from Error loses its type. */ }
 }
 export const canonical = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
