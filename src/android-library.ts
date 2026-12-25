@@ -5,7 +5,7 @@ import { androidPlayer } from "./android-player";
 import { androidData, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText } from "./data/archive";
-import { bindMediaAsset, collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
+import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcilePending, rememberOmitted, type AndroidRecords } from "./data/android-records";
 import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
@@ -108,11 +108,11 @@ async function projectPlayback() {
 }
 
 /** The native exchange with other devices can save the library between a read and a write. */
-async function load(skipCollection = false) {
-  try { await loadOnce(skipCollection); }
-  catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await loadOnce(skipCollection); }
+async function load() {
+  try { await loadOnce(); }
+  catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await loadOnce(); }
 }
-async function loadOnce(skipCollection: boolean) {
+async function loadOnce() {
   const doc = await readAndroidData("library");
   version = doc.version;
   // The text of the previous read or save passed validation; persisted changes only after a successful read or save.
@@ -121,7 +121,7 @@ async function loadOnce(skipCollection: boolean) {
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
   reconcilePending(store, facts);
-  const ack = skipCollection || store.pending ? {} : await collectPlayback(store, facts, Date.now(), readSourceIdRules(localStorage));
+  const ack = store.pending ? {} : await collectPlayback(store, facts, Date.now(), readSourceIdRules(localStorage));
   await persist(true, true);
   if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack });
   await projectEffects();
@@ -144,7 +144,7 @@ function state(): NativeLibraryState {
 
 async function dispatch(request: LibraryRequest) {
   if (!validLibraryRequest(request)) throw new DataError("format");
-  await load(request.type === "media-bind");
+  await load();
   switch (request.type) {
     case "state": break;
     case "register-offline-recordings": {
@@ -169,13 +169,6 @@ async function dispatch(request: LibraryRequest) {
       break;
     }
     case "resolve-conflict": if (canonical(conflictChoices(store.library, request.id)) !== request.expected) throw new DataError("changed"); await replaceLibrary(resolveConflict(store.library, request.id, request.index), true); break;
-    case "media-bind": {
-      const media=store.library.records.find(record=>record.id===request.mediaId&&record.kind==="media"),file=facts.files.find(file=>file.id===request.key);
-      if(!media||media.kind!=="media"||canonical(media)!==request.expected||(!media.value.sourceId&&media.value.mediaType!==request.kind)||!file||file.kind!==request.kind)throw new DataError("changed");
-      const progressHash = await hashText(store.deviceId + ":" + media.id);
-      bindMediaAsset(store, request, request.expected, Date.now(), () => progressHash, facts.revision);
-      await persist();await projectPlayback();break;
-    }
     case "relink": {
       if(request.command.type === "choose") {
         relinkCandidate = null;

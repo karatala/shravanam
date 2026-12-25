@@ -47,7 +47,7 @@
 - The Bun host caches stable player progress and saves it after engine disconnect. Export/import/restore and synchronization must flush progress first. A failed flush blocks the data action and keeps active progress ownership.
 - Causal revisions, deletion markers, and a durable coalesced outgoing queue are retained in local storage. Keep tombstones until an explicit safe compaction protocol exists.
 
-- `media-folder.ts` owns the sidecars of the older JSON media copies, which only `../../desktop/media-folder.js` and tests use, and the 20 GiB per-file limit that all copies use. Archive JSON excludes media bytes.
+- Archive JSON excludes media bytes. `../media-copies.ts` owns the 20 GiB per-file limit of the media copies.
 - The local library is not encrypted. Snapshots, covers and subtitles that the desktop host writes to the shared folder are encrypted as whole files, and the copy of the settings is plain text (`settingsCopyText` in `db/config.ts`); `desktop/AGENTS.md` owns that contract. A WebDAV server gets the same encrypted files. Exported archives stay plain.
 
 ## Work Guidance

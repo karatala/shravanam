@@ -85,7 +85,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     void libraryReady.catch(error => console.error("Cannot open the library", error));
     /** @type {Awaited<ReturnType<typeof createLibraryExchange>> | null} */
     let exchange = null;
-    const folder = await createDataFolder(profile, undefined, undefined, undefined, () => exchange);
+    const folder = await createDataFolder(profile, undefined, undefined, () => exchange);
     await writeFile(sessionPath, JSON.stringify({ token }), { mode: 0o600 });
     const windowState = await createWindowState(profile);
     const { Application } = await import("@webviewjs/webview");

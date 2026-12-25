@@ -12,7 +12,6 @@ import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
 import { createLibraryStore } from "./library-store.js";
 import { stateFolder } from "./library-tables.js";
-import { bindRestoredMedia } from "./media-folder.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, pickQueued, queuedRecording, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue.ts";
@@ -692,7 +691,6 @@ const linkSource = url => { try { return youtubeSource(url); } catch (error) { i
   async function runLibraryRequest(request) {
     if (closing) throw new Error("The player is closing. Reopen Shravanam. / Плеер закрывается. Откройте Shravanam снова.");
     if (request.type === "state") return libraryState();
-    if (request.type === "media-bind") { await bindRestoredMedia(library, request); return libraryState(); }
     if (request.type === "acknowledge") { await library.acknowledge(request.changes); return libraryState(); }
     if (request.type === "resolve-conflict") { await library.resolveConflict(request.id, request.index, request.expected); return libraryState(); }
     if (request.type === "maintenance") return maintainLibrary(maintenanceStorage(profile, files, tables?.config ?? null), request.command, async () => {

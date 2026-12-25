@@ -71,7 +71,7 @@
   </div>
 </section>
 {/if}
-{#if folder?.database}<LibraryExchangeSettings {active} folder={folder.label} server={Boolean(folder.webdav?.url)} {russian} {onrefresh} onsignin={() => { connecting = true; }} />{/if}
+{#if folder}<LibraryExchangeSettings {active} folder={folder.label} server={Boolean(folder.webdav?.url)} {russian} {onrefresh} onsignin={() => { connecting = true; }} />{/if}
 {#if connecting && folder?.webdav}<WebDavDialog server={folder.webdav} {russian} onclose={() => { connecting = false; }} ondone={() => { connecting = false; void action(async () => { folder = await dataFolder.state(); }); }} />{/if}
 <ErrorNotice message={failure} />
 {#if setup}

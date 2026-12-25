@@ -235,15 +235,6 @@ export async function createLibraryStore(profile, files = createLibraryFiles(pro
     /** Saved audio settings of one recording, read without a copy of the whole library. */
     audioEffects(mediaId) { const settings = recordingAudioEffects(store.library.records, mediaId); return settings ? clone(settings) : undefined; },
     pendingChanges: () => store.sync.pending.length,
-    bindMediaAsset(mediaId,entry,expected) {
-      return transaction(draft=>{
-        const media=draft.library.records.find(record=>record.id===mediaId&&record.kind==="media");
-        if(!media||canonical(media)!==expected||!validFile(entry.file)||!entry.file.sha256||!pathValid(entry.path)||(!media.value.sourceId&&media.value.mediaType!==entry.kind)||!keyValid(entry.key))throw new DataError("changed");
-        putRecord(draft,"media",{...media.value,file:entry.file},mediaId);
-        for(const binding of Object.values(draft.bindings))if(binding.mediaId===mediaId&&binding.path)binding.path=entry.path;
-        return bindMedia(draft,entry.key,mediaId,{path:entry.path,...(media.value.sourceId?{source:draft.library.records.find(record=>record.id===media.value.sourceId&&record.kind==="source")?.value.url}:{})});
-      });
-    },
     relinkFile(mediaId, entry, generation, expected) {
       return transaction(draft => {
         const media = draft.library.records.find(record => record.id === mediaId && record.kind === "media");

@@ -89,5 +89,5 @@ export async function browserFolderRequest(request: FolderRequest): Promise<any>
   if (request.type === "dismiss") { saved = { ...saved, prompted: true }; await saveSettings(saved); }
   if (request.type === "disconnect") { saved = { prompted: true }; await saveSettings(saved); await (await exchange()).setFolder(""); }
   const permission = saved.handle ? await saved.handle.queryPermission({ mode: "readwrite" }) : "denied";
-  return { supported: Boolean(picker), configured: Boolean(saved.handle), label: saved.handle?.name ?? null, prompted: saved.prompted, available: permission === "granted", database: true } satisfies DataFolderState;
+  return { supported: Boolean(picker), configured: Boolean(saved.handle), label: saved.handle?.name ?? null, prompted: saved.prompted, available: permission === "granted" } satisfies DataFolderState;
 }

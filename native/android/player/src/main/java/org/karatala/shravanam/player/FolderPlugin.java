@@ -51,7 +51,7 @@ public final class FolderPlugin extends Plugin {
         String server = tree == null ? this.preferences().getString("server", "") : "", label = server.isEmpty() ? this.preferences().getString("label", "") : server;
         boolean available = !server.isEmpty();
         try { if (tree != null) available = this.granted(tree) && this.label(tree) != null; } catch (Exception ignored) { /* Keep configured selection for retry. */ }
-        return new JSObject().put("supported", true).put("database", true).put("configured", tree != null || !server.isEmpty()).put("webdav", new JSObject().put("url", server).put("user", server.isEmpty() ? "" : this.preferences().getString("user", "")).put("rememberSupported", true)).put("prompted", this.preferences().getBoolean("prompted", false)).put("label", label.isEmpty() ? JSONObject.NULL : label).put("available", available);
+        return new JSObject().put("supported", true).put("configured", tree != null || !server.isEmpty()).put("webdav", new JSObject().put("url", server).put("user", server.isEmpty() ? "" : this.preferences().getString("user", "")).put("rememberSupported", true)).put("prompted", this.preferences().getBoolean("prompted", false)).put("label", label.isEmpty() ? JSONObject.NULL : label).put("available", available);
     }
     @PluginMethod public void state(PluginCall call) { this.run(call, () -> call.resolve(this.snapshot())); }
     @PluginMethod public void dismissSetup(PluginCall call) { this.run(call, () -> { if (!this.preferences().edit().putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save setup choice"); call.resolve(this.snapshot()); }); }

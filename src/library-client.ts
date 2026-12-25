@@ -1,14 +1,14 @@
 import { Capacitor } from "@capacitor/core";
 import { recordException } from "./app-log";
 import { validFeedCommand, type FeedCommand } from "./source-feeds";
-import { DataError, MAX_BYTES, validFile, type FileIdentity, type Library } from "./data/model";
+import { DataError, MAX_BYTES, type Library } from "./data/model";
 import { validLibraryCommand, type LibraryCommand } from "./library";
 import { validMaintenance, type MaintenanceCommand } from "./data/library-maintenance";
 import { commentLimits } from "./youtube-library";
 import { validTranscriptionCommand, type TranscriptionCommand } from "./transcription";
 
 export type LocalChapterRequest = { type: "local-chapters"; mediaId: string; requestId: string } | { type: "cancel-local-chapters"; requestId: string };
-export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"media-bind";mediaId:string;key:string;kind:"audio"|"video";file:FileIdentity;expected:string}| {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | { type: "youtube-comments"; mediaId: string; limit: number };
+export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | { type: "youtube-comments"; mediaId: string; limit: number };
 export type NativeLibraryState = { sync?: {deviceId:string;pending:number}; library: Library; mediaId: string | null; recovery: { createdAt: number; library: Library } | null; playlistId: string | null; };
 export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
@@ -19,7 +19,6 @@ export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (request.type === "feeds") return fields("command") && validFeedCommand(request.command);
   if (request.type === "local-chapters") return fields("mediaId", "requestId") && /^[a-z][a-z0-9_-]{0,95}$/.test(request.mediaId) && /^chapters-[1-9][0-9]{0,15}$/.test(request.requestId);
   if (request.type === "cancel-local-chapters") return fields("requestId") && /^chapters-[1-9][0-9]{0,15}$/.test(request.requestId);
-  if(request.type === "media-bind") return fields("mediaId","key","kind","file","expected") && /^[a-z][a-z0-9_-]{0,95}$/.test(request.mediaId) && /^[a-f0-9]{64}$/.test(request.key) && ["audio","video"].includes(request.kind) && validFile(request.file) && Boolean(request.file.sha256) && typeof request.expected==="string" && request.expected.length<=MAX_BYTES;
   if (request.type === "relink") return fields("command") && request.command !== null && typeof request.command === "object" && (request.command.type === "choose" ? Object.keys(request.command).sort().join(",") === "mediaId,type" && /^[a-z][a-z0-9_-]{0,95}$/.test(request.command.mediaId) : request.command.type === "apply" && Object.keys(request.command).sort().join(",") === "token,type" && /^relink-[0-9]+$/.test(request.command.token));
   if (request.type === "resolve-conflict") return fields("id", "index", "expected") && /^[a-z][a-z0-9_-]{0,95}$/.test(request.id) && Number.isInteger(request.index) && request.index >= 0 && request.index < 20000 && typeof request.expected === "string" && request.expected.length <= MAX_BYTES;
   if (request.type === "acknowledge") return fields("changes") && Array.isArray(request.changes) && request.changes.length <= 40000 && request.changes.every(change => typeof change === "string" && /^[bd][a-f0-9]{32}-[1-9][0-9]*$/.test(change));

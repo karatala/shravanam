@@ -1,5 +1,4 @@
 import { createDecryptionStream, createEncryptionStream } from "@karatala/karatala-ts/encryption";
-import { maxMediaBytes } from "./data/media-folder";
 import type { ExchangeFolder, FileCodes, LocalMedia, MediaDevice, MediaItem, PendingFile } from "./exchange-device";
 import type { MediaCopies } from "./library-exchange";
 import { mediaKind } from "./playback";
@@ -15,6 +14,7 @@ const problem = {
   copy: (title: string) => `Cannot copy "${title}" to the library folder. Check that its file opens, that the folder is available and that its disk has free space, then copy it again. / Не удалось скопировать «${title}» в папку библиотеки. Проверьте, что файл записи открывается, папка доступна и на её диске есть место, затем скопируйте снова.`,
   restore: (title: string) => `Cannot use the copy of "${title}" from the library folder. Wait until your sync application finishes, check the free space on this computer, then try again. / Не удалось взять копию «${title}» из папки библиотеки. Дождитесь окончания синхронизации папки, проверьте свободное место на этом компьютере и повторите.`,
 };
+const maxMediaBytes = 20 * 1024 * 1024 * 1024;
 const extensionOf = (name: string) => /\.[^.]+$/.exec(name)?.[0] ?? "";
 
 /**

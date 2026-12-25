@@ -32,7 +32,7 @@ export function createBrowserHost(origin, options = {}) {
   void libraryReady.catch(error => console.error("Cannot open the library", error));
   /** @type {Awaited<ReturnType<typeof createLibraryExchange>> | null} */
   let exchange = null;
-  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, undefined, () => exchange));
+  const folderReady = mkdir(profile, { recursive: true, mode: 0o700 }).then(() => createDataFolder(profile, options.chooseFolder, undefined, () => exchange));
   const themeFiles = createThemeFiles(profile);
   let systemControls;
   const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));

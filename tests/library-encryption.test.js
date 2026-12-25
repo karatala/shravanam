@@ -102,7 +102,7 @@ test("the local host starts the player only after the password and then has the 
     expect(await (await call(host, { method: "encryption", request: { type: "unlock", password: "pw" } })).json()).toMatchObject({ status: "open" });
     const state = await (await library).json();
     expect(state.library.records.some(record => record.kind === "media" && record.value.title === "Secret book.mp3")).toBe(true);
-    expect(await (await call(host, { method: "folder", request: { type: "state" } })).json()).toMatchObject({ database: true, configured: false });
+    expect(await (await call(host, { method: "folder", request: { type: "state" } })).json()).toMatchObject({ supported: true, configured: false });
     expect(await (await call(host, { method: "folder", request: { type: "exchange", command: { type: "state" } } })).json()).toMatchObject({ status: "off", problems: [] });
   } finally { await host.close(); }
 });
