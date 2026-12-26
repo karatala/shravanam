@@ -53,7 +53,7 @@ Decisions taken without a question (change them here if they are wrong):
 ## ✅ Stage 7: later notes from the user (2026-12-16)
 
 - ✅ Card looks chosen from the `/?demo=cards` page: raised cards, inner selection outline, hidden swipe shelves at rest, no dark corners while swiping.
-- ✅ Collection cards: Stack (two sheets, middle lighter) or Fan, chosen in General settings; count badge at the bottom right.
+- ✅ Collection cards: one Stack look (two sheets, middle lighter); count badge at the bottom right. The Fan style and its setting were removed on 2026-12-26.
 - ✅ The count badge opens and closes the group (Library, History, author groups); members follow the playlist order.
 - ✅ Author page: recordings of one playlist collapse into one group with "Set author for all".
 - ✅ Open playlist and open group sit on one darker panel.
@@ -61,4 +61,15 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ History: day headings, browser visits as a globe icon with time only, playlist visits grouped, compact listening-history button at the right.
 - ✅ All settings pages use one row layout (label left, controls in one right column, same width and headings).
 - ✅ Error notices float above the mini player and do not cover the navigation or section tabs.
+
+## ✅ Stage 8: Settings redesign (2026-12-26)
+
+- ✅ Settings opens on a list of sections with a search, in four blocks: App (Appearance, Playback, Controls), Listening (Sleep, Voice and time, Alerts, Subtitles), Data (Library and sync, Backups, Storage) and More. Each row shows the current state in one line. The row of section icon tabs is removed.
+- ✅ A section has Back in its sticky header; the Android system Back also returns to the list. A wide panel shows the list and the section side by side.
+- ✅ Rows sit in groups: a muted heading and one card without borders. Small settings stay in place; only large content (log, script and parser editor, theme editor, sound pattern, media copy list, WebDAV sign-in) has its own page or window.
+- ✅ The search finds single settings and marks the row in its section.
+- ✅ One place for duplicates: diagnostics in More, the Time of day on/off in Voice and time, one return to the pre-change copy in Backups.
+- ✅ Confirmation before: clear cache, disconnect folder, clear log, delete parser, delete through a conflicting version, default sound pattern.
+- ✅ Library and sync shows "Exchange on pause" with Resume after a restore only on this device; Backups has Restore… beside Save and Open.
+- [ ] Check the new Settings on the phone (APK) at 150 percent, including the system Back button.
 - ✅ A YouTube stream that closes while paused is not an error; the next Play loads a fresh stream address at the same position.

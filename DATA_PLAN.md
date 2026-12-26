@@ -50,7 +50,7 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 
 ### ✅ User-selected library folder
 
-- ✅ Offer a folder at first startup and in Settings Data, with an explicit choice to remain in private device storage. Let an existing Google Drive, Syncthing or other folder-sync application transport its files; do not add a provider account or OAuth flow inside Shravanam.
+- ✅ Offer a folder at first startup and in Settings, Library and sync, with an explicit choice to remain in private device storage. Let an existing Google Drive, Syncthing or other folder-sync application transport its files; do not add a provider account or OAuth flow inside Shravanam.
 - ✅ Publish immutable numbered archives per device through bounded browser directory handles, Bun filesystem I/O or Android SAF. Close and verify a temporary file before a verified rename; ignore pending/incomplete files and use the latest complete valid publication. A provider without compatible directory or rename support requires another folder.
 - ✅ Exchange snapshots while the interface is open, applying conflict-free changes only while paused. Bun also publishes pending data with its interface closed and flushes on graceful shutdown. Android can collect service progress and publish/merge selected-folder archives through packaged shared TypeScript/Rhino without the interface; preserve guarded paused-only projection and conflict review. Backup schedules remain interface-owned.
 - ✅ Confirm cleanup of this device's old publications while retaining its latest three complete valid copies. Keep other devices' and unrelated files. Changing/disconnecting a folder retains local data and existing files; native permissions and media bindings stay private.
