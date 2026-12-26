@@ -29,7 +29,7 @@
   const target = $derived(playlist.last?.mediaId ?? playlist.mediaIds[0]);
   const artwork = $derived(cards.get(target));
   const playing = $derived(playbackCardAction(playback, { mediaId: target }, library) === "pause");
-  /** The duration chip shows the total of the playlist, with a check when every recording is listened. */
+  /** The duration chip shows the total of the playlist. The listening ring uses the data that the list already has: the heard total of the total duration, full when every recording is listened, and no ring when no duration is known. */
   const totals = $derived(collectionTotals(cards, playlist.mediaIds));
   const label = $derived(playing ? text("Pause", "Пауза") : playlist.last ? text("Resume playlist", "Продолжить плейлист") : text("Play playlist", "Воспроизвести плейлист"));
 </script>
@@ -37,7 +37,7 @@
 <div class="playlist-group" class:open>
 <CollectionStack count={playlist.mediaIds.length} {open} ontoggle={members ? () => open = !open : undefined}
   countLabel={members ? `${open ? text("Collapse", "Свернуть") : text("Show", "Показать")} · ${text(`${row.members.length} of ${playlist.mediaIds.length} recordings`, `${row.members.length} из ${playlist.mediaIds.length} записей`)}` : text(`${playlist.mediaIds.length} recordings`, `Записей: ${playlist.mediaIds.length}`)}>
-<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: row.listenedSeconds, ...(totals.duration ? { duration: totals.duration } : {}), listenedMark: totals.listened, resources: [] }} {view} {russian} busy={!!target && !!context.opening?.(target)} transfer={collectionTransfer(playlist.mediaIds, cards, context.transfer)}
+<RecordingCard data={{ title: row.title, cover: artwork?.cover, video: artwork?.video, listenedSeconds: totals.duration ? row.listenedSeconds : 0, ...(totals.duration ? { duration: totals.duration } : {}), listenedMark: totals.listened, resources: [] }} {view} {russian} busy={!!target && !!context.opening?.(target)} transfer={collectionTransfer(playlist.mediaIds, cards, context.transfer)}
   primary={{ label, path: playing ? iconPaths.pause : iconPaths.play, disabled, run: () => onplay(playlist.id, target) }}
   menuActions={[{ label: text("Open playlist", "Открыть плейлист"), path: iconPaths.playlist, run: () => onopen(playlist.id) },
     { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(playlist.mediaIds) }]}

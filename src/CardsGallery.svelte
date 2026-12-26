@@ -17,23 +17,34 @@
   import type { LibraryView, RecordingCardAction, RecordingCardData } from "./recording-card";
   import type { PlaybackState } from "./playback";
   import type { DownloadAvailability } from "./offline-downloads";
+  import { appTheme, appThemePreview } from "./app-theme";
+  import { get } from "svelte/store";
+  import { onDestroy } from "svelte";
 
   provideSharedUiHost(() => $localization.language === "ru");
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
-  let view = $state<LibraryView>("compact");
+  /** ?view=, ?theme=light and ?lang= open the page in a chosen state, so snapshots need no clicks. */
+  const query = new URLSearchParams(location.search);
+  let view = $state<LibraryView>((["compact", "covers", "text"] as const).find(item => item === query.get("view")) ?? "compact");
+  if (query.get("lang") === "en" || query.get("lang") === "ru") setAppLanguage(query.get("lang") as "en" | "ru");
   let lastAction = $state("");
   const note = (name: string) => () => { lastAction = name; };
 
   /** Fake web addresses: the card context gives each one its transfer state, so the cards take it the same way as in the app. */
   const transfers = new Map<string, RecordingTransfer>([
-    ["https://example.org/downloading", { state: "downloading", percent: 37 }], ["https://example.org/downloading-unknown", { state: "downloading" }], ["https://example.org/queued", { state: "queued" }],
+    ["https://example.org/downloading", { state: "downloading", percent: 37 }], ["https://example.org/downloading-unknown", { state: "downloading" }], ["https://example.org/queued", { state: "queued" }], ["https://example.org/paused", { state: "paused", percent: 45 }],
     ["https://example.org/caching", { state: "caching", percent: 45 }], ["https://example.org/failed", { state: "failed" }], ["https://example.org/saved", { state: "saved" }],
-    ["https://example.org/cached", { state: "cached", percent: 100 }], ["https://example.org/stopped", { state: "stopped" }], ["https://example.org/online", { state: "online" }],
+    ["https://example.org/cached", { state: "cached", percent: 100 }], ["https://example.org/cached-part", { state: "cached", percent: 60 }], ["https://example.org/stopped", { state: "stopped" }], ["https://example.org/online", { state: "online" }],
   ]);
-  const openingId = "gallery-opening";
+  const openingId = "gallery-opening", playingId = "gallery-playing", pausedId = "gallery-paused";
   setRecordingCardContext({ trash: id => note(`trash ${id}`)(), browse: url => note(`browser ${url}`)(), download: url => note(`download ${url}`)(), edit: id => note(`edit ${id}`)(),
-    transfer: url => transfers.get(url), opening: id => id === openingId, markListened: (id, value) => note(`listened ${id} ${value}`)() });
+    transfer: url => transfers.get(url), opening: id => id === openingId, markListened: (id, value) => note(`listened ${id} ${value}`)(),
+    current: id => id === playingId ? { paused: false, position: 660 } : id === pausedId ? { paused: true, position: 660 } : undefined });
+  /** Light and dark theme preview for this page only; leaving the page restores the saved theme. */
+  let light = $state(query.get("theme") === "light");
+  $effect(() => { appThemePreview.set(light ? { ...get(appTheme), mode: "light" } : null); });
+  onDestroy(() => appThemePreview.set(null));
 
   /** Simple generated artwork, so the page needs no network. */
   function cover(first: string, second: string, label: string) {
@@ -51,46 +62,49 @@
   const queue = (name: string) => (afterCurrent: boolean) => note(`${afterCurrent ? "play next" : "add to queue"} ${name}`)();
   type Cell = { caption: [string, string]; hint?: [string, string]; data: RecordingCardData; pause?: boolean; query?: string };
 
-  const iconStates: { transfer: RecordingTransfer; caption: [string, string]; onCard: boolean }[] = [
-    { transfer: { state: "downloading", percent: 0 }, caption: ["Downloading, 0%", "Качается, 0%"], onCard: true },
-    { transfer: { state: "downloading", percent: 37 }, caption: ["Downloading, 37%", "Качается, 37%"], onCard: true },
-    { transfer: { state: "downloading", percent: 99 }, caption: ["Downloading, 99%", "Качается, 99%"], onCard: true },
-    { transfer: { state: "downloading" }, caption: ["Downloading, percent not known (turning ring)", "Качается, процент неизвестен (кольцо крутится)"], onCard: true },
-    { transfer: { state: "queued" }, caption: ["In the queue, waiting or paused (one look)", "В очереди, ждёт или на паузе (вид один)"], onCard: true },
-    { transfer: { state: "caching", percent: 45 }, caption: ["Saving to the cache while it plays, 45%", "Сохраняется в кеш во время игры, 45%"], onCard: true },
-    { transfer: { state: "cached", percent: 60 }, caption: ["Partly in the cache, 60%", "Частично в кеше, 60%"], onCard: false },
-    { transfer: { state: "cached", percent: 100 }, caption: ["Fully in the cache", "Полностью в кеше"], onCard: false },
-    { transfer: { state: "saved" }, caption: ["Saved in Downloads", "Скачано"], onCard: false },
-    { transfer: { state: "failed" }, caption: ["Download failed", "Ошибка загрузки"], onCard: true },
-    { transfer: { state: "stopped" }, caption: ["Download stopped (interrupted)", "Загрузка остановлена (прервана)"], onCard: false },
-    { transfer: { state: "online" }, caption: ["Online only", "Только онлайн"], onCard: false },
+  const iconStates: { transfer: RecordingTransfer; caption: [string, string] }[] = [
+    { transfer: { state: "online" }, caption: ["Online only: cloud", "Только онлайн: облако"] },
+    { transfer: { state: "cached", percent: 60 }, caption: ["Partly in the cache: teal ring by the share", "Частично в кеше: бирюзовое кольцо по доле"] },
+    { transfer: { state: "cached", percent: 100 }, caption: ["Fully in the cache: full teal ring", "Целиком в кеше: полное бирюзовое кольцо"] },
+    { transfer: { state: "cached" }, caption: ["In the cache, share not known: discs", "В кеше, доля неизвестна: диски"] },
+    { transfer: { state: "caching", percent: 45 }, caption: ["Saving to the cache while it plays, 45%", "Сохраняется в кеш во время игры, 45%"] },
+    { transfer: { state: "queued" }, caption: ["Waiting in the download queue: clock", "Ждёт в очереди загрузок: часы"] },
+    { transfer: { state: "downloading", percent: 0 }, caption: ["Downloading, 0%", "Качается, 0%"] },
+    { transfer: { state: "downloading", percent: 37 }, caption: ["Downloading, 37%: ring with an arrow", "Качается, 37%: кольцо со стрелкой"] },
+    { transfer: { state: "downloading" }, caption: ["Downloading, percent not known (turning ring)", "Качается, процент неизвестен (кольцо крутится)"] },
+    { transfer: { state: "paused", percent: 45 }, caption: ["Download paused: yellow ring with a pause", "Загрузка на паузе: жёлтое кольцо с паузой"] },
+    { transfer: { state: "failed" }, caption: ["Download failed: red triangle (on a card it downloads again)", "Ошибка: красный треугольник (на карточке качает снова)"] },
+    { transfer: { state: "stopped" }, caption: ["Download stopped (interrupted)", "Загрузка остановлена (прервана)"] },
+    { transfer: { state: "saved" }, caption: ["Downloaded: green arrow into a tray", "Скачано: зелёная стрелка в лоток"] },
   ];
   const transferCells: Cell[] = [
-    { caption: ["Downloading 37%: ring with an arrow beside Play", "Качается 37%: кольцо со стрелкой у кнопки Play"], data: card("Лекция о терпении", { sourceUrl: "https://example.org/downloading" }) },
-    { caption: ["Downloading, percent not known", "Качается, процент неизвестен"], data: card("Лекция о смирении", { sourceUrl: "https://example.org/downloading-unknown" }) },
-    { caption: ["In the download queue (also paused)", "В очереди загрузок (и на паузе)"], data: card("Лекция о вере", { sourceUrl: "https://example.org/queued" }) },
+    { caption: ["Online only", "Только онлайн"], data: card("Лекция о дружбе", { sourceUrl: "https://example.org/online" }) },
+    { caption: ["Partly in the cache, 60%", "Частично в кеше, 60%"], data: card("Лекция о памяти", { sourceUrl: "https://example.org/cached-part" }) },
+    { caption: ["Fully in the cache", "Целиком в кеше"], data: card("Лекция о покое", { sourceUrl: "https://example.org/cached" }) },
     { caption: ["Saving to the cache, 45%", "Сохраняется в кеш, 45%"], data: card("Лекция о служении", { sourceUrl: "https://example.org/caching" }) },
-    { caption: ["Download failed: red button downloads again", "Ошибка загрузки: красная кнопка качает снова"], data: card("Лекция о долге", { sourceUrl: "https://example.org/failed" }) },
-    { caption: ["Saved: only the size, no icon", "Скачано: только размер, значка нет"], data: card("Лекция о знании", { sourceUrl: "https://example.org/saved", size: 41_200_000 }) },
-    { caption: ["In the cache: no icon", "В кеше: значка нет"], data: card("Лекция о памяти", { sourceUrl: "https://example.org/cached" }) },
-    { caption: ["Download stopped: no icon", "Загрузка остановлена: значка нет"], data: card("Лекция о покое", { sourceUrl: "https://example.org/stopped" }) },
-    { caption: ["Online only: no icon", "Только онлайн: значка нет"], data: card("Лекция о дружбе", { sourceUrl: "https://example.org/online" }) },
-    { caption: ["Local file: size, no icon", "Локальный файл: размер, значка нет"], data: card("Глава 1.m4a", { size: 300_000 }) },
+    { caption: ["Waiting in the download queue", "В очереди на загрузку"], data: card("Лекция о вере", { sourceUrl: "https://example.org/queued" }) },
+    { caption: ["Downloading 37%", "Скачивается, 37%"], data: card("Лекция о терпении", { sourceUrl: "https://example.org/downloading" }) },
+    { caption: ["Downloading, percent not known", "Скачивается, процент неизвестен"], data: card("Лекция о смирении", { sourceUrl: "https://example.org/downloading-unknown" }) },
+    { caption: ["Download paused, 45%", "Загрузка на паузе, 45%"], data: card("Лекция о мире", { sourceUrl: "https://example.org/paused" }) },
+    { caption: ["Download failed: the triangle downloads again", "Ошибка загрузки: треугольник качает снова"], data: card("Лекция о долге", { sourceUrl: "https://example.org/failed" }) },
+    { caption: ["Download stopped", "Загрузка остановлена"], data: card("Лекция о тишине", { sourceUrl: "https://example.org/stopped" }) },
+    { caption: ["Downloaded", "Скачано"], data: card("Лекция о знании", { sourceUrl: "https://example.org/saved", size: 41_200_000 }) },
+    { caption: ["File of this device: size, no file icon", "Файл этого устройства: размер, значка нет"], data: card("Глава 1.m4a", { size: 300_000 }) },
     { caption: ["Opens now: spinner on Play", "Открывается: крутилка на Play"], data: { ...card("Лекция о пути"), mediaId: openingId } },
   ];
   const listenCells: Cell[] = [
-    { caption: ["Not started", "Не начато"], data: card("Глава 2. Начало", { listenedSeconds: 0 }) },
-    { caption: ["Under one minute heard: looks as not started", "Меньше минуты: выглядит как не начато"], data: card("Глава 3", { listenedSeconds: 40 }) },
-    { caption: ["Started, 5 min", "Начато, 5 мин"], data: card("Глава 4", { listenedSeconds: 300 }) },
-    { caption: ["Middle, 15 of 30 min", "Середина, 15 из 30 мин"], data: card("Глава 5", { listenedSeconds: 900 }) },
-    { caption: ["Almost the end, 85%", "Почти конец, 85%"], data: card("Глава 6", { listenedSeconds: 1530 }) },
-    { caption: ["Listened: 90% heard (check in the chip)", "Прослушано: 90% (галочка в плашке)"], data: card("Глава 7", { listenedSeconds: 1630 }) },
+    { caption: ["Not started: no ring", "Не начато: без кольца"], data: card("Глава 2. Начало", { listenedSeconds: 0 }) },
+    { caption: ["Under one minute and one percent: a small arc", "Меньше минуты и процента: маленькая дуга"], data: card("Глава 3", { listenedSeconds: 20, duration: 3600 }) },
+    { caption: ["Started, 5 of 30 min", "Начато, 5 из 30 мин"], data: card("Глава 4", { listenedSeconds: 300, position: 300 }) },
+    { caption: ["Middle, 15 of 30 min", "Середина, 15 из 30 мин"], data: card("Глава 5", { listenedSeconds: 900, position: 900 }) },
+    { caption: ["Almost the end, 85%", "Почти конец, 85%"], data: card("Глава 6", { listenedSeconds: 1530, position: 1530 }) },
+    { caption: ["Listened: 90% heard", "Прослушано: 90%"], data: card("Глава 7", { listenedSeconds: 1630 }) },
     { caption: ["Listened: played to the end on a device", "Прослушано: доиграно до конца"], data: card("Глава 8", { listenedSeconds: 200, completed: true }) },
     { caption: ["Marked as listened by hand", "Отмечено прослушанным вручную"], data: card("Глава 9", { listenedSeconds: 120, listenedMark: true }) },
     { caption: ["Marked as not listened by hand, though played to the end", "Отмечено непрослушанным, хотя доиграно"], data: card("Глава 10", { listenedSeconds: 1700, completed: true, listenedMark: false }) },
-    { caption: ["Plays now: Pause button", "Играет сейчас: кнопка Пауза"], data: card("Глава 11", { listenedSeconds: 600 }), pause: true },
-    { caption: ["Current, paused: the same Play as other cards", "Текущая на паузе: та же кнопка Play, как у других"], data: card("Глава 12", { listenedSeconds: 600 }) },
-    { caption: ["Duration not known: no chip", "Длительность неизвестна: плашки нет"], data: card("Глава 13", { duration: undefined, listenedSeconds: 120 }) },
+    { caption: ["Plays now: accent card, bars on the cover, Pause", "Играет сейчас: фиолетовая карточка, столбики, Пауза"], data: { ...card("Глава 11", { listenedSeconds: 600, position: 600 }), mediaId: playingId }, pause: true },
+    { caption: ["Current, paused: accent card, pause on the cover, Play", "Текущая на паузе: фиолетовая карточка, пауза на обложке, Play"], data: { ...card("Глава 12", { listenedSeconds: 600, position: 600 }), mediaId: pausedId } },
+    { caption: ["Duration not known: a small arc and the heard total", "Длительность неизвестна: маленькая дуга и сколько слушали"], data: card("Глава 13", { duration: undefined, listenedSeconds: 120 }) },
   ];
   const longTitle = "Источник Вечного Наслаждения: Глава 3. Рождение Господа Кришны в темнице царя Камсы, с подробным комментарием и вопросами слушателей после лекции";
   const resources: RecordingCardData["resources"] = [{ kind: "bookmark", count: 3, recordId: "b1" }, { kind: "note", count: 1, recordId: "n1" }, { kind: "subtitle", count: 2, recordId: "s1" }, { kind: "description", count: 1, recordId: "d1" }];
@@ -105,7 +119,7 @@
   ];
   const selectIds = ["gallery-select-1", "gallery-select-2", "gallery-select-3"];
   const selectCards = selectIds.map((mediaId, idx) => ({ ...card(`Выбор ${idx + 1}`), mediaId }));
-  const trashCard = card("Удалённая лекция", { listenedSeconds: 120 });
+  const trashCard = card("Удалённая лекция", { listenedSeconds: 600, position: 600 });
   const trashFile = card("Скачанный файл в корзине", { mediaId: undefined, size: 12_400_000 });
   const stackMembers = [card("Пробный плейлист - Глава 1", { listenedSeconds: 1700, completed: true }), card("Пробный плейлист - Глава 2", { listenedSeconds: 300 }), card("Пробный плейлист - Глава 3")];
   let openStack = $state(false);
@@ -143,16 +157,17 @@
     <div class="tools">
       <SegmentedControl label={text("Language", "Язык")} value={russian ? "ru" : "en"} onchange={value => setAppLanguage(value)} options={[{ value: "ru", label: "RU" }, { value: "en", label: "EN" }]} />
       <SegmentedControl label={text("Card layout", "Вид карточек")} value={view} onchange={value => view = value} options={views.map(item => ({ value: item.value, label: text(...item.label) }))} />
+      <SegmentedControl label={text("Theme", "Тема")} value={light ? "light" : "dark"} onchange={value => light = value === "light"} options={[{ value: "dark", label: text("Dark", "Тёмная") }, { value: "light", label: text("Light", "Светлая") }]} />
       <span class="hint" role="status">{lastAction ? text("Action: ", "Действие: ") + lastAction : ""}</span>
     </div>
   </header>
 
   <section>
-    <h2>{text("Transfer icon (Player status line)", "Значок передачи (строка статуса в плеере)")}</h2>
-    <p class="hint">{text("The Player shows every state. A card shows only running work and an error; the others have no icon on a card.", "Плеер показывает все состояния. Карточка показывает только идущую работу и ошибку; у остальных на карточке значка нет.")}</p>
+    <h2>{text("File icon (cards, Player, mini player, Downloads)", "Значок файла (карточки, плеер, мини-плеер, загрузки)")}</h2>
+    <p class="hint">{text("One shared icon for each file state; each state has its own shape, so color is not the only sign. A check means only \"listened\".", "Один общий значок для каждого состояния файла; у каждого своя форма, поэтому цвет не единственный признак. Галочка значит только «прослушано».")}</p>
     <div class="icons">
       {#each iconStates as item}
-        <div class="icon-cell"><TransferIcon transfer={item.transfer} {russian} size={28} /><span><b>{text(...item.caption)}</b><small>{transferLabel(item.transfer, russian)} · {item.onCard ? text("on a card too", "есть и на карточке") : text("not on a card", "на карточке нет")}</small></span></div>
+        <div class="icon-cell"><TransferIcon transfer={item.transfer} {russian} size={28} /><span><b>{text(...item.caption)}</b><small>{transferLabel(item.transfer, russian)}</small></span></div>
       {/each}
     </div>
   </section>
@@ -164,7 +179,7 @@
 
   <section>
     <h2>{text("Listening progress", "Прогресс прослушивания")}</h2>
-    <p class="hint">{text("A card has no progress bar: from one minute it shows \"~N min\", from 90% (or after the end, or by hand) a check in the duration chip.", "Полосы прогресса на карточке нет: с одной минуты видно «~N мин», с 90% (или после конца, или вручную) галочка в плашке длительности.")}</p>
+    <p class="hint">{text("A ring around Play shows the heard share and the text the minutes left. Listened: a full green ring, a check on the cover and a quieter title. A card without Play (Restore in Trash) shows a small ring beside the text.", "Кольцо вокруг Play показывает долю прослушанного, текст - сколько осталось. Прослушано: полное зелёное кольцо, галочка на обложке и приглушённое название. Карточка без Play (Восстановить в корзине) показывает маленькое кольцо рядом с текстом.")}</p>
     <div class="cells">{#each listenCells as item}{@render cell(item)}{/each}</div>
   </section>
 
@@ -226,7 +241,7 @@
 
   <section>
     <h2>{text("Queue and mini player", "Очередь и мини-плеер")}</h2>
-    <p class="hint">{text("Queue rows have no transfer icons: a check for earlier entries, \"Now\" and the position. The mini player is at the bottom of the page; its saved-state icon shows only from 720 px of width.", "В строках очереди нет значков передачи: галочка у прошлых, «Сейчас» и номер. Мини-плеер внизу страницы; значок сохранения в нём виден только от 720 px ширины.")}</p>
+    <p class="hint">{text("Queue rows: a history icon for earlier entries (not a check), \"Now\" and the position. The mini player is at the bottom of the page; its file icon shows only from 720 px of width.", "Строки очереди: значок истории у прошлых (не галочка), «Сейчас» и номер. Мини-плеер внизу страницы; значок файла в нём виден только от 720 px ширины.")}</p>
     <div class="row">
       <SegmentedControl label={text("Current queue entry", "Текущая запись очереди")} value={queuePaused ? "paused" : "playing"} onchange={value => queuePaused = value === "paused"} options={[{ value: "playing", label: text("Plays", "Играет") }, { value: "paused", label: text("Paused", "Пауза") }]} />
       <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Saved", "Скачано") }, { value: "pending", label: text("Downloads", "Качается") }, { value: "none", label: text("Online", "Онлайн") }, { value: "unknown", label: text("Not checked", "Не проверено") }, { value: "loading", label: text("Loading", "Загрузка") }]} />

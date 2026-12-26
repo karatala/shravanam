@@ -37,6 +37,8 @@ export type RecordingCardContext = {
   transfer?: (url: string) => RecordingTransfer | undefined;
   /** True while this recording is opening in the player. */
   opening?: (mediaId: string) => boolean;
+  /** The recording that the player has now: paused or playing, with its live position. Undefined for every other recording, so only the current card follows the position. */
+  current?: (mediaId: string) => { paused: boolean; position?: number } | undefined;
   edit?: (mediaId: string) => unknown;
   /** Sets the listened mark by hand; null removes it, so playback decides again. */
   markListened?: (mediaId: string, listened: boolean | null) => unknown;

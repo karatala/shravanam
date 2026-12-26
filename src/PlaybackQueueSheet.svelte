@@ -337,7 +337,7 @@
       <div class="queue-row previous">
         {@render artwork({ ...data, title: name }, false, () => onplay?.(mediaId, index))}
         <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
-        <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.check} size={16} /></span>
+        <span class="row-position" role="img" aria-label={text("Earlier in queue", "Ранее в очереди")} data-ui-tooltip={text("Earlier in queue", "Ранее в очереди")}><UiIcon path={iconPaths.history} size={16} /></span>
       </div>
     {/each}
     {#if current}

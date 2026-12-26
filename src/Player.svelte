@@ -716,6 +716,7 @@
     download: url => (nativeDesktop || android && playback.downloadsSupported) ? downloadAddress(url).catch(problem => { libraryError = libraryFailure(problem).split(" / ")[russian ? 1 : 0] ?? libraryFailure(problem); }) : undefined,
     downloadedFacts: url => downloadPanel?.readyFacts(url),
     opening: mediaId => mediaId === (openingMediaId ?? (playback.loading ? currentLibraryId : undefined)),
+    current: mediaId => mediaId === currentLibraryId || mediaId === playback.currentId ? { paused: playback.paused, position: playback.time } : undefined,
     transfer: url => transfers && (transfers.get(url) ?? { state: "online" }),
     edit: mediaId => openEditor(mediaId),
     markListened: (mediaId, listened) => setListened(mediaId, listened),
@@ -1352,7 +1353,7 @@
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && playerShown}
   <MiniPlayer bind:height={miniHeight} {bannerSpace} {russian} {playback} cover={playerCover} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} video={openingCard ? openingCard.video : current?.kind === "video"} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
-    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} availability={miniSaved.state} tools={miniTools} marks={openingCard ? [] : bookmarkMarkers.map(marker => ({ time: marker.time, label: marker.label ?? "" }))} chapters={openingCard ? [] : currentChapters.map(chapter => chapter.time)} onseekto={time => seekTo(time)} />
+    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} availability={miniSaved.url ? miniSaved.state : "unknown"} transfer={currentDownloadUrl ? transfers?.get(currentDownloadUrl) : undefined} tools={miniTools} marks={openingCard ? [] : bookmarkMarkers.map(marker => ({ time: marker.time, label: marker.label ?? "" }))} chapters={openingCard ? [] : currentChapters.map(chapter => chapter.time)} onseekto={time => seekTo(time)} />
 {/if}
 <style>
   .player, .workspace { padding: 0; }

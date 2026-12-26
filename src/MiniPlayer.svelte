@@ -1,4 +1,6 @@
 <script lang="ts">
+  import TransferIcon from "./TransferIcon.svelte";
+  import type { RecordingTransfer } from "./recording-transfer";
   import RecordingCover from "./RecordingCover.svelte";
   import SeekIcon from "./SeekIcon.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
@@ -8,7 +10,7 @@
   import type { DownloadAvailability } from "./offline-downloads";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), bannerSpace, russian, playback, cover, title, trackTitle, hasRecording, video, opening, status, canSeek, time, seekPending, queue, availability = "unknown", tools, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen, onqueue }: {
+  let { height = $bindable(0), bannerSpace, russian, playback, cover, title, trackTitle, hasRecording, video, opening, status, canSeek, time, seekPending, queue, availability = "unknown", transfer, tools, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen, onqueue }: {
     height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; cover?: string; title?: string; trackTitle?: string; hasRecording: boolean; video?: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
@@ -16,6 +18,8 @@
     queue: { active: boolean; open: boolean } | null;
     /** The saved state of the recording, shown before the time in the wide mini player. */
     availability?: DownloadAvailability;
+    /** Download or cache state of the web address of the recording, when known. It wins over availability, so the mini player shows the same file icon as the cards. */
+    transfer?: RecordingTransfer;
     /** Bookmark, A-B, speed, Repeat and Shuffle of the wide mini player. */
     tools?: Snippet;
     /** Bookmark times and chapter starts (seconds) of the wide mini player scale. */
@@ -31,7 +35,8 @@
   const percent = (seconds: number) => `${Math.max(0, Math.min(100, seconds / Math.max(playback.duration, 1) * 100))}%`;
   const scaleReady = $derived(!opening && playback.duration > 0);
   const shownTime = $derived(scaleReady ? Math.max(0, Math.min(time, playback.duration)) : 0);
-  const saved = $derived(availability === "ready" ? { path: iconPaths.check, label: text("Available offline", "Скачано") } : availability === "pending" ? { path: iconPaths.download, label: text("Download in progress", "Загрузка файла") } : availability === "none" ? { path: iconPaths.globe, label: text("Online source", "Онлайн-источник") } : undefined);
+  /** The shared file icon: downloaded is an arrow into a tray, never a check (a check means only "listened"). */
+  const saved = $derived<RecordingTransfer | undefined>(transfer && transfer.state !== "online" ? transfer : availability === "ready" ? { state: "saved" } : availability === "pending" ? { state: "downloading" } : availability === "none" ? { state: "online" } : undefined);
 </script>
 
 <div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
@@ -46,7 +51,7 @@
   <div class="mini-body">
     <div class="mini-head">
       <UiButton class="mini-open" label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={onopen}><span class="mini-line" {title}>{trackTitle}</span></UiButton>
-      <span class="mini-state">{#if opening || playback.loading}<InlineSpinner label={status} />{:else if saved}<span role="img" aria-label={saved.label} data-ui-tooltip={saved.label}><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d={saved.path} fill="currentColor" /></svg></span>{/if}</span>
+      <span class="mini-state">{#if opening || playback.loading}<InlineSpinner label={status} />{:else if saved}<TransferIcon transfer={saved} {russian} />{/if}</span>
       {#if opening}<small class="mini-position">{text("Opening…", "Открывается…")}</small>
       {:else}<small class="mini-position" class:seek-preview={seekPending} style:min-width={`${Math.max(4, formatTime(playback.duration).length)}ch`}>{formatTime(time)}</small>{/if}
     </div>
@@ -123,7 +128,6 @@
   .mini-head > :global(.mini-open) { flex: 1 1 auto; min-width: 0; height: auto; padding: 0; justify-content: flex-start; }
   .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
   .mini-state { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--karatala-color-focus); }
-  .mini-state svg { width: 14px; height: 14px; }
   .mini-head .mini-position { flex: none; min-width: calc(44px * var(--m)); text-align: end; font-size: var(--ui-font-normal); color: var(--karatala-color-text); }
   .mini-pins { position: relative; height: calc(20px * var(--m)); }
   .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: 18px; height: 18px; margin-inline-start: -9px; padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }

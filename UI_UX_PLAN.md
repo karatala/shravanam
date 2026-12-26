@@ -107,3 +107,13 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ The More menu of the wide Player is one popup: Listen/Watch first, then a flat list without submenus.
 - ✅ Development gallery of all card states at /?demo=gallery, not in the production build.
 - [ ] Compare side by side with the mockups at 840, 1024x768, 683x512, 1920x1000 and 150 percent; fix the measured differences.
+
+## ✅ Stage 14. Card states, variant 2 (2026-12-26)
+
+- ✅ One shared file icon for every state of a web recording: cloud, teal cache ring, clock, download ring with an arrow, yellow paused ring, red triangle that downloads again, green arrow into a tray. A paused download is its own state.
+- ✅ Listening ring around Play with "Left N min"; a full green ring, a check on the cover and a quieter title when listened.
+- ✅ The current recording has the accent card surface, bars on the cover while it plays and a pause sign while it is paused.
+- ✅ A check means only "listened": the mini player and the queue use other icons.
+- ✅ Playlist cards use the data that they have; a compact row and a card without Play are described in src/AGENTS.md.
+- ✅ The development gallery shows all states with ?view=, ?theme=light and ?lang= for snapshots.
+- [ ] The owner checks the result on the phone and in the desktop app.

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { recordingCover, recordingMediaId } from "../src/recording-cover";
-import { collectionTotals, recordingCards, recordingCardData, recordingListened, recordingTrackTitle } from "../src/recording-card";
+import { collectionTotals, listeningProgress, recordingCards, recordingCardData, recordingListened, recordingTrackTitle, smallestArc } from "../src/recording-card";
 import { canonical, validateLibrary, type Library } from "../src/data/model";
 import { recordingStateId } from "../src/recording-trash";
 
@@ -90,4 +90,19 @@ test("a recording counts as listened at its end or after most of it, and the mar
   expect(collectionTotals(cards, ["one", "two"])).toEqual({ duration: 100, listened: false });
   expect(collectionTotals(cards, ["one"])).toEqual({ duration: 100, listened: true });
   expect(collectionTotals(cards, [])).toEqual({ duration: 0, listened: false });
+});
+
+test("the listening ring shows no arc before listening, a visible arc from the first seconds, minutes left and a full ring when listened", () => {
+  const base = { listenedSeconds: 0 };
+  expect(listeningProgress(base, 1800)).toEqual({ state: "none", share: 0 });
+  // Under one minute and under one percent still draws a small arc.
+  expect(listeningProgress({ listenedSeconds: 20 }, 3600)).toEqual({ state: "started", share: smallestArc, remaining: 3580 });
+  // The saved position wins over the listening total, and the live position of the current recording wins over both.
+  expect(listeningProgress({ listenedSeconds: 600, position: 900 }, 1800)).toEqual({ state: "started", share: 0.5, remaining: 900 });
+  expect(listeningProgress({ listenedSeconds: 600, position: 900 }, 1800, 1200).remaining).toBe(600);
+  expect(listeningProgress({ listenedSeconds: 1700 }, 1800).state).toBe("listened");
+  expect(listeningProgress({ listenedSeconds: 1700, listenedMark: false }, 1800)).toEqual({ state: "started", share: 1700 / 1800, remaining: 100 });
+  expect(listeningProgress({ listenedSeconds: 0, completed: true }, undefined)).toEqual({ state: "listened", share: 1 });
+  // Without a duration there are no minutes left, only the small arc.
+  expect(listeningProgress({ listenedSeconds: 300 }, undefined)).toEqual({ state: "started", share: smallestArc });
 });

@@ -16,6 +16,14 @@ test("shows running work before stored copies and downloads before the cache", (
   expect(transferLabel({ state: "caching", percent: 25 }, true)).toBe("Сохраняется в кеш · 25%");
 });
 
+test("a paused download has its own state with its share, apart from a waiting one", () => {
+  expect(recordingTransfers([{ url, status: "paused", percent: 45.5 }]).get(url)).toEqual({ state: "paused", percent: 45 });
+  expect(recordingTransfers([{ url, status: "waiting", percent: 10 }]).get(url)).toEqual({ state: "queued" });
+  expect(recordingTransfers([{ url, status: "paused" }, { url, status: "queued" }]).get(url)?.state).toBe("queued");
+  expect(transferLabel({ state: "paused", percent: 45 }, true)).toBe("Загрузка на паузе · 45%");
+  expect(transferLabel({ state: "saved" }, false)).toBe("Downloaded");
+});
+
 test("finds one link in copied text", () => {
   expect(linkInText(`Me at the zoo\n${url}`)).toBe(url);
   expect(linkInText("(https://youtu.be/jNQXAC9IVRw).")).toBe("https://youtu.be/jNQXAC9IVRw");

@@ -4,19 +4,20 @@ import { browserDownloadUrl } from "./download-choice";
 export type CachedStream = { url: string; bytes: number; total: number; active: boolean };
 /** One download of one format. status accepts the desktop, Android and transfer queue names. */
 export type TransferItem = { url: string; status: string; percent?: number; /** A ready file that the application saved by itself. */ cached?: boolean };
-export type TransferState = "downloading" | "queued" | "saved" | "failed" | "stopped" | "caching" | "cached" | "online";
+/** paused: a download that the person or the queue paused; queued: it waits for its turn. */
+export type TransferState = "downloading" | "queued" | "paused" | "saved" | "failed" | "stopped" | "caching" | "cached" | "online";
 export type RecordingTransfer = { state: TransferState; percent?: number };
 
 const downloadStates: Record<string, TransferState> = {
-  downloading: "downloading", running: "downloading", finishing: "downloading", queued: "queued", waiting: "queued", paused: "queued", ready: "saved", failed: "failed", interrupted: "stopped",
+  downloading: "downloading", running: "downloading", finishing: "downloading", queued: "queued", waiting: "queued", paused: "paused", ready: "saved", failed: "failed", interrupted: "stopped",
 };
 // Running work is shown first, then the best stored copy. A full download is more useful than a cached stream.
-const priority: TransferState[] = ["downloading", "queued", "saved", "caching", "cached", "failed", "stopped", "online"];
+const priority: TransferState[] = ["downloading", "queued", "paused", "saved", "caching", "cached", "failed", "stopped", "online"];
 const wholePercent = (value: number) => Math.max(0, Math.min(100, Math.floor(value)));
 
 export function downloadTransfer(item: Pick<TransferItem, "status" | "percent" | "cached">): RecordingTransfer | undefined {
   const state = item.cached && item.status === "ready" ? "cached" : downloadStates[item.status];
-  return state && { state, ...(state === "downloading" && item.percent !== undefined && Number.isFinite(item.percent) ? { percent: wholePercent(item.percent) } : {}) };
+  return state && { state, ...((state === "downloading" || state === "paused") && item.percent !== undefined && Number.isFinite(item.percent) ? { percent: wholePercent(item.percent) } : {}) };
 }
 
 /** The state to show for each canonical web address. An address without an entry is available online only. */
@@ -36,8 +37,8 @@ export function recordingTransfers(items: readonly TransferItem[], streams: read
 export function transferLabel({ state, percent }: RecordingTransfer, russian: boolean) {
   const text = (english: string, translation: string) => russian ? translation : english;
   const label = {
-    downloading: text("Downloading to this device", "Скачивается в загрузки"), queued: text("Waiting in the download queue", "Ждёт в очереди загрузок"), saved: text("Saved in Downloads", "Сохранено в загрузках"),
-    failed: text("Download failed", "Ошибка загрузки"), stopped: text("Download stopped", "Загрузка остановлена"), caching: text("Saving to the cache", "Сохраняется в кеш"), cached: text("In the cache", "В кеше"), online: text("Online only, not downloading", "Только онлайн, не скачивается"),
+    downloading: text("Downloading to this device", "Скачивается в загрузки"), queued: text("Waiting in the download queue", "Ждёт в очереди загрузок"), paused: text("Download paused", "Загрузка на паузе"), saved: text("Downloaded", "Скачано"),
+    failed: text("Download failed", "Не скачалось"), stopped: text("Download stopped", "Загрузка остановлена"), caching: text("Saving to the cache", "Сохраняется в кеш"), cached: text("In the cache", "В кеше"), online: text("Online only, not downloading", "Только онлайн, не скачивается"),
   }[state];
   return percent === undefined ? label : `${label} · ${percent}%`;
 }

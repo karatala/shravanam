@@ -13,7 +13,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
   import { highlightedExcerpt } from "./saved-items";
-  import { formatMegabytes, playedToEnd, recordingListened, recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
+  import { formatMegabytes, listeningProgress, playedToEnd, recordingListened, recordingTrackTitle, type LibraryView, type RecordingCardAction, type RecordingCardData } from "./recording-card";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import { formatTime } from "./playback";
   import { recordingCardContext, recordingSelection, startRecordingSelection, toggleRecordingSelection } from "./recording-selection";
@@ -45,24 +45,34 @@
   const savedFacts = $derived(data.size ? undefined : downloaded);
   const size = $derived(data.size ?? savedFacts?.bytes);
   const address = $derived(data.sourceUrl ? browserDownloadUrl(data.sourceUrl) ?? data.sourceUrl : undefined);
-  /** Cards show only work in progress (and a failed download, which offers Retry) beside Play. Saved, cached, stopped and online-only states have no icon: the size already says that a file is saved. */
+  /** One file icon beside the duration for every state of a web recording (card variant 2). A recording with a web address and a saved file of its own is downloaded. A file of this computer or phone without a web address has no icon: nothing was downloaded. */
   const opening = $derived(busy || !!data.mediaId && !!context.opening?.(data.mediaId));
-  const activeTransferStates = new Set(["downloading", "queued", "caching", "failed"]);
-  const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found && activeTransferStates.has(found.state) ? found : undefined; });
+  const shownTransfer = $derived.by(() => { const found = transfer ?? (address ? context.transfer?.(address) : undefined); return found?.state === "online" && data.size || !found && address && data.size ? { state: "saved" as const } : found; });
+  /** The recording that the player has now, playing or paused. Only its card follows the live position. */
+  const current = $derived(data.mediaId ? context.current?.(data.mediaId) : undefined);
   let menu = $state<UiContextMenu>();
   const trashRun = $derived(ontrash ?? (trashable && data.mediaId && context.trash ? () => context.trash?.(data.mediaId!) : undefined));
   /** The chip shows only the duration. File facts (size, quality, bitrate) are one plain line below it, the same in Library and Downloads. */
   /** A recording that was never opened takes the duration of its downloaded file. */
   const duration = $derived(data.duration ?? downloaded?.duration);
   const facts = $derived(duration ? [formatTime(duration)] : []);
-  /** A small check in the duration chip: played to the end, most of it heard, or marked by hand. */
+  /** Listened: played to the end, most of it heard, or marked by hand. A check means only this in the whole application. */
   const isListened = $derived(recordingListened(data, duration));
+  /** Ring around Play: none, a share of the recording, or full and green when listened. */
+  const progress = $derived(listeningProgress(data, duration, current?.position));
+  /** The ring goes around a Play or Pause button; Restore and other actions keep a plain button and the ring stands beside the listening text. */
+  const playPrimary = $derived(!!primary && (primary.path === iconPaths.play || primary.path === iconPaths.pause));
+  const remainingMinutes = $derived(progress.remaining === undefined ? undefined : Math.max(1, Math.ceil(progress.remaining / 60)));
   const listenedToggle = $derived(data.mediaId && context.markListened ? { label: isListened ? text("Mark as not listened", "Отметить непрослушанным") : text("Mark as listened", "Отметить прослушанным"), path: iconPaths.check, run: () => { const next = !isListened; context.markListened?.(data.mediaId!, next === playedToEnd(data, duration) ? null : next); } } : undefined);
   const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
-  const listened = $derived(data.listenedSeconds >= 60);
-  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText || isListened);
-  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
+  /** Text under Play: "Listened", the minutes left, or the approximate total heard when the duration is not known. */
+  const listeningText = $derived(progress.state === "listened" ? text("Listened", "Прослушано") : progress.state === "started" && remainingMinutes !== undefined ? `${text("Left", "Осталось")} ${remainingMinutes} ${text("min", "мин")}` : data.listenedSeconds >= 60 ? `~${listenedMinutes} ${text("min", "мин")}` : "");
+  const listened = $derived(!!listeningText);
+  /** Play names the listening state too, so a compact row without the text and a screen reader still get it. */
+  const playLabel = $derived(primary && playPrimary && listeningText ? `${primary.label} · ${listeningText}` : primary?.label ?? "");
+  const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText || !!shownTransfer);
+  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const selectable = $derived(!!data.mediaId);
   const selected = $derived(!!data.mediaId && $recordingSelection.ids.includes(data.mediaId));
   let confirmTrash = $state(false);
@@ -107,9 +117,15 @@
     </UiContextMenu>
   {/if}
 {/snippet}
-<!-- A failed download is a retry button: a bare red mark did not say what happened or what to do. -->
-{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size={28} iconSize={20} path={iconPaths.downloadRetry} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
-{#snippet factsLine()}{#if facts.length || isListened}<small class="facts">{#if isListened}<svg class="listened-mark" viewBox="0 0 24 24" role="img" aria-label={text("Listened", "Прослушано")}><title>{text("Listened", "Прослушано")}</title><path d={iconPaths.check} /></svg>{/if}{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{/snippet}
+<!-- A failed download is a retry button with the red triangle: a bare red mark did not say what to do. -->
+{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size={20} iconSize={16} path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
+{#snippet factsLine()}{#if facts.length || shownTransfer}<span class="file-line">{@render transferIcon()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}</span>{/if}{/snippet}
+<!-- The listening ring: a share of the recording, full and green when listened. It is drawn around Play, or small beside the text when the card has no Play button. -->
+{#snippet ring(small = false)}{#if progress.state !== "none"}<svg class="listening-ring" class:small class:done={progress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${progress.share * 100} 100`} /></svg>{/if}{/snippet}
+{#snippet playButton(circle: boolean)}
+  {#if primary}<span class="play-ring" class:is-circle={circle}>{#if playPrimary}{@render ring()}{/if}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}>{#if circle}<UiButton label={playLabel} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{:else}<UiButton label={playLabel} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{/if}</BusyButton></span>{/if}
+{/snippet}
+{#snippet listeningLine()}{#if listeningText}<small class="listened" class:done={progress.state === "listened"} title={progress.state === "started" && data.listenedSeconds >= 60 ? `${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}` : undefined}>{#if !playPrimary}{@render ring(true)}{/if}{listeningText}</small>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
@@ -118,15 +134,16 @@
 <div class="recording-card-shell">
 <UiSwipeAction label={data.title || text("Recording", "Запись")} leftActions={$recordingSelection.active ? [] : leftActions} rightActions={$recordingSelection.active ? [] : rightActions}>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"} class:selecting={$recordingSelection.active} class:selected
+<article class="recording-card" class:covers={view === "covers"} class:text-only={view === "text"} class:selecting={$recordingSelection.active} class:selected class:current={!!current} class:is-listened={progress.state === "listened"}
   onpointerdown={holdStart} onpointermove={holdMove} onpointerup={holdCancel} onpointercancel={holdCancel} onpointerleave={holdCancel} onclickcapture={selectionClick}
   oncontextmenu={event => { if (selectable && !$recordingSelection.active && !(event.target instanceof Element && event.target.closest("button, a, input, textarea"))) { event.preventDefault(); holdCancel(); held = false; startRecordingSelection(data.mediaId!); } }}>
   {#if $recordingSelection.active && selectable}<span class="selection-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={selected ? iconPaths.check : ""} /></svg></span>{/if}
   {#if view === "text"}
     <div class="text-row">
-      {#if primary}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}><UiButton label={primary.label} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} /></BusyButton>{/if}
+      {@render playButton(false)}
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
-      {@render transferIcon()}
+      <!-- A compact row has no room for the minutes left: the ring around Play shows the share and its tooltip gives the text. -->
+      {#if !playPrimary}{@render listeningLine()}{/if}
       {@render factsLine()}
       {#if sizeText}<small class="size">{sizeText}</small>{/if}
       {@render badge?.()}
@@ -136,7 +153,7 @@
     {@render details?.()}
   {:else}
   <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened || !!badge)}>
-    <div class="artwork"><RecordingCover src={data.cover} video={data.video} /></div>
+    <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{#if current}<span class="cover-state" role="img" aria-label={current.paused ? text("Paused", "На паузе") : text("Playing", "Играет")}>{#if current.paused}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>{:else}<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3.5" height="14" rx="1" /><rect x="10.25" y="5" width="3.5" height="14" rx="1" /><rect x="16.5" y="5" width="3.5" height="14" rx="1" /></svg>{/if}</span>{:else if progress.state === "listened"}<span class="cover-state" role="img" aria-label={text("Listened", "Прослушано")}><svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg></span>{/if}</div>
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
@@ -144,10 +161,9 @@
       {@render details?.()}
     </div>{/if}
     <!-- One line under the duration: file facts at the left, the listening total at the right under Play. The headphones tell it apart from the duration. -->
-    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row" class:beside-menu={items.length > 0}>{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if listened}<small class="listened" title={`${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}`}>~{listenedMinutes} {text("min", "мин")}</small>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
+    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row" class:beside-menu={items.length > 0}>{#if sizeText}<small class="size">{sizeText}</small>{/if}{@render listeningLine()}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
     <div class="recording-actions">
-      {@render transferIcon()}
-      {#if primary}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}><UiButton label={primary.label} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} /></BusyButton>{/if}
+      {@render playButton(true)}
       {@render selection?.()}
       {@render more()}
     </div>
@@ -200,8 +216,35 @@
   .card-content, .card-footer { min-width: 0; }
   .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: 1px 7px; border-radius: 10px; background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
-  .listened-mark { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; flex: none; }
-  .listened { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: auto; white-space: nowrap; }
+  /* Card variant 2 (2026-12-26). The file icon stands before the duration; the listening ring goes around Play. */
+  .file-line { display: inline-flex; align-items: center; gap: 4px; justify-self: start; min-width: 0; }
+  .covers .file-line { justify-self: end; }
+  .file-line :global(.file-retry.ui-button) { margin: -2px; color: var(--app-danger); }
+  .play-ring { position: relative; display: inline-grid; place-items: center; }
+  .listening-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); pointer-events: none; overflow: visible; }
+  .listening-ring.small { position: static; inset: auto; width: 12px; height: 12px; flex: none; }
+  .ring-track, .ring-share { fill: none; stroke-width: 1.5; }
+  .small :is(.ring-track, .ring-share) { stroke-width: 3; }
+  .ring-track { stroke: color-mix(in srgb, var(--karatala-color-neutral) 80%, var(--karatala-color-background)); }
+  .ring-share { stroke: var(--karatala-color-focus); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 12px 12px; }
+  .done .ring-share { stroke: var(--app-done-color); }
+  .listened.done { color: var(--app-done-color); }
+  /* The listening text must not squeeze the title of a compact row or run under a large cover. */
+  .text-row .listened { margin-inline-start: 0; }
+  .text-row > :is(.file-line, .size, .listened) { flex: none; white-space: nowrap; }
+  .covers .listened { white-space: normal; text-align: end; }
+  /* Listened: the title is quieter and the cover shows a check on a shade. */
+  .is-listened h3 { color: var(--karatala-color-muted); }
+  /* The current recording: the card takes the accent surface; the cover shows moving bars while it plays and a pause sign while it waits. */
+  .recording-card.current { background: color-mix(in srgb, var(--karatala-color-accent) 45%, var(--karatala-color-background)); }
+  .cover-state { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: 8px; background: var(--app-cover-shade); color: var(--app-on-cover); pointer-events: none; }
+  .cover-state svg { width: 40%; max-width: 26px; height: auto; aspect-ratio: 1; fill: currentColor; }
+  .cover-state .check { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .bars rect { transform-box: fill-box; transform-origin: bottom; animation: card-bars 1.1s ease-in-out infinite; }
+  .bars rect:nth-child(2) { animation-delay: -.4s; }
+  .bars rect:nth-child(3) { animation-delay: -.8s; }
+  @keyframes card-bars { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
+  @media (prefers-reduced-motion: reduce) { .bars rect { animation: none; } .bars rect:nth-child(1) { transform: scaleY(.6); } .bars rect:nth-child(3) { transform: scaleY(.8); } }  .listened { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; white-space: nowrap; }
   /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
   .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: 30px; }
   .beside-menu .listened:has(+ .meta-badge) { margin-inline-end: 0; }
