@@ -4,7 +4,7 @@ import { encodeArchive } from "../src/data/archive";
 import { convertLibrary } from "../src/data/db/convert";
 import { fillSnapshot } from "../src/data/db/exchange";
 import { openSchema, transaction, type Sql, type SqlValue } from "../src/data/db/schema";
-import { checkLibraryCopy, detectLibraryFile, findRows, libraryCopyName, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, type OpenDatabase } from "../src/data/library-file";
+import { checkLibraryCopy, detectLibraryFile, findRows, libraryCopyName, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, snapshotCounts, type OpenDatabase } from "../src/data/library-file";
 import { validateLibrary, type Library } from "../src/data/model";
 
 // Made-up records only.
@@ -78,6 +78,15 @@ test("a database and a snapshot are read the same way, with positions, bookmarks
     expect(findRows(rows, "ВАЖНОЕ").map(row => row.kind)).toEqual(["bookmark"]);
     expect(findRows(rows, "мысль")[0]).toMatchObject({ kind: "note", recording: "Лекция" });
   }
+});
+
+test("the window counts a file with the join rules and shows positions on their recordings", async () => {
+  const { snapshot, sql } = database();
+  sql.close();
+  expect(snapshotCounts(snapshot, openDatabase)).toEqual({ recordings: 2, positions: 1, listened: 0, bookmarks: 1, notes: 1, chapters: 0, playlists: 1, sources: 0 });
+  const rows = libraryRows(library());
+  expect(rows.find(row => row.id === "m-one")?.position).toBe(120);
+  expect(rows.find(row => row.id === "m-two")?.position).toBeUndefined();
 });
 
 test("a copy is saved only as a complete snapshot and gets a dated name", async () => {

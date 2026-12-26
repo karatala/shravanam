@@ -141,11 +141,11 @@
   </div>
   <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <div class="setting-row wide"><span>{text("Archive file", "Файл архива")}</span><div class="actions">
-    <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} /></BusyButton>
-    <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
+    <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} /></BusyButton>
+    <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
   </div></div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
-  <LibraryFileViewer disabled={busy || !enabled} copy={copyLibrary} copyFailure={copyFailure} join={joinFile} onsaved={value => { message = value; }} />
+  <LibraryFileViewer disabled={busy || !enabled} copy={copyLibrary} copyFailure={copyFailure} join={joinFile} undo={() => void inspectPrevious()} onsaved={value => { message = value; }} />
   {#if previousDate !== null}
     <div class="recovery">
       <h3>{text("Local recovery", "Локальное восстановление")}</h3>

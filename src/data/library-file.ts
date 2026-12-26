@@ -3,6 +3,7 @@ import { decodeArchive } from "./archive";
 import { convertLibrary } from "./db/convert";
 import { usableRecords } from "./db/earlier";
 import { mergeSnapshot } from "./db/exchange";
+import { tableCounts, type TableCounts } from "./db/join-file";
 import { LibraryTables } from "./db/records";
 import { databaseVersion, openSchema, transaction, type Sql } from "./db/schema";
 import { DataError, defaultSettings, type Library, type LibraryRecord } from "./model";
@@ -134,6 +135,12 @@ export function libraryCopyName(time: number): string {
   return `shravanam-copy-${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}.db`;
 }
 
+/** The numbers of a snapshot with the rules of a join (`tableCounts`), so the window shows the same numbers before and in a join. */
+export function snapshotCounts(snapshot: Uint8Array, openDatabase: OpenDatabase): TableCounts {
+  const sql = openDatabase(snapshot);
+  try { return tableCounts(sql); } finally { sql.close(); }
+}
+
 /** The number of records of each kind. Texts count by their role, for example `text:comment`. The settings record is not counted. */
 export function libraryCounts(library: Library): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -141,15 +148,17 @@ export function libraryCounts(library: Library): Record<string, number> {
   return counts;
 }
 
-export type LibraryFileRow = { id: string; kind: LibraryRecord["kind"]; title: string; detail: string; recording: string };
+/** `position` is the latest saved position of a recording in seconds, when it is not at the start. */
+export type LibraryFileRow = { id: string; kind: LibraryRecord["kind"]; title: string; detail: string; recording: string; position?: number };
 /** Rows of a file for the list: recordings, sources, playlists, positions, bookmarks, notes, chapters and texts. Other records are only counted. */
 export function libraryRows(library: Library): LibraryFileRow[] {
-  const titles = new Map<string, string>();
+  const titles = new Map<string, string>(), positions = new Map<string, { position: number; time: number }>();
   for (const record of library.records) if (record.kind === "media" || record.kind === "source" || record.kind === "playlist") titles.set(record.id, record.value.title);
+  for (const record of library.records) if (record.kind === "progress" && record.updatedAt >= (positions.get(record.value.mediaId)?.time ?? -1)) positions.set(record.value.mediaId, { position: record.value.position, time: record.updatedAt });
   const rows: LibraryFileRow[] = [];
   for (const record of library.records) {
     const row = (title: string, detail: string, recording = "") => rows.push({ id: record.id, kind: record.kind, title, detail, recording });
-    if (record.kind === "media") row(record.value.title, record.value.author ?? "", record.value.title);
+    if (record.kind === "media") { row(record.value.title, record.value.author ?? "", record.value.title); const position = positions.get(record.id)?.position ?? 0; if (position > 0) rows[rows.length - 1].position = position; }
     else if (record.kind === "source") row(record.value.title, record.value.url);
     else if (record.kind === "playlist") row(record.value.title, String(record.value.mediaIds.length));
     else if (record.kind === "progress") row(titles.get(record.value.mediaId) ?? "", String(record.value.position), titles.get(record.value.mediaId) ?? "");

@@ -97,6 +97,8 @@
     showPreview({ type: "version", token: inspected.token, createdAt: inspected.createdAt, records: JSON.parse(archive).payload.records.length });
   }
   function clearPreview() { dialogOpen = false; preview = null; }
+  /** Shows the restore of the copy made before the last change, for example a merge. */
+  function restoreRecovery() { if (!libraryState.recovery) return; failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery.createdAt }); }
   async function copyLibrary() {
     message = "";
     await flushApplicationWrites();
@@ -130,17 +132,17 @@
   <div class="setting-row wide">
     <span>{text("Portable archive", "Переносимый архив")}</span>
     <div class="actions">
-      <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export archive", "Экспорт архива")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
-      <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
+      <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
+      <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
     </div>
   </div>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
-  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} onsaved={value => { message = value; }} />
+  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} undo={restoreRecovery} onsaved={value => { message = value; }} />
 
   <LibrarySchedule blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
   {#if libraryState.recovery}
     <div class="recovery">
-      <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} path={iconPaths.history} disabled={unavailable} onclick={() => { failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery!.createdAt }); }} />
+      <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} path={iconPaths.history} disabled={unavailable} onclick={restoreRecovery} />
       <small>{date(libraryState.recovery.createdAt)}</small>
     </div>
   {/if}

@@ -3,6 +3,7 @@
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import BusyButton from "./BusyButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
@@ -10,14 +11,14 @@
   import { iconPaths } from "./icon-paths";
   import { localization } from "./localization";
   import { libraryFileReader, snapshotDatabase } from "./library-file-reader";
-  import { checkLibraryCopy, findRows, inspectLibraryFile, libraryCopyName, libraryCounts, librarySnapshot, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, type LibraryFileView, type OpenDatabase } from "./data/library-file";
+  import { checkLibraryCopy, findRows, libraryCopyName, libraryCounts, librarySnapshot, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, snapshotCounts, type LibraryFileRow, type LibraryFileView, type OpenDatabase } from "./data/library-file";
   import type { JoinCounts, TableCounts } from "./data/db/join-file";
 
-  /** One window that opens a library file from any folder only to look at it. Nothing changes in the current library. */
+  /** One window that opens a library file from any folder to look at it. Nothing changes in the current library until the person confirms a merge. */
   /** `copy` gives the snapshot of the current library; without it the row has no Save copy button. `save` gives a checked copy to the person (Android); without it the page downloads it. */
-  /** `join` joins a file in the form of a snapshot into the current library; with `check` it only counts. Without it the window has no Join button. */
+  /** `join` merges a file in the form of a snapshot into the current library; with `check` it only counts. Without it the window has no Merge button. `undo` opens the host's restore of the copy made before the merge. */
   type Join = (file: Uint8Array, options: { revive: boolean; check: boolean }) => Promise<{ changed: boolean; counts: JoinCounts }>;
-  let { disabled = false, limit = maxLibraryFileBytes, copy, save, copyFailure = () => "", join, onsaved }: { disabled?: boolean; limit?: number; copy?: () => Promise<Uint8Array>; save?: (bytes: Uint8Array, filename: string) => Promise<boolean>; copyFailure?: (error: unknown) => string; join?: Join; onsaved?: (message: string) => void } = $props();
+  let { disabled = false, limit = maxLibraryFileBytes, copy, save, copyFailure = () => "", join, undo, onsaved }: { disabled?: boolean; limit?: number; copy?: () => Promise<Uint8Array>; save?: (bytes: Uint8Array, filename: string) => Promise<boolean>; copyFailure?: (error: unknown) => string; join?: Join; undo?: () => void; onsaved?: (message: string) => void } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
@@ -27,34 +28,77 @@
   let failure = $state("");
   let name = $state("");
   let query = $state("");
+  let shownKind = $state("media");
+  let details = $state(false);
   let opened = $state.raw<LibraryFileView | null>(null);
+  /** The file as a snapshot, with the numbers of the join rules. A merge uses the same snapshot. */
+  let prepared = $state.raw<{ snapshot: Uint8Array; skipped: number; marksLeft: number; counts: TableCounts } | null>(null);
   const rows = $derived(opened ? libraryRows(opened.library) : []);
-  const found = $derived(findRows(rows, query));
-  const counts = $derived(opened ? Object.entries(libraryCounts(opened.library)) : []);
+  const found = $derived(findRows(rows.filter(row => shownKind === "all" ? row.kind !== "progress" && row.kind !== "source" : row.kind === shownKind), query));
   let busyAction = $state("");
-  /** The opened file, kept for a join. */
-  let fileBytes: Uint8Array | null = null;
-  /** A join that the person sees before it is applied: the numbers come from a check that changed nothing. */
-  let plan = $state.raw<{ snapshot: Uint8Array; skipped: number; marksLeft: number; revive: boolean; changed: boolean; counts: JoinCounts } | null>(null);
-  const tableKinds: [keyof TableCounts, string, string][] = [["recordings", "Recordings", "Записи"], ["positions", "Positions", "Позиции"], ["listened", "Listened", "Прослушанные"], ["bookmarks", "Bookmarks", "Закладки"], ["notes", "Notes", "Заметки"], ["chapters", "Chapters", "Главы"], ["playlists", "Playlists", "Плейлисты"], ["sources", "Sources", "Источники"]];
+  /** A merge that the person sees before it is applied: the numbers come from a check that changed nothing. */
+  let plan = $state.raw<{ revive: boolean; changed: boolean; counts: JoinCounts } | null>(null);
+  /** The numbers of an applied merge. */
+  let done = $state.raw<JoinCounts | null>(null);
 
+  /** Count words: English singular and plural, Russian forms for 1, 2 and 5, and the Russian name in a list. */
+  type Words = [string, string, string, string, string, string];
+  const tableWords: [keyof TableCounts, Words][] = [
+    ["recordings", ["recording", "recordings", "запись", "записи", "записей", "Записи"]], ["positions", ["position", "positions", "позиция", "позиции", "позиций", "Позиции"]],
+    ["listened", ["listened mark", "listened marks", "отметка «прослушано»", "отметки «прослушано»", "отметок «прослушано»", "Отметки «прослушано»"]], ["bookmarks", ["bookmark", "bookmarks", "закладка", "закладки", "закладок", "Закладки"]],
+    ["notes", ["note", "notes", "заметка", "заметки", "заметок", "Заметки"]], ["chapters", ["chapter", "chapters", "глава", "главы", "глав", "Главы"]],
+    ["playlists", ["playlist", "playlists", "плейлист", "плейлиста", "плейлистов", "Плейлисты"]], ["sources", ["channel or playlist subscription", "channel and playlist subscriptions", "подписка на канал или плейлист", "подписки на каналы и плейлисты", "подписок на каналы и плейлисты", "Подписки на каналы и плейлисты"]],
+  ];
+  const words = (key: keyof TableCounts) => tableWords.find(([kind]) => kind === key)![1];
+  function counted(count: number, forms: Words) {
+    if (!russian) return `${count} ${count === 1 ? forms[0] : forms[1]}`;
+    const tens = count % 100, ones = count % 10;
+    return `${count} ${tens >= 11 && tens <= 14 ? forms[4] : ones === 1 ? forms[2] : ones >= 2 && ones <= 4 ? forms[3] : forms[4]}`;
+  }
+  /** The name of a table number in a list. */
+  const caption = (forms: Words) => russian ? forms[5] : forms[1][0].toLocaleUpperCase() + forms[1].slice(1);
+  /** The main numbers of the file in one line. */
+  const mainKinds: (keyof TableCounts)[] = ["recordings", "bookmarks", "playlists", "positions"];
   const formats: Record<LibraryFileView["format"], [string, string]> = {
     archive: ["Library archive", "Архив библиотеки"],
-    earlier: ["Library of an earlier version (library.json)", "Библиотека прежней версии (library.json)"],
-    database: ["Library database (shravanam.db)", "База библиотеки (shravanam.db)"],
-    snapshot: ["Copy from a sync folder (sync/*.db)", "Копия из папки обмена (sync/*.db)"],
+    earlier: ["Earlier library", "Прежняя библиотека"],
+    database: ["Library database", "База библиотеки"],
+    snapshot: ["Copy from a sync folder", "Копия из папки обмена"],
   };
-  const kinds: Record<string, [string, string]> = {
-    media: ["Recordings", "Записи"], source: ["Sources", "Источники"], playlist: ["Playlists", "Плейлисты"], progress: ["Positions", "Позиции"],
-    bookmark: ["Bookmarks", "Закладки"], note: ["Notes", "Заметки"], chapter: ["Chapters", "Главы"], history: ["Listening history", "История прослушивания"],
-    image: ["Covers", "Обложки"], "audio-effects": ["Audio effects", "Звуковые эффекты"], "recording-state": ["Trash and listened marks", "Корзина и отметки"],
-    "youtube-materials": ["Downloaded materials", "Загруженные материалы"], "text:description": ["Descriptions", "Описания"], "text:comment": ["Comments", "Комментарии"],
-    "text:subtitle": ["Subtitles", "Субтитры"], "text:transcript": ["Transcripts", "Расшифровки"],
+  /** Kinds that the main numbers and the table numbers do not show, in the details. */
+  const otherKinds: Record<string, [string, string]> = {
+    history: ["Listening history entries", "Записи истории прослушивания"], image: ["Covers", "Обложки"], "audio-effects": ["Sound settings of recordings", "Настройки звука записей"],
+    "recording-state": ["Trash and listened marks set by hand", "Корзина и отметки, поставленные вручную"], "youtube-materials": ["Materials loaded from YouTube", "Материалы, загруженные с YouTube"],
+    "text:description": ["Descriptions", "Описания"], "text:comment": ["Comments", "Комментарии"], "text:subtitle": ["Subtitles", "Субтитры"], "text:transcript": ["Transcripts", "Расшифровки"],
   };
-  const label = (key: string) => { const value = kinds[key]; return value ? text(value[0], value[1]) : key; };
-  const clock = (value: string) => { const seconds = Math.max(0, Math.floor(Number(value))); const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60, rest = String(seconds % 60).padStart(2, "0"); return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`; };
-  const timed = new Set(["progress", "bookmark", "chapter", "note"]);
-  const detail = (kind: string, value: string) => kind === "playlist" ? `${value} ${text("recordings", "записей")}` : timed.has(kind) && value !== "" && Number.isFinite(Number(value)) ? clock(value) : value;
+  const others = $derived(opened ? Object.entries(libraryCounts(opened.library)).filter(([key]) => otherKinds[key]) : []);
+  /** The list choices: the kinds that the file has, recordings first. Web addresses and positions are a part of the recordings, so they have no choice. */
+  const listKinds: [string, string, string][] = [["media", "Recordings", "Записи"], ["bookmark", "Bookmarks", "Закладки"], ["note", "Notes", "Заметки"], ["chapter", "Chapters", "Главы"], ["playlist", "Playlists", "Плейлисты"], ["text", "Texts", "Тексты"]];
+  const presentKinds = $derived(listKinds.filter(([kind]) => rows.some(row => row.kind === kind)));
+  const textRoles: Record<string, [string, string]> = { description: ["Description", "Описание"], comment: ["Comment", "Комментарий"], subtitle: ["Subtitles", "Субтитры"], transcript: ["Transcript", "Расшифровка"] };
+  const clock = (value: number) => { const seconds = Math.max(0, Math.floor(value)); const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60, rest = String(seconds % 60).padStart(2, "0"); return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`; };
+  const timed = new Set(["bookmark", "chapter", "note"]);
+  /** The first and the second line of a row. */
+  function rowLines(row: LibraryFileRow): [string, string] {
+    const time = timed.has(row.kind) && row.detail !== "" && Number.isFinite(Number(row.detail)) ? clock(Number(row.detail)) : "";
+    if (row.kind === "media") return [row.title, [row.detail, row.position ? text(`stopped at ${clock(row.position)}`, `остановлено на ${clock(row.position)}`) : ""].filter(Boolean).join(" · ")];
+    if (row.kind === "playlist") return [row.title, counted(Number(row.detail), words("recordings"))];
+    if (row.kind === "text") { const role = textRoles[row.title]; return [row.recording || text("Without a recording", "Без записи"), [role ? text(...role) : row.title, row.detail].filter(Boolean).join(" · ")]; }
+    return [row.title || row.recording, [row.title ? row.recording : "", time].filter(Boolean).join(" · ")];
+  }
+
+  /** What a merge adds, updates and removes, in words. */
+  function changes(counts: JoinCounts, past: boolean) {
+    const added = tableWords.filter(([key]) => counts.after[key] > counts.before[key]).map(([key, forms]) => counted(counts.after[key] - counts.before[key], forms));
+    const lines: string[] = [];
+    if (added.length) lines.push(`${past ? text("Added", "Добавлено") : text("Adds", "Добавится")}: ${added.join(", ")}.`);
+    if (counts.tally.taken) lines.push(past ? text(`Updated from the file, where they changed later: ${counts.tally.taken}.`, `Обновлено из файла, где они изменены позже: ${counts.tally.taken}.`) : text(`Updates from the file, where they changed later: ${counts.tally.taken}.`, `Обновится из файла, где они изменены позже: ${counts.tally.taken}.`));
+    const kept = counts.tally.conflicts - counts.tally.taken;
+    if (kept) lines.push(text(`Your newer changes stay: ${kept}.`, `Ваши более новые изменения останутся: ${kept}.`));
+    const removed = counts.tally.removedByFile;
+    lines.push(removed ? (past ? text(`Removed, because the file removed them later: ${removed}.`, `Удалено, потому что в файле их удалили позже: ${removed}.`) : text(`Removes, because the file removed them later: ${removed}.`, `Удалится, потому что в файле их удалили позже: ${removed}.`)) : past ? text("Nothing was removed.", "Ничего не удалено.") : text("Nothing is removed.", "Ничего не удалится."));
+    return lines;
+  }
 
   function problem(error: unknown) {
     console.error("Cannot open the library file", error);
@@ -88,10 +132,11 @@
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
       const recordings = libraryCounts(view.library).media ?? 0;
-      onsaved?.(text(`Copy prepared: ${recordings} recordings. Covers and subtitles are not in it.`, `Копия подготовлена: записей ${recordings}. Обложек и субтитров в ней нет.`));
+      onsaved?.(text(`Copy saved: ${counted(recordings, words("recordings"))}. Covers and subtitles are not in it.`, `Копия сохранена: ${counted(recordings, words("recordings"))}. Обложек и субтитров в ней нет.`));
     } catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
+  /** Reads the file and makes its snapshot at once, so the numbers here are the numbers of a merge. */
   async function open(file?: File) {
     if (!file) return;
     busy = true; busyAction = "open"; failure = "";
@@ -99,88 +144,111 @@
       if (file.size > limit) throw new LibraryFileError("size");
       let bytes: Uint8Array;
       try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (error) { throw memoryShortage(error) ? new LibraryFileError("memory", error) : error; }
-      let reader: OpenDatabase;
-      try { reader = await libraryFileReader(); } catch (error) { failure = readerFailure(error); return; }
-      const view = await inspectLibraryFile(bytes, reader, limit);
-      name = file.name; query = ""; opened = view; fileBytes = bytes;
+      let reader: OpenDatabase, empty: Awaited<ReturnType<typeof snapshotDatabase>>;
+      try { [reader, empty] = await Promise.all([libraryFileReader(), snapshotDatabase()]); } catch (error) { failure = readerFailure(error); return; }
+      const { snapshot, view, skipped, marksLeft } = await librarySnapshot(bytes, reader, empty, limit);
+      const counts = snapshotCounts(snapshot, reader);
+      name = file.name; query = ""; details = false; shownKind = "media"; plan = null; done = null;
+      prepared = { snapshot, skipped, marksLeft, counts }; opened = view;
     } catch (error) { failure = problem(error); }
     finally { busy = false; busyAction = ""; input.value = ""; }
   }
-  function close() { if (busy) return; opened = null; name = ""; query = ""; fileBytes = null; plan = null; failure = ""; }
-  /** Converts the file to a snapshot and counts what a join would change. Nothing changes yet. */
+  function close() { if (busy) return; opened = null; prepared = null; name = ""; query = ""; plan = null; done = null; failure = ""; }
+  /** Counts what a merge changes. Nothing changes yet. */
   async function prepareJoin(revive = false) {
-    if (!join || !fileBytes) return;
+    if (!join || !prepared) return;
     busy = true; busyAction = "check"; failure = "";
-    try {
-      let snapshot = plan?.snapshot, skipped = plan?.skipped ?? 0, marksLeft = plan?.marksLeft ?? 0;
-      if (!snapshot) {
-        let reader: OpenDatabase, empty: Awaited<ReturnType<typeof snapshotDatabase>>;
-        try { [reader, empty] = await Promise.all([libraryFileReader(), snapshotDatabase()]); } catch (error) { failure = readerFailure(error); return; }
-        try { ({ snapshot, skipped, marksLeft } = await librarySnapshot(fileBytes, reader, empty, limit)); } catch (error) { failure = problem(error); return; }
-      }
-      const result = await join(snapshot, { revive, check: true });
-      plan = { snapshot, skipped, marksLeft, revive, changed: result.changed, counts: result.counts };
-    } catch (error) { failure = copyFailure(error); }
+    try { const result = await join(prepared.snapshot, { revive, check: true }); plan = { revive, changed: result.changed, counts: result.counts }; details = false; }
+    catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
   async function applyJoin() {
-    if (!join || !plan) return;
+    if (!join || !plan || !prepared) return;
     const selected = plan;
     busy = true; busyAction = "join"; failure = "";
     try {
-      const { changed, counts } = await join(selected.snapshot, { revive: selected.revive, check: false });
-      busy = false; close();
-      onsaved?.(changed ? text(`File joined: recordings ${counts.before.recordings} → ${counts.after.recordings}. "Restore pre-change copy" takes the library back.`, `Файл объединён: записей ${counts.before.recordings} → ${counts.after.recordings}. «Восстановить копию до изменений» вернёт прежнюю библиотеку.`) : text("Nothing to join: the library already has all of this file.", "Объединять нечего: в библиотеке уже есть всё из этого файла."));
+      const { changed, counts } = await join(prepared.snapshot, { revive: selected.revive, check: false });
+      busy = false;
+      if (!changed) { close(); onsaved?.(text("Nothing to merge: the library already has all of this file.", "Объединять нечего: в библиотеке уже есть всё из этого файла.")); return; }
+      plan = null; done = counts; details = false;
+      onsaved?.(text("File merged into the library.", "Файл объединён с библиотекой."));
     } catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
+  const detailsLabel = $derived(details ? text("Hide details", "Скрыть подробности") : text("Show details", "Показать подробности"));
 </script>
 
 <div class="setting-row wide">
   <span>{text("Library file", "Файл библиотеки")}</span>
   <div class="actions">
-    {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save copy", "Сохранить копию")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
-    <BusyButton busy={busyAction === "open"} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it", "Открыть файл библиотеки для просмотра")} text={text("Open file", "Открыть файл")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => input.click()} /></BusyButton>
+    {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
+    <BusyButton busy={busyAction === "open"} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it or merge it", "Открыть файл библиотеки, чтобы посмотреть или объединить")} text={text("Open", "Открыть")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => input.click()} /></BusyButton>
   </div>
 </div>
 <input bind:this={input} type="file" hidden onchange={() => void open(input.files?.[0])} />
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
 
-{#if opened}
-<UiModalDialog title={name} layoutKey="library-file-viewer" onclose={close}>
-  <p class="muted">{plan ? text("Nothing changed yet. These are the numbers of the join.", "Пока ничего не изменилось. Это числа объединения.") : text("Only for viewing. Nothing changes in your library.", "Только просмотр. В вашей библиотеке ничего не меняется.")}</p>
-  {#if plan}
-    <dl class="join">
-      <dt></dt><dd class="muted">{text("Now", "Сейчас")}</dd><dd class="muted">{text("After", "После")}</dd>
-      {#each tableKinds as [key, english, russianLabel] (key)}<dt>{text(english, russianLabel)}</dt><dd>{plan.counts.before[key]}</dd><dd>{plan.counts.after[key]}</dd>{/each}
-    </dl>
-    <p>{text("Different in the file and here", "Отличаются в файле и здесь")}: {plan.counts.tally.conflicts}. {text("The later change wins: from the file", "Побеждает более позднее изменение: из файла")} {plan.counts.tally.taken}, {text("kept here", "остаются здешние")} {plan.counts.tally.conflicts - plan.counts.tally.taken}.</p>
-    {#if plan.counts.tally.removedByFile}<p>{text("Removed by the file because it removed them after their last change here", "Удаляются, потому что в файле их удалили позже последнего изменения здесь")}: {plan.counts.tally.removedByFile}.</p>{/if}
-    {#if plan.counts.tally.removedHere || plan.revive}<UiCheckboxButton compact label={text(`Bring back what was removed here (${plan.counts.tally.removedHere})`, `Вернуть удалённое здесь (${plan.counts.tally.removedHere})`)} checked={plan.revive} disabled={busy} onchange={checked => void prepareJoin(checked)} />{/if}
-    {#if plan.marksLeft}<p class="muted">{text(`Marks of removed records that do not name a record and remove nothing: ${plan.marksLeft}. What they removed is not in the file, so it does not come back.`, `Отметок удаления, по которым не понять запись, они ничего не удаляют: ${plan.marksLeft}. Удалённого по ним нет в файле, поэтому оно не вернётся.`)}</p>{/if}
-    {#if plan.skipped}<p class="muted">{text(`Records of the file that have no place in the library and are not joined: ${plan.skipped}.`, `Записей файла, для которых нет места в библиотеке, они не объединяются: ${plan.skipped}.`)}</p>{/if}
-    <p class="muted">{plan.changed ? text("Before the join the current library is kept as the recovery copy: \"Restore pre-change copy\" takes it back. Covers, subtitles and settings of the file are not joined.", "Перед объединением текущая библиотека сохраняется как копия для восстановления: «Восстановить копию до изменений» вернёт её. Обложки, субтитры и настройки файла не объединяются.") : text("The join changes nothing: the library already has all of this file.", "Объединение ничего не изменит: в библиотеке уже есть всё из этого файла.")}</p>
-  {/if}
-  <dl>
-    <dt>{text("Format", "Формат")}</dt><dd>{text(...formats[opened.format])}</dd>
-    {#if opened.latest !== null}<dt>{text("Latest change", "Последнее изменение")}</dt><dd>{date(opened.latest)}</dd>{/if}
-    {#each counts as [key, count] (key)}<dt>{label(key)}</dt><dd>{count}</dd>{/each}
-    {#if opened.removed}<dt>{text("Marks of removed records", "Отметки удалённых записей")}</dt><dd>{opened.removed}</dd>{/if}
-  </dl>
-  <ErrorNotice message={opened.incomplete ? text("The size of this database does not match its header. Its last changes can be in a file with -wal at the end of the name beside it. Copy both files, then open the database again.", "Размер базы не совпадает с её заголовком. Последние изменения могут быть в файле с -wal в конце имени рядом с ней. Скопируйте оба файла и откройте базу снова.") : ""} />
-  {#if failure}<ErrorNotice message={failure} />{/if}
-  <ErrorNotice message={opened.left ? text(`${opened.left} records of this file break a rule and are not shown.`, `Записей файла, которые нарушают правила и не показаны: ${opened.left}.`) : ""} />
-  <UiTextInput type="search" bind:value={query} maxlength={300} aria-label={text("Search in the file", "Поиск в файле")} placeholder={text("Search in the file", "Поиск в файле")} />
-  <ul>
-    {#each found.slice(0, shownRows) as row (row.id)}
-      <li><small>{label(row.kind === "text" ? `text:${row.title}` : row.kind)}</small><span class="title">{row.kind === "text" ? row.recording : row.title || row.recording}</span>{#if row.recording && row.kind !== "media" && row.kind !== "text" && row.title}<span class="muted">{row.recording}</span>{/if}{#if row.detail}<span class="muted">{detail(row.kind, row.detail)}</span>{/if}</li>
-    {/each}
-  </ul>
-  {#if found.length > shownRows}<p class="muted">{text(`Shown ${shownRows} of ${found.length}. Search to find the others.`, `Показано ${shownRows} из ${found.length}. Остальные найдите поиском.`)}</p>{/if}
+{#if opened && prepared}
+<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file-viewer" onclose={close}>
+  <div class="viewer">
+    {#if done}
+      <ul class="lines">{#each changes(done, true) as line (line)}<li>{line}</li>{/each}</ul>
+      <p class="muted">{text("The library before the merge is kept as a copy. Covers, subtitles and settings of the file were not merged.", "Библиотека до объединения сохранена как копия. Обложки, субтитры и настройки файла не объединялись.")}</p>
+    {:else if plan}
+      {#if plan.changed}<ul class="lines">{#each changes(plan.counts, false) as line (line)}<li>{line}</li>{/each}</ul>
+      {:else}<p>{text("Your library already has everything from this file. Nothing changes.", "В библиотеке уже есть всё из этого файла. Ничего не изменится.")}</p>{/if}
+      {#if plan.counts.tally.removedHere || plan.revive}<UiCheckboxButton compact label={text(`Bring back what was removed here (${plan.counts.tally.removedHere})`, `Вернуть удалённое здесь (${plan.counts.tally.removedHere})`)} checked={plan.revive} disabled={busy} onchange={checked => void prepareJoin(checked)} />{/if}
+      {#if plan.changed}<p class="muted">{text("Before the merge the current library is saved as a copy, so you can undo the merge.", "Перед объединением текущая библиотека сохранится как копия, и объединение можно будет отменить.")}</p>{/if}
+      <div class="toggle"><UiButton label={detailsLabel} text={text("Details", "Подробнее")} path={details ? iconPaths.collapse : iconPaths.expand} onclick={() => { details = !details; }} /></div>
+      {#if details}
+        <div class="table" role="table" aria-label={text("Numbers before and after the merge", "Числа до и после объединения")}>
+          <div class="row head" role="row"><span role="columnheader"></span><span role="columnheader">{text("Now", "Сейчас")}</span><span role="columnheader">{text("After", "После")}</span></div>
+          {#each tableWords.filter(([key]) => plan!.counts.before[key] !== plan!.counts.after[key]) as [key, forms] (key)}<div class="row" role="row"><span role="cell">{caption(forms)}</span><span role="cell">{plan.counts.before[key]}</span><span role="cell">{plan.counts.after[key]}</span></div>{/each}
+        </div>
+        {#if plan.counts.tally.conflicts}<p class="muted">{text(`Records that differ in the file and here: ${plan.counts.tally.conflicts}. For each one the later change wins.`, `Записей, которые отличаются в файле и здесь: ${plan.counts.tally.conflicts}. В каждой побеждает более позднее изменение.`)}</p>{/if}
+        {#if prepared.marksLeft}<p class="muted">{text(`Marks of removed records that do not say which record they removed: ${prepared.marksLeft}. They remove nothing.`, `Отметок удаления, по которым не понять, что удалено: ${prepared.marksLeft}. Они ничего не удаляют.`)}</p>{/if}
+        {#if prepared.skipped}<p class="muted">{text(`Records of the file that the library has no place for: ${prepared.skipped}. They are not merged.`, `Записей файла, для которых в библиотеке нет места: ${prepared.skipped}. Они не объединяются.`)}</p>{/if}
+        <p class="muted">{text("Covers, subtitles and settings of the file are not merged.", "Обложки, субтитры и настройки файла не объединяются.")}</p>
+      {/if}
+    {:else}
+      <p class="muted file">{opened.latest !== null ? `${text("Changed", "Изменён")} ${date(opened.latest)} · ` : ""}{name}</p>
+      {#if rows.length}<div class="numbers">{#each mainKinds as key (key)}<span>{counted(prepared.counts[key], words(key))}</span>{/each}<UiButton label={detailsLabel} text={text("Details", "Подробнее")} path={details ? iconPaths.collapse : iconPaths.expand} onclick={() => { details = !details; }} /></div>{/if}
+      {#if details && rows.length}
+        <dl>
+          {#each tableWords.filter(([key]) => !mainKinds.includes(key)) as [key, forms] (key)}<div><dt>{caption(forms)}</dt><dd>{prepared.counts[key]}</dd></div>{/each}
+          {#each others as [key, count] (key)}<div><dt>{text(...otherKinds[key])}</dt><dd>{count}</dd></div>{/each}
+          {#if opened.removed}<div><dt>{text("Records removed earlier", "Записей, удалённых раньше")}</dt><dd>{opened.removed}</dd></div>{/if}
+        </dl>
+      {/if}
+      <ErrorNotice message={opened.incomplete ? text("The size of this database does not match its header. Its last changes can be in a file with -wal at the end of the name beside it. Copy both files, then open the database again.", "Размер базы не совпадает с её заголовком. Последние изменения могут быть в файле с -wal в конце имени рядом с ней. Скопируйте оба файла и откройте базу снова.") : ""} />
+      <ErrorNotice message={opened.left ? text(`${opened.left} records of this file break a rule and are not shown.`, `Записей файла, которые нарушают правила и не показаны: ${opened.left}.`) : ""} />
+      {#if rows.length}
+        <div class="search">
+          <UiTextInput type="search" bind:value={query} maxlength={300} aria-label={text("Search in the file", "Поиск в файле")} placeholder={text("Search in the file", "Поиск в файле")} />
+          <UiSelect label={text("What to show", "Что показать")} value={shownKind} onchange={event => { shownKind = event.currentTarget.value; }}>
+            {#each presentKinds as [kind, english, translation] (kind)}<option value={kind}>{text(english, translation)}</option>{/each}
+            <option value="all">{text("All", "Все")}</option>
+          </UiSelect>
+        </div>
+        <ul class="rows">
+          {#each found.slice(0, shownRows) as row (row.id)}{@const [first, second] = rowLines(row)}<li><span class="title">{first}</span>{#if second}<span class="muted">{second}</span>{/if}</li>{/each}
+          {#if !found.length}<li class="empty muted">{text("Nothing found.", "Ничего не найдено.")}</li>{/if}
+          {#if found.length > shownRows}<li class="empty muted">{text(`Shown ${shownRows} of ${found.length}. Search to find the others.`, `Показано ${shownRows} из ${found.length}. Остальные найдите поиском.`)}</li>{/if}
+        </ul>
+      {:else}<p class="muted">{text("The file has no records.", "В файле нет записей.")}</p>{/if}
+      {#if join && rows.length}<p class="muted note">{text("Your library does not change until you confirm the merge.", "Ваша библиотека не изменится, пока вы не подтвердите объединение.")}</p>{/if}
+    {/if}
+    {#if failure}<ErrorNotice message={failure} />{/if}
+  </div>
   {#snippet actions()}
-    <UiButton label={text("Close", "Закрыть")} text={text("Close", "Закрыть")} disabled={busy} onclick={close} />
-    {#if join && !plan}<BusyButton busy={busyAction === "check"} label={text("Counting…", "Подсчёт…")}><UiButton label={text("Count what a join of this file into the library changes", "Посчитать, что изменит объединение этого файла с библиотекой")} text={text("Join into library…", "Объединить с библиотекой…")} path={iconPaths.upload} disabled={disabled || busy} onclick={() => void prepareJoin()} /></BusyButton>{/if}
-    {#if plan}<BusyButton busy={busyAction === "join"} label={text("Joining…", "Объединение…")}><UiButton label={text("Join the file into the library", "Объединить файл с библиотекой")} text={text("Join", "Объединить")} tone="primary" disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>{/if}
+    {#if done}
+      {#if undo}<UiButton label={text("Undo the merge: restore the library from before it", "Отменить объединение: вернуть библиотеку до него")} text={text("Undo merge", "Отменить объединение")} path={iconPaths.undo} disabled={busy} onclick={() => { const restore = undo; close(); restore?.(); }} />{/if}
+    {:else if plan}
+      <UiButton label={text("Back to the file", "Назад к файлу")} text={text("Back", "Назад")} disabled={busy} onclick={() => { plan = null; details = false; }} />
+      <BusyButton busy={busyAction === "join"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge the file into the library", "Объединить файл с библиотекой")} text={text("Merge", "Объединить")} tone="primary" path={iconPaths.merge} disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>
+    {:else if join && rows.length}
+      <BusyButton busy={busyAction === "check"} label={text("Counting…", "Подсчёт…")}><UiButton label={text("See what a merge of this file into the library changes", "Посмотреть, что изменит объединение этого файла с библиотекой")} text={text("Merge…", "Объединить…")} tone="primary" path={iconPaths.merge} disabled={disabled || busy} onclick={() => void prepareJoin()} /></BusyButton>
+    {/if}
   {/snippet}
 </UiModalDialog>
 {/if}
@@ -188,16 +256,29 @@
 <style>
   .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  p { margin: 4px 0; font-size: var(--ui-font-normal); line-height: 1.45; }
-  .muted, small { color: var(--karatala-color-muted); }
-  small { font-size: var(--ui-font-small); text-transform: uppercase; }
-  /* The end gap keeps the numbers clear of the scroll bar of the window. */
-  dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content); gap: 2px 12px; margin: 6px 0 10px; padding-inline-end: 12px; font-size: var(--ui-font-normal); }
-  dt { min-width: 0; color: var(--karatala-color-muted); overflow-wrap: anywhere; }
-  dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
-  dl.join { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content); }
-  ul { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
-  li { display: grid; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--karatala-color-surface); }
-  li span { min-width: 0; overflow-wrap: anywhere; }
-  .title { font-size: var(--ui-font-normal); }
+  .viewer { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--ui-font-normal); }
+  p { margin: 0; line-height: 1.45; }
+  .muted { color: var(--karatala-color-muted); }
+  .file { font-size: var(--ui-font-small); overflow-wrap: anywhere; }
+  .numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-weight: 600; line-height: 1.45; }
+  .numbers :global(.ui-button) { height: auto; min-height: 24px; font-weight: normal; }
+  .lines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; line-height: 1.45; }
+  .toggle { display: flex; }
+  .toggle :global(.ui-button) { height: auto; min-height: 24px; }
+  dl { display: grid; gap: 2px; margin: 0; }
+  dl div { display: flex; justify-content: space-between; gap: 12px; }
+  dt { min-width: 0; color: var(--karatala-color-muted); }
+  dd { margin: 0; flex: none; }
+  .table { display: grid; gap: 2px; }
+  .table .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5em 4.5em; gap: 8px; }
+  .table .row span:not(:first-child) { text-align: right; }
+  .table .head { color: var(--karatala-color-muted); }
+  /* The search stays at the top while the window content scrolls. */
+  .search { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(7em, max-content); gap: 6px; align-items: center; padding-block: 4px; background: var(--karatala-color-background); }
+  .rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  .rows li { display: grid; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--karatala-color-surface); }
+  .rows li span { min-width: 0; overflow-wrap: anywhere; }
+  .rows .empty { background: none; }
+  .rows .muted { font-size: var(--ui-font-small); }
+  .note { font-size: var(--ui-font-small); }
 </style>
