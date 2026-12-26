@@ -101,7 +101,7 @@ export function purgeRecordingData(library: Library, ids: ReadonlySet<string>): 
   const records = library.records.flatMap<typeof library.records[number]>(record => {
     switch (record.kind) {
       case "media": return ids.has(record.id) ? [] : [record];
-      case "recording-state": case "progress": case "history": case "bookmark": case "chapter": case "audio-effects": case "youtube-materials":
+      case "recording-state": case "progress": case "history": case "bookmark": case "segment": case "chapter": case "audio-effects": case "youtube-materials":
         return ids.has(record.value.mediaId) ? [] : [record];
       case "text": case "image": return removedTarget(record.value.targetId) ? [] : [record];
       case "note": {

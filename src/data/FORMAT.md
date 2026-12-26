@@ -32,6 +32,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `history` | `mediaId`, `startedAt`, `endedAt`, `from`, `to` | Media |
 | `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment` | Media, source or playlist (a note about a whole playlist or channel list); a fragment references a text record |
 | `bookmark` | `mediaId`, `time`, `label` | Media |
+| `segment` | `mediaId`, `start`, `end` (larger than `start`), `label` | Media |
 | `text` | `targetId`, `role` (description/comment/subtitle/transcript), `language`, `original`, `edited` (text or null), `cues` | Media or source; each cue has start/end/text |
 | `image` | `targetId`, `role` (`cover`), `dataUrl` | Media or source; bounded inline JPEG/PNG/WebP |
 | `youtube-materials` | `mediaId`, `language` | Media; successful metadata attempt for the requested language |
@@ -96,7 +97,7 @@ Optional native backup and sync schedules run while the interface is visible. Lo
 
 ## Causal deletion and conflict review
 
-The payload can contain a bounded `tombstones` array. Each entry has `id`, `kind`, `revision` and nonnegative integer `deletedAt`. Markers are portable; the device-local outbox is not. A dominating deletion suppresses a known older record; a concurrent edit and deletion remain a reviewable pair. A restored record gets a new causal revision that covers the observed deletion. No wall-clock or largest-position heuristic resolves a conflict. Missing referenced parents are conservatively retained until related delete/edit conflicts are resolved, so synchronization cannot orphan a local note or playlist. Choosing deletion is blocked while other records still reference that item. Existing unnamed bookmark removal is the current creation flow for deletion markers. Tombstones have no automatic age-based collection.
+The payload can contain a bounded `tombstones` array. Each entry has `id`, `kind`, `revision` and nonnegative integer `deletedAt`. Markers are portable; the device-local outbox is not. A dominating deletion suppresses a known older record; a concurrent edit and deletion remain a reviewable pair. A restored record gets a new causal revision that covers the observed deletion. No wall-clock or largest-position heuristic resolves a conflict. Missing referenced parents are conservatively retained until related delete/edit conflicts are resolved, so synchronization cannot orphan a local note or playlist. Choosing deletion is blocked while other records still reference that item. Existing unnamed bookmark removal is the current creation flow for deletion markers. Tombstones have no automatic age-based collection. A reader leaves out records and tombstones of a kind that it does not know (a newer version made them) and counts them in `skipped`; it still refuses a known kind that breaks a rule. Versions before `segment` refuse an archive that has a segment record.
 
 Per-record resolution checks the exact reviewed choices before changing data and retains the prior library in recovery. The selected record or deletion becomes a new local descendant; stale reviews must be repeated. Old unversioned archives can still be imported, but their unknown ancestry cannot override a versioned deletion silently.
 

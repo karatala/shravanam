@@ -57,7 +57,7 @@
   const tableWords: [keyof TableCounts, Words][] = [
     ["recordings", ["recording", "recordings", "запись", "записи", "записей", "Записи"]], ["positions", ["position", "positions", "позиция", "позиции", "позиций", "Позиции"]],
     ["listened", ["listened mark", "listened marks", "отметка «прослушано»", "отметки «прослушано»", "отметок «прослушано»", "Отметки «прослушано»"]], ["bookmarks", ["bookmark", "bookmarks", "закладка", "закладки", "закладок", "Закладки"]],
-    ["notes", ["note", "notes", "заметка", "заметки", "заметок", "Заметки"]], ["chapters", ["chapter", "chapters", "глава", "главы", "глав", "Главы"]],
+    ["segments", ["A-B segment", "A-B segments", "отрезок A-B", "отрезка A-B", "отрезков A-B", "Отрезки A-B"]], ["notes", ["note", "notes", "заметка", "заметки", "заметок", "Заметки"]], ["chapters", ["chapter", "chapters", "глава", "главы", "глав", "Главы"]],
     ["playlists", ["playlist", "playlists", "плейлист", "плейлиста", "плейлистов", "Плейлисты"]], ["sources", ["channel or playlist subscription", "channel and playlist subscriptions", "подписка на канал или плейлист", "подписки на каналы и плейлисты", "подписок на каналы и плейлисты", "Подписки на каналы и плейлисты"]],
   ];
   const words = (key: keyof TableCounts) => tableWords.find(([kind]) => kind === key)![1];
@@ -84,11 +84,11 @@
   };
   const others = $derived(opened ? Object.entries(libraryCounts(opened.library)).filter(([key]) => otherKinds[key]) : []);
   /** The list choices: the kinds that the file has, recordings first. Web addresses and positions are a part of the recordings, so they have no choice. */
-  const listKinds: [string, string, string][] = [["media", "Recordings", "Записи"], ["bookmark", "Bookmarks", "Закладки"], ["note", "Notes", "Заметки"], ["chapter", "Chapters", "Главы"], ["playlist", "Playlists", "Плейлисты"], ["text", "Texts", "Тексты"]];
+  const listKinds: [string, string, string][] = [["media", "Recordings", "Записи"], ["bookmark", "Bookmarks", "Закладки"], ["segment", "A-B segments", "Отрезки A-B"], ["note", "Notes", "Заметки"], ["chapter", "Chapters", "Главы"], ["playlist", "Playlists", "Плейлисты"], ["text", "Texts", "Тексты"]];
   const presentKinds = $derived(listKinds.filter(([kind]) => rows.some(row => row.kind === kind)));
   const textRoles: Record<string, [string, string]> = { description: ["Description", "Описание"], comment: ["Comment", "Комментарий"], subtitle: ["Subtitles", "Субтитры"], transcript: ["Transcript", "Расшифровка"] };
   const clock = (value: number) => { const seconds = Math.max(0, Math.floor(value)); const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60, rest = String(seconds % 60).padStart(2, "0"); return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`; };
-  const timed = new Set(["bookmark", "chapter", "note"]);
+  const timed = new Set(["bookmark", "segment", "chapter", "note"]);
   /** The first and the second line of a row. */
   function rowLines(row: LibraryFileRow): [string, string] {
     const time = timed.has(row.kind) && row.detail !== "" && Number.isFinite(Number(row.detail)) ? clock(Number(row.detail)) : "";

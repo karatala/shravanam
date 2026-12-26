@@ -1,6 +1,6 @@
 import { emptyTally, mergeSnapshot, type JoinTally } from "./exchange";
 import { clearLibrary, touchLibrary } from "./records";
-import { deletedKinds, mediaFlags, type Sql } from "./schema";
+import { deletedKinds, hasTable, mediaFlags, type Sql } from "./schema";
 import { validSettings, type PlaybackSettings } from "../model";
 
 /** A checked `JoinFileOptions` of a request. */
@@ -18,7 +18,7 @@ export function validJoinFileOptions(value: Record<string, unknown>): boolean {
 export type JoinFileOptions = { revive: boolean; check: boolean; replace?: { everywhere: boolean; settings: PlaybackSettings | null } };
 
 /** Rows of the library that the person knows, for the numbers before and after a join. A recording that only a download of this device uses is not counted. */
-export type TableCounts = { recordings: number; positions: number; bookmarks: number; notes: number; chapters: number; playlists: number; sources: number; listened: number };
+export type TableCounts = { recordings: number; positions: number; bookmarks: number; segments: number; notes: number; chapters: number; playlists: number; sources: number; listened: number };
 export type JoinCounts = { before: TableCounts; after: TableCounts; tally: JoinTally };
 
 export function tableCounts(sql: Sql): TableCounts {
@@ -29,6 +29,8 @@ export function tableCounts(sql: Sql): TableCounts {
     positions: count("SELECT count(*) AS count FROM media WHERE changed > 0 AND pos > 0"),
     listened: count("SELECT count(*) AS count FROM media WHERE changed > 0 AND flags & ? <> 0", mediaFlags.completed),
     bookmarks: count(`SELECT count(*) AS count FROM bookmark WHERE media IN (${recordings})`),
+    // A snapshot of an earlier version has no segment table.
+    segments: hasTable(sql, "segment") ? count(`SELECT count(*) AS count FROM segment WHERE media IN (${recordings})`) : 0,
     notes: count(`SELECT count(*) AS count FROM note WHERE media IN (${recordings})`),
     chapters: count(`SELECT count(*) AS count FROM chapter WHERE media IN (${recordings})`),
     playlists: count("SELECT count(*) AS count FROM playlist"),
@@ -57,7 +59,7 @@ function markKeys(sql: Sql) {
   const keys = new Map<string, { provider: number | null; ext: string; what: number }>();
   const add = (provider: number | null, ext: string, what: number) => keys.set(`${what}\0${provider ?? ""}\0${ext}`, { provider, ext, what });
   for (const row of sql.all<{ provider: number; ext: string }>("SELECT provider, ext FROM media WHERE changed > 0")) add(row.provider, row.ext, deletedKinds.media);
-  for (const [table, column, what] of [["bookmark", "time", deletedKinds.bookmark], ["note", "added", deletedKinds.note], ["chapter", "start", deletedKinds.chapter]] as const) {
+  for (const [table, column, what] of [["bookmark", "time", deletedKinds.bookmark], ["segment", "added", deletedKinds.segment], ["note", "added", deletedKinds.note], ["chapter", "start", deletedKinds.chapter]] as const) {
     for (const row of sql.all<{ provider: number; ext: string; part: number }>(`SELECT media.provider, media.ext, ${table}.${column} AS part FROM ${table} JOIN media ON media.id = ${table}.media WHERE media.changed > 0`)) add(row.provider, `${row.ext}@${row.part}`, what);
   }
   for (const row of sql.all<{ provider: number | null; ext: string | null; title: string }>("SELECT provider, ext, title FROM playlist")) add(row.provider, row.provider === null ? row.title : row.ext ?? row.title, deletedKinds.playlist);
@@ -73,7 +75,7 @@ function markKeys(sql: Sql) {
  */
 export function replaceWithFile(sql: Sql, file: Sql, options: { everywhere: boolean; now: number; keep?: number }): { changed: boolean; counts: JoinCounts } {
   const before = tableCounts(sql), old = markKeys(sql), tally = emptyTally();
-  const latest = sql.all<{ latest: number | null }>("SELECT max(changed) AS latest FROM (SELECT changed FROM media UNION ALL SELECT changed FROM playlist UNION ALL SELECT changed FROM source UNION ALL SELECT changed FROM note UNION ALL SELECT changed FROM bookmark UNION ALL SELECT changed FROM chapter UNION ALL SELECT changed FROM comment UNION ALL SELECT changed FROM description)")[0].latest ?? 0;
+  const latest = sql.all<{ latest: number | null }>("SELECT max(changed) AS latest FROM (SELECT changed FROM media UNION ALL SELECT changed FROM playlist UNION ALL SELECT changed FROM source UNION ALL SELECT changed FROM note UNION ALL SELECT changed FROM bookmark UNION ALL SELECT changed FROM segment UNION ALL SELECT changed FROM chapter UNION ALL SELECT changed FROM comment UNION ALL SELECT changed FROM description)")[0].latest ?? 0;
   clearLibrary(sql);
   // The sleeps of this device are a part of the replaced library too.
   sql.exec("UPDATE listening SET sleeps = x''");

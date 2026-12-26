@@ -195,6 +195,13 @@ export function convertLibrary(database: Sql, library: Library, options: Convert
     // One second holds one bookmark, so two names in it become one.
     else if (value.label && !saved.label.split(" / ").includes(value.label)) sql.run("UPDATE bookmark SET label = ? WHERE media = ? AND time = ?", saved.label ? `${saved.label} / ${value.label}` : value.label, media, time);
   }
+  for (const { value, updatedAt } of ofKind("segment")) {
+    const media = result.media.get(value.mediaId)!, start = Math.round(value.start * 10), stop = Math.round(value.end * 10);
+    if (sql.all("SELECT added FROM segment WHERE media = ? AND start = ? AND stop = ?", media, start, stop).length) continue;
+    let added = unixSeconds(updatedAt);
+    while (sql.all("SELECT added FROM segment WHERE media = ? AND added = ?", media, added).length) added++;
+    sql.run("INSERT INTO segment (media, start, stop, label, added, changed) VALUES (?, ?, ?, ?, ?, ?)", media, start, stop, value.label, added, unixSeconds(updatedAt));
+  }
   for (const note of ofKind("note")) {
     const media = result.media.get(note.value.targetId);
     if (media === undefined) { skip(note, "no-place"); continue; }
@@ -255,11 +262,11 @@ export function convertLibrary(database: Sql, library: Library, options: Convert
     if (record.kind === "media") { const { provider, ext } = mediaKey(record, find); return { provider, ext, what: deletedKinds.media }; }
     if (record.kind === "source") { if (!isCollection(record)) return null; const { provider, ext } = sourceKey(record); return { provider, ext, what: deletedKinds.source }; }
     if (record.kind === "playlist") { const source = record.value.sourceId === undefined ? undefined : find(record.value.sourceId); return source?.kind === "source" ? { ...pick(sourceKey(source)), what: deletedKinds.playlist } : { provider: null, ext: record.value.title, what: deletedKinds.playlist }; }
-    if (record.kind !== "note" && record.kind !== "bookmark") return null;
+    if (record.kind !== "note" && record.kind !== "bookmark" && record.kind !== "segment") return null;
     const media = find(record.kind === "note" ? record.value.targetId : record.value.mediaId);
     if (media?.kind !== "media") return null;
     const { provider, ext } = mediaKey(media, find);
-    return { provider, ext: `${ext}@${record.kind === "note" ? unixSeconds(record.updatedAt) : wholeSeconds(record.value.time)}`, what: deletedKinds[record.kind] };
+    return { provider, ext: `${ext}@${record.kind === "bookmark" ? wholeSeconds(record.value.time) : unixSeconds(record.updatedAt)}`, what: deletedKinds[record.kind] };
   }
   function pick({ provider, ext }: Key) { return { provider, ext }; }
 

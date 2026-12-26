@@ -3,7 +3,7 @@ import { validSubtitleLanguage } from "./youtube-library";
 import { playbackQueueLimit, type PlaybackQueueEdit } from "./playback-queue";
 import { recordingStateId, trashedRecordingIds, validTrashTargets, type TrashTarget } from "./recording-trash";
 
-export type EditableKind = "recording-state" | "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "media" | "image";
+export type EditableKind = "recording-state" | "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "segment" | "media" | "image";
 export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind]
   | { type: "play"; mediaId: string; playlistId?: string; time?: number }
   | { type: "queue"; mediaIds: string[]; afterCurrent: boolean }
@@ -36,7 +36,7 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
         && validId(destination.mediaId) && validIndex(destination.index));
   }
   if (command.type === "play") return Object.keys(command).every(key => ["type", "mediaId", "playlistId", "time"].includes(key)) && validId(command.mediaId) && (command.playlistId === undefined || validId(command.playlistId)) && (command.time === undefined || (Number.isFinite(command.time) && command.time >= 0 && command.time <= Number.MAX_SAFE_INTEGER / 1000));
-  if (command.type !== "save" || !["recording-state", "audio-effects", "note", "chapter", "playlist", "text", "bookmark", "media", "image"].includes(command.kind)) return false;
+  if (command.type !== "save" || !["recording-state", "audio-effects", "note", "chapter", "playlist", "text", "bookmark", "segment", "media", "image"].includes(command.kind)) return false;
   if (!Object.keys(command).every(key => ["type", "kind", "id", "value"].includes(key)) || (command.id !== undefined && !validId(command.id))) return false;
   try {
     if (command.kind === "recording-state" && command.id !== recordingStateId(command.value.mediaId)) return false;
@@ -70,10 +70,11 @@ export function validLibrarySave(library: Library, command: Extract<LibraryComma
     && canonical(existing.value.file) === canonical(command.value.file);
 }
 
+/** Removes marker records by ID: bookmarks and saved A-B segments ("remove-bookmarks"). Other kinds with such an ID stay. */
 export function removeBookmarksById(library: Library, ids: string[]): Library {
   const selected = new Set(ids.filter(id => {
     const variants = library.records.filter(record => record.id === id);
-    return variants.length && variants.every(record => record.kind === "bookmark");
+    return variants.length && variants.every(record => record.kind === "bookmark" || record.kind === "segment");
   }));
   return { ...library, records: library.records.filter(record => !selected.has(record.id)) };
 }

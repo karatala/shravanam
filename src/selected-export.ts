@@ -9,7 +9,7 @@ export type SelectedExport = { filename: string; mime: string; text: string };
 
 function dependencies(record: LibraryRecord): string[] {
   if (record.kind === "media") return record.value.sourceId ? [record.value.sourceId] : [];
-  if (["recording-state", "progress", "history", "bookmark", "chapter", "audio-effects", "youtube-materials"].includes(record.kind)) return [(record.value as { mediaId: string }).mediaId];
+  if (["recording-state", "progress", "history", "bookmark", "segment", "chapter", "audio-effects", "youtube-materials"].includes(record.kind)) return [(record.value as { mediaId: string }).mediaId];
   if (record.kind === "note") return [record.value.targetId, ...(record.value.fragment ? [record.value.fragment.textId] : [])];
   if (record.kind === "text" || record.kind === "image") return [record.value.targetId];
   if (record.kind === "playlist") return [...record.value.mediaIds, ...(record.value.sourceId ? [record.value.sourceId] : [])];
@@ -64,7 +64,7 @@ function markdown(library: Library, selectedIds: readonly string[]) {
   const byId = new Map(records.map(record => [record.id, record]));
   const groups = new Map<string, string[]>();
   for (const record of records.filter(item => selectedIds.includes(item.id))) {
-    const targetId = record.kind === "note" || record.kind === "text" ? record.value.targetId : record.kind === "bookmark" || record.kind === "chapter" ? record.value.mediaId : record.id;
+    const targetId = record.kind === "note" || record.kind === "text" ? record.value.targetId : record.kind === "bookmark" || record.kind === "segment" || record.kind === "chapter" ? record.value.mediaId : record.id;
     const target = byId.get(targetId);
     const owner = target?.kind === "media" ? target : records.find(item => item.kind === "media" && item.value.sourceId === targetId);
     const sourceId = owner?.kind === "media" ? owner.value.sourceId : target?.kind === "source" ? target.id : null;

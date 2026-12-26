@@ -16,6 +16,8 @@ export type Values = {
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
   note: { targetId: string; text: string; time: number | null; fragment?: TextFragment };
   bookmark: { mediaId: string; time: number; label: string };
+  /** A saved A-B loop of a recording: start and end in seconds, an optional name. */
+  segment: { mediaId: string; start: number; end: number; label: string };
   text: { targetId: string; role: "description" | "comment" | "subtitle" | "transcript"; language: string; original: string; edited: string | null; cues: { start: number; end: number; text: string }[] };
   image: { targetId: string; role: "cover"; dataUrl: string };
   "youtube-materials": { mediaId: string; language: string };
@@ -25,7 +27,7 @@ export type Values = {
 };
 export type RecordKind = keyof Values;
 /** Every record kind of this version. An archive of a newer version can have other kinds: reading leaves them out (archive.ts). */
-export const recordKinds: readonly RecordKind[] = ["recording-state", "audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"];
+export const recordKinds: readonly RecordKind[] = ["recording-state", "audio-effects", "media", "source", "progress", "history", "note", "bookmark", "segment", "text", "image", "youtube-materials", "chapter", "playlist", "settings"];
 export type Revision = { changeId: string; clock: Record<string, number> };
 export type Tombstone = { id: string; kind: RecordKind; revision: Revision; deletedAt: number };
 export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; updatedAt: number; value: Values[Kind]; revision?: Revision } }[RecordKind];
@@ -147,6 +149,10 @@ export function validateLibrary(input: unknown): Library {
       case "bookmark":
         object(value, "mediaId time label"); reference(value.mediaId, ["media"]);
         assert(number(value.time) && string(value.label, 4096));
+        break;
+      case "segment":
+        object(value, "mediaId start end label"); reference(value.mediaId, ["media"]);
+        assert(number(value.start) && number(value.end) && value.end > value.start && value.end <= maxMediaDuration && string(value.label, 4096));
         break;
       case "text":
         object(value, "targetId role language original edited cues"); reference(value.targetId, ["media", "source"]);

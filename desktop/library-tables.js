@@ -213,7 +213,7 @@ export async function openLibraryTables(profile) {
     await savePrevious(previous);
     device = { ...device, items: {}, other: [] };
     const changes = transaction(sql, () => {
-      const latest = sql.all("SELECT max(changed) AS latest FROM (SELECT changed FROM media UNION ALL SELECT changed FROM playlist UNION ALL SELECT changed FROM source UNION ALL SELECT changed FROM note UNION ALL SELECT changed FROM bookmark UNION ALL SELECT changed FROM chapter UNION ALL SELECT changed FROM comment UNION ALL SELECT changed FROM description)")[0].latest ?? 0;
+      const latest = sql.all("SELECT max(changed) AS latest FROM (SELECT changed FROM media UNION ALL SELECT changed FROM playlist UNION ALL SELECT changed FROM source UNION ALL SELECT changed FROM note UNION ALL SELECT changed FROM bookmark UNION ALL SELECT changed FROM segment UNION ALL SELECT changed FROM chapter UNION ALL SELECT changed FROM comment UNION ALL SELECT changed FROM description)")[0].latest ?? 0;
       clearLibrary(sql);
       const next = convert(snapshot, "incoming"), kept = new Set(next.result.media.values());
       for (const { id } of sql.all("SELECT id FROM media WHERE id NOT IN (SELECT media FROM media_file WHERE kind = ?)", mediaFileKinds.downloaded)) if (!kept.has(id)) sql.run("DELETE FROM media WHERE id = ?", id);

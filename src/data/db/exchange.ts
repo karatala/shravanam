@@ -1,6 +1,6 @@
 import { codeFileName, identityKey, itemCode, languageBit, languageId, type Key } from "./codes";
 import { mergeHeat, mergeSleeps } from "./listening";
-import { databaseVersion, deletedKinds, mediaFileKinds, mediaFlags, syncedTables, type Sql, type SqlValue } from "./schema";
+import { databaseVersion, deletedKinds, hasTable, mediaFileKinds, mediaFlags, syncedTables, type Sql, type SqlValue } from "./schema";
 
 /** STORAGE_PLAN.md section 5 owns the exchange. Each device writes only its own snapshot and reads the others. */
 export const deviceNameExample = "home-pc";
@@ -15,7 +15,7 @@ export const settingsName = (device: string) => `${device}.ini`;
 export function settingsDevice(name: string) { const device = name.endsWith(".ini") ? name.slice(0, -4) : ""; return validDeviceName(device) ? device : null; }
 export function snapshotDevice(name: string) { const device = name.endsWith(".db") ? name.slice(0, -3) : ""; return validDeviceName(device) ? device : null; }
 
-const mediaTables = new Set(["listening", "playlist_item", "bookmark", "note", "description", "comment", "chapter"]);
+const mediaTables = new Set(["listening", "playlist_item", "bookmark", "segment", "note", "description", "comment", "chapter"]);
 /** Copies the tables that travel into the empty attached database `snapshot`. The same library always gives the same file. */
 export function fillSnapshot(sql: Sql) {
   const names = syncedTables.map(name => `'${name}'`).join(", ");
@@ -42,7 +42,7 @@ const text = (value: unknown) => JSON.stringify(value, (_key, item) => item inst
 const later = (incoming: number, saved: number, values: () => [unknown, unknown]) => { if (incoming !== saved) return incoming > saved; const [first, second] = values(); return text(first) > text(second); };
 const placeKey = ({ provider, ext }: Place) => `${provider}\0${ext}`;
 const effectsOf = (sql: Sql, chain: number | null) => chain === null ? [] : sql.all<Effect>("SELECT pos, type, flags, params, data FROM effect WHERE chain = ? ORDER BY pos", chain);
-const childKinds: number[] = [deletedKinds.note, deletedKinds.bookmark, deletedKinds.chapter];
+const childKinds: number[] = [deletedKinds.note, deletedKinds.bookmark, deletedKinds.chapter, deletedKinds.segment];
 /** Removal kinds that this version knows. A mark of a newer version is kept and passed on, but it removes nothing here. */
 const knownKinds = new Set<number>(Object.values(deletedKinds));
 
@@ -81,6 +81,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
   const decide = (counted: boolean, rowChanged: number, savedChanged: number, values: () => [unknown, unknown]) => { const wins = later(rowChanged, savedChanged, values), [mine, theirs] = values(); return settle(counted && text(mine) !== text(theirs), wins); };
   const write = (statement: string, ...values: SqlValue[]) => { sql.run(statement, ...values); changed = true; };
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
+  const otherSegments = hasTable(other, "segment"), segments = (from: Sql) => from === sql || otherSegments;
   const providers = new Map(other.all<ProviderRow>("SELECT * FROM provider").map(row => [row.id, row])), codes = new Map<number, string>();
   function localKey(provider: number, ext: string): Key {
     const row = providers.get(provider)!, key = identityKey(sql, { provider: row.code, template: row.url_template, rules: row.rules, ext });
@@ -130,6 +131,15 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
       if (!saved) write("INSERT INTO bookmark VALUES (?, ?, ?, ?, ?)", id, row.time, row.label, row.added, time);
       else if (judge(time, saved, () => [row.label, saved.label])) write("UPDATE bookmark SET label = ?, added = ?, changed = ? WHERE media = ? AND time = ?", row.label, row.added, time, id, row.time);
       forget(deletedKinds.bookmark, place.provider, mark);
+    }
+    // A snapshot of an earlier version has no segment table.
+    if (segments(from)) for (const row of from.all<{ start: number; stop: number; label: string; added: number; changed: number }>("SELECT start, stop, label, added, changed FROM segment WHERE media = ? ORDER BY added", fromId)) {
+      const mark = `${place.ext}@${row.added}`, saved = sql.all<typeof row>("SELECT start, stop, label, added, changed FROM segment WHERE media = ? AND added = ?", id, row.added)[0];
+      const time = check(deletedAt(deletedKinds.segment, place.provider, mark), row.changed);
+      if (time === null) continue;
+      if (!saved) write("INSERT INTO segment (media, start, stop, label, added, changed) VALUES (?, ?, ?, ?, ?, ?)", id, row.start, row.stop, row.label, row.added, time);
+      else if (judge(time, saved, () => [[row.start, row.stop, row.label], [saved.start, saved.stop, saved.label]])) write("UPDATE segment SET start = ?, stop = ?, label = ?, changed = ? WHERE media = ? AND added = ?", row.start, row.stop, row.label, time, id, row.added);
+      forget(deletedKinds.segment, place.provider, mark);
     }
     for (const row of from.all<{ start: number; title: string; changed: number }>("SELECT * FROM chapter WHERE media = ? ORDER BY start", fromId)) {
       const mark = `${place.ext}@${row.start}`, saved = sql.all<{ title: string; changed: number }>("SELECT title, changed FROM chapter WHERE media = ? AND start = ?", id, row.start)[0];
@@ -208,7 +218,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
     if (!knownKinds.has(what)) return null;
     if (what === deletedKinds.media) { const row = mediaAt({ provider: provider!, ext }); return row && row.changed > 0 ? { date: row.changed, id: row.id, remove: () => removeMedia(sql, row.id) } : null; }
     if (childKinds.includes(what)) {
-      const split = ext.lastIndexOf("@"), media = mediaAt({ provider: provider!, ext: ext.slice(0, split) }), [table, column] = what === deletedKinds.note ? ["note", "added"] : what === deletedKinds.bookmark ? ["bookmark", "time"] : ["chapter", "start"], value = Number(ext.slice(split + 1));
+      const split = ext.lastIndexOf("@"), media = mediaAt({ provider: provider!, ext: ext.slice(0, split) }), [table, column] = what === deletedKinds.note ? ["note", "added"] : what === deletedKinds.bookmark ? ["bookmark", "time"] : what === deletedKinds.segment ? ["segment", "added"] : ["chapter", "start"], value = Number(ext.slice(split + 1));
       const row = media && sql.all<{ changed: number }>(`SELECT changed FROM ${table} WHERE media = ? AND ${column} = ?`, media.id, value)[0];
       return row ? { date: row.changed, remove: () => sql.run(`DELETE FROM ${table} WHERE media = ? AND ${column} = ?`, media.id, value) } : null;
     }

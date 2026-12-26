@@ -7,7 +7,7 @@
 {"id":"p-video","kind":"progress","updatedAt":1700000000000,"value":{"mediaId":"m-video","position":100.5,"duration":5400,"completed":false}},
 {"id":"rs-d9b637d53e139410a78e5d65d20772c91e7bc279836fb8f2b749176ee3f8322b","kind":"recording-state","updatedAt":1700000000000,"value":{"mediaId":"m-file","trashed":true,"listened":true}},
 {"id":"h-one","kind":"history","updatedAt":1700000000000,"value":{"mediaId":"m-video","startedAt":1,"endedAt":2,"from":0,"to":45}},
-{"id":"b-one","kind":"bookmark","updatedAt":1700000000000,"value":{"mediaId":"m-video","time":1200.4,"label":"место"}},
+{"id":"b-one","kind":"bookmark","updatedAt":1700000000000,"value":{"mediaId":"m-video","time":1200.4,"label":"место"}},{"id":"ab-video-1","kind":"segment","updatedAt":1700000000000,"value":{"mediaId":"m-video","start":1200.4,"end":1260,"label":"повтор"}},
 {"id":"t-sub","kind":"text","updatedAt":1700000000000,"value":{"targetId":"m-video","language":"ru","edited":"1\n00:00:01,000 --> 00:00:02,500\nПравка\n","cues":[],"role":"subtitle","original":"WEBVTT\n\n00:01.000 --> 00:02.500\nПервая строка\n"}},
 {"id":"t-speech","kind":"text","updatedAt":1700000000000,"value":{"targetId":"m-video","language":"und","edited":null,"cues":[],"role":"transcript","original":"WEBVTT\n\n00:01.000 --> 00:02.000\nРечь\n"}},
 {"id":"t-description","kind":"text","updatedAt":1700000000000,"value":{"targetId":"m-video","language":"","edited":"Своё описание","cues":[],"role":"description","original":"Описание"}},

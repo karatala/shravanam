@@ -37,6 +37,8 @@ type OwnerRow = { id: number; key: Key; url: string | null; prefix: string | nul
 type Places = { media: Map<string, number>; playlists: Map<string, number>; added: Map<string, number>; quotes: Map<string, string>; files: Map<string, { folder: ConvertedFile["folder"]; name: string }[]> };
 
 const short = (value: number) => value.toString(36);
+/** Seconds in the tenths that the segment table keeps. */
+const tenths = (seconds: number) => Math.round(seconds * 10);
 export const fileMediaId = (row: number) => `f-${short(row)}`;
 export const addressMediaId = (url: string) => `m-${feedDigest(url)}`;
 /** The record that keeps the position. Its ID depends only on the recording, so a saved position finds it after a restart. */
@@ -129,6 +131,11 @@ export class LibraryTables {
       const id = `b-${short(row.media)}-${short(row.time)}`;
       places.added.set(id, row.added);
       records.push({ id, kind: "bookmark", updatedAt: row.added * 1000, value: { mediaId: recordingOf(row.media).mediaId, time: row.time, label: row.label } });
+    }
+    for (const row of sql.all<{ media: number; start: number; stop: number; label: string; added: number; changed: number }>("SELECT * FROM segment ORDER BY media, added")) {
+      const id = `ab-${short(row.media)}-${short(row.added)}`;
+      places.added.set(id, row.added);
+      records.push({ id, kind: "segment", updatedAt: Math.max(row.added, row.changed) * 1000, value: { mediaId: recordingOf(row.media).mediaId, start: row.start / 10, end: row.stop / 10, label: row.label } });
     }
     const chapters = grouped(sql.all<{ media: number; start: number; title: string }>("SELECT * FROM chapter ORDER BY media, start"), row => String(row.media));
     for (const list of chapters.values()) for (const [idx, { media, start, title }] of list.entries()) {
@@ -324,6 +331,21 @@ export class LibraryTables {
         }
         for (const { time, changed } of previous.values()) if (!times.has(time)) remember(provider, `${ext}@${time}`, deletedKinds.bookmark, changed);
       }
+      const segments = of("segment");
+      for (const mediaId of touched("segment")) {
+        const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), used = new Set<number>(), previous = new Map(sql.all<{ start: number; stop: number; label: string; added: number; changed: number }>("SELECT start, stop, label, added, changed FROM segment WHERE media = ?", row).map(item => [item.added, item]));
+        sql.run("DELETE FROM segment WHERE media = ?", row);
+        for (const record of segments.get(mediaId) ?? []) {
+          let added = places.added.get(record.id) ?? unixSeconds(record.updatedAt);
+          while (used.has(added)) added++;
+          used.add(added); places.added.set(record.id, added);
+          const start = tenths(record.value.start), stop = tenths(record.value.end), saved = previous.get(added), mark = `${ext}@${added}`;
+          const same = saved && saved.start === start && saved.stop === stop && saved.label === record.value.label;
+          sql.run("INSERT INTO segment (media, start, stop, label, added, changed) VALUES (?, ?, ?, ?, ?, ?)", row, start, stop, record.value.label, added, same ? saved.changed : saved ? later(record.updatedAt, saved.changed) : Math.max(added, deletedAt(provider, mark, deletedKinds.segment)));
+          forget(provider, mark, deletedKinds.segment);
+        }
+        for (const { added, changed } of previous.values()) if (!used.has(added)) remember(provider, `${ext}@${added}`, deletedKinds.segment, changed);
+      }
       const notes = of("note");
       for (const mediaId of touched("note")) {
         const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), used = new Set<number>(), previous = new Map(sql.all<{ time: number | null; text: string; added: number; changed: number }>("SELECT time, text, added, changed FROM note WHERE media = ?", row).map(item => [item.added, item]));
@@ -449,7 +471,7 @@ export function homelessRecords(library: Library, recording: (target: string) =>
 }
 /** Removes the contents of the library before another copy of it is converted into the tables. Recordings keep their rows, so the queue, the files and the recent list stay. */
 export function clearLibrary(sql: Sql) {
-  for (const table of ["bookmark", "note", "description", "comment", "chapter", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
+  for (const table of ["bookmark", "segment", "note", "description", "comment", "chapter", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
   // One statement in each call: the Android engine runs only the first statement of a line.
   sql.exec("DELETE FROM effect_chain WHERE name IS NULL");
   sql.exec("UPDATE listening SET heat = x''");
@@ -458,7 +480,7 @@ export function clearLibrary(sql: Sql) {
 
 /** Gives a restored library the present date, so an older state of another device does not replace it. The person chose this state, so no recording in it is `untouched`. */
 export function touchLibrary(sql: Sql, millis: number) {
-  for (const table of ["media", "playlist", "source", "bookmark", "note", "chapter", "comment"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
+  for (const table of ["media", "playlist", "source", "bookmark", "segment", "note", "chapter", "comment"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
   sql.run("UPDATE description SET changed = max(changed + 1, ?) WHERE edited IS NOT NULL", unixSeconds(millis));
   sql.run("UPDATE media SET flags = flags & ~?", mediaFlags.untouched);
 }
@@ -469,6 +491,7 @@ export function tableRecord(record: LibraryRecord): LibraryRecord {
     case "progress": return { ...record, value: { ...record.value, position: Math.round(record.value.position * 10) / 10, duration: Math.round(record.value.duration) } };
     case "bookmark": return { ...record, value: { ...record.value, time: wholeSeconds(record.value.time) } };
     case "chapter": return { ...record, value: { ...record.value, start: wholeSeconds(record.value.start), end: Math.max(wholeSeconds(record.value.start), record.value.end) } };
+    case "segment": return { ...record, value: { ...record.value, start: tenths(record.value.start) / 10, end: tenths(record.value.end) / 10 } };
     case "note": return { ...record, value: { ...record.value, time: record.value.time === null ? null : wholeSeconds(record.value.time) } };
     default: return record;
   }

@@ -83,7 +83,7 @@ test("a database and a snapshot are read the same way, with positions, bookmarks
 test("the window counts a file with the join rules and shows positions on their recordings", async () => {
   const { snapshot, sql } = database();
   sql.close();
-  expect(snapshotCounts(snapshot, openDatabase)).toEqual({ recordings: 2, positions: 1, listened: 0, bookmarks: 1, notes: 1, chapters: 0, playlists: 1, sources: 0 });
+  expect(snapshotCounts(snapshot, openDatabase)).toEqual({ recordings: 2, positions: 1, listened: 0, bookmarks: 1, segments: 0, notes: 1, chapters: 0, playlists: 1, sources: 0 });
   const rows = libraryRows(library());
   expect(rows.find(row => row.id === "m-one")?.position).toBe(120);
   expect(rows.find(row => row.id === "m-two")?.position).toBeUndefined();

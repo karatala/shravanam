@@ -150,7 +150,7 @@ export function libraryCounts(library: Library): Record<string, number> {
 
 /** `position` is the latest saved position of a recording in seconds, when it is not at the start. */
 export type LibraryFileRow = { id: string; kind: LibraryRecord["kind"]; title: string; detail: string; recording: string; position?: number };
-/** Rows of a file for the list: recordings, sources, playlists, positions, bookmarks, notes, chapters and texts. Other records are only counted. */
+/** Rows of a file for the list: recordings, sources, playlists, positions, bookmarks, A-B segments, notes, chapters and texts. Other records are only counted. */
 export function libraryRows(library: Library): LibraryFileRow[] {
   const titles = new Map<string, string>(), positions = new Map<string, { position: number; time: number }>();
   for (const record of library.records) if (record.kind === "media" || record.kind === "source" || record.kind === "playlist") titles.set(record.id, record.value.title);
@@ -163,6 +163,7 @@ export function libraryRows(library: Library): LibraryFileRow[] {
     else if (record.kind === "playlist") row(record.value.title, String(record.value.mediaIds.length));
     else if (record.kind === "progress") row(titles.get(record.value.mediaId) ?? "", String(record.value.position), titles.get(record.value.mediaId) ?? "");
     else if (record.kind === "bookmark") row(record.value.label, String(record.value.time), titles.get(record.value.mediaId) ?? "");
+    else if (record.kind === "segment") row(record.value.label, String(record.value.start), titles.get(record.value.mediaId) ?? "");
     else if (record.kind === "chapter") row(record.value.title, String(record.value.start), titles.get(record.value.mediaId) ?? "");
     else if (record.kind === "note") row(record.value.text.slice(0, 200), record.value.time === null ? "" : String(record.value.time), titles.get(record.value.targetId) ?? "");
     else if (record.kind === "text") row(record.value.role, record.value.language, titles.get(record.value.targetId) ?? "");

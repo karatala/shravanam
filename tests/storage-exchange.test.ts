@@ -189,3 +189,23 @@ test("a removal mark of an unknown kind removes nothing and travels on", () => {
   expect(first.all("SELECT ext, what, at FROM deleted")).toEqual([{ ext: "abc@15", what: 99, at: 500 }]);
   expect(merge(first, second)).toBe(false);
 });
+
+test("A-B segments travel, the later change wins, a removal travels, and a snapshot without the table changes nothing", () => {
+  const first = memory(), second = memory();
+  const left = addMedia(first, "a", 100), right = addMedia(second, "a", 100);
+  first.run("INSERT INTO segment VALUES (?, 10, 50, '', 1000, 1000)", left);
+  settle([first, second]);
+  expect(second.all("SELECT start, stop, label, added, changed FROM segment")).toEqual([{ start: 10, stop: 50, label: "", added: 1000, changed: 1000 }]);
+  second.run("UPDATE segment SET start = 20, label = 'Moved', changed = 1100 WHERE media = ?", right);
+  settle([first, second]);
+  expect(first.all("SELECT start, stop, label FROM segment")).toEqual([{ start: 20, stop: 50, label: "Moved" }]);
+  first.run("DELETE FROM segment"); mark(first, 2, "a@1000", 7, 1200);
+  settle([first, second]);
+  expect(second.all("SELECT count(*) AS count FROM segment")).toEqual([{ count: 0 }]);
+  expect(facts(first)).toEqual(facts(second));
+  // A device of an earlier version has no segment table.
+  const old = memory(); old.exec("DROP TABLE segment"); addMedia(old, "a", 100);
+  first.run("INSERT INTO segment VALUES (?, 10, 50, '', 2000, 2000)", left);
+  expect(() => merge(first, old)).not.toThrow();
+  expect(first.all("SELECT count(*) AS count FROM segment")).toEqual([{ count: 1 }]);
+});

@@ -154,3 +154,21 @@ test("a new file recording keeps the number of its ID as its row", () => {
 test("times are whole seconds before they are saved", () => {
   expect(tableRecord({ id: "b", kind: "bookmark", updatedAt: 0, value: { mediaId: local, time: 12.7, label: "" } }).value).toMatchObject({ time: Math.floor(12.7) });
 });
+
+test("an A-B segment is saved, moved in place, opened again and removed with a mark", () => {
+  const device = profile(), { tables, library: empty } = device.open(), withMedia = { ...empty, records: [...empty.records, { id: local, kind: "media", updatedAt: time, value: { title: "Book", mediaType: "audio", file: { name: "book.audio", size: 100, lastModified: 0 }, sourceId: null, duration: 600 } } as LibraryRecord] };
+  device.save(tables, empty, withMedia);
+  const segment: LibraryRecord = { id: "ab-new", kind: "segment", updatedAt: time, value: { mediaId: local, start: 12.34, end: 20, label: "" } };
+  const first = { ...withMedia, records: [...withMedia.records, segment] };
+  device.save(tables, withMedia, first);
+  expect(device.sql.all("SELECT start, stop, label, added FROM segment")).toEqual([{ start: 123, stop: 200, label: "", added: seconds }]);
+  const moved = { ...first, records: first.records.map(record => record.id === "ab-new" ? { ...record, updatedAt: time + 5000, value: { mediaId: local, start: 15, end: 20, label: "Chorus" } } as LibraryRecord : record) };
+  device.save(tables, first, moved);
+  expect(device.sql.all("SELECT start, stop, label, added FROM segment")).toEqual([{ start: 150, stop: 200, label: "Chorus", added: seconds }]);
+  const opened = device.open(), saved = opened.library.records.filter(record => record.kind === "segment");
+  expect(saved).toEqual([{ id: `ab-1-${seconds.toString(36)}`, kind: "segment", updatedAt: time + 5000, value: { mediaId: local, start: 15, end: 20, label: "Chorus" } }]);
+  expect(tableRecord(segment)).toEqual({ ...segment, value: { ...segment.value, start: 12.3 } });
+  opened.tables.save(opened.library, { ...opened.library, records: opened.library.records.filter(record => record.kind !== "segment") });
+  expect(device.sql.all("SELECT count(*) AS count FROM segment")).toEqual([{ count: 0 }]);
+  expect(device.sql.all("SELECT ext, what FROM deleted")).toEqual([{ ext: `book-100@${seconds}`, what: 7 }]);
+});

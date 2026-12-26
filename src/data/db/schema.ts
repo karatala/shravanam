@@ -32,10 +32,15 @@ export const fileStatus = { waiting: 0, ready: 1, running: 2, error: 3, paused: 
 export const transferKinds = { download: 0, copy: 1 } as const;
 export const mediaFileKinds = { own: 0, downloaded: 1, cache: 2 } as const;
 export const effectTypes = { tape: 1, equalizer: 2, compressor: 3, limiter: 4, denoise: 5 } as const;
-export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5, chapter: 6 } as const;
+/** `segment` (2026-12-26): versions before it send a mark of 7 to their playlist branch, where its key (`<ext>@<added>`) names no playlist, so it removes nothing there. */
+export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5, chapter: 6, segment: 7 } as const;
 
 /** Tables that travel to other devices, parents before children. */
-export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "note", "description", "comment", "chapter", "deleted", "renamed"] as const;
+export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "segment", "note", "description", "comment", "chapter", "deleted", "renamed"] as const;
+/** Saved A-B loops: start and stop in tenths of a second. `added` is the key, so a moved point changes the same row. Added to format 1 without a new number: earlier versions do not read it, and their snapshots do not have it. */
+const segmentTable = "CREATE TABLE IF NOT EXISTS segment (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, start INTEGER NOT NULL, stop INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, added)) WITHOUT ROWID;";
+/** True when a database, for example a snapshot of an earlier version, has the table. */
+export const hasTable = (sql: Sql, name: string) => sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0;
 /** Tables of this device only. */
 export const localTables = ["recent", "queue", "media_file", "transfer", "sub_check", "subs_search"] as const;
 
@@ -91,11 +96,14 @@ export function openSchema(sql: Sql) {
   if (found === databaseVersion) {
     // The first databases of format 1 have no error column. It is a table of this device only, so the format number and the exchange stay the same.
     if (!sql.all<{ name: string }>("PRAGMA table_info(media_file)").some(column => column.name === "error")) sql.exec("ALTER TABLE media_file ADD COLUMN error TEXT");
+    // One statement in the call: the Android engine runs only the first statement of a line.
+    if (!hasTable(sql, "segment")) sql.exec(segmentTable);
     return;
   }
   if (found !== 0) throw new DatabaseVersionError(found);
   transaction(sql, () => {
     sql.exec(tables);
+    sql.exec(segmentTable);
     for (const provider of builtinProviders) sql.run("INSERT INTO provider (id, code, url_template, rules) VALUES (?, ?, ?, ?)", provider.id, provider.code, provider.template, providerRules.builtin);
     for (const language of builtinLanguages) sql.run("INSERT INTO lang (id, code) VALUES (?, ?)", language.id, language.code);
     sql.exec(`PRAGMA user_version = ${databaseVersion}`);
