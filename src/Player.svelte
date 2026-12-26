@@ -325,6 +325,8 @@
   let trashWrites: Promise<void> = Promise.resolve(), libraryRead = 0;
   let downloadAvailability = $state<DownloadAvailability>("unknown"), currentDownloadUrl = $state("");
   let currentDownloads = $state.raw<readonly DownloadStatus[]>([]);
+  // The status check runs only on the Player page; the mini player on other pages keeps the last known state of the same address.
+  let miniSaved = $state<{ url: string; state: DownloadAvailability }>({ url: "", state: "unknown" });
   let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
   let playlistsPanel = $state<SourceFeedsPanel>();
@@ -1269,11 +1271,15 @@
 </h2>{/snippet}
 {#snippet album()}{#if playerShown && playerPlaylist && playerPlaylistTitle !== currentTrackTitle}<small class="player-album"><UiButton variant="row" class="player-album-link" title={text("Open playlist", "Открыть плейлист")} onclick={() => openSavedPlaylist(playerPlaylist.id)}>{playerPlaylistTitle}</UiButton></small>
   {:else if playerShown && playerAlbum && playerAlbum !== currentTrackTitle}<small class="player-album">{playerAlbum}</small>{/if}{/snippet}
-{#snippet status()}{#if current && !openingCard}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyFacts(currentSourceUrl)?.bytes : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; }} />{/if}{/snippet}
+{#snippet status()}{#if current && !openingCard}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyFacts(currentSourceUrl)?.bytes : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; if (state !== "unknown" || url !== miniSaved.url) miniSaved = { url, state }; }} />{/if}{/snippet}
 {#snippet modeTools()}
   {#if current && nativePlayer && !openingCard}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); void downloadPanel?.refreshDownloads(); }} />{/if}
   {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact" hover="color"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
 {/snippet}
+{#snippet miniTools()}<UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
+  <PlaybackModes only={["ab"]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />
+  <span class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>
+  <PlaybackModes only={["repeat", "shuffle"]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
 {#snippet shuffleAction()}<PlaybackModes only={["shuffle"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
 {#if queueOpen && !(panel === "player" && stageWide)}{@render queueSheet(false)}{/if}
 {#snippet queueSheet(docked: boolean)}
@@ -1292,7 +1298,7 @@
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && playerShown}
   <MiniPlayer bind:height={miniHeight} {bannerSpace} {russian} {playback} cover={playerCover} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} video={openingCard ? openingCard.video : current?.kind === "video"} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
-    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} />
+    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} availability={miniSaved.state} tools={miniTools} />
 {/if}
 <style>
   .player, .workspace { padding: 0; }

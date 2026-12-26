@@ -89,3 +89,8 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ Rows: name at the left, icon and time in one even right column, no colored strip and no time badge. Chapters are bold and the other rows are indented under shown chapters.
 - ✅ Pauses and rewinds show no text unless named; two or more of them in a row collapse into one row with their icons ("+N" after 7), which opens and closes with a press.
 - [ ] Check the stroke on the filter with a finger on the phone (APK) and the list in a recording longer than one hour.
+
+## Stage 11: Desktop mini player (2026-12-26)
+
+- ✅ The desktop mini player (from 720 px) follows variant Zh: transport at the left, the title with the state icon and the current time over the progress bar, the tools at the right; the phone mini player is unchanged.
+- [ ] Check the desktop mini player in Debug Desktop with a recording longer than one hour and with a downloading YouTube recording.
