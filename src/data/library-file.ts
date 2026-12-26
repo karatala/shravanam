@@ -77,6 +77,7 @@ function inspectDatabase(bytes: Uint8Array, openDatabase: OpenDatabase): Library
     if (version > databaseVersion) throw new LibraryFileError("newer");
     const tables = new Set(file.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name));
     if (version !== databaseVersion || !tables.has("media") || !tables.has("provider")) throw new LibraryFileError("unknown");
+    if (file.all<{ quick_check: string }>("PRAGMA quick_check(1)")[0]?.quick_check !== "ok") throw new LibraryFileError("damaged");
     const source = file;
     target = openDatabase(null);
     openSchema(target);
@@ -87,6 +88,21 @@ function inspectDatabase(bytes: Uint8Array, openDatabase: OpenDatabase): Library
     return view(tables.has("media_file") ? "database" : "snapshot", library, 0, removed, !completeDatabase(bytes));
   } catch (error) { throw failure(error); }
   finally { file?.close(); target?.close(); }
+}
+
+/**
+ * Checks a copy before it is saved: it must be a complete snapshot that opens like any library file.
+ * A copy has only the tables that go to other devices, so it has no local path, file grant or secret. Covers and subtitles are separate files and are not in it.
+ */
+export async function checkLibraryCopy(bytes: Uint8Array, openDatabase: OpenDatabase): Promise<LibraryFileView> {
+  const view = await inspectLibraryFile(bytes, openDatabase);
+  if (view.format !== "snapshot" || view.incomplete) throw new LibraryFileError("damaged");
+  return view;
+}
+/** The file name of a copy, for example `shravanam-copy-2026-12-26-0130.db`, in local time. */
+export function libraryCopyName(time: number): string {
+  const date = new Date(time), two = (value: number) => String(value).padStart(2, "0");
+  return `shravanam-copy-${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}.db`;
 }
 
 /** The number of records of each kind. Texts count by their role, for example `text:comment`. The settings record is not counted. */

@@ -96,6 +96,13 @@
     showPreview({ type: "version", token: inspected.token, createdAt: inspected.createdAt, records: JSON.parse(archive).payload.records.length });
   }
   function clearPreview() { dialogOpen = false; preview = null; }
+  async function copyLibrary() {
+    message = "";
+    await flushApplicationWrites();
+    const { copy } = await requestLibrary({ type: "copy" }) as { copy: string };
+    return Uint8Array.from(atob(copy), char => char.charCodeAt(0));
+  }
+  function copyFailure(error: unknown) { console.error("Cannot copy the library", error); const labels = libraryFailure(error).split(" / "); return russian ? labels.at(-1)! : labels[0]; }
 </script>
 
 <section class="library-tools" aria-label={text("Archive and backups", "Архив и копии")}>
@@ -114,7 +121,8 @@
     </div>
   </div>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
-  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} />
+  <!-- Android has no copy request yet: its library is in the native database. -->
+  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={Capacitor.getPlatform() === "android" ? undefined : copyLibrary} copyFailure={copyFailure} onsaved={value => { message = value; }} />
 
   <LibrarySchedule blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
   {#if libraryState.recovery}

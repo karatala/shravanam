@@ -7,6 +7,7 @@ import { databaseName } from "../desktop/library-database.js";
 import { createMediaPlayer } from "../desktop/media.js";
 import { decodeArchive, encodeArchive } from "../src/data/archive.ts";
 import { youtubeCommentRecord } from "../src/youtube-library.ts";
+import { checkLibraryCopy, libraryCounts } from "../src/data/library-file.ts";
 
 async function fixture(check, dependencies = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -107,6 +108,16 @@ test("native chapters and playlist order survive data export and advance once on
   expect(exported.archive).not.toContain(paths[0]);
   const archive = await decodeArchive(exported.archive);
   expect(archive.payload.records.find(record => record.kind === "playlist").value.mediaIds).toEqual(mediaIds);
+}));
+
+test("a desktop library copy is a checked snapshot without local paths", () => fixture(async ({ media, paths }) => {
+  await media.openPaths(paths);
+  await media.libraryRequest({ type: "command", command: { type: "save", kind: "bookmark", value: { mediaId: media.snapshot().libraryMediaId, time: 20, label: "made-up place" } } });
+  const { copy } = await media.libraryRequest({ type: "copy" });
+  const bytes = new Uint8Array(Buffer.from(copy, "base64"));
+  expect(new TextDecoder("latin1").decode(bytes)).not.toContain(paths[0]);
+  const view = await checkLibraryCopy(bytes, source => { const database = source ? Database.deserialize(source) : new Database(":memory:"); return { exec: text => { database.exec(text); }, run: (text, ...values) => { database.query(text).run(...values); }, all: (text, ...values) => database.query(text).all(...values), close: () => database.close() }; });
+  expect(libraryCounts(view.library)).toMatchObject({ media: 2, bookmark: 1 });
 }));
 
 test("repeat, shuffle and the A-B loop follow the shared rules on EOF and after a restart", () => fixture(async ({ profile, media, paths, engine }) => {

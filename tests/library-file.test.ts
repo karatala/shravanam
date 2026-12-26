@@ -4,7 +4,7 @@ import { encodeArchive } from "../src/data/archive";
 import { convertLibrary } from "../src/data/db/convert";
 import { fillSnapshot } from "../src/data/db/exchange";
 import { openSchema, transaction, type Sql, type SqlValue } from "../src/data/db/schema";
-import { detectLibraryFile, findRows, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, type OpenDatabase } from "../src/data/library-file";
+import { checkLibraryCopy, detectLibraryFile, findRows, libraryCopyName, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, type OpenDatabase } from "../src/data/library-file";
 import { validateLibrary, type Library } from "../src/data/model";
 
 // Made-up records only.
@@ -78,6 +78,17 @@ test("a database and a snapshot are read the same way, with positions, bookmarks
     expect(findRows(rows, "ВАЖНОЕ").map(row => row.kind)).toEqual(["bookmark"]);
     expect(findRows(rows, "мысль")[0]).toMatchObject({ kind: "note", recording: "Лекция" });
   }
+});
+
+test("a copy is saved only as a complete snapshot and gets a dated name", async () => {
+  const { file, snapshot, sql } = database();
+  sql.close();
+  expect(libraryCounts((await checkLibraryCopy(snapshot, openDatabase)).library).media).toBe(2);
+  // A full shravanam.db has local file facts, so it is not a copy.
+  expect(await problem(checkLibraryCopy(file, openDatabase))).toBe("damaged");
+  const longer = new Uint8Array(snapshot.length + 4096); longer.set(snapshot);
+  expect(await problem(checkLibraryCopy(longer, openDatabase))).toBe("damaged");
+  expect(libraryCopyName(new Date(2026, 11, 26, 1, 30).getTime())).toBe("shravanam-copy-2026-12-26-0130.db");
 });
 
 test("damaged, changed, newer, encrypted and too large files are refused with their reason", async () => {

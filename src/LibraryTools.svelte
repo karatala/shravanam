@@ -121,6 +121,9 @@
     }
   }
   function clearPreview() { dialogOpen = false; preview = null; }
+  async function copyLibrary() { message = ""; await beforeExport(); return (await browserLibrary()).deviceSnapshot(); }
+  // The window shows the notice of a failed copy itself.
+  function copyFailure(error: unknown) { report(error); const value = failure; failure = ""; return value; }
 </script>
 
 <section class="library-tools" aria-label={text("Data and backups", "Данные и резервные копии")}>
@@ -134,7 +137,7 @@
     <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import archive", "Импорт архива")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
   </div></div>
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
-  <LibraryFileViewer disabled={busy} />
+  <LibraryFileViewer disabled={busy || !enabled} copy={copyLibrary} copyFailure={copyFailure} onsaved={value => { message = value; }} />
   {#if previousDate !== null}
     <div class="recovery">
       <h3>{text("Local recovery", "Локальное восстановление")}</h3>

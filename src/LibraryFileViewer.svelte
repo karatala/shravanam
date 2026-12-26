@@ -8,10 +8,12 @@
   import { dateFormat } from "./date-format";
   import { iconPaths } from "./icon-paths";
   import { localization } from "./localization";
-  import { findRows, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, type LibraryFileView, type OpenDatabase } from "./data/library-file";
+  import { libraryFileReader } from "./library-file-reader";
+  import { checkLibraryCopy, findRows, inspectLibraryFile, libraryCopyName, libraryCounts, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, type LibraryFileView, type OpenDatabase } from "./data/library-file";
 
   /** One window that opens a library file from any folder only to look at it. Nothing changes in the current library. */
-  let { disabled = false, limit = maxLibraryFileBytes }: { disabled?: boolean; limit?: number } = $props();
+  /** `copy` gives the snapshot of the current library; without it the row has no Save copy button. */
+  let { disabled = false, limit = maxLibraryFileBytes, copy, copyFailure = () => "", onsaved }: { disabled?: boolean; limit?: number; copy?: () => Promise<Uint8Array>; copyFailure?: (error: unknown) => string; onsaved?: (message: string) => void } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
@@ -25,7 +27,7 @@
   const rows = $derived(opened ? libraryRows(opened.library) : []);
   const found = $derived(findRows(rows, query));
   const counts = $derived(opened ? Object.entries(libraryCounts(opened.library)) : []);
-  let openDatabase: OpenDatabase | undefined;
+  let busyAction = $state("");
 
   const formats: Record<LibraryFileView["format"], [string, string]> = {
     archive: ["Library archive", "Архив библиотеки"],
@@ -57,26 +59,40 @@
     if (reason === "encrypted") return text("This file is encrypted with the folder password. This window cannot open encrypted files yet. Choose a plain copy, for example an exported archive.", "Файл зашифрован паролем папки. Это окно пока не открывает зашифрованные файлы. Выберите обычную копию, например экспортированный архив.");
     return text("Cannot read the file. Choose it again. If this happens again, copy the report with the Copy button.", "Не удалось прочитать файл. Выберите его снова. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».");
   }
-  async function database(): Promise<OpenDatabase> {
-    if (openDatabase) return openDatabase;
-    const { loadBrowserSqlite } = await import("./data/browser-database");
-    const sqlite = await loadBrowserSqlite();
-    openDatabase = source => source ? sqlite.openSnapshot(source) : sqlite.open(null);
-    return openDatabase;
+  const readerFailure = (error: unknown) => { console.error("Cannot load the database reader", error); return text("Cannot start the reader of library files. Restart the app and try again.", "Не удалось запустить чтение файлов библиотеки. Перезапустите приложение и повторите."); };
+  /** Makes a copy, checks that it opens with all its records and only then gives it to the person as a file. */
+  async function saveCopy() {
+    if (!copy) return;
+    busy = true; busyAction = "copy"; failure = "";
+    try {
+      const bytes = await copy();
+      let reader: OpenDatabase;
+      try { reader = await libraryFileReader(); } catch (error) { failure = readerFailure(error); return; }
+      let view: LibraryFileView;
+      try { view = await checkLibraryCopy(bytes, reader); } catch (error) { console.error("The library copy did not pass its check", error); failure = text("The copy did not pass its check, so it was not saved. Try again. If this happens again, copy the report with the Copy button.", "Копия не прошла проверку, поэтому не сохранена. Повторите. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать»."); return; }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/vnd.sqlite3" }));
+      const link = document.createElement("a");
+      link.href = url; link.download = libraryCopyName(Date.now());
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const recordings = libraryCounts(view.library).media ?? 0;
+      onsaved?.(text(`Copy prepared: ${recordings} recordings. Covers and subtitles are not in it.`, `Копия подготовлена: записей ${recordings}. Обложек и субтитров в ней нет.`));
+    } catch (error) { failure = copyFailure(error); }
+    finally { busy = false; busyAction = ""; }
   }
   async function open(file?: File) {
     if (!file) return;
-    busy = true; failure = "";
+    busy = true; busyAction = "open"; failure = "";
     try {
       if (file.size > limit) throw new LibraryFileError("size");
       let bytes: Uint8Array;
       try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (error) { throw memoryShortage(error) ? new LibraryFileError("memory", error) : error; }
       let reader: OpenDatabase;
-      try { reader = await database(); } catch (error) { console.error("Cannot load the database reader", error); failure = text("Cannot start the reader of library files. Restart the app and open the file again.", "Не удалось запустить чтение файлов библиотеки. Перезапустите приложение и откройте файл снова."); return; }
+      try { reader = await libraryFileReader(); } catch (error) { failure = readerFailure(error); return; }
       const view = await inspectLibraryFile(bytes, reader, limit);
       name = file.name; query = ""; opened = view;
     } catch (error) { failure = problem(error); }
-    finally { busy = false; input.value = ""; }
+    finally { busy = false; busyAction = ""; input.value = ""; }
   }
   function close() { opened = null; name = ""; query = ""; }
 </script>
@@ -84,7 +100,8 @@
 <div class="setting-row wide">
   <span>{text("Library file", "Файл библиотеки")}</span>
   <div class="actions">
-    <BusyButton busy={busy} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it", "Открыть файл библиотеки для просмотра")} text={text("Open file", "Открыть файл")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => input.click()} /></BusyButton>
+    {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save copy", "Сохранить копию")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
+    <BusyButton busy={busyAction === "open"} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it", "Открыть файл библиотеки для просмотра")} text={text("Open file", "Открыть файл")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => input.click()} /></BusyButton>
   </div>
 </div>
 <input bind:this={input} type="file" hidden onchange={() => void open(input.files?.[0])} />
