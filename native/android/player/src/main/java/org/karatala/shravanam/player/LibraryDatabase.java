@@ -92,7 +92,12 @@ final class LibraryDatabase implements AutoCloseable {
         try { return this.call(new JSONObject().put("type", "merge").put("devices", new JSONArray(devices)).put("open", open == null ? JSONObject.NULL : open).put("settings", settings).putOpt("revision", revision)); }
         finally { this.closeSnapshot(); this.snapshots = new ArrayList<>(); }
     }
-    @Override public synchronized void close() { this.closeSnapshot(); this.library.close(); }
+    /** Joins a library file that the person opened. `check` only counts. */
+    synchronized JSONObject joinFile(File file, boolean revive, boolean check, String open, JSONObject settings, String revision) throws Exception {
+        this.snapshots = new ArrayList<>(java.util.Collections.singletonList(file));
+        try { return this.call(new JSONObject().put("type", "join-file").put("revive", revive).put("check", check).put("open", open == null ? JSONObject.NULL : open).put("settings", settings).putOpt("revision", revision)); }
+        finally { this.closeSnapshot(); this.snapshots = new ArrayList<>(); }
+    }    @Override public synchronized void close() { this.closeSnapshot(); this.library.close(); }
     private void closeSnapshot() { if (this.other != null) { this.other.close(); this.other = null; } }
 
     private ScriptableObject createHost() {

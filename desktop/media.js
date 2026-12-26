@@ -37,6 +37,7 @@ import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
 import { linkSource, recordOf, recordsOf, savedLinks } from "./library-links.js";
 import { removeOwnedFiles as removeOwned } from "./owned-files.js";
+import { libraryFileRequest } from "./library-join.js";
 import { createProgressJournal } from "./progress-journal.js";
 import { createQueuePreload } from "./queue-preload.js";
 
@@ -603,8 +604,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       return library.exportArchive();
     });
     if (request.type === "export") { if (!await saveSettings()) throw new DataError("storage"); return { archive: await library.exportArchive() }; }
-    // A copy of the library as a snapshot database: only the tables that go to other devices, without local paths. The interface checks it before saving.
-    if (request.type === "copy") { if (!await saveSettings()) throw new DataError("storage"); return { copy: Buffer.from(tables.snapshot()).toString("base64") }; }
+    if (request.type === "copy" || request.type === "join-file") return libraryFileRequest(request, { library, tables, saveSettings, pauseForDataChange, joinDevices });
     if (request.type === "preview-import") {
       const archive = await decodeArchive(request.archive);
       importPreview = { ...archive, token: createHash("sha256").update(request.archive).digest("hex") };

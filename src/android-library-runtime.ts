@@ -2,7 +2,7 @@ import { prepareRuntime, type BackgroundHost } from "./android-background-runtim
 import { AndroidTables, type DeviceFile, type TableFiles, type TableState } from "./data/android-tables";
 import { textHash } from "./data/content-identity";
 import { byteText } from "./data/db/bytes";
-import type { Sql, SqlValue } from "./data/db/schema";
+import { DatabaseVersionError, type Sql, type SqlValue } from "./data/db/schema";
 import { DataError, type Library, type PlaybackSettings } from "./data/model";
 
 /** Native work for the tables. `database` 0 is the library, 1 is the opened snapshot of another device. */
@@ -20,13 +20,14 @@ export type LibraryHost = {
   closeSnapshot(): void;
 };
 export type LibraryRequest = { settings: PlaybackSettings } & (
-  | { type: "open"; saved: TableState | null; deviceId: string }
+  | { type: "open"; saved: TableState | null; deviceId: string; moved?: string | null }
   | { type: "convert"; store: string; sleeps: Record<string, number[]>; tapeRates: Record<string, number> }
   | { type: "save"; store: string }
   | { type: "files"; files: DeviceFile[] }
   | { type: "snapshot" }
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
   | { type: "import"; library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }
+  | { type: "join-file"; revive: boolean; check: boolean; open: string | null; revision?: string }
   | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[] }
   | { type: "media" }
   | { type: "cover"; key: string; url?: string }
@@ -54,7 +55,8 @@ function answer(raw: string, host: LibraryHost): string {
   if (request.type === "open" || request.type === "convert") tables = newTables(host);
   if (!tables) throw new Error("The library is not open");
   switch (request.type) {
-    case "open": return JSON.stringify({ store: tables.open(request.saved, request.deviceId, settings) });
+    // `moved` is the library of the one-time move, until its times are restored once (restoreMovedTimes).
+    case "open": { const restored = request.moved ? tables.restoreMovedTimes(request.moved) : null; return JSON.stringify({ store: tables.open(request.saved, request.deviceId, settings), restored }); }
     case "convert": return JSON.stringify(tables.convert(request.store, request, settings));
     case "save": return JSON.stringify(tables.save(request.store));
     case "files": tables.saveFiles(request.files); return "{}";
@@ -63,6 +65,9 @@ function answer(raw: string, host: LibraryHost): string {
     case "import":
       try { return JSON.stringify(tables.importLibrary(JSON.parse(request.library) as Library, request.prefer, settings, request.check, request.revision)); }
       catch (error) { if (error instanceof DataError) return JSON.stringify({ failed: error.code, store: null }); throw error; }
+    case "join-file":
+      try { return JSON.stringify(tables.joinLibraryFile({ device: "file", open: () => { host.openSnapshot(0); return connection(host, 1); }, close: () => host.closeSnapshot() }, request, request.open, settings, request.revision)); }
+      catch (error) { if (error instanceof DataError || error instanceof DatabaseVersionError) return JSON.stringify({ failed: error instanceof DataError ? error.code : "version", store: null }); throw error; }
     case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings));
     case "media": return JSON.stringify({ media: tables.mediaFiles(), codes: tables.codes() });
     case "cover": return JSON.stringify({ cover: tables.cover(request.key, request.url) });

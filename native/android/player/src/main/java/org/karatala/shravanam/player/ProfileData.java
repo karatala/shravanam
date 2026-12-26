@@ -50,7 +50,7 @@ final class ProfileData {
     /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
     private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
     private static final int retrySeconds = 60, idleSeconds = 60;
-    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved";
+    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;
@@ -127,7 +127,9 @@ final class ProfileData {
     static synchronized void open(Context context, Folder earlier, String owner) throws Exception {
         synchronized (lock) { if (entries != null) return; }
         if (!opened(context)) convert(context, earlier, owner, null);
-        load(context);
+        // One time: recordings that did not change after the move get back the time of the moved library (restoreMovedTimes). Until it is done, the moved library is read again.
+        byte[] moved = earlier == null || new File(home(context), movedTimesPath).exists() ? null : earlier(context, earlier, owner, "library.json");
+        load(context, moved);
     }
     /** The number of recordings and the time of the last change, 0 when it is unknown. Null: no library. */
     static JSObject summary(String library) throws org.json.JSONException {
@@ -210,7 +212,8 @@ final class ProfileData {
         return new JSONObject().put("speed", speed instanceof Number ? Double.parseDouble(speed.toString()) : 1).put("backward", backward instanceof Number ? ((Number) backward).intValue() : 15).put("forward", forward instanceof Number ? ((Number) forward).intValue() : 30);
     }
 
-    private static void load(Context context) throws Exception {
+    private static void load(Context context) throws Exception { load(context, null); }
+    private static void load(Context context, byte[] moved) throws Exception {
         File folder = home(context); Map<String, Entry> loaded = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>();
         for (String store : stores) { byte[] bytes = bytes(storeFile(folder, store)); values.put(store, bytes == null ? new HashMap<>() : decode(store, parsed(bytes).getJSONObject("values"))); }
         for (String store : settingStores) values.put(store, new HashMap<>());
@@ -220,17 +223,25 @@ final class ProfileData {
         synchronized (lock) {
             for (Entry entry : loaded.values()) entry.version = entry.bytes == null && entry.values == null ? 0 : ++versions;
             entries = loaded; home = folder; savedSettings = SettingsFile.render(settingsOf(loaded)); settingsUnsaved = false;
-            opening = libraryWorker.submit(() -> { openLibrary(context.getApplicationContext(), folder); return null; });
+            opening = libraryWorker.submit(() -> { openLibrary(context.getApplicationContext(), folder, moved); return null; });
         }
     }
-    private static void openLibrary(Context context, File folder) throws Exception {
+    private static void openLibrary(Context context, File folder, byte[] moved) throws Exception {
         savedFacts.clear();
         String state = LibraryFiles.readText(new File(folder, "state/library.json")), previous = LibraryFiles.readText(new File(folder, "state/previous.json"));
         LibraryDatabase next = new LibraryDatabase(context, folder);
         try {
             byte[] id = new byte[16]; new SecureRandom().nextBytes(id);
             JSONObject saved = state == null ? null : new JSONObject().put("state", state).put("previous", previous == null ? "null" : previous);
-            String store = next.call(new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("settings", playerSettings())).getString("store");
+            JSONObject request = new JSONObject().put("type", "open").put("deviceId", "d" + FolderCrypto.hex(id)).put("saved", saved == null ? JSONObject.NULL : saved).put("settings", playerSettings()), opened;
+            try { opened = next.call(moved == null ? request : new JSONObject(request.toString()).put("moved", new String(moved, StandardCharsets.UTF_8))); }
+            catch (Exception failure) {
+                if (moved == null) throw failure;
+                // The times stay as they are; the library itself opens without this step.
+                PlaybackDiagnostics.record("profile.moved-times.failed", "Cannot restore the times of the moved library", failure); opened = next.call(request); moved = null;
+            }
+            if (moved != null) { write(new File(folder, movedTimesPath), utf8(opened.optInt("restored"))); PlaybackDiagnostics.record("profile.moved-times", "Recordings that got back the time of the moved library: " + opened.optInt("restored")); }
+            String store = opened.getString("store");
             savedFacts.put("state", digest(state)); savedFacts.put("previous", digest(previous));
             synchronized (lock) { Entry entry = entries.get("library"); entry.bytes = utf8(store); entry.version = ++versions; database = next; useLibrary(); }
         } catch (Exception failure) { next.close(); throw failure; }

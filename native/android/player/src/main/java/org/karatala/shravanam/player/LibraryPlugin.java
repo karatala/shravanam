@@ -26,6 +26,8 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "ShravanamLibrary")
 public final class LibraryPlugin extends Plugin {
     private static final int MAX_ARCHIVE = 16 * 1024 * 1024;
+    /** A library file or copy: the page opens it with SQLite in the WebView, which takes about 5 to 9 times its size in memory (androidLibraryFileBytes). */
+    private static final int MAX_FILE = 64 * 1024 * 1024;
     static final int MAX_STORE = 52 * 1024 * 1024;
     static final Object fileLock = new Object();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
@@ -98,6 +100,28 @@ public final class LibraryPlugin extends Plugin {
       });
     }
 
+    /** Joins a library file that the person opened, in the form of a database that the page made from it. `check` only counts; nothing changes. */
+    @PluginMethod
+    public void joinLibraryFile(PluginCall call) {
+      String data = call.getString("file", "");
+      call.getData().remove("file");
+      this.documents.execute(() -> {
+        File staged = null;
+        try {
+            byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
+            if (bytes.length == 0 || bytes.length > MAX_FILE) { call.reject("The library file is empty or too large", "size"); return; }
+            staged = File.createTempFile("shravanam-join-", ".db", this.getContext().getCacheDir());
+            try (OutputStream output = new FileOutputStream(staged)) { output.write(bytes); }
+            boolean check = Boolean.TRUE.equals(call.getBoolean("check", true)), revive = Boolean.TRUE.equals(call.getBoolean("revive", false));
+            File file = staged;
+            JSONObject result = ProfileData.withLibrary(this.getContext(), !check, (database, settings) -> database.joinFile(file, revive, check, null, settings, call.getString("revision")));
+            if (result.has("failed")) { call.reject("Cannot join the library file", result.getString("failed")); return; }
+            call.resolve(new JSObject().put("changed", result.getBoolean("changed")).put("counts", result.getJSONObject("counts")));
+        } catch (Exception failure) { PlaybackDiagnostics.record("library.join.failed", "Cannot join the library file", failure); call.reject("Cannot save library file", "storage"); }
+        finally { if (staged != null) staged.delete(); }
+      });
+    }
+
     @PluginMethod
     public void sha256(PluginCall call) {
         try {
@@ -112,7 +136,7 @@ public final class LibraryPlugin extends Plugin {
 
     @PluginMethod
     public void saveArchive(PluginCall call) {
-        this.prepareDocument(call, call.getString("archive", "").getBytes(StandardCharsets.UTF_8), "application/json", call.getString("filename", "shravanam-library.json"));
+        this.prepareDocument(call, call.getString("archive", "").getBytes(StandardCharsets.UTF_8), "application/json", call.getString("filename", "shravanam-library.json"), MAX_ARCHIVE);
     }
 
     @PluginMethod
@@ -121,15 +145,38 @@ public final class LibraryPlugin extends Plugin {
         String filename = call.getString("filename", "");
         String extension = "application/json".equals(mime) ? "json" : "text/markdown".equals(mime) ? "md" : "text/vtt".equals(mime) ? "vtt" : "application/x-subrip".equals(mime) ? "srt" : "";
         if (extension.isEmpty() || !filename.matches("[A-Za-z0-9_-]{1,100}\\." + extension)) { call.reject("Choose JSON, Markdown, SRT or VTT for text export"); return; }
-        this.prepareDocument(call, call.getString("text", "").getBytes(StandardCharsets.UTF_8), mime, filename);
+        this.prepareDocument(call, call.getString("text", "").getBytes(StandardCharsets.UTF_8), mime, filename, MAX_ARCHIVE);
     }
 
-    private void prepareDocument(PluginCall call, byte[] bytes, String mime, String filename) {
+    /** The snapshot of the current library, the same one that goes to the library folder: no local path, file grant or secret. The page checks it before it saves it with saveCopy. */
+    @PluginMethod
+    public void copyLibrary(PluginCall call) {
+        this.documents.execute(() -> {
+            try {
+                byte[][] copy = new byte[1][];
+                ProfileData.withLibrary(this.getContext(), false, (database, settings) -> { copy[0] = database.snapshot(settings); return new JSONObject(); });
+                if (copy[0].length > MAX_FILE) { call.reject("The library is too large for a copy on this device", "size"); return; }
+                call.resolve(new JSObject().put("copy", android.util.Base64.encodeToString(copy[0], android.util.Base64.NO_WRAP)));
+            } catch (Exception failure) { PlaybackDiagnostics.record("library.copy.failed", "Cannot copy the library", failure); call.reject("Cannot copy the library", "storage"); }
+        });
+    }
+
+    @PluginMethod
+    public void saveCopy(PluginCall call) {
+        String filename = call.getString("filename", "");
+        if (!filename.matches("shravanam-copy-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\\.db")) { call.reject("Use a name such as shravanam-copy-2026-12-26-0130.db"); return; }
+        byte[] bytes;
+        try { bytes = android.util.Base64.decode(call.getString("copy", ""), android.util.Base64.DEFAULT); } catch (IllegalArgumentException damaged) { call.reject("The copy is damaged"); return; }
+        this.prepareDocument(call, bytes, "application/vnd.sqlite3", filename, MAX_FILE);
+    }
+
+    private void prepareDocument(PluginCall call, byte[] bytes, String mime, String filename, int limit) {
         if (this.saving) { call.reject("Finish the open file dialog first"); return; }
-        if (bytes.length > MAX_ARCHIVE) { call.reject("Archive too large"); return; }
+        if (bytes.length > limit) { call.reject("Archive too large"); return; }
         // Capacitor saves picker call arguments in the Activity bundle. Keep only the cache filename there.
         call.getData().remove("archive");
         call.getData().remove("text");
+        call.getData().remove("copy");
         File staged = null;
         try {
             staged = File.createTempFile("shravanam-export-", ".json", this.getContext().getCacheDir());

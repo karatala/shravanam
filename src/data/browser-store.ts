@@ -323,6 +323,15 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
       work.device.generation++;
       return true;
     }),
+    /** Joins a library file in the form of a database (`joinLibraryFile`). With `check` nothing is saved. An applied join changes the generation, as an import does. */
+    joinLibraryFile: (bytes: Uint8Array, options: { revive: boolean; check: boolean }) => change(work => {
+      work.flush();
+      let other: ReturnType<BrowserSqlite["openSnapshot"]> | undefined;
+      const result = work.loaded.tables.joinLibraryFile({ device: "file", open: () => other = sqlite.openSnapshot(bytes), close: () => other?.close() }, options, null, work.settings());
+      work.accept(result);
+      if (result.store) work.device.generation++;
+      return { changed: result.changed, counts: result.counts };
+    }),
     restorePrevious: (expected: string) => change(work => {
       const { store } = work.loaded, { previous } = store;
       if (!previous) throw new DataError("storage");

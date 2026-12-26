@@ -149,3 +149,17 @@ test("An archive of another device does not mix file recordings that have the sa
   expect(JSON.parse(result.previous!).library.records).toHaveLength(mine.library.records.length);
   expect(phone.tables.importLibrary(archive.library, "saved", { ...settings, speed: 2 }).store).toBeNull();
 });
+
+test("after the move a recording without a real change gets back the time of the moved library, a changed one keeps its time", () => {
+  const phone = device(), text = JSON.stringify(oldLibrary());
+  phone.tables.convert(text, { sleeps: {}, tapeRates: {} }, settings);
+  const times = () => Object.fromEntries(phone.sql.all<{ title: string; changed: number }>("SELECT title, changed FROM media").map(row => [row.title, row.changed]));
+  const moved = times();
+  // An earlier version gave both recordings the time of the first collect; the person really moved the position of the book only.
+  phone.sql.run("UPDATE media SET changed = changed + 500000");
+  phone.sql.run("UPDATE media SET pos = pos + 100 WHERE title = 'Book.mp3'");
+  expect(phone.tables.restoreMovedTimes(text)).toBe(1);
+  expect(times()).toEqual({ Video: moved.Video, "Book.mp3": moved["Book.mp3"] + 500000 });
+  expect(phone.sql.all<{ count: number }>("SELECT count(*) AS count FROM media WHERE changed > 0")[0].count).toBe(2);
+  expect(phone.tables.restoreMovedTimes(text)).toBe(0);
+});

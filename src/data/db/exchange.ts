@@ -55,12 +55,28 @@ function removeMedia(sql: Sql, id: number) {
 }
 
 /**
+ * Numbers of a join for the person, before and after it. `conflicts` are rows that both sides have with other contents, and `taken` of them come from the other side, because it changed them later.
+ * `removedHere` are rows of the other side that this library removed later than their change; `removedByFile` are rows here that the other side removed later.
+ */
+export type JoinTally = { conflicts: number; taken: number; removedHere: number; removedByFile: number };
+export const emptyTally = (): JoinTally => ({ conflicts: 0, taken: 0, removedHere: 0, removedByFile: 0 });
+/** `revive`: a row that this library removed comes back with this time in seconds, so the removal on other devices does not remove it again. Only a person who opens a library file chooses this. */
+export type MergeOptions = { revive?: number; tally?: JoinTally };
+
+/**
  * Joins the snapshot of another device into the library. The caller owns the transaction, and checks the result before it ends.
  * The later change of a row wins, listening counts take the maximum, and removals and new keys are repeated here. The order of the devices does not matter, and a second run changes nothing.
  * `keep` is the recording that is open now: its removal waits until another one is open.
  */
-export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
+export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: MergeOptions = {}): boolean {
   let changed = false;
+  const tally = options.tally ?? emptyTally(), revive = options.revive;
+  /** A row of the other side that a removal here blocks. It gives the time of the row, or null when the row stays out. */
+  const blocked = (removed: number, rowChanged: number): number | null => { if (removed <= rowChanged) return rowChanged; tally.removedHere++; return revive === undefined ? null : Math.max(rowChanged + 1, revive); };
+  /** Counts a row that both sides have with other contents; `counted` is false for rows of this library that only move to a new key. */
+  const settle = (counted: boolean, wins: boolean) => { if (counted) { tally.conflicts++; if (wins) tally.taken++; } return wins; };
+  /** `later` for a row that both sides have. */
+  const decide = (counted: boolean, rowChanged: number, savedChanged: number, values: () => [unknown, unknown]) => { const wins = later(rowChanged, savedChanged, values), [mine, theirs] = values(); return settle(counted && text(mine) !== text(theirs), wins); };
   const write = (statement: string, ...values: SqlValue[]) => { sql.run(statement, ...values); changed = true; };
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
   const providers = new Map(other.all<ProviderRow>("SELECT * FROM provider").map(row => [row.id, row])), codes = new Map<number, string>();
@@ -96,6 +112,9 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
 
   /** Joins the parts of a recording that have their own rows. */
   function mergeParts(from: Sql, fromId: number, id: number, place: Place) {
+    // Rows of this library that move to a new key are not a join of the other side.
+    const check = (removed: number, rowChanged: number) => from === other ? blocked(removed, rowChanged) : removed > rowChanged ? null : rowChanged;
+    const judge = (rowChanged: number, saved: { changed: number }, values: () => [unknown, unknown]) => decide(from === other, rowChanged, saved.changed, values);
     const heard = from.all<{ heat: Uint8Array; sleeps: Uint8Array }>("SELECT heat, sleeps FROM listening WHERE media = ?", fromId)[0];
     if (heard) {
       const saved = sql.all<{ heat: Uint8Array; sleeps: Uint8Array }>("SELECT heat, sleeps FROM listening WHERE media = ?", id)[0], empty = new Uint8Array(), next = [mergeHeat(saved?.heat ?? empty, heard.heat), mergeSleeps(saved?.sleeps ?? empty, heard.sleeps)];
@@ -104,33 +123,36 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
     }
     for (const row of from.all<{ time: number; label: string; added: number; changed: number }>("SELECT * FROM bookmark WHERE media = ? ORDER BY time", fromId)) {
       const mark = `${place.ext}@${row.time}`, saved = sql.all<{ label: string; changed: number }>("SELECT label, changed FROM bookmark WHERE media = ? AND time = ?", id, row.time)[0];
-      if (deletedAt(deletedKinds.bookmark, place.provider, mark) > row.changed) continue;
-      if (!saved) write("INSERT INTO bookmark VALUES (?, ?, ?, ?, ?)", id, row.time, row.label, row.added, row.changed);
-      else if (later(row.changed, saved.changed, () => [row.label, saved.label])) write("UPDATE bookmark SET label = ?, added = ?, changed = ? WHERE media = ? AND time = ?", row.label, row.added, row.changed, id, row.time);
+      const time = check(deletedAt(deletedKinds.bookmark, place.provider, mark), row.changed);
+      if (time === null) continue;
+      if (!saved) write("INSERT INTO bookmark VALUES (?, ?, ?, ?, ?)", id, row.time, row.label, row.added, time);
+      else if (judge(time, saved, () => [row.label, saved.label])) write("UPDATE bookmark SET label = ?, added = ?, changed = ? WHERE media = ? AND time = ?", row.label, row.added, time, id, row.time);
       forget(deletedKinds.bookmark, place.provider, mark);
     }
     for (const row of from.all<{ start: number; title: string; changed: number }>("SELECT * FROM chapter WHERE media = ? ORDER BY start", fromId)) {
       const mark = `${place.ext}@${row.start}`, saved = sql.all<{ title: string; changed: number }>("SELECT title, changed FROM chapter WHERE media = ? AND start = ?", id, row.start)[0];
-      if (deletedAt(deletedKinds.chapter, place.provider, mark) > row.changed) continue;
-      if (!saved) write("INSERT INTO chapter VALUES (?, ?, ?, ?)", id, row.start, row.title, row.changed);
-      else if (later(row.changed, saved.changed, () => [row.title, saved.title])) write("UPDATE chapter SET title = ?, changed = ? WHERE media = ? AND start = ?", row.title, row.changed, id, row.start);
+      const time = check(deletedAt(deletedKinds.chapter, place.provider, mark), row.changed);
+      if (time === null) continue;
+      if (!saved) write("INSERT INTO chapter VALUES (?, ?, ?, ?)", id, row.start, row.title, time);
+      else if (judge(time, saved, () => [row.title, saved.title])) write("UPDATE chapter SET title = ?, changed = ? WHERE media = ? AND start = ?", row.title, time, id, row.start);
       forget(deletedKinds.chapter, place.provider, mark);
     }
     for (const row of from.all<{ time: number | null; text: string; quote: string | null; added: number; changed: number }>("SELECT time, text, quote, added, changed FROM note WHERE media = ? ORDER BY added", fromId)) {
       const mark = `${place.ext}@${row.added}`, saved = sql.all<typeof row>("SELECT time, text, quote, added, changed FROM note WHERE media = ? AND added = ?", id, row.added)[0];
-      if (deletedAt(deletedKinds.note, place.provider, mark) > row.changed) continue;
-      if (!saved) write("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", id, row.time, row.text, row.quote, row.added, row.changed);
-      else if (later(row.changed, saved.changed, () => [[row.time, row.text, row.quote], [saved.time, saved.text, saved.quote]])) write("UPDATE note SET time = ?, text = ?, quote = ?, changed = ? WHERE media = ? AND added = ?", row.time, row.text, row.quote, row.changed, id, row.added);
+      const time = check(deletedAt(deletedKinds.note, place.provider, mark), row.changed);
+      if (time === null) continue;
+      if (!saved) write("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", id, row.time, row.text, row.quote, row.added, time);
+      else if (judge(time, saved, () => [[row.time, row.text, row.quote], [saved.time, saved.text, saved.quote]])) write("UPDATE note SET time = ?, text = ?, quote = ?, changed = ? WHERE media = ? AND added = ?", row.time, row.text, row.quote, time, id, row.added);
       forget(deletedKinds.note, place.provider, mark);
     }
     for (const row of from.all<{ original: string; edited: string | null; changed: number }>("SELECT original, edited, changed FROM description WHERE media = ?", fromId)) {
       const saved = sql.all<typeof row>("SELECT original, edited, changed FROM description WHERE media = ?", id)[0];
-      if (!saved || later(row.changed, saved.changed, () => [[row.original, row.edited], [saved.original, saved.edited]])) write("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", id, row.original, row.edited, row.changed);
+      if (!saved || judge(row.changed, saved, () => [[row.original, row.edited], [saved.original, saved.edited]])) write("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", id, row.original, row.edited, row.changed);
     }
     for (const row of from.all<{ ext: string | null; author: string; text: string; posted: number | null; changed: number }>("SELECT ext, author, text, posted, changed FROM comment WHERE media = ? ORDER BY id", fromId)) {
       const saved = sql.all<typeof row & { id: number }>("SELECT * FROM comment WHERE media = ? AND (ext = ? OR text = ?) ORDER BY ext IS ? DESC", id, row.ext, row.text, row.ext)[0];
       if (!saved) write("INSERT INTO comment (media, ext, author, text, posted, changed) VALUES (?, ?, ?, ?, ?, ?)", id, row.ext, row.author, row.text, row.posted, row.changed);
-      else if (saved.ext === row.ext && later(row.changed, saved.changed, () => [[row.author, row.text], [saved.author, saved.text]])) write("UPDATE comment SET author = ?, text = ?, changed = ? WHERE id = ?", row.author, row.text, row.changed, saved.id);
+      else if (saved.ext === row.ext && judge(row.changed, saved, () => [[row.author, row.text], [saved.author, saved.text]])) write("UPDATE comment SET author = ?, text = ?, changed = ? WHERE id = ?", row.author, row.text, row.changed, saved.id);
     }
   }
 
@@ -142,7 +164,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
   /** Joins one recording of `from` into the recording with the given key. */
   function mergeRecording(from: Sql, row: MediaRow, place: Place): number {
     const saved = mediaAt(place), untouched = (item: MediaRow) => (item.flags & mediaFlags.untouched) !== 0;
-    const wins = !saved || saved.changed === 0 || (untouched(row) === untouched(saved) ? later(row.changed, saved.changed, () => [mediaValue(from, row), mediaValue(sql, saved)]) : untouched(saved));
+    const wins = !saved || saved.changed === 0 || (untouched(row) === untouched(saved) ? decide(from === other, row.changed, saved.changed, () => [mediaValue(from, row), mediaValue(sql, saved)]) : settle(from === other, untouched(saved)));
     let id = saved?.id ?? 0;
     if (!saved) { write("INSERT INTO media (provider, ext, title) VALUES (?, ?, ?)", place.provider, place.ext, row.title); id = rowId(); }
     if (wins) {
@@ -196,7 +218,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
     if (mark.at <= (marks.get(key)?.at ?? 0)) continue;
     const row = markedRow(place);
     if (row && (row.date >= mark.at || row.id !== undefined && row.id === keep)) continue;
-    row?.remove();
+    if (row) { row.remove(); tally.removedByFile++; }
     forget(place.what, place.provider, place.ext);
     write("INSERT OR REPLACE INTO deleted VALUES (?, ?, ?, ?)", place.provider, place.ext, place.what, mark.at);
     marks.set(key, { ...place, at: mark.at });
@@ -214,8 +236,9 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
   const medias = new Map<number, number>();
   for (const row of other.all<MediaRow>("SELECT * FROM media WHERE changed > 0 ORDER BY id")) {
     const place = mediaKey(row.provider, row.ext);
-    if (deletedAt(deletedKinds.media, place.provider, place.ext) > row.changed) continue;
-    medias.set(row.id, mergeRecording(other, row, place));
+    const time = blocked(deletedAt(deletedKinds.media, place.provider, place.ext), row.changed);
+    if (time === null) continue;
+    medias.set(row.id, mergeRecording(other, { ...row, changed: time }, place));
     forget(deletedKinds.media, place.provider, place.ext);
   }
 
@@ -224,14 +247,15 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
     const key = row.provider === null ? null : localKey(row.provider, row.ext!), name = key?.ext ?? row.title, count = titles.get(row.title) ?? 0;
     // Own playlists have only a title. Two of them with one title are different lists.
     if (!key) titles.set(row.title, count + 1);
-    if (deletedAt(deletedKinds.playlist, key?.provider ?? null, name) > row.changed) continue;
+    const time = blocked(deletedAt(deletedKinds.playlist, key?.provider ?? null, name), row.changed);
+    if (time === null) continue;
     const saved = key ? sql.all<PlaylistRow>("SELECT * FROM playlist WHERE provider = ? AND ext = ?", key.provider, key.ext)[0] : sql.all<PlaylistRow>("SELECT * FROM playlist WHERE provider IS NULL AND title = ? ORDER BY id", row.title)[count];
     const items = other.all<{ media: number }>("SELECT media FROM playlist_item WHERE playlist = ? ORDER BY pos", row.id).flatMap(item => medias.get(item.media) ?? []);
     const codesOf = (list: number[]) => list.map(media => codeOf(sql.all<Place>("SELECT provider, ext FROM media WHERE id = ?", media)[0]));
     let id = saved?.id ?? 0;
     if (!saved) { write("INSERT INTO playlist (provider, ext, title) VALUES (?, ?, ?)", key?.provider ?? null, key?.ext ?? null, row.title); id = rowId(); }
-    if (!saved || later(row.changed, saved.changed, () => [[row.title, codesOf(items)], [saved.title, codesOf(sql.all<{ media: number }>("SELECT media FROM playlist_item WHERE playlist = ? ORDER BY pos", id).map(item => item.media))]])) {
-      write("UPDATE playlist SET title = ?, changed = ? WHERE id = ?", row.title, row.changed, id);
+    if (!saved || decide(true, time, saved.changed, () => [[row.title, codesOf(items)], [saved.title, codesOf(sql.all<{ media: number }>("SELECT media FROM playlist_item WHERE playlist = ? ORDER BY pos", id).map(item => item.media))]])) {
+      write("UPDATE playlist SET title = ?, changed = ? WHERE id = ?", row.title, time, id);
       sql.run("DELETE FROM playlist_item WHERE playlist = ?", id);
       items.forEach((media, idx) => sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, idx + 1, media));
     }
@@ -240,10 +264,11 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number): boolean {
   }
   for (const row of other.all<SourceRow>("SELECT * FROM source ORDER BY id")) {
     const key = localKey(row.provider, row.ext);
-    if (deletedAt(deletedKinds.source, key.provider, key.ext) > row.changed) continue;
+    const time = blocked(deletedAt(deletedKinds.source, key.provider, key.ext), row.changed);
+    if (time === null) continue;
     const saved = sql.all<SourceRow>("SELECT * FROM source WHERE provider = ? AND ext = ?", key.provider, key.ext)[0], playlist = row.playlist === null ? null : playlists.get(row.playlist) ?? null;
     const value = (item: SourceRow, list: number | null) => [item.kind, item.title, item.flags, item.every, item.quality, list !== null];
-    if (!saved || later(row.changed, saved.changed, () => [value(row, playlist), value(saved, saved.playlist)])) write("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", key.provider, key.ext, row.kind, row.title, row.flags, row.every, row.quality, playlist, row.changed);
+    if (!saved || decide(true, time, saved.changed, () => [value(row, playlist), value(saved, saved.playlist)])) write("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", key.provider, key.ext, row.kind, row.title, row.flags, row.every, row.quality, playlist, time);
     forget(deletedKinds.source, key.provider, key.ext);
   }
   return changed;

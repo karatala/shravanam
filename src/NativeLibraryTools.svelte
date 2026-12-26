@@ -9,6 +9,7 @@
   import BusyButton from "./BusyButton.svelte";
   import LibraryFileViewer from "./LibraryFileViewer.svelte";
   import { androidLibraryFileBytes, maxLibraryFileBytes } from "./data/library-file";
+  import type { JoinCounts } from "./data/db/join-file";
   import { iconPaths } from "./icon-paths";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -102,6 +103,19 @@
     const { copy } = await requestLibrary({ type: "copy" }) as { copy: string };
     return Uint8Array.from(atob(copy), char => char.charCodeAt(0));
   }
+  /** Base64 in parts, because one String.fromCharCode call cannot take a large file. */
+  function base64(bytes: Uint8Array) { let value = ""; for (let idx = 0; idx < bytes.length; idx += 0x8000) value += String.fromCharCode(...bytes.subarray(idx, idx + 0x8000)); return btoa(value); }
+  async function joinFile(file: Uint8Array, options: { revive: boolean; check: boolean }) {
+    message = "";
+    await flushApplicationWrites();
+    const result = await requestLibrary({ type: "join-file", file: base64(file), ...options }) as { changed: boolean; counts: JoinCounts };
+    if (result.changed && !options.check) await onrefresh();
+    return result;
+  }
+  async function saveCopy(bytes: Uint8Array, filename: string) {
+    const { androidData } = await import("./android-data");
+    return (await androidData.saveCopy({ copy: base64(bytes), filename })).saved;
+  }
   function copyFailure(error: unknown) { console.error("Cannot copy the library", error); const labels = libraryFailure(error).split(" / "); return russian ? labels.at(-1)! : labels[0]; }
 </script>
 
@@ -121,8 +135,7 @@
     </div>
   </div>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
-  <!-- Android has no copy request yet: its library is in the native database. -->
-  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={Capacitor.getPlatform() === "android" ? undefined : copyLibrary} copyFailure={copyFailure} onsaved={value => { message = value; }} />
+  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} onsaved={value => { message = value; }} />
 
   <LibrarySchedule blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
   {#if libraryState.recovery}

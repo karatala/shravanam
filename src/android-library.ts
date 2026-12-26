@@ -198,6 +198,13 @@ async function dispatch(request: LibraryRequest) {
     }
     case "acknowledge": if (store.sync) acknowledgeChanges(store.sync, request.changes); await persist(false); break;
     case "export": return { archive: await encodeArchive(store.library) };
+    case "copy": return androidData.copyLibrary();
+    case "join-file": {
+      const { failed, changed, counts } = await androidData.joinLibraryFile({ file: request.file, revive: request.revive, check: request.check, ...(facts.revision ? { revision: facts.revision } : {}) });
+      if (failed) throw new DataError(failed as DataError["code"]);
+      if (changed && !request.check) await load();
+      return { changed, counts };
+    }
     case "youtube-comments": {
       const url = youtubeLibraryUrl(store.library, request.mediaId);
       const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: "en", comments: true, limit: request.limit });

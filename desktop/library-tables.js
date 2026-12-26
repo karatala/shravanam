@@ -10,7 +10,8 @@ import { importCounts, joinedFiles } from "../src/data/db/import.ts";
 import { fileCodes, mergeSnapshot } from "../src/data/db/exchange.ts";
 import { addSleep } from "../src/data/db/listening.ts";
 import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId, touchLibrary } from "../src/data/db/records.ts";
-import { fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction } from "../src/data/db/schema.ts";
+import { joinFile as joinFileRows } from "../src/data/db/join-file.ts";
+import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction } from "../src/data/db/schema.ts";
 import { newSyncState } from "../src/data/causal.ts";
 import { canonical, DataError, validateLibrary } from "../src/data/model.ts";
 import { checkedDownloadFacts } from "../src/download-facts.ts";
@@ -252,6 +253,35 @@ export async function openLibraryTables(profile) {
     }
     return { changed, failed };
   }
+  /**
+   * Joins a library file that the person opened, in the form of a database that the page made from it. With `check` nothing changes: `changed` stays false and `differs` says whether the join would change the library.
+   * Before an applied join `previous` becomes the recovery copy. @param {Uint8Array} bytes @param {{ revive: boolean, check: boolean }} options @param {string | undefined} openId
+   * @param {{ createdAt: number, library: import("../src/data/model.ts").Library } | null} previous
+   */
+  async function joinFile(bytes, options, openId, previous) {
+    const other = openSnapshot(bytes), revive = options.revive ? Math.floor(Date.now() / 1000) : undefined;
+    try {
+      const version = other.all("PRAGMA user_version")[0].user_version;
+      if (version > databaseVersion) throw new DatabaseVersionError(version);
+      if (version !== databaseVersion || other.all("PRAGMA quick_check(1)")[0].quick_check !== "ok") throw new DataError("format");
+      /** @param {boolean} keep */
+      const run = keep => {
+        sql.exec("BEGIN IMMEDIATE");
+        try {
+          const result = joinFileRows(sql, other, { keep: openId === undefined ? undefined : tables.mediaRow(openId), revive });
+          if (result.changed) validateLibrary(withMarks(new LibraryTables(sql).load(parts())));
+          sql.exec(keep && result.changed ? "COMMIT" : "ROLLBACK");
+          return result;
+        } catch (error) { sql.exec("ROLLBACK"); throw error; }
+      };
+      const checked = run(false);
+      if (options.check || !checked.changed) return { changed: false, differs: checked.changed, counts: checked.counts };
+      // The recovery copy is written first: a join without it does not start.
+      if (previous) await savePrevious(previous);
+      const applied = run(true);
+      return { changed: applied.changed, differs: applied.changed, counts: applied.counts };
+    } finally { other.close(); }
+  }
   /** Writes covers and subtitles of other devices and gives the written ones. A file that would break the library is left out. @param {ConvertedFile[]} files @returns {ConvertedFile[]} */
   function acceptFiles(files) {
     if (!files.length) return [];
@@ -329,7 +359,7 @@ export async function openLibraryTables(profile) {
   };
 
   return {
-    config, load, save, preview, merge, replace, playback, downloadIndex, mergeSnapshots, acceptFiles, removeFiles,
+    config, load, save, preview, merge, replace, playback, downloadIndex, mergeSnapshots, joinFile, acceptFiles, removeFiles,
     /** The library that other devices get. */
     snapshot: () => sql.snapshot(),
     fileCodes: () => fileCodes(sql),

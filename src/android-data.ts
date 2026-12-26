@@ -1,6 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import type { FileIdentity, PlaybackSettings, Values } from "./data/model";
 import type { SleepTimelineMarker } from "./sleep";
+import type { JoinCounts } from "./data/db/join-file";
 
 export type NativeFile = { id: string; name: string; kind: "audio" | "video"; url?: string; file?: FileIdentity; position: number; duration: number; completed: boolean };
 export type ListeningSpan = { id: string; file: NativeFile; value: Values["history"] };
@@ -13,6 +14,11 @@ interface DataBridge {
   write(options: { name: string; version: number; data: string }): Promise<{ version: number }>;
   /** Adds the records of an archive to the tables. `check` only counts them. */
   importLibrary(options: { library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }): Promise<{ added: number; conflicts: number; duplicates: number; failed?: string }>;
+  /** Joins a library file that the page converted to a database (base64). `check` only counts. */
+  joinLibraryFile(options: { file: string; revive: boolean; check: boolean; revision?: string }): Promise<{ changed: boolean; counts: JoinCounts; failed?: string }>;
+  /** The snapshot of the current library in base64, without local paths. */
+  copyLibrary(): Promise<{ copy: string }>;
+  saveCopy(options: { copy: string; filename: string }): Promise<{ saved: boolean }>;
   saveArchive(options: { archive: string; filename: string }): Promise<{ saved: boolean }>;
   saveDocument(options: { text: string; filename: string; mime: "application/json" | "text/markdown" | "text/vtt" | "application/x-subrip" }): Promise<{ saved: boolean }>;
   sha256(options: { text: string }): Promise<{ hash: string }>;

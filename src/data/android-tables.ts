@@ -6,8 +6,9 @@ import { convertLibrary, type ConvertedFile } from "./db/convert";
 import { leftReasons, recordsLeft, usableLibrary, usableRecords, type LeftRecord } from "./db/earlier";
 import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
+import { joinFile, type JoinCounts } from "./db/join-file";
 import { importCounts, joinedFiles } from "./db/import";
-import { addressMediaId, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
+import { addressMediaId, clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
 import { recordingCover, recordingMediaId } from "../recording-cover";
 import { trashedRecordingIds } from "../recording-trash";
@@ -259,6 +260,49 @@ export class AndroidTables {
       finally { snapshot.close(); }
     }
     return changed ? { changed, failed, store: this.reload(before, settings, revision), ...this.saved() } : { changed, failed, store: null };
+  }
+
+  /**
+   * Joins a library file that the person opened (`joinFile`). With `check` nothing changes and only the numbers come back.
+   * An applied join keeps the library before it as the recovery copy, so "Restore pre-change copy" takes it back. `open` is the native key of the open recording: its removal waits.
+   */
+  joinLibraryFile(snapshot: OtherSnapshot, options: { revive: boolean; check: boolean }, open: string | null, settings: PlaybackSettings, revision?: string): { changed: boolean; counts: JoinCounts; store: string | null } & Partial<TableState> {
+    return this.reread(settings, before => {
+      const keep = open === null ? undefined : this.state.bindings[open];
+      try {
+        const other = snapshot.open(), version = other.all<{ user_version: number }>("PRAGMA user_version")[0].user_version;
+        if (version > databaseVersion) throw new DatabaseVersionError(version);
+        if (version !== databaseVersion || other.all<{ quick_check: string }>("PRAGMA quick_check(1)")[0].quick_check !== "ok") throw new DataError("format");
+        this.sql.exec("BEGIN IMMEDIATE");
+        let result: ReturnType<typeof joinFile>;
+        try { result = joinFile(this.sql, other, { keep, revive: options.revive ? Math.floor(Date.now() / 1000) : undefined }); if (result.changed) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings)))); }
+        catch (error) { this.sql.exec("ROLLBACK"); throw error; }
+        if (options.check || !result.changed) { this.sql.exec("ROLLBACK"); return { changed: result.changed, counts: result.counts, store: null }; }
+        this.sql.exec("COMMIT");
+        this.previous = { createdAt: Date.now(), library: before.library };
+        return { changed: true, counts: result.counts, store: this.reload(before, settings, revision), ...this.saved() };
+      } finally { snapshot.close(); }
+    });
+  }
+
+  /**
+   * One time after the move: a recording whose values are still the same as in the moved library gets back the time of that library.
+   * An earlier version gave such recordings the time of the first collect after the move, because the duration of the player had a fraction and the tables keep whole seconds. Such a time made the old value later than a real change of another device.
+   * The moved library is converted again with the same rules inside a savepoint, which is then taken back. Only the time of a recording with equal title, album, author, flags and position changes. Gives the number of changed recordings.
+   */
+  restoreMovedTimes(text: string): number {
+    const { store } = readEarlierRecords(text);
+    type Row = { id: number; code: string; ext: string; title: string; album: string | null; author: string | null; flags: number; pos: number; changed: number };
+    const rows = () => new Map(this.sql.all<Row>("SELECT media.id, provider.code, media.ext, media.title, media.album, media.author, media.flags, media.pos, media.changed FROM media JOIN provider ON provider.id = media.provider WHERE media.changed > 0").map(row => [`${row.code}\0${row.ext}`, row]));
+    const current = rows();
+    let moved: Map<string, Row>;
+    this.sql.exec("SAVEPOINT moved");
+    try { clearLibrary(this.sql); convertLibrary(this.sql, store.library, { previous: store.previous?.library ?? null, progressIds: new Set(Object.values(store.bindings).map(binding => binding.progressId)), keepGoing: true }); moved = rows(); }
+    finally { this.sql.exec("ROLLBACK TO moved"); this.sql.exec("RELEASE moved"); }
+    const same = (first: Row, second: Row) => first.title === second.title && first.album === second.album && first.author === second.author && (first.flags & ~mediaFlags.untouched) === (second.flags & ~mediaFlags.untouched) && first.pos === second.pos;
+    const restored = [...current].flatMap(([key, row]) => { const before = moved.get(key); return before && before.changed < row.changed && same(row, before) ? [{ id: row.id, changed: before.changed }] : []; });
+    if (restored.length) transaction(this.sql, () => { for (const { id, changed } of restored) this.sql.run("UPDATE media SET changed = ? WHERE id = ?", changed, id); });
+    return restored.length;
   }
 
   /** The state after a change that did not come from the records in memory. The player gets the changed positions through `pending`. */

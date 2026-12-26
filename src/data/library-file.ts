@@ -1,5 +1,6 @@
 import { completeDatabase, encryptedHead } from "../folder-file";
 import { decodeArchive } from "./archive";
+import { convertLibrary } from "./db/convert";
 import { usableRecords } from "./db/earlier";
 import { mergeSnapshot } from "./db/exchange";
 import { LibraryTables } from "./db/records";
@@ -26,6 +27,8 @@ export type LibraryFileView = {
 };
 /** Opens a SQLite file in memory. Null gives a new empty database. The host supplies it: bun:sqlite, SQLite WASM or the Android engine. */
 export type OpenDatabase = (bytes: Uint8Array | null) => Sql & { close(): void };
+/** A new empty database that can give its snapshot: the tables that go to other devices (SQLite WASM `snapshot`). */
+export type SnapshotDatabase = () => Sql & { close(): void; snapshot(): Uint8Array };
 
 export const maxLibraryFileBytes = 512 * 1024 * 1024;
 /** Android WebView: opening a database takes about 5 to 9 times its size in memory (measured with SQLite WASM), so a phone refuses larger files before it runs out of memory. */
@@ -98,6 +101,32 @@ export async function checkLibraryCopy(bytes: Uint8Array, openDatabase: OpenData
   const view = await inspectLibraryFile(bytes, openDatabase);
   if (view.format !== "snapshot" || view.incomplete) throw new LibraryFileError("damaged");
   return view;
+}
+/**
+ * A library file of any format as a snapshot for a join: a database or snapshot gives its synchronized tables, an archive or an earlier `library.json` is converted with the rules of the one-time move.
+ * An earlier `library.json` keeps its own recovery copy, which gives the keys of its marks of removed records; without the key a mark is left out, so it cannot remove anything here.
+ * Covers and subtitles are separate files and are not joined. `skipped` are records that have no place in the tables, `marksLeft` are marks of removed records without a key.
+ */
+export async function librarySnapshot(bytes: Uint8Array, openDatabase: OpenDatabase, emptyDatabase: SnapshotDatabase, limit = maxLibraryFileBytes): Promise<{ snapshot: Uint8Array; view: LibraryFileView; skipped: number; marksLeft: number }> {
+  const view = await inspectLibraryFile(bytes, openDatabase, limit);
+  let file: (Sql & { close(): void }) | undefined, target: ReturnType<SnapshotDatabase> | undefined;
+  try {
+    target = emptyDatabase();
+    openSchema(target);
+    const sql = target;
+    let skipped = 0, marksLeft = 0;
+    if (view.format === "database" || view.format === "snapshot") { file = openDatabase(bytes); const source = file; transaction(sql, () => mergeSnapshot(sql, source)); }
+    else {
+      const left = transaction(sql, () => convertLibrary(sql, view.library, { previous: view.format === "earlier" ? earlierCopy(bytes) : null, keepGoing: true })).skipped;
+      marksLeft = left.filter(item => item.reason === "no-key").length; skipped = left.length - marksLeft;
+    }
+    return { snapshot: target.snapshot(), view, skipped, marksLeft };
+  } catch (error) { throw failure(error); }
+  finally { file?.close(); target?.close(); }
+}
+/** The recovery copy of an earlier `library.json`, or null when it has none or it is damaged. */
+function earlierCopy(bytes: Uint8Array): Library | null {
+  try { const previous = (JSON.parse(new TextDecoder().decode(bytes)) as { previous?: { library?: Library } | null }).previous?.library; return previous ? usableRecords(previous).library : null; } catch { return null; }
 }
 /** The file name of a copy, for example `shravanam-copy-2026-12-26-0130.db`, in local time. */
 export function libraryCopyName(time: number): string {
