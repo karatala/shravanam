@@ -8,9 +8,9 @@ import { DataError, defaultSettings, type Library, type LibraryRecord } from "./
 
 /** A library file that the person opens to look at it. Nothing in this module writes to the current library. */
 export type LibraryFileFormat = "archive" | "earlier" | "database" | "snapshot";
-export type LibraryFileProblem = "size" | "unknown" | "damaged" | "newer" | "encrypted";
+export type LibraryFileProblem = "size" | "memory" | "unknown" | "damaged" | "newer" | "encrypted";
 export class LibraryFileError extends Error {
-  constructor(public problem: LibraryFileProblem) { super(problem); Object.setPrototypeOf(this, LibraryFileError.prototype); }
+  constructor(public problem: LibraryFileProblem, cause?: unknown) { super(problem, { cause }); Object.setPrototypeOf(this, LibraryFileError.prototype); }
 }
 export type LibraryFileView = {
   format: LibraryFileFormat;
@@ -28,6 +28,11 @@ export type LibraryFileView = {
 export type OpenDatabase = (bytes: Uint8Array | null) => Sql & { close(): void };
 
 export const maxLibraryFileBytes = 512 * 1024 * 1024;
+/** Android WebView: opening a database takes about 5 to 9 times its size in memory (measured with SQLite WASM), so a phone refuses larger files before it runs out of memory. */
+export const androidLibraryFileBytes = 64 * 1024 * 1024;
+/** The engine could not get memory: a JavaScript RangeError, a WASM allocation error or SQLite "out of memory". */
+export const memoryShortage = (error: unknown) => error instanceof RangeError || error instanceof Error && (error.name === "WasmAllocError" || /out of memory|allocation failed/i.test(error.message));
+const failure = (error: unknown) => error instanceof LibraryFileError ? error : new LibraryFileError(memoryShortage(error) ? "memory" : "damaged", error);
 const sqliteHead = new TextEncoder().encode("SQLite format 3\0");
 const startsWith = (bytes: Uint8Array, head: Uint8Array) => bytes.length >= head.length && head.every((value, idx) => bytes[idx] === value);
 
@@ -36,7 +41,7 @@ export function detectLibraryFile(bytes: Uint8Array): LibraryFileFormat | "encry
   if (startsWith(bytes, sqliteHead)) return "database";
   if (encryptedHead(bytes)) return "encrypted";
   let value: unknown;
-  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return "unknown"; }
+  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch (error) { if (memoryShortage(error)) throw new LibraryFileError("memory", error); return "unknown"; }
   if (!value || typeof value !== "object") return "unknown";
   if ((value as { format?: unknown }).format === "shravanam-library") return "archive";
   const store = value as { deviceId?: unknown; library?: { records?: unknown } };
@@ -51,10 +56,10 @@ export async function inspectLibraryFile(bytes: Uint8Array, openDatabase: OpenDa
   const text = new TextDecoder().decode(bytes);
   if (format === "archive") {
     try { return view("archive", (await decodeArchive(text)).payload, 0); }
-    catch (error) { throw new LibraryFileError(error instanceof DataError && error.code === "version" ? "newer" : "damaged"); }
+    catch (error) { throw error instanceof DataError && error.code === "version" ? new LibraryFileError("newer", error) : failure(error); }
   }
   let checked: ReturnType<typeof usableRecords>;
-  try { checked = usableRecords((JSON.parse(text) as { library: Library }).library); } catch { throw new LibraryFileError("damaged"); }
+  try { checked = usableRecords((JSON.parse(text) as { library: Library }).library); } catch (error) { throw failure(error); }
   return view("earlier", checked.library, checked.left.length);
 }
 
@@ -80,7 +85,7 @@ function inspectDatabase(bytes: Uint8Array, openDatabase: OpenDatabase): Library
     const library = new LibraryTables(sql).load({ settings: defaultSettings, covers: [], subs: [] });
     const removed = sql.all<{ count: number }>("SELECT count(*) AS count FROM deleted")[0].count;
     return view(tables.has("media_file") ? "database" : "snapshot", library, 0, removed, !completeDatabase(bytes));
-  } catch (error) { throw error instanceof LibraryFileError ? error : new LibraryFileError("damaged"); }
+  } catch (error) { throw failure(error); }
   finally { file?.close(); target?.close(); }
 }
 

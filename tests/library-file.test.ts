@@ -96,4 +96,10 @@ test("damaged, changed, newer, encrypted and too large files are refused with th
   expect(await problem(inspectLibraryFile(other, openDatabase))).toBe("unknown");
   const { file } = database();
   expect(await problem(inspectLibraryFile(file.slice(0, 1024), openDatabase))).toBe("damaged");
+  // A phone without enough memory gives its own reason, not "damaged".
+  for (const shortage of [new RangeError("Array buffer allocation failed"), new Error("sqlite3 result code 7: out of memory"), Object.assign(new Error("Allocation failed."), { name: "WasmAllocError" })]) {
+    expect(await problem(inspectLibraryFile(file, () => { throw shortage; }))).toBe("memory");
+  }
+  const cause = await inspectLibraryFile(file.slice(0, 1024), openDatabase).catch(error => (error as Error).cause);
+  expect(String(cause)).toContain("malformed");
 });

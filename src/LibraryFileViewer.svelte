@@ -8,10 +8,10 @@
   import { dateFormat } from "./date-format";
   import { iconPaths } from "./icon-paths";
   import { localization } from "./localization";
-  import { findRows, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, maxLibraryFileBytes, type LibraryFileView, type OpenDatabase } from "./data/library-file";
+  import { findRows, inspectLibraryFile, libraryCounts, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, type LibraryFileView, type OpenDatabase } from "./data/library-file";
 
   /** One window that opens a library file from any folder only to look at it. Nothing changes in the current library. */
-  let { disabled = false }: { disabled?: boolean } = $props();
+  let { disabled = false, limit = maxLibraryFileBytes }: { disabled?: boolean; limit?: number } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
@@ -48,7 +48,9 @@
   function problem(error: unknown) {
     console.error("Cannot open the library file", error);
     const reason = error instanceof LibraryFileError ? error.problem : "";
-    if (reason === "size") return text("The file is larger than 512 MiB. Choose a library file, for example shravanam-data-2026-12-20.json or shravanam.db.", "Файл больше 512 МиБ. Выберите файл библиотеки, например shravanam-data-2026-12-20.json или shravanam.db.");
+    const mib = Math.round(limit / 1048576);
+    if (reason === "size") return text(`The file is larger than ${mib} MiB, the limit on this device. Choose a smaller library file, for example shravanam-data-2026-12-20.json, or open this one on a computer.`, `Файл больше ${mib} МиБ, предела на этом устройстве. Выберите файл библиотеки поменьше, например shravanam-data-2026-12-20.json, или откройте этот на компьютере.`);
+    if (reason === "memory") return text("The device does not have enough free memory to open this file. Close other apps and try again, or open the file on a computer.", "Не хватает свободной памяти, чтобы открыть этот файл. Закройте другие приложения и повторите, или откройте файл на компьютере.");
     if (reason === "unknown") return text("This file is not a Shravanam library. Choose an archive (.json), library.json of an earlier version, shravanam.db or a file from the sync folder, for example sync/phone.db.", "Это не файл библиотеки Shravanam. Выберите архив (.json), library.json прежней версии, shravanam.db или файл из папки обмена, например sync/phone.db.");
     if (reason === "damaged") return text("The file is damaged or was changed. Choose another copy of the library.", "Файл повреждён или изменён. Выберите другую копию библиотеки.");
     if (reason === "newer") return text("A newer version of Shravanam made this file. Update the app and open the file again.", "Этот файл сделан более новой версией Shravanam. Обновите приложение и откройте файл снова.");
@@ -66,8 +68,12 @@
     if (!file) return;
     busy = true; failure = "";
     try {
-      if (file.size > maxLibraryFileBytes) throw new LibraryFileError("size");
-      const view = await inspectLibraryFile(new Uint8Array(await file.arrayBuffer()), await database());
+      if (file.size > limit) throw new LibraryFileError("size");
+      let bytes: Uint8Array;
+      try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (error) { throw memoryShortage(error) ? new LibraryFileError("memory", error) : error; }
+      let reader: OpenDatabase;
+      try { reader = await database(); } catch (error) { console.error("Cannot load the database reader", error); failure = text("Cannot start the reader of library files. Restart the app and open the file again.", "Не удалось запустить чтение файлов библиотеки. Перезапустите приложение и откройте файл снова."); return; }
+      const view = await inspectLibraryFile(bytes, reader, limit);
       name = file.name; query = ""; opened = view;
     } catch (error) { failure = problem(error); }
     finally { busy = false; input.value = ""; }
