@@ -27,10 +27,12 @@
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
+    /** The wide Player puts its control capsules under the timeline. */
+    footer?: Snippet;
     /** The wide Player shows both times under the track with the title of the current chapter between them. */
     chapterLine?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
@@ -214,6 +216,7 @@
     {#if chapterLine}<span class="chapter-now" title={chapterNow}>{chapterNow}</span>{/if}
     <span class="time-end">{duration > 0 ? formatTime(duration) : "--:--"}</span>
   </div>
+  {@render footer?.()}
 </div>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
   {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>

@@ -85,9 +85,6 @@
   /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
   .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: 8px; }
-  /* One control row: the side buttons stay next to the centered Back, Play and Forward block. */
-  .wide :global(.transport-side.start) { justify-content: flex-end; }
-  .wide :global(.transport-side.end) { justify-content: flex-start; }
 
   /* The panel surface lies under the panel heading and the markers list; the tab that is not chosen keeps its place and scrolling but is not shown. */
   .side-surface { grid-column: -2 / -1; grid-row: 1 / -1; border-radius: 10px; background: var(--stage-surface); }

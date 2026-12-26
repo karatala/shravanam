@@ -80,7 +80,7 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ PlayerStage.svelte fills the window height, keeps the player centered and still, and lets the panels scroll. Only the Player lifts the 1080 px page limit.
 - ✅ One control row (Bookmark, A-B / Back, Play, Forward / speed, Repeat, Shuffle) without the queue button; Shuffle moves to the queue panel when the row is narrow. The current chapter stands between the times.
 - ✅ The queue is the same PlaybackQueueSheet, docked in the panel. The markers list stays one PlaybackTimeline instance. An empty marker panel shows a short hint.
-- [ ] The owner chooses the look of the player block (title, buttons, timeline) from the mockup variants; then apply the chosen variant.
+- ✅ The owner chose variant E for the player block: title at the left with album and state, tools and a "More" menu (Open, Editor) at the top right, three capsules under the timeline with Play exactly in the middle.
 - [ ] Check on a real tablet and on a desktop window (APK and Debug Desktop), including native video in the mpv window and the Android video screen.
 
 ## Stage 10: Marker list and its filter (2026-12-26)
