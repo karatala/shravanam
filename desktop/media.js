@@ -1,9 +1,9 @@
 import { sourceFileId, filenameSourceId } from "../src/source-file-id.ts";
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, realpath, rm, stat } from "node:fs/promises";
+import { access, realpath, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { basename, dirname, extname, isAbsolute, join } from "node:path";
+import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
 import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
@@ -36,6 +36,7 @@ import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
 import { linkSource, recordOf, recordsOf, savedLinks } from "./library-links.js";
+import { removeOwnedFiles as removeOwned } from "./owned-files.js";
 import { createProgressJournal } from "./progress-journal.js";
 import { createQueuePreload } from "./queue-preload.js";
 
@@ -560,13 +561,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     state.items = state.items.filter(item => !keys.has(item.id));
     if (activePlaylist) activePlaylist = removeQueued(activePlaylist, mediaIds);
   }
-  /** Deletes the cache, the downloads and the files taken from the library folder. Files of the person are not touched. @param {{ urls: string[], copies: string[] }} files */
-  async function removeOwnedFiles({ urls, copies }) {
-    await streamCache?.remove(urls.flatMap(url => { const source = linkSource(url); return "videoId" in source ? [source.videoId] : []; }));
-    const root = join(await realpath(profile), "media");
-    for (const path of copies) if (dirname(dirname(path)) === root) await rm(dirname(path), { recursive: true, force: true });
-    await removeDownloads?.(urls);
-  }
+  /** @param {{ urls: string[], copies: string[] }} files */ const removeOwnedFiles = files => removeOwned(profile, streamCache, removeDownloads, files);
   /**
    * Joins changes of other devices. Null means that a recording plays or opens now, so the changes must wait.
    * @template {{ changed: boolean }} Result
