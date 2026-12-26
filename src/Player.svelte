@@ -1343,6 +1343,8 @@
   .transport-side { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .transport-side.end { justify-content: flex-end; }
   .speed-control { --wheel-inline-radius: var(--karatala-radius-control, 5px); }
+  /* One fixed width for every speed, also a custom one such as 1.25×, so the buttons beside it never move. */
+  .speed-control :global(.ui-wheel-button.is-inline .ui-combo-trigger.ui-button.ui-combo-trigger) { box-sizing: border-box; width: 48px; min-width: 48px; justify-content: center; }
   /* A narrow or enlarged player has no room for every control at its side: the speed goes above the queue button and the source row gives its free width to the side buttons. */
   .player-header.is-tight { grid-template-columns: auto minmax(0, 1fr) auto; }
   .is-tight .transport-side.end { flex-direction: column; align-items: flex-end; gap: 0; }

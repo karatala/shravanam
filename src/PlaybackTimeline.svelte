@@ -81,7 +81,7 @@
   const filterOptions = $derived(filterOrder.map(kind => {
     const label = kind === "chapter" ? text("Chapters", "Главы") : markerName(kind, russian);
     const count = kind === "chapter" ? chapters.length : allMarks.filter(mark => mark.kind === kind).length;
-    return { value: kind, label: `${label}: ${count}`, path: iconPaths[kind === "chapter" ? "chapter" : markerIcons[kind]], color: timelineMarkerColors[kind], count };
+    return { value: kind, label: `${label}: ${count}`, path: iconPaths[kind === "chapter" ? "chapter" : markerIcons[kind]], color: timelineMarkerColors[kind] };
   }));
   /** Pauses and rewinds have no text; when they follow each other they collapse into one row. They stay open when only they are shown or during selection. */
   const quiet = (row: (typeof listRows)[number]) => row.kind === "marker" && (row.group.marker.kind === "pause" || row.group.marker.kind === "rewind");
@@ -220,7 +220,7 @@
 </div>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
   {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
-    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value; checked = []; openRuns = []; }} /></div>
+    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
   {#if visibleReturnPoints.length}

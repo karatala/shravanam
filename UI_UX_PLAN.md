@@ -85,7 +85,7 @@ Decisions taken without a question (change them here if they are wrong):
 
 ## Stage 10: Marker list and its filter (2026-12-26)
 
-- ✅ The filter is the shared UiFilterSegments: one calm row with the colored icon and the count of each kind. A press keeps one kind, a stroke chooses or removes several, Ctrl and a press switch one kind, the arrows move between segments; an empty choice shows all.
+- ✅ The filter is the shared UiFilterSegments: one calm row with the colored icon of each kind, without numbers (the count is in the tooltip). A press keeps one kind, a stroke chooses or removes several, Ctrl and a press switch one kind, the arrows move between segments; an empty choice shows all.
 - ✅ Rows: name at the left, icon and time in one even right column, no colored strip and no time badge. Chapters are bold and the other rows are indented under shown chapters.
 - ✅ Pauses and rewinds show no text unless named; two or more of them in a row collapse into one row with their icons ("+N" after 7), which opens and closes with a press.
 - [ ] Check the stroke on the filter with a finger on the phone (APK) and the list in a recording longer than one hour.
