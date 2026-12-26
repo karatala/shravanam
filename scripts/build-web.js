@@ -1,6 +1,6 @@
 import { listedShellWorkerSource } from "@karatala/karatala-ts/offline-shell";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, unlink, writeFile, copyFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { compile, compileModule } from "svelte/compiler";
 import { startupMarkup } from "@karatala/ui-bootstrap";
@@ -10,6 +10,7 @@ import { installedPackages } from "./installed-packages.js";
 
 export async function buildWeb(development = false, directory = development ? "tmp/web" : "dist") {
   const outputDirectory = resolve(directory);
+  const previousFiles = await Bun.file(resolve(outputDirectory, "asset-list.json")).json().catch(() => []);
   const worker = await Bun.build({ entrypoints: ["src/editor-worker.ts"], outdir: outputDirectory, target: "browser", format: "esm", minify: !development, naming: "editor-worker.js" });
   if (!worker.success) throw new AggregateError(worker.logs, "Cannot prepare the text editor worker. Fix the source errors above and retry.");
   const result = await Bun.build({
@@ -78,7 +79,17 @@ export async function buildWeb(development = false, directory = development ? "t
   }
   // Only the current output belongs to a native bundle, even when old hashed files remain on disk.
   await writeFile(resolve(outputDirectory, "asset-list.json"), JSON.stringify(files));
+  if (!development) await removeOldFiles(outputDirectory, new Set([...files, ...previousFiles]));
   return outputDirectory;
+}
+
+/** Removes files of older builds, because Capacitor copies the complete folder into the application. An open page can still load the files of the previous build. Only names with a hash from Bun are removed, so other files stay. */
+async function removeOldFiles(directory, kept) {
+  for (const filename of await readdir(directory)) {
+    if (kept.has(filename) || !/^.+-[0-9a-hjkmnp-tv-z]{8}\.(?:js|css|ttf|wasm)$/.test(filename)) continue;
+    // A file that another program uses goes away with a later build.
+    await unlink(resolve(directory, filename)).catch(error => console.warn(`Cannot remove the old file ${filename} (${error.code}). The next build tries again.`));
+  }
 }
 
 // Another command or a person can change dist/. The hash of the current output finds this. Old files that are not in the asset list do not count.
@@ -98,7 +109,7 @@ async function buildWebOnce(rebuild) {
   const inputs = async () => ({ sources: sourceFingerprint(process.cwd()), packages: await installedPackages(process.cwd()) });
   const current = await inputs();
   const saved = await Bun.file(recordPath).json().catch(() => null);
-  if (!rebuild && current.sources && saved?.sources === current.sources && saved.packages === current.packages && saved.output === await outputHash()) {
+  if (!rebuild && current.sources && saved?.output && saved.sources === current.sources && saved.packages === current.packages && saved.output === await outputHash()) {
     console.log("The sources did not change. The last web build in dist is used again. Use --rebuild to build it again.");
     return;
   }
