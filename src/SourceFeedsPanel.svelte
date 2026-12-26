@@ -16,7 +16,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import RecordingCover from "./RecordingCover.svelte";
   import CollectionStack from "./CollectionStack.svelte";
-  import { groupCovers, memberView } from "./group-covers";
+  import { groupCovers, memberView, openGroupList } from "./group-covers";
   import TextEditor from "./TextEditor.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import { collectionTotals, recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
@@ -294,7 +294,7 @@
         {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul class="playlist-entries" class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
+          <ul class="playlist-entries" use:openGroupList class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
             {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
             <li class="playlist-recording"><RecordingCard {data} view={memberView(cardView, $groupCovers)} playlistTitle={playlist.value.title}

@@ -2,7 +2,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import Icon from "./Icon.svelte";
   import RecordingCard from "./RecordingCard.svelte";
-  import { groupCovers, memberView } from "./group-covers";
+  import { groupCovers, memberView, openGroupList } from "./group-covers";
   import { iconPaths } from "./icon-paths";
   import { authorGroups } from "./authors";
   import { formatTime, type PlaybackState } from "./playback";
@@ -98,7 +98,7 @@
                 { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(ids) }]}
               onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined} />
           </CollectionStack>
-          {#if open}<div class="group-items">{#each item.cards as data (data.mediaId)}{@render recordingCard(data, true)}{/each}</div>{/if}
+          {#if open}<div class="group-items" use:openGroupList>{#each item.cards as data (data.mediaId)}{@render recordingCard(data, true)}{/each}</div>{/if}
           </div>
         {/if}
       {/each}

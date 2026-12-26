@@ -4,6 +4,7 @@
   import { recordingCardContext, requestRecordingsAuthor } from "./recording-selection";
   import { collectionTransfer } from "./download-groups";
   import { iconPaths } from "./icon-paths";
+  import { openGroupList } from "./group-covers";
   import type { PlaylistRow } from "./library-playlists";
   import { playbackCardAction } from "./playback-target";
   import type { PlaybackState } from "./playback";
@@ -48,7 +49,7 @@
   {/snippet}
 </RecordingCard>
 </CollectionStack>
-{#if open && members}<div class="members">{@render members()}</div>{/if}
+{#if open && members}<div class="members" use:openGroupList>{@render members()}</div>{/if}
 </div>
 
 <style>

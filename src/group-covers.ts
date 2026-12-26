@@ -17,5 +17,15 @@ export function setGroupCovers(value: boolean) {
   try { localStorage.setItem(key, String(value)); } catch {}
 }
 
+const openGroups = writable<ReadonlySet<HTMLElement>>(new Set());
+/** The recording lists of open playlists and groups that follow this choice. The Library header shows the switch only while one of them is visible. */
+export const openGroupLists = { subscribe: openGroups.subscribe };
+
+/** Svelte action for the recording list of an open playlist or group. */
+export function openGroupList(node: HTMLElement) {
+  openGroups.update(lists => new Set(lists).add(node));
+  return { destroy() { openGroups.update(lists => { const next = new Set(lists); next.delete(node); return next; }); } };
+}
+
 /** The view of a recording inside a group: the list view with covers on, else compact rows. */
 export function memberView(view: LibraryView, covers: boolean): LibraryView { return covers ? view : "text"; }

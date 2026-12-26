@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { mdiImageMultipleOutline, mdiSort, mdiViewListOutline } from "@mdi/js";
-  import { groupCovers, setGroupCovers } from "./group-covers";
+  import { groupCovers, openGroupLists, setGroupCovers } from "./group-covers";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
@@ -37,6 +37,17 @@
   const viewIcons = { compact: iconPaths.list, covers: iconPaths.dashboard, text: mdiViewListOutline };
   const views: LibraryView[] = ["compact", "covers", "text"];
   const viewOptions = $derived(views.map(value => ({ value, label: viewLabels[value], path: viewIcons[value] })));
+  // The covers switch shows only while an open playlist or group of the shown page can follow it. Pages stay mounted, so a list counts only when it is visible.
+  let coversSwitch = $state(false);
+  let coversSlot: HTMLSpanElement;
+  $effect(() => {
+    const lists = [...$openGroupLists]; void savedView;
+    void tick().then(() => {
+      const shown = lists.some(list => list.isConnected && list.getClientRects().length > 0);
+      if (!shown && coversSlot?.contains(document.activeElement)) toolbar.querySelector<HTMLButtonElement>("[data-library-sort]")?.focus();
+      coversSwitch = shown;
+    });
+  });
 
   async function openSearch() {
     searching = true;
@@ -66,9 +77,9 @@
           text={width >= 340 ? middleAction.label : undefined} variant={width >= 340 ? "control" : "icon"} onclick={middleAction.run} />
       {/if}
       <div class="display-actions">
-        <span class="group-covers"><UiButton label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} /></span>
+        <span class="group-covers" class:hidden={!coversSwitch} inert={!coversSwitch} bind:this={coversSlot}><UiButton filled={$groupCovers} label={text("Covers in playlists and groups", "Обложки в плейлистах и группах")} variant="icon" path={mdiImageMultipleOutline} active={$groupCovers} {size} onclick={() => setGroupCovers(!$groupCovers)} /></span>
         <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
-          <UiButton label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
+          <UiButton data-library-sort label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
         </UiContextMenu>
         <UiWheelButton cycleOnClick {size} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
       </div>
@@ -82,6 +93,8 @@
   .display-actions { justify-self: end; flex: none; }
   /* The covers switch is not a sort or layout choice, so it stands a little apart at the left of them. */
   .group-covers { display: inline-flex; margin-inline-end: 6px; }
+  /* A hidden switch keeps its place, so sort and layout do not move. */
+  .group-covers.hidden { visibility: hidden; }
   .caption, form, .search-slot { flex: 1; min-width: 0; }
   .search-slot .caption { flex: 0 1 auto; }
   .caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--karatala-color-focus); }
