@@ -73,3 +73,12 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ Library and sync shows "Exchange on pause" with Resume after a restore only on this device; Backups has Restore… beside Save and Open.
 - [ ] Check the new Settings on the phone (APK) at 150 percent, including the system Back button.
 - ✅ A YouTube stream that closes while paused is not an error; the next Play loads a fresh stream address at the same position.
+
+## Stage 9: Player on tablets and wide windows (2026-12-26)
+
+- ✅ The layout depends on the logical window size after scaling (player-stage.ts): phone below 700 px; portrait from 700 px with the Markers/Queue panel below; two columns for a low landscape window from 640 px and for every window from 900 px; three columns (queue, player, markers) from 1600 px when there is a queue.
+- ✅ PlayerStage.svelte fills the window height, keeps the player centered and still, and lets the panels scroll. Only the Player lifts the 1080 px page limit.
+- ✅ One control row (Bookmark, A-B / Back, Play, Forward / speed, Repeat, Shuffle) without the queue button; Shuffle moves to the queue panel when the row is narrow. The current chapter stands between the times.
+- ✅ The queue is the same PlaybackQueueSheet, docked in the panel. The markers list stays one PlaybackTimeline instance. An empty marker panel shows a short hint.
+- [ ] The owner chooses the look of the player block (title, buttons, timeline) from the mockup variants; then apply the chosen variant.
+- [ ] Check on a real tablet and on a desktop window (APK and Debug Desktop), including native video in the mpv window and the Android video screen.

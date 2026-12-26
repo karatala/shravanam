@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy, tick, type Snippet } from "svelte";
   import { flip } from "svelte/animate";
   import { fade, fly } from "svelte/transition";
   import UiButton from "@karatala/ui/UiButton.svelte";
@@ -14,12 +14,16 @@
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
-  let { queue, current, paused, shuffled = false, russian, editing, disabled, hiddenIds, downloads = false, describe, onplay, onedit, onclear, onclose }: {
+  let { queue, current, paused, shuffled = false, russian, editing, disabled, hiddenIds, downloads = false, docked = false, actions, describe, onplay, onedit, onclear, onclose }: {
     queue?: PlaybackQueue | null;
     current?: Pick<RecordingCardData, "title" | "album" | "cover" | "video">;
     paused: boolean; shuffled?: boolean; russian: boolean; editing: boolean; disabled: boolean; hiddenIds?: ReadonlySet<string>;
     /** The same sheet for the download queue: the rows are downloads and have no Play button. */
     downloads?: boolean;
+    /** The same list as a panel of the wide Player: no scrim, height handle, close button or slide-in. */
+    docked?: boolean;
+    /** Extra buttons at the start of the heading, such as Shuffle when the control row has no room for it. */
+    actions?: Snippet;
     describe: (mediaId: string) => RecordingCardData;
     onplay?: (mediaId?: string, index?: number) => void;
     onedit: (edit: PlaybackQueueEdit) => Promise<boolean>;
@@ -74,7 +78,7 @@
   let announcement = $state("");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  onMount(() => header.querySelector<HTMLButtonElement>(".queue-close")?.focus({ preventScroll: true }));
+  onMount(() => { if (!docked) header.querySelector<HTMLButtonElement>(".queue-close")?.focus({ preventScroll: true }); });
   onDestroy(() => cancelAnimationFrame(frame));
   $effect(() => { if (drag && (!dragMatches || disabled && drag.pointer !== null)) stopDrag(); });
 
@@ -286,7 +290,7 @@
 </script>
 
 <svelte:window onkeydown={event => {
-  if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Node) || !sheet.contains(event.target)) return;
+  if (docked || event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Node) || !sheet.contains(event.target)) return;
   if (drag) stopDrag();
   else onclose();
   event.preventDefault();
@@ -300,20 +304,20 @@
   </div>
 {/snippet}
 
-<div class="queue-scrim" role="presentation" onclick={onclose} transition:fade={{ duration: reducedMotion ? 0 : 140 }}></div>
-<aside bind:this={sheet} bind:offsetHeight={measuredHeight} class="queue-sheet" aria-label={title}
-  style:height={height === undefined ? undefined : `${handleHeight}px`}
+{#if !docked}<div class="queue-scrim" role="presentation" onclick={onclose} transition:fade={{ duration: reducedMotion ? 0 : 140 }}></div>{/if}
+<aside bind:this={sheet} bind:offsetHeight={measuredHeight} class="queue-sheet" class:docked aria-label={title}
+  style:height={height === undefined || docked ? undefined : `${handleHeight}px`}
   style:--queue-min-height={`${minHeight}px`} style:--queue-max-height={viewportHeight ? `${maxHeight}px` : undefined}
   style:translate={swipeOffset ? `0 ${swipeOffset}px` : undefined}
-  transition:fly={{ y: "100%", opacity: 1, duration: reducedMotion ? 0 : 180 }}>
+  transition:fly={{ y: "100%", opacity: 1, duration: reducedMotion || docked ? 0 : 180 }}>
   <header bind:this={header} bind:offsetHeight={headerHeight}>
-    <div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
+    {#if !docked}<div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
       onpointerupcapture={releaseSheetResize} onpointercancelcapture={cancelSheetResize} onlostpointercapture={cancelSheetResize}>
       <UiResizeHandle label={`${title} · ${text("height", "высота")}`} value={handleHeight} minimum={minHeight} maximum={maxHeight}
         orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
-    </div>
+    </div>{/if}
     <div class="queue-heading">
-      <h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
+      {#if actions}{@render actions()}{/if}<h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
           {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
@@ -322,7 +326,7 @@
         </UiMiniPopup>
       {/if}
       {#if editing && later.length}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
-      <UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />
+      {#if !docked}<UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />{/if}
     </div>
   </header>
   <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} onscroll={updateDragPosition}>
@@ -379,6 +383,7 @@
 <style>
   .queue-scrim { position: fixed; z-index: 31; inset: 0; background: var(--app-scrim); }
   .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px var(--app-shadow-strong); }
+  .queue-sheet.docked { position: static; z-index: auto; width: auto; height: 100%; min-height: 0; max-height: none; margin: 0; padding: 8px 6px; background: transparent; border-radius: 0; box-shadow: none; }
   /* The confirmation popup of Clear queue opens at the right end of the heading. */
   .clear-anchor { display: block; width: 0; height: 28px; margin-inline-start: auto; }
   /* The resize grabber shares the heading row: it sits in the middle, between the title and the buttons. */

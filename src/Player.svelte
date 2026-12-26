@@ -9,6 +9,8 @@
   import StorageSettings from "./StorageSettings.svelte";
   import NotificationButtonsSettings from "./NotificationButtonsSettings.svelte";
   import PlaybackModes from "./PlaybackModes.svelte";
+  import PlayerStage from "./PlayerStage.svelte";
+  import { shuffleRowWidth, type PlayerStageMode } from "./player-stage";
   import { createPlaybackReturn } from "./playback-return";
   import { siteMediaErrorText } from "./sites/resolve";
   import { clampSeek, createPlaybackSeek, type PlaybackSeek } from "./playback-seek";
@@ -172,6 +174,8 @@
   $effect(() => { document.documentElement.style.setProperty("--app-add-space", panel === "saved" && savedView !== "trash" ? "48px" : "0px"); });
   let controlsWidth = $state(0);
   const narrowTransport = $derived(controlsWidth > 0 && controlsWidth < 236);
+  let stageMode = $state<PlayerStageMode>("phone");
+  const stageWide = $derived(stageMode !== "phone"), shuffleInRow = $derived(controlsWidth >= shuffleRowWidth);
   let navigationWidth = $state(0), navigationHeight = $state(0);
   let settingsWidth = $state(0);
   let readerHeadingHeight = $state(0);
@@ -1066,7 +1070,7 @@
 <section data-ui-owner="Player" data-notice-page="player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
-  <div class="player-layout" class:with-cover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo}>
+  <PlayerStage {russian} enabled={panel === "player" && !(nativePlayer && !ready && !playback.error && !interfaceError) && !(ready && !playerShown)} withCover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo} video={inlineVideo} bind:mode={stageMode} queue={queueSupported || playlistQueue ? dockedQueue : undefined}>
     {#if coverPending && !inlineVideo}
       <div class="recording-art is-pending"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></div>
     {:else if playerCover && playerCover !== failedCover && !inlineVideo}
@@ -1084,7 +1088,7 @@
       {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : bookmarkMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : bookmarkMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} chapterLine={stageWide} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers}>
     {#snippet header()}
       <div class="player-header" class:is-tight={controlsWidth > 0 && controlsWidth < 320} bind:clientWidth={controlsWidth}>
         <h2 class:empty={!playerShown} title={currentTitle}>
@@ -1105,7 +1109,7 @@
           {#if (nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean"}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class="is-compact" hover="color"><UiSegmentedButton label={text("Listen", "Слушать")} path={iconPaths.volume} labelMode="icons" active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => command({ type: "audio-only", value: true })} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} path={iconPaths.watch} labelMode="icons" active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => command({ type: "audio-only", value: false })} /></UiSegmentedGroup>{/if}
         </div>
         <div class="playback-group">
-          <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
+          <div class="transport-side start"><UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" filled size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />{#if stageWide}<PlaybackModes only={["ab"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/if}
           </div><div class="transport">
             <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={28} disabled={!canSeek || !!openingCard} onclick={() => seekBy(-playback.backward)}><SeekIcon seconds={playback.backward} size={28} /></UiButton>
             <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening && !openingCard} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
@@ -1114,16 +1118,16 @@
           <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
             <UiMiniPopup bind:open={customSpeedOpen} anchorElement={customSpeedAnchor} label={text("Custom speed", "Своя скорость")} width={200} align="end" initialFocus="input">
               <UiNumberStepper label={text("Speed", "Скорость")} value={playback.speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
-            </UiMiniPopup> {#if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled size={32} iconSize={20} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
+            </UiMiniPopup> {#if stageWide}<PlaybackModes only={shuffleInRow ? ["repeat", "shuffle"] : ["repeat"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{:else if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled size={32} iconSize={20} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
         </div>
-        <div class="modes-row"><PlaybackModes {playback} {russian} disabled={!ready || !current} oncommand={command} /></div>
+        {#if !stageWide}<div class="modes-row"><PlaybackModes {playback} {russian} disabled={!ready || !current} oncommand={command} /></div>{/if}
       </div>
     {/snippet}
   </PlaybackTimeline>{/key}
   {/if}
   <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}</span></div>
     </div>
-  </div>
+  </PlayerStage>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
   {#if bookmarkError}<ErrorNotice message={bookmarkError} action={{label: text("Retry", "Повторить"), run: addBookmark}} />{/if}
   {#if playback.insecureSource}<ErrorNotice message={text("This recording plays without encryption (HTTP) because its site has no HTTPS.", "Запись идёт без шифрования (HTTP), потому что у сайта нет HTTPS.")} />{/if}
@@ -1251,13 +1255,16 @@
   <ErrorNotice message={browserHistoryError} action={{ label: text("Retry", "Повторить"), run: () => retryVisitUrl ? revisitBrowserMedia(retryVisitUrl) : refreshBrowserHistory() }} />
 {/if}
 {#if queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: async () => { if (queueError) await queueAction(queueError.action); } }} />{/if}
-{#if queueOpen}
-  <PlaybackQueueSheet queue={playlistQueue} current={playerShown ? { title: currentTitle ?? current?.name ?? "", album: playerAlbum, cover: playerCover, video: openingCard ? openingCard.video : current?.kind === "video" } : undefined}
+{#snippet dockedQueue()}{@render queueSheet(true)}{/snippet}
+{#snippet shuffleAction()}<PlaybackModes only={["shuffle"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
+{#if queueOpen && !(panel === "player" && stageWide)}{@render queueSheet(false)}{/if}
+{#snippet queueSheet(docked: boolean)}
+  <PlaybackQueueSheet {docked} actions={docked && !shuffleInRow ? shuffleAction : undefined} queue={playlistQueue} current={playerShown ? { title: currentTitle ?? current?.name ?? "", album: playerAlbum, cover: playerCover, video: openingCard ? openingCard.video : current?.kind === "video" } : undefined}
     paused={playback.paused} shuffled={playback.shuffle} {russian} editing={!!playback.playlistQueueEditingSupported} disabled={queueBusy || (libraryLoading || playback.loading) && !openingCard}
     hiddenIds={savedLibrary ? tombstonedRecordings(savedLibrary) : undefined}
     describe={queueRecording} onplay={playFromQueue}
     onedit={change => queueAction({ type: "queue-edit", ...change })} onclose={closeQueue} />
-{/if}
+{/snippet}
 {#if tabsDialogOpen}<PageTabsDialog {russian} available={pageAvailable} onclose={() => tabsDialogOpen = false} />{/if}
 <SelectionBar {russian} library={savedLibrary} trash={panel === "saved" && savedView === "trash"} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace}
   onqueue={queueSupported ? mediaIds => enqueue(mediaIds, false) : undefined} ontrash={trashSelected} onauthor={setAuthors} onrestore={restoreSelected} onpurge={purgeSelected} />
@@ -1275,7 +1282,6 @@
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; }
-  .player-layout { display: grid; align-items: start; gap: 6px; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
   .recording-art { position: relative; }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -1298,12 +1304,6 @@
   .mode { justify-content: flex-end; }
   video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--karatala-color-background); }
   video.audio-only { display: none; }
-  @container (min-width: 680px) {
-    .player-layout.with-cover { grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); column-gap: 20px; }
-    .with-cover .listening { display: contents; }
-    .with-cover .listening :global(.player-dock) { grid-column: 2; grid-row: 1; }
-    .with-cover .listening :global(.marker-list), .with-cover .player-status { grid-column: 1 / -1; }
-  }
   @container (max-width: 540px) { .recording-art, video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
 
   .playback-group { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-block-start: 4px; }

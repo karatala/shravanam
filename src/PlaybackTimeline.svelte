@@ -26,10 +26,12 @@
   import SegmentedFilter from "./SegmentedFilter.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, stickyTop, compact = false, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
+    /** The wide Player shows both times under the track with the title of the current chapter between them. */
+    chapterLine?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
@@ -47,6 +49,7 @@
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
   const chapterStartTolerance = 1;
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
+  const chapterNow = $derived(chapterLine ? chapters.filter(chapter => chapter.time - chapterStartTolerance <= time && time < chapter.end).at(-1)?.title ?? "" : "");
   const chapterTicks = $derived(visibleChapters.map(chapter => ({id:chapter.id, time:chapter.time, kind:"chapter" as const})));
   let drafts = $state<Record<string, string>>({});
   let checked = $state<string[]>([]);
@@ -175,8 +178,8 @@
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} holdOnControls={false} actionsFor={markerActions}>
 <div class="player-dock" bind:offsetHeight={dockHeight} style:--player-dock-top={`${stickyTop}px`}>
   {@render header()}
-  <div data-ui-owner="PlaybackTimeline" class="timeline">
-    <span class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
+  <div data-ui-owner="PlaybackTimeline" class="timeline" class:chapter-line={chapterLine}>
+    <span class="time-start" class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
     <div class="track" class:has-return={duration > 0}>
       <div class="return-lane" aria-hidden="true" style:--return-color={timelineMarkerColors.returnPoint}>
         {#if abLoop && duration > 0}<span class="ab-range" style:left={`${abLoop.start / duration * 100}%`} style:width={`${((abLoop.end ?? abLoop.start) - abLoop.start) / duration * 100}%`}></span>{/if}
@@ -196,7 +199,8 @@
           {/each}
         </div>
     </div>
-    <span>{duration > 0 ? formatTime(duration) : "--:--"}</span>
+    {#if chapterLine}<span class="chapter-now" title={chapterNow}>{chapterNow}</span>{/if}
+    <span class="time-end">{duration > 0 ? formatTime(duration) : "--:--"}</span>
   </div>
 </div>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
@@ -279,6 +283,13 @@
   .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --karatala-color-text: var(--return-color); }
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
   .timeline:not(:has(.has-return)) .return-lane { height: 0; }
+  /* The chapter line: the track takes the full width, the times and the current chapter title are in one row under it. */
+  .timeline.chapter-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "track track track" "start chapter end"; gap: 0 12px; }
+  .timeline.chapter-line > span, .timeline.chapter-line:has(.has-return) > span { padding-top: 0; }
+  .chapter-line .track { grid-area: track; }
+  .chapter-line .time-start { grid-area: start; }
+  .chapter-line .time-end { grid-area: end; }
+  .chapter-now { grid-area: chapter; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
   /* A chapter is a list row with the surface of a marker card, not a button: it does not rise, and hover changes only its background. */
   .chapter-row :global(.chapter-item) { gap: 8px; width: 100%; min-height: 30px; padding: 4px 6px; border-radius: 4px; background: var(--karatala-color-surface); white-space: normal; text-align: start; }
   .chapter-row :global(.chapter-item:is(:hover:where([data-ui-hover="true"] *), :active):not(:disabled)) { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--karatala-color-text) 12%, transparent); }
