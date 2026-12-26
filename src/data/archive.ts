@@ -1,8 +1,9 @@
 import { mergeCausal } from "./causal";
-import { canonical, DataError, MAX_BYTES, validateLibrary, type Library } from "./model";
+import { canonical, DataError, MAX_BYTES, recordKinds, validateLibrary, type Library } from "./model";
 import { utf8Length } from "./utf8";
 
-export type Archive = { format: "shravanam-library"; version: 1; createdAt: number; mediaIncluded: false; payload: Library; sha256: string };
+/** `skipped`: records and removal marks of kinds that a newer version made. Reading leaves them out and counts them; they are not a part of the written form. */
+export type Archive = { format: "shravanam-library"; version: 1; createdAt: number; mediaIncluded: false; payload: Library; sha256: string; skipped?: number };
 export async function hashText(text: string) {
   if (!globalThis.crypto?.subtle && typeof window !== "undefined") {
     const { Capacitor } = await import("@capacitor/core");
@@ -28,10 +29,19 @@ function archiveFrom(source: string): Archive {
   if (!archive || typeof archive !== "object" || Object.keys(archive).sort().join(",") !== "createdAt,format,mediaIncluded,payload,sha256,version" || archive.format !== "shravanam-library" || archive.mediaIncluded !== false) throw new DataError("format");
   if (archive.version !== 1) throw new DataError("version");
   if (!Number.isSafeInteger(archive.createdAt) || archive.createdAt < 0 || archive.createdAt > 8640000000000000 || typeof archive.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(archive.sha256)) throw new DataError("format");
-  validateLibrary(archive.payload);
   return archive;
 }
-function checkedArchive(archive: Archive, hash: string): Archive { if (hash !== archive.sha256) throw new DataError("integrity"); return archive; }
+/** Leaves out the records and removal marks of kinds that this version does not know, so a file of a newer version still opens; then checks the rest as usual. */
+function knownPayload(archive: Archive): Archive {
+  const payload = archive.payload as unknown as { records?: unknown; tombstones?: unknown };
+  if (!payload || typeof payload !== "object") throw new DataError("format");
+  const known = (item: unknown) => !item || typeof item !== "object" || recordKinds.includes((item as { kind?: unknown }).kind as never);
+  let skipped = 0;
+  const keep = (list: unknown) => { if (!Array.isArray(list)) return list; const kept = list.filter(known); skipped += list.length - kept.length; return kept; };
+  const library = validateLibrary({ ...payload, records: keep(payload.records), ...(payload.tombstones === undefined ? {} : { tombstones: keep(payload.tombstones) }) });
+  return skipped ? { ...archive, payload: library, skipped } : { ...archive, payload: library };
+}
+function checkedArchive(archive: Archive, hash: string): Archive { if (hash !== archive.sha256) throw new DataError("integrity"); return knownPayload(archive); }
 function archiveHashBody(archive: Archive) { const { sha256, ...body } = archive; return canonical(body); }
 export async function decodeArchive(source: string): Promise<Archive> { const archive = archiveFrom(source); return checkedArchive(archive, await hashText(archiveHashBody(archive))); }
 export function decodeArchiveSync(source: string, hash: (text: string) => string): Archive { const archive = archiveFrom(source); return checkedArchive(archive, hash(archiveHashBody(archive))); }

@@ -43,6 +43,8 @@ const later = (incoming: number, saved: number, values: () => [unknown, unknown]
 const placeKey = ({ provider, ext }: Place) => `${provider}\0${ext}`;
 const effectsOf = (sql: Sql, chain: number | null) => chain === null ? [] : sql.all<Effect>("SELECT pos, type, flags, params, data FROM effect WHERE chain = ? ORDER BY pos", chain);
 const childKinds: number[] = [deletedKinds.note, deletedKinds.bookmark, deletedKinds.chapter];
+/** Removal kinds that this version knows. A mark of a newer version is kept and passed on, but it removes nothing here. */
+const knownKinds = new Set<number>(Object.values(deletedKinds));
 
 /** Removes a recording from the library. A downloaded file of this device keeps its row, so the download is not lost. */
 function removeMedia(sql: Sql, id: number) {
@@ -203,6 +205,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
   for (const mark of sql.all<Mark>("SELECT * FROM deleted")) { const key = markKey(mark); if (mark.at > (marks.get(key)?.at ?? 0)) marks.set(key, mark); }
   /** Date of the row that a mark removes, and its removal. */
   function markedRow({ provider, ext, what }: Omit<Mark, "at">): { date: number; id?: number; remove: () => void } | null {
+    if (!knownKinds.has(what)) return null;
     if (what === deletedKinds.media) { const row = mediaAt({ provider: provider!, ext }); return row && row.changed > 0 ? { date: row.changed, id: row.id, remove: () => removeMedia(sql, row.id) } : null; }
     if (childKinds.includes(what)) {
       const split = ext.lastIndexOf("@"), media = mediaAt({ provider: provider!, ext: ext.slice(0, split) }), [table, column] = what === deletedKinds.note ? ["note", "added"] : what === deletedKinds.bookmark ? ["bookmark", "time"] : ["chapter", "start"], value = Number(ext.slice(split + 1));

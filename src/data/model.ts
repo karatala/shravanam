@@ -24,6 +24,8 @@ export type Values = {
   settings: PlaybackSettings;
 };
 export type RecordKind = keyof Values;
+/** Every record kind of this version. An archive of a newer version can have other kinds: reading leaves them out (archive.ts). */
+export const recordKinds: readonly RecordKind[] = ["recording-state", "audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"];
 export type Revision = { changeId: string; clock: Record<string, number> };
 export type Tombstone = { id: string; kind: RecordKind; revision: Revision; deletedAt: number };
 export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; updatedAt: number; value: Values[Kind]; revision?: Revision } }[RecordKind];
@@ -85,7 +87,7 @@ export function validateLibrary(input: unknown): Library {
     const seen = new Set<string>();
     for (const marker of input.tombstones) {
       object(marker, "id kind revision deletedAt");
-      assert(id(marker.id) && ["recording-state", "audio-effects", "media", "source", "progress", "history", "note", "bookmark", "text", "image", "youtube-materials", "chapter", "playlist", "settings"].includes(String(marker.kind)) && Number.isSafeInteger(marker.deletedAt) && number(marker.deletedAt));
+      assert(id(marker.id) && recordKinds.includes(marker.kind as RecordKind) && Number.isSafeInteger(marker.deletedAt) && number(marker.deletedAt));
       validateRevision(marker.revision); registerChange(marker.revision, marker);
       const signature = canonical(marker); assert(!seen.has(signature)); seen.add(signature);
     }

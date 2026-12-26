@@ -178,3 +178,14 @@ test("random work on three devices always ends in the same library, in any order
     expect({ seed, ...third }).toEqual({ seed, ...first });
   }
 }, 60000);
+
+test("a removal mark of an unknown kind removes nothing and travels on", () => {
+  const first = memory(), second = memory();
+  first.run("INSERT INTO playlist (provider, ext, title, changed) VALUES (2, 'abc@15', 'List', 10)");
+  first.run("INSERT INTO playlist (provider, ext, title, changed) VALUES (NULL, NULL, 'abc@15', 10)");
+  mark(second, 2, "abc@15", 99, 500);
+  merge(first, second);
+  expect(first.all("SELECT title FROM playlist ORDER BY id")).toEqual([{ title: "List" }, { title: "abc@15" }]);
+  expect(first.all("SELECT ext, what, at FROM deleted")).toEqual([{ ext: "abc@15", what: 99, at: 500 }]);
+  expect(merge(first, second)).toBe(false);
+});
