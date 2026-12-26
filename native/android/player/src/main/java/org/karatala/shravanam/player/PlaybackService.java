@@ -1120,7 +1120,7 @@ public final class PlaybackService extends MediaSessionService {
     private void handleInterfaceCommand(JSObject command) {
         if (command == null) throw new IllegalArgumentException("Missing playback command");
         String type = command.getString("type", "");
-        if (this.loops.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "ab-loop", "audio-noise-learn").contains(type)) this.loops.finishNoisePreview(false);
+        if (this.loops.noisePreview != null && java.util.Arrays.asList("select", "recent", "open-youtube", "toggle", "pause", "seek", "speed", "tape-rate", "audio-effects", "audio-loop", "ab-loop", "ab-loop-set", "audio-noise-learn").contains(type)) this.loops.finishNoisePreview(false);
         if (!type.equals("toggle") && !type.equals("pause") && !type.equals("seek")) this.userActivity("button");
         switch (type) {
             case "open-youtube":
@@ -1229,6 +1229,9 @@ public final class PlaybackService extends MediaSessionService {
                 break;
             case "ab-loop":
                 if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.loops.toggleAbLoop();
+                break;
+            case "ab-loop-set":
+                if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.loops.setAbLoop(PlaybackService.number(command, "start", 0, 10000000), PlaybackService.number(command, "end", 0.1, 10000030));
                 break;
             case "notification-buttons": {
                 Object value = this.mode(new JSObject().put("type", "buttons").put("value", command.opt("value")));

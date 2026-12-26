@@ -94,3 +94,8 @@ Decisions taken without a question (change them here if they are wrong):
 
 - ✅ The desktop mini player (from 720 px) follows variant Zh: transport at the left, the title with the state icon and the current time over the progress bar, the tools at the right; the phone mini player is unchanged.
 - [ ] Check the desktop mini player in Debug Desktop with a recording longer than one hour and with a downloading YouTube recording.
+
+## Stage 12: A-B segments as markers (2026-12-26)
+
+- ✅ A complete A-B loop is saved as a segment marker of the library; the marker list has the filter "A-B segments" with its own icon and color; a press repeats the segment; rename, selection, copy and removal work as for bookmarks.
+- [ ] Check segments on the phone after the new APK: the notification A-B button, the exchange with the desktop and an archive with segments.

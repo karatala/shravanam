@@ -5,7 +5,7 @@ function mergeWindow(value: number) { return Number.isInteger(value) && value >=
 
 export const markerKinds = ["pause", "rewind", "signal", "sleep", "bookmark"] as const;
 export function markerName(kind: SleepTimelineMarker["kind"], russian: boolean) {
-  const names = { pause: ["Pause", "Пауза"], rewind: ["Rewind", "Перемотка назад"], signal: ["Signal", "Сигнал сна"], sleep: ["Sleep pause", "Остановка по таймеру"], bookmark: ["Bookmark", "Закладка"] };
+  const names = { pause: ["Pause", "Пауза"], rewind: ["Rewind", "Перемотка назад"], signal: ["Signal", "Сигнал сна"], sleep: ["Sleep pause", "Остановка по таймеру"], bookmark: ["Bookmark", "Закладка"], ab: ["Segment", "Отрезок"] };
   return names[kind][russian ? 1 : 0];
 }
 export function combineTimeline(events: SleepTimelineMarker[], bookmarks: SleepTimelineMarker[]) {
@@ -28,7 +28,8 @@ export function groupTimelinePositions(marks: SleepTimelineMarker[], seconds = d
   const groups: { marker: SleepTimelineMarker; entries: SleepTimelineMarker[] }[] = [];
   const latest = new Map<string, typeof groups[number]>(), window = mergeWindow(seconds);
   for (const marker of [...marks].sort((first, second) => first.time - second.time || first.createdAt - second.createdAt)) {
-    const key = `${marker.kind}:${marker.label?.trim() ?? ""}`, group = latest.get(key);
+    // Each A-B segment stays its own row.
+    const key = marker.kind === "ab" ? `ab:${marker.id}` : `${marker.kind}:${marker.label?.trim() ?? ""}`, group = latest.get(key);
     if (group && marker.time - group.marker.time <= window) group.entries.push(marker);
     else { const next = { marker, entries: [marker] }; groups.push(next); latest.set(key, next); }
   }
@@ -54,7 +55,7 @@ export function activityHeatmap(marks: SleepTimelineMarker[], duration: number, 
   if (!Number.isFinite(duration) || duration <= 0) return [];
   const width = Math.max(mergeWindow(seconds), duration / 160), bins = new Map<number, ActivityBin>(), ids = new Set<string>();
   for (const marker of marks) {
-    if (marker.kind === "bookmark" || !Number.isFinite(marker.time) || marker.time < 0 || marker.time > duration || ids.has(marker.id)) continue;
+    if (marker.kind === "bookmark" || marker.kind === "ab" || !Number.isFinite(marker.time) || marker.time < 0 || marker.time > duration || ids.has(marker.id)) continue;
     ids.add(marker.id);
     const index = Math.min(Math.ceil(duration / width) - 1, Math.floor(marker.time / width)), start = index * width;
     const bin = bins.get(index) ?? { start, end: Math.min(duration, start + width), count: 0, intensity: 0, kinds: {}, labels: [] };

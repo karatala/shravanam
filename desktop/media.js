@@ -15,7 +15,7 @@ import { openLibraryTables, stateFolder } from "./library-tables.js";
 import { trashedRecordingIds } from "../src/recording-trash.ts";
 import { primaryRecords, validLibraryCommand, validLibrarySave } from "../src/library.ts";
 import { editPlaybackQueue, enqueuePlayback, manualPlaybackQueueId, noPlayableQueueEntries, pickQueued, queuedRecording, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue.ts";
-import { defaultPreloadNext, nextAbLoop, queueSequence, shouldPreloadNext, validRepeatMode } from "../src/playback-modes.ts";
+import { defaultPreloadNext, exactAbLoop, nextAbLoop, queueSequence, shouldPreloadNext, validRepeatMode } from "../src/playback-modes.ts";
 import { decodeArchive } from "../src/data/archive.ts";
 import { createSleepController, sleepSignalFilter } from "./sleep.js";
 import { createNotificationAudio } from "./notification-audio.js";
@@ -983,6 +983,15 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           abLoop = nextAbLoop(abLoop, player.state.time, player.state.duration);
           await player.setAudioLoop(abLoop?.end === undefined ? null : abLoop);
           if (abLoop?.end !== undefined) { history.reset(); await player.request(["seek", abLoop.start, "absolute+exact"]); player.state.time = abLoop.start; }
+        }
+        if (command.type === "ab-loop-set" && command.id === currentId && player.loaded) {
+          const loop = exactAbLoop(command.start, command.end, player.state.duration);
+          if (loop) {
+            if (noiseLearning) { noiseMeasurement++; noiseLearning = false; await player.cancelNoiseMeasurement(); }
+            audioLoop = null; abLoop = loop;
+            await player.setAudioLoop(abLoop);
+            history.reset(); await player.request(["seek", abLoop.start, "absolute+exact"]); player.state.time = abLoop.start;
+          }
         }
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }
         if (command.type === "audio-only") {

@@ -3,6 +3,7 @@ import { validSystemControlSettings, type SystemControlSettings } from "./system
 import { validRepeatMode, type AbLoop, type RepeatMode } from "./playback-modes";
 import { validNotificationButtons, type NotificationButtons } from "./notification-buttons";
 import { validKeepDays } from "./storage-policy";
+import { maxMediaDuration } from "./data/model";
 export const mediaExtensions = ["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav", "mp4", "m4v", "webm", "mkv", "mov"];
 export const mediaAccept = mediaExtensions.map(extension => `.${extension}`).join(",");
 export type SystemControlsState = { supported: boolean; available: boolean; error: string; settings: SystemControlSettings; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
@@ -88,7 +89,7 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -112,6 +113,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "repeat") return validRepeatMode(command.value);
   if (command.type === "notification-buttons") return validNotificationButtons(command.value);
   if (command.type === "select" || command.type === "recent" || command.type === "ab-loop") return typeof command.id === "string";
+  if (command.type === "ab-loop-set") return typeof command.id === "string" && [command.start, command.end].every(time => typeof time === "number" && Number.isFinite(time) && time >= 0 && time <= maxMediaDuration) && command.end > command.start;
   if (command.type === "toggle") return true;
   if (command.type === "open-youtube") return typeof command.url === "string" && command.url.length <= 2048 && (command.audioOnly === undefined || typeof command.audioOnly === "boolean");
   if (command.type === "audio-only" || command.type === "pause" || command.type === "shuffle" || command.type === "preload-next") return typeof command.value === "boolean";

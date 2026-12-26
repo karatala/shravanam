@@ -27,7 +27,7 @@
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
@@ -37,14 +37,16 @@
     chapterLine?: boolean;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
+    /** A press on a saved A-B segment: go to its start and repeat it. */
+    onloop?: (marker: SleepTimelineMarker) => void;
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
     onname?: (markers: SleepTimelineMarker[], label: string) => Promise<void>; ondelete?: (markers: SleepTimelineMarker[]) => Promise<void>;
   } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
-  /** Filter order: bookmark and chapter first, then the neighbour colours sleep and noise, then pause and rewind. */
-  const filterOrder: MarkerFilter[] = ["bookmark", "chapter", "sleep", "signal", "pause", "rewind"];
+  /** Filter order: bookmark, A-B segment and chapter first, then the neighbour colours sleep and noise, then pause and rewind. */
+  const filterOrder: MarkerFilter[] = ["bookmark", "ab", "chapter", "sleep", "signal", "pause", "rewind"];
   /** The chosen kinds; an empty choice shows every kind. */
   let chosen = $state<MarkerFilter[]>([]);
   const filters = $derived(chosen.length ? chosen : filterOrder);
@@ -79,7 +81,7 @@
   const listRows = $derived([...visibleChapters.map((chapter, idx) => ({ kind: "chapter" as const, key: "chapter:" + chapter.id, time: chapter.time, chapter, idx })), ...timeOrder.map(group => ({ kind: "marker" as const, key: group.marker.id, time: listTime(group.marker), group }))].sort((first, second) => first.time - second.time || (first.kind === second.kind ? 0 : first.kind === "chapter" ? -1 : 1)));
   /** Each filter segment shows the colored icon of its kind and the number of its rows. */
   const filterOptions = $derived(filterOrder.map(kind => {
-    const label = kind === "chapter" ? text("Chapters", "Главы") : markerName(kind, russian);
+    const label = kind === "chapter" ? text("Chapters", "Главы") : kind === "ab" ? text("A-B segments", "Отрезки A-B") : markerName(kind, russian);
     const count = kind === "chapter" ? chapters.length : allMarks.filter(mark => mark.kind === kind).length;
     return { value: kind, label: `${label}: ${count}`, path: iconPaths[kind === "chapter" ? "chapter" : markerIcons[kind]], color: timelineMarkerColors[kind] };
   }));
@@ -100,7 +102,9 @@
     ...sleepRows.filter(point => point.time !== point.pausedAt)
       .map(point => ({ ...point, id: `start:${point.id}`, kind: "sleep" as const, label: text("Sleep", "Сон") })),
   ], duration, russian));
-  const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time);
+  const title = (mark: SleepTimelineMarker) => (mark.label || markerName(mark.kind, russian)) + " · " + formatTime(mark.time) + (mark.kind === "ab" && mark.end !== undefined ? " - " + formatTime(mark.end) : "");
+  /** A segment row starts playback with its loop; other rows go to their time. */
+  function pressMarker(marker: SleepTimelineMarker) { if (marker.kind === "ab" && onloop) onloop(marker); else onseek(listTime(marker)); }
   async function change(action: () => Promise<void>) {
     busy = true; failure = "";
     try { await action(); }
@@ -263,6 +267,7 @@
             <!-- Not a button: the shared swipe does not start on buttons. -->
             <span class="marker-name-zone" class:placeholder={!named(marker)} role="button" tabindex="0" aria-label={text("Rename marker", "Переименовать маркер") + " · " + title(marker)} onclick={() => { if (!busy && !selecting) startEditing(marker.id); }} onkeydown={event => { if ((event.key === "Enter" || event.key === " ") && !busy && !selecting) { event.preventDefault(); startEditing(marker.id); } }}>{(drafts[marker.id] ?? marker.label ?? "").trim() || (silent ? "" : markerName(marker.kind, russian))}</span>
           {:else}<span class="marker-name">{marker.label || (silent ? "" : markerName(marker.kind, russian))}</span>{/if}
+          {#if marker.kind === "ab" && marker.end !== undefined && editing !== marker.id}<span class="segment-end" aria-hidden="true">- {formatTime(marker.end)}</span>{/if}
           <div class="marker-actions">
             {#if start && start.time !== start.pausedAt}<UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(start.time)} variant="icon" path={iconPaths.play} disabled={navigationDisabled || !paused} onclick={() => onresume(start.time)} />{/if}
             {#if ondelete}
@@ -276,7 +281,7 @@
             {/if}
           </div>
           <!-- The icon of the kind and the time form one right column; a click on them starts playback from the marker. -->
-          <button type="button" class="row-time marker-time" aria-label={title(marker)} title={title(marker)} disabled={navigationDisabled} onclick={() => onseek(listTime(marker))}><Icon name={markerIcons[marker.kind]} size={16} /><span class="time-text">{formatTime(listTime(marker))}</span></button>
+          <button type="button" class="row-time marker-time" aria-label={title(marker)} title={title(marker)} disabled={navigationDisabled} onclick={() => pressMarker(marker)}><Icon name={markerIcons[marker.kind]} size={16} /><span class="time-text">{formatTime(listTime(marker))}</span></button>
         </form>
       </article>
       </UiSwipeAction>
@@ -366,6 +371,9 @@
   .marker-name { max-width: 32ch; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); }
   .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: 6px; overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
   .marker-name-zone.placeholder { color: var(--karatala-color-muted); }
+  /* The end of a segment, muted beside its name; the start is in the common time column. */
+  .marker-name-zone:has(+ .segment-end) { flex: 0 1 auto; }
+  .segment-end { flex: 0 0 auto; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
   /* In selection mode a held stroke selects markers; the page does not take the gesture. */
   article.selecting { user-select: none; -webkit-user-select: none; }
   .name-field { flex: 1; min-width: 0; }

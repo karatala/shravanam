@@ -69,7 +69,7 @@
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
   import { initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
-  import { DataError, type Library } from "./data/model";
+  import { DataError, type Library, type LibraryRecord } from "./data/model";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
   import LibraryTools from "./LibraryTools.svelte";
@@ -429,6 +429,46 @@
     returnPoints = id ? returnTracker.recent(id) : [];
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
+  /** Saved A-B segments of the current recording as timeline rows. */
+  const segmentMarkers = $derived((nativeLibrary?.library.records ?? []).flatMap(record => record.kind === "segment" && record.value.mediaId === currentLibraryId ? [{ id: `library-${record.id}`, kind: "ab" as const, time: record.value.start, end: record.value.end, label: record.value.label, createdAt: record.updatedAt }] : []));
+  const libraryMarkers = $derived([...bookmarkMarkers, ...segmentMarkers]);
+  /** The tables keep tenths of a second, so two points are the same when their tenths are equal. */
+  const samePoint = (left: number, right: number) => Math.round(left * 10) === Math.round(right * 10);
+  /** The saved segment that the active A-B loop changes. A moved point changes the same record; turning the loop off keeps the record. */
+  let segmentFollow: { mediaId: string; start: number; end: number } | null = null;
+  let segmentSaving = false;
+  /** A segment that the person removed while its loop still plays is not saved again until the loop changes. */
+  let segmentRemoved: { mediaId: string; start: number; end: number } | null = null;
+  let segmentError = $state("");
+  $effect(() => {
+    const loop = playback.abLoop, mediaId = currentLibraryId, records = nativeLibrary?.library.records;
+    if (!loop || !mediaId || segmentFollow?.mediaId !== mediaId) segmentFollow = null;
+    if (!loop || loop.end === undefined || !mediaId || !records || openingCard || !(nativeDesktop || (android && playback.librarySupported))) return;
+    void saveSegment(mediaId, loop.start, loop.end, records);
+  });
+  /** Saves a complete A-B loop as a segment: an equal segment is not added again, and the followed one gets the new points. A point A without B is not saved. */
+  async function saveSegment(mediaId: string, start: number, end: number, records: readonly LibraryRecord[]) {
+    if (segmentSaving || segmentRemoved?.mediaId === mediaId && samePoint(segmentRemoved.start, start) && samePoint(segmentRemoved.end, end)) return;
+    segmentRemoved = null;
+    const segments = records.flatMap(record => record.kind === "segment" && record.value.mediaId === mediaId ? [record] : []), follow = segmentFollow;
+    if (segments.some(record => samePoint(record.value.start, start) && samePoint(record.value.end, end))) { segmentFollow = { mediaId, start, end }; return; }
+    const followed = follow ? segments.find(record => samePoint(record.value.start, follow.start) && samePoint(record.value.end, follow.end)) : undefined;
+    segmentFollow = { mediaId, start, end }; segmentSaving = true; segmentError = "";
+    try { await libraryCommand({ type: "save", kind: "segment", ...(followed ? { id: followed.id } : {}), value: { mediaId, start: Math.round(start * 10) / 10, end: Math.round(end * 10) / 10, label: followed?.value.label ?? "" } }, false); }
+    catch (error) { recordLog("error", "segment.save", error); segmentFollow = follow; segmentError = text("Cannot save the A-B segment.", "Не удалось сохранить отрезок A-B."); }
+    finally { segmentSaving = false; }
+  }
+  function retrySegment() {
+    const loop = playback.abLoop, mediaId = currentLibraryId, records = nativeLibrary?.library.records;
+    segmentError = "";
+    if (loop?.end !== undefined && mediaId && records) void saveSegment(mediaId, loop.start, loop.end, records);
+  }
+  /** A press on a saved segment repeats it from its start. */
+  function loopSegment(marker: SleepTimelineMarker) {
+    if (!playback.currentId || marker.end === undefined) return;
+    if (currentLibraryId) segmentFollow = { mediaId: currentLibraryId, start: marker.time, end: marker.end };
+    void command({ type: "ab-loop-set", id: playback.currentId, start: marker.time, end: marker.end });
+  }
   const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : openingCard ? current && !playback.paused ? text("Opening… The previous recording plays until then", "Открывается… Пока звучит прежняя запись") : text("Opening…", "Открывается…") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : libraryPending ? text("Loading recording data…", "Загрузка данных записи…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
   const playbackBusy = $derived(!dragging && (!!openingCard || playback.loading || openingLink || !!playback.videoLoading || libraryPending || materialsTarget === currentLibraryId && materialsLoading));
   $effect(() => {
@@ -837,6 +877,7 @@
     const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && markers.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
     for (const marker of markers.filter(marker => !marker.id.startsWith("library-"))) await sleepCommand({ type: "marker-name", mediaId, id: marker.id, label });
     for (const record of portable) if (record.kind === "bookmark") await libraryCommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } });
+    for (const record of nativeLibrary?.library.records ?? []) if (record.kind === "segment" && markers.some(marker => marker.kind === "ab" && marker.id === `library-${record.id}`)) await libraryCommand({ type: "save", kind: "segment", id: record.id, value: { ...record.value, label } });
   }
   async function pasteMarkers(markers: ClipboardMarker[], mediaId: string) {
     if (!mediaId) return;
@@ -852,7 +893,10 @@
     const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && bookmarks.some(marker => marker.id === `library-${record.id}` || !marker.id.startsWith("library-") && Math.abs(marker.time - record.value.time) < 0.1 && (!record.value.label.trim() || record.value.label.trim() === marker.label?.trim())));
     const ids = markers.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
     for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
-    for (let offset = 0; offset < portable.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: portable.slice(offset, offset + 500).map(record => record.id) });
+    const segments = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "segment" && markers.some(marker => marker.kind === "ab" && marker.id === `library-${record.id}`)), removed = [...portable, ...segments];
+    const loop = playback.abLoop;
+    if (loop?.end !== undefined && libraryMediaId) for (const record of segments) if (record.kind === "segment" && samePoint(record.value.start, loop.start) && samePoint(record.value.end, loop.end)) segmentRemoved = { mediaId: libraryMediaId, start: loop.start, end: loop.end };
+    for (let offset = 0; offset < removed.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: removed.slice(offset, offset + 500).map(record => record.id) });
   }
   async function browseMpv() {
     savingMpvPath = true;
@@ -1094,7 +1138,7 @@
       {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : bookmarkMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} chapterLine={stageWide} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={stageWide ? controls : undefined}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} chapterLine={stageWide} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={stageWide ? controls : undefined}>
     {#snippet header()}
       {#if stageWide}
       <!-- Wide layout: the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. -->
@@ -1127,6 +1171,7 @@
   </PlayerStage>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
   {#if bookmarkError}<ErrorNotice message={bookmarkError} action={{label: text("Retry", "Повторить"), run: addBookmark}} />{/if}
+  {#if segmentError}<ErrorNotice message={segmentError} action={{label: text("Retry", "Повторить"), run: retrySegment}} />{/if}
   {#if playback.insecureSource}<ErrorNotice message={text("This recording plays without encryption (HTTP) because its site has no HTTPS.", "Запись идёт без шифрования (HTTP), потому что у сайта нет HTTPS.")} />{/if}
   {#if diagnosticsError}<ErrorNotice message={diagnosticsError} action={{label: text("Retry", "Повторить"), run: openDiagnostics}} />{/if}
   {#if backgroundError}<ErrorNotice message={backgroundError} action={{label: text("Retry", "Повторить"), run: backgroundWindow}} />{/if}

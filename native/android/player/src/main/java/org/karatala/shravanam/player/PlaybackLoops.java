@@ -80,6 +80,21 @@ final class PlaybackLoops {
         this.service.buttons.updateButtons();
     }
 
+    /** The loop of a saved A-B segment: the shared rules check the points, then playback goes to A. */
+    void setAbLoop(double start, double end) {
+        if (this.service.current == null || this.service.resuming != null || this.service.player.getPlaybackState() == Player.STATE_IDLE) return;
+        Object loop = this.service.mode(new JSObject().put("type", "ab-loop-set").put("start", start).put("end", end).put("duration", Math.max(0, this.service.player.getDuration()) / 1000.0));
+        if (!(loop instanceof JSONObject) || !((JSONObject) loop).has("end")) return;
+        if (this.noisePreview != null) this.finishNoisePreview(false);
+        this.service.handler.removeCallbacks(this.audioLoopPoll);
+        this.audioLoopStart = null; this.audioLoopEnd = null;
+        this.abStart = ((JSONObject) loop).optDouble("start"); this.abEnd = ((JSONObject) loop).optDouble("end");
+        this.service.player.seekTo(Math.round(this.abStart * 1000));
+        this.abPrevious = this.service.player.getCurrentPosition();
+        this.scheduleAbLoop();
+        this.service.buttons.updateButtons();
+    }
+
     void clearAbLoop() {
         if (this.abStart == null) return;
         this.abStart = null; this.abEnd = null;

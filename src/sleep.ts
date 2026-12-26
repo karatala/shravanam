@@ -7,7 +7,8 @@ export type StoredSpeechSettings = SpeechSettings | (Omit<SpeechSettings, "onlyW
 export type SleepPhase = "idle" | "countdown" | "signal" | "repeat" | "paused" | "expired";
 export type SleepMarker = { mediaId: string; time: number; pausedAt: number | null; resumePending?: boolean };
 export type SleepActivity = "pause" | "rewind" | "seek" | "volume" | "button" | "screen" | "bookmark";
-export type SleepTimelineMarker = { id: string; kind: "pause" | "rewind" | "signal" | "sleep" | "bookmark"; time: number; createdAt: number; from?: number; label?: string };
+/** A row of the timeline. "ab" is a saved A-B segment of the library (its start is `time`, its end is `end`); the sleep timer never keeps it. */
+export type SleepTimelineMarker = { id: string; kind: "pause" | "rewind" | "signal" | "sleep" | "bookmark" | "ab"; time: number; createdAt: number; from?: number; end?: number; label?: string };
 export type SpeechVoice = { id: string; name: string; language: string };
 export type SleepState = { settings: SleepSettings; speech: SpeechSettings; phase: SleepPhase; remainingSeconds: number; totalRemainingSeconds: number; repeatsDone: number; mediaId: string | null; marker: SleepMarker | null; timeline: SleepTimelineMarker[]; voices: SpeechVoice[]; error: string; notificationSettingsSupported?: boolean; notificationPatternSupported?: boolean; waitingFor?: "lock" | "playback" | "screen-state" };
 export type SleepCommand = { type: "test-notification"; event: NotificationEvent } | { type: "configure"; settings: SleepSettings; speech: StoredSpeechSettings } | { type: "notifications"; notifications: NotificationPreferences } | { type: "activity"; kind: SleepActivity; time?: number; from?: number; mediaId?: string; recordMarker?: false } | { type: "marker-name"; mediaId: string; id: string; label: string } | { type: "markers-delete"; mediaId: string; ids: string[] } | { type: "start" | "stop" | "respond" | "voices" | "test-voice" | "stop-notification" };

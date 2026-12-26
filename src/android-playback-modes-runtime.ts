@@ -1,5 +1,5 @@
 import { defaultNotificationButtons, validNotificationButtons } from "./notification-buttons";
-import { defaultPreloadNext, insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shouldPreloadNext, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
+import { defaultPreloadNext, exactAbLoop, insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shouldPreloadNext, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
 
 // Only this bundled entry point runs in the playback service interpreter.
 function run(request: any): unknown {
@@ -7,6 +7,7 @@ function run(request: any): unknown {
     case "repeat": return validRepeatMode(request.value) ? request.value : null;
     case "next-repeat": return nextRepeatMode(request.value, true);
     case "ab-loop": return nextAbLoop(request.loop, request.time, request.duration);
+    case "ab-loop-set": return exactAbLoop(request.start, request.end, request.duration);
     case "shuffle": return shuffledOrder(request.length, request.idx);
     case "order": return validQueueOrder(request.order, request.length) ? request.order : null;
     case "sequence": return queueSequence(request.length, request.idx, request.order ?? undefined, request.repeat, request.direction);

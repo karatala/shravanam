@@ -6,7 +6,7 @@ type MarkerKind = keyof typeof timelineMarkerColors;
 type SeekPoint = { id: string; kind: MarkerKind; time: number; end?: number; label?: string };
 
 export const timelineMarkerIcons = {
-  chapter: "chapter", bookmark: "bookmark", note: "note", subtitle: "subtitles",
+  chapter: "chapter", bookmark: "bookmark", ab: "abLoop", note: "note", subtitle: "subtitles",
   pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", returnPoint: "history",
 } as const satisfies Record<MarkerKind, IconName>;
 

@@ -1,6 +1,6 @@
 import { defaultAudioEffects, type AudioEffectsSettings } from "./audio-effects";
 import { browserEffectsSupported, browserAudioEffects, hasBrowserAudioEffects } from "./browser-audio-effects";
-import { nextAbLoop, reachedAbEnd, validRepeatMode } from "./playback-modes";
+import { exactAbLoop, nextAbLoop, reachedAbEnd, validRepeatMode } from "./playback-modes";
 import { initialPlaybackState, mediaKind, playbackAudioRate, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand } from "./playback";
 import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser-store";
 import type { BrowserMediaFile } from "./browser-files";
@@ -304,7 +304,7 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     async command(command: PlaybackCommand) {
       if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;
-      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "ab-loop", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
+      if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "ab-loop", "ab-loop-set", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
       if (command.type === "recent") await openRecent(command.id);
       if (command.type === "select") { intakeVersion++; await select(command.id); }
       if (command.type === "toggle" && state.currentId) {
@@ -358,6 +358,10 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
         state.audioLoop = null;
         state.abLoop = nextAbLoop(state.abLoop ?? null, element.currentTime, state.duration);
         if (state.abLoop?.end !== undefined) element.currentTime = state.abLoop.start;
+      }
+      if (command.type === "ab-loop-set" && command.id === state.currentId && !state.loading) {
+        const loop = exactAbLoop(command.start, command.end, state.duration);
+        if (loop) { state.audioLoop = null; state.abLoop = loop; element.currentTime = loop.start; }
       }
       if (command.type === "trash-days") { await library.saveConfig({ Trash: { KeepDays: command.value } }); state.trashDays = command.value; }
       if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; }

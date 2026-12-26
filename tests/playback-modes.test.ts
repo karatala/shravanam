@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { validPlaybackCommand } from "../src/playback";
-import { insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, reachedAbEnd, shuffledOrder, validQueueOrder } from "../src/playback-modes";
+import { exactAbLoop, insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, reachedAbEnd, shuffledOrder, validQueueOrder } from "../src/playback-modes";
 import { editPlaybackQueue, enqueuePlayback, pickQueued, removeQueued, savedPlaybackQueue, withQueueOrder } from "../src/playback-queue";
 import { defaultNotificationButtons, setNotificationButton, validNotificationButtons } from "../src/notification-buttons";
 
@@ -103,4 +103,14 @@ test("a notification action has one place", () => {
   expect(setNotificationButton(defaultNotificationButtons, "forwardSecondary", "none")).toEqual({ ...defaultNotificationButtons, forwardSecondary: "none" });
   // The place beside Play/Pause must not stay empty, so it gets the first free action.
   expect(setNotificationButton(defaultNotificationButtons, "backSecondary", "seek-back")).toEqual({ backSecondary: "seek-back", back: "previous", forward: "seek-forward", forwardSecondary: "bookmark" });
+});
+
+test("a saved A-B segment gives the same loop limits as the button", () => {
+  expect(exactAbLoop(10, 20, 100)).toEqual({ start: 10, end: 20 });
+  expect(exactAbLoop(20, 10, 100)).toEqual({ start: 10, end: 20 });
+  expect(exactAbLoop(90, 120, 100)).toEqual({ start: 90, end: 99.75 });
+  expect(exactAbLoop(10, 10.2, 100)).toBeNull();
+  expect(exactAbLoop(Number.NaN, 10, 100)).toBeNull();
+  expect(validPlaybackCommand({ type: "ab-loop-set", id: "f-1", start: 1, end: 2 })).toBe(true);
+  expect(validPlaybackCommand({ type: "ab-loop-set", id: "f-1", start: 2, end: 1 })).toBe(false);
 });

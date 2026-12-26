@@ -12,6 +12,7 @@
   /* Timeline marker palette (timeline-colors.ts) and the share of marker color in the icons of the timeline filter. */
   --app-marker-chapter: #f2c65d;
   --app-marker-bookmark: #ef7a82;
+  --app-marker-ab: #ec8fd9;
   --app-marker-note: #81d2a8;
   --app-marker-subtitle: #80ade0;
   --app-marker-pause: #a3d97c;
@@ -46,6 +47,7 @@
 :root[data-app-theme="light"] {
   --app-marker-chapter: #d99500;
   --app-marker-bookmark: #e5304a;
+  --app-marker-ab: #c2259f;
   --app-marker-note: #13a86a;
   --app-marker-subtitle: #1f7fe0;
   --app-marker-pause: #5cb021;

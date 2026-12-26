@@ -25,6 +25,13 @@ export function nextAbLoop(loop: AbLoop | null, time: number, duration: number):
   return { start: Math.min(loop.start, point), end: Math.max(loop.start, point) };
 }
 
+/** The loop of a saved A-B segment, with the same limits as the button. Null when the points do not give a loop in this recording. */
+export function exactAbLoop(start: number, end: number, duration: number): AbLoop | null {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const limit = (time: number) => Math.max(0, duration > 0 ? Math.min(time, duration - endGuard) : time), first = limit(Math.min(start, end)), last = limit(Math.max(start, end));
+  return last - first < shortestAbLoop ? null : { start: first, end: last };
+}
+
 /** True when playback itself reached point B. A seek past B continues without a jump, as in mpv. */
 export function reachedAbEnd(loop: AbLoop | null | undefined, previous: number, time: number) {
   return loop?.end !== undefined && previous < loop.end && time >= loop.end;
