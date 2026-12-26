@@ -201,7 +201,7 @@ final class LibraryExchange {
                 if (!encrypts() && (same || !this.encryptedSnapshots().isEmpty())) encrypt(true);
                 this.saved.put("place", this.folder.id()).put("key", same ? place : "");
                 if (!same) {
-                    this.saved.put("device", "").put("own", new JSONArray()).put("library", "").put("files", new JSONObject());
+                    JSONArray replaced = this.saved.optJSONArray("replaced"); this.saved.remove("replaced"); this.saved.put("device", "").put("own", replaced == null ? new JSONArray() : replaced).put("library", "").put("files", new JSONObject());
                     if (this.saved.has("shared")) this.saved.getJSONObject("shared").put("written", "");
                     this.seen.clear(); this.unread.clear(); this.files.clear(); this.lockedDevices = Collections.emptyList(); this.lockedFiles = 0;
                 }
@@ -217,8 +217,9 @@ final class LibraryExchange {
         this.status = "open"; this.copies.access(this.folder, this.key.key());
         return true;
     }
-    private byte[] read(String place, String name, int limit) throws Exception {
-        try (InputStream input = FolderFiles.open(this.folder, place, name)) {
+    private byte[] read(String place, String name, int limit) throws Exception { return read(this.folder, place, name, limit); }
+    private static byte[] read(SharedFolder folder, String place, String name, int limit) throws Exception {
+        try (InputStream input = FolderFiles.open(folder, place, name)) {
             ByteArrayOutputStream output = new ByteArrayOutputStream(); byte[] buffer = new byte[65536]; int count;
             while ((count = input.read(buffer)) != -1) { if (output.size() + count > limit) throw new IOException("The file is too large"); output.write(buffer, 0, count); }
             return output.toByteArray();
@@ -466,17 +467,34 @@ final class LibraryExchange {
     private void look() { try { this.attach(); if (this.status.equals("open")) this.copies.refresh(); } catch (Exception failure) { PlaybackDiagnostics.record("exchange.server.start", "Cannot read the WebDAV folder", failure); } }
     /** Null disconnects the folder. The files there stay. */
     void setFolder(SharedFolder next) throws Exception { this.copies.cancel(); this.run(() -> { this.folder = next; this.seen.clear(); this.unread.clear(); if (next != null && !ProfileData.values("sync").containsKey("DeviceName")) ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", device())); this.attach(); if (this.status.equals("open")) this.copies.refresh(); return null; }); }
+    /**
+     * Replaces the library and settings after the person agreed. The snapshot of this device in the folder has the replaced data, so it stays known as an own file: it is not joined, and the next exchange writes it again.
+     * Target: the folder that becomes the exchange folder, or null for the present one. The caller starts the application again; until then there is no exchange.
+     */
+    void replace(ProfileData.Folder earlier, String owner, SharedFolder target) throws Exception { this.copies.cancel(); this.run(() -> {
+        SharedFolder next = target == null ? this.folder : target; String place = this.saved.optString("place"); List<String> own = this.own(); boolean same = next != null && place.equals(next.id());
+        JSONObject state = new JSONObject().put("place", place).put("key", this.saved.optString("key")).put("device", this.saved.optString("device")).put("own", new JSONArray(own));
+        if (next != null && (!same || own.isEmpty())) {
+            JSONArray known = new JSONArray(); for (Map.Entry<String, SharedFolder.Item> file : next.list("sync").entrySet()) if (file.getKey().equalsIgnoreCase(device() + ".db") && file.getValue().size <= SNAPSHOT_LIMIT) known.put(hash(read(next, "sync", file.getKey(), SNAPSHOT_LIMIT)));
+            state.put(same ? "own" : "replaced", known);
+        }
+        ProfileData.adopt(this.context, earlier, owner, state); this.folder = null; this.status = "off"; return null;
+    }); }
+    /** The newest settings that this phone wrote to the folder, by the device name. Null: there are none. It changes nothing. */
+    static Map.Entry<String, SettingsFile.Copy> ownSettings(Context context, SharedFolder source) throws Exception {
+        String key = ProfileStorage.deviceKey(context); Map.Entry<String, SettingsFile.Copy> best = null; long time = -1;
+        for (Map.Entry<String, SharedFolder.Item> file : source.list("sync").entrySet()) {
+            String from = deviceOf(file.getKey(), ".ini"); if (from == null || file.getValue().size > SETTINGS_LIMIT || file.getValue().time <= time) continue;
+            SettingsFile.Copy copy = SettingsFile.readCopy(new String(read(source, "sync", file.getKey(), SETTINGS_LIMIT), StandardCharsets.UTF_8));
+            if (copy != null && key.equals(copy.device)) { best = new java.util.AbstractMap.SimpleEntry<>(from, copy); time = file.getValue().time; }
+        }
+        return best;
+    }
     /** For a new installation: takes the settings that this phone wrote to the folder earlier. The library follows with the first exchange, after the password when it is encrypted. False: there is no such copy, or this installation already used an exchange. */
     boolean restoreSettings(SharedFolder source) throws Exception { return this.run(() -> {
         if (ProfileData.values("sync").containsKey("DeviceName")) return false;
-        String key = ProfileStorage.deviceKey(this.context), device = null; SettingsFile.Copy best = null; long time = -1; this.folder = source; source.check();
-        for (Map.Entry<String, SharedFolder.Item> file : source.list("sync").entrySet()) {
-            String from = deviceOf(file.getKey(), ".ini"); if (from == null || file.getValue().size > SETTINGS_LIMIT || file.getValue().time <= time) continue;
-            SettingsFile.Copy copy = SettingsFile.readCopy(new String(this.read("sync", file.getKey(), SETTINGS_LIMIT), StandardCharsets.UTF_8));
-            if (copy != null && key.equals(copy.device)) { best = copy; device = from; time = file.getValue().time; }
-        }
-        if (best == null) return false;
-        ProfileData.restoreSettings(best.sections); ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", device));
+        this.folder = source; source.check(); Map.Entry<String, SettingsFile.Copy> own = ownSettings(this.context, source); if (own == null) return false;
+        SettingsFile.Copy best = own.getValue(); ProfileData.restoreSettings(best.sections); ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", own.getKey()));
         this.saved.put("shared", new JSONObject().put("text", best.shared).put("changed", best.changed).put("written", "")); this.save(); ProfileData.save();
         return true;
     }); }

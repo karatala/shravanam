@@ -129,7 +129,7 @@ Acceptance: export on desktop and import on Android without losing notes, subtit
 
 - ✅ Return the Android library, positions, history and settings from the chosen folder after a new installation. The working data is in private storage; the folder has the library and a plain copy of the settings.
 - ✅ Write the copies after a pause, after the person leaves the app and by schedule.
-- ✅ Move the data of an earlier folder one time and leave its files unchanged.
+- ✅ Move the data of an earlier folder one time and leave its files unchanged. When both the phone and a folder have a library, the person chooses in the application, with the number of recordings and the last change of both.
 - ✅ Show and open the fixed data folder on desktop.
 - [ ] Check on a phone: first start over an earlier version, folder choice and password, removal and new installation, exchange with a computer, a local folder and Google Drive, no network, lost folder access, headset start without the interface, battery.
 - [ ] iOS preparation for Shravanam. The shared Swift sources are not compiled yet.

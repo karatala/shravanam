@@ -14,6 +14,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -23,6 +24,9 @@ import org.json.JSONObject;
 public final class FolderPlugin extends Plugin {
     private final ExecutorService operations = Executors.newSingleThreadExecutor(), exchanges = Executors.newCachedThreadPool();
     private boolean choosing;
+    /** Earlier libraries that wait for the answer of the person. Without a tree the answer does not change the exchange folder. */
+    private static final class Offer { final Uri tree; final int flags; final List<EarlierProfile.Found> found; Offer(Uri tree, int flags, List<EarlierProfile.Found> found) { this.tree = tree; this.flags = flags; this.found = found; } }
+    private volatile Offer offer;
     private interface Operation { void run() throws Exception; }
     private SharedPreferences preferences() { return LibraryExchange.choice(this.getContext()); }
     private Uri tree() { String value = this.preferences().getString("tree", ""); return value.isEmpty() ? null : Uri.parse(value); }
@@ -70,29 +74,69 @@ public final class FolderPlugin extends Plugin {
         this.run(call, () -> {
             if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) { call.resolve(this.snapshot()); return; }
             Uri selected = result.getData().getData();
-            Uri previous = this.tree();
             int flags = result.getData().getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            int existing = this.grantFlags(selected); boolean restored;
-            this.getContext().getContentResolver().takePersistableUriPermission(selected, flags);
-            try {
-                if (!this.granted(selected)) throw new IllegalStateException("Folder does not allow persistent read/write access");
-                String label = this.label(selected);
-                BackgroundTransfers.get(this.getContext()).folderChanged();
-                LibraryExchange exchange = LibraryExchange.get(this.getContext()); SharedFolder folder = new TreeFolder(this.getContext(), selected);
-                restored = exchange.restoreSettings(folder) || EarlierProfile.take(this.getContext(), selected);
-                if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).remove("server").remove("user").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection");
-                LibraryExchange.forgetServer(this.getContext());
-                if (!restored) { exchange.setFolder(folder); exchange.soonSync(); BackgroundTransfers.scheduleAsync(this.getContext()); }
-            } catch (Exception failure) {
-                int added = flags & ~existing;
-                if (added != 0) try { this.getContext().getContentResolver().releasePersistableUriPermission(selected, added); } catch (Exception ignored) { /* Retain the original failure. */ }
-                throw failure;
+            // Until the person answers, nothing changes: not the library, not the exchange folder and not the saved access.
+            List<EarlierProfile.Found> found = EarlierProfile.find(this.getContext(), ProfileStorage.external(this.getContext(), selected)); boolean empty = found.isEmpty() || EarlierProfile.empty(this.getContext());
+            EarlierProfile.Found certain = empty ? EarlierProfile.certain(found) : null;
+            // Settings that this phone already wrote to the folder are newer than the data of an earlier version there.
+            if (!found.isEmpty() && certain == null && !(empty && LibraryExchange.ownSettings(this.getContext(), new TreeFolder(this.getContext(), selected)) != null)) {
+                boolean exchange = this.writable(selected, flags); JSObject question = EarlierProfile.question(this.getContext(), found).put("exchange", exchange);
+                this.offer = new Offer(exchange ? selected : null, flags, found); call.resolve(this.snapshot().put("earlier", question)); return;
             }
-            if (previous != null && !previous.equals(selected)) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Keep read access for media already linked from the old folder. */ }
-            // The player and the interface read their settings only at the start.
-            if (restored) { this.restart(); return; }
-            call.resolve(this.snapshot());
+            this.use(call, selected, flags, certain, false);
         });
+    }
+    /** An earlier library can be in a folder that is only for reading. Such a folder cannot be the exchange folder. */
+    private boolean writable(Uri tree, int flags) { try { return (flags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0 && this.label(tree) != null; } catch (Exception readOnly) { return false; } }
+    /** Earlier libraries that this device can still read, for the first start after the move from the storage of the phone. */
+    @PluginMethod public void earlier(PluginCall call) { this.exchanges.execute(() -> {
+        try {
+            List<EarlierProfile.Found> found = this.offer == null ? EarlierProfile.remembered(this.getContext()) : java.util.Collections.emptyList(); JSObject question = found.isEmpty() ? null : EarlierProfile.question(this.getContext(), found).put("exchange", false);
+            // The person can choose a folder while this one is read.
+            if (question == null || this.offer != null) { call.resolve(new JSObject().put("earlier", JSONObject.NULL)); return; }
+            this.offer = new Offer(null, 0, found); call.resolve(new JSObject().put("earlier", question));
+        } catch (Exception failure) { PlaybackDiagnostics.record("profile.earlier.failed", "Cannot compare the libraries", failure); call.resolve(new JSObject().put("earlier", JSONObject.NULL)); }
+    }); }
+    /** Earlier libraries in the folder that is already selected, when the person asks for them. */
+    @PluginMethod public void earlierHere(PluginCall call) { this.run(call, () -> {
+        Uri tree = this.tree(); List<EarlierProfile.Found> found = tree == null ? java.util.Collections.emptyList() : EarlierProfile.find(this.getContext(), ProfileStorage.external(this.getContext(), tree));
+        if (found.isEmpty()) throw new IllegalStateException("The selected folder has no library of an earlier Shravanam. Press Change folder and choose the folder that has it, for example the one with library.json. / В выбранной папке нет библиотеки прежней версии Shravanam. Нажмите «Сменить папку» и выберите ту, где она лежит, например папку с library.json.");
+        JSObject question = EarlierProfile.question(this.getContext(), found).put("exchange", false); this.offer = new Offer(null, 0, found); call.resolve(new JSObject().put("earlier", question));
+    }); }
+    /** Take: the place of the library in the question. Without it the library on the phone stays. */
+    @PluginMethod public void answerEarlier(PluginCall call) { this.run(call, () -> {
+        Offer offer = this.offer; Integer take = call.getInt("take");
+        if (offer == null) throw new IllegalStateException("Choose the folder again. / Выберите папку ещё раз.");
+        EarlierProfile.Found found = take == null ? null : offer.found.get(take);
+        if (found == null) EarlierProfile.answered(this.getContext());
+        if (offer.tree != null) this.use(call, offer.tree, offer.flags, found, found != null);
+        else if (found != null) { EarlierProfile.take(this.getContext(), found, LibraryExchange.get(this.getContext()), null); this.restart(); }
+        else call.resolve(this.snapshot());
+        this.offer = null;
+    }); }
+    /** Makes the folder the exchange folder. Earlier: the library in it that this phone takes. Replace: the person chose it. */
+    private void use(PluginCall call, Uri selected, int flags, EarlierProfile.Found earlier, boolean replace) throws Exception {
+        Uri previous = this.tree(); int existing = this.grantFlags(selected); boolean restored;
+        this.getContext().getContentResolver().takePersistableUriPermission(selected, flags);
+        try {
+            if (!this.granted(selected)) throw new IllegalStateException("Folder does not allow persistent read/write access");
+            String label = this.label(selected);
+            BackgroundTransfers.get(this.getContext()).folderChanged();
+            LibraryExchange exchange = LibraryExchange.get(this.getContext()); SharedFolder folder = new TreeFolder(this.getContext(), selected);
+            restored = !replace && exchange.restoreSettings(folder);
+            if (!restored && earlier != null) { if (replace) EarlierProfile.take(this.getContext(), earlier, exchange, folder); else EarlierProfile.takeFirst(this.getContext(), earlier); restored = true; }
+            if (!this.preferences().edit().putString("tree", selected.toString()).putString("label", label).remove("server").remove("user").putBoolean("prompted", true).commit()) throw new IllegalStateException("Cannot save folder selection");
+            LibraryExchange.forgetServer(this.getContext());
+            if (!restored) { exchange.setFolder(folder); exchange.soonSync(); BackgroundTransfers.scheduleAsync(this.getContext()); }
+        } catch (Exception failure) {
+            int added = flags & ~existing;
+            if (added != 0) try { this.getContext().getContentResolver().releasePersistableUriPermission(selected, added); } catch (Exception ignored) { /* Retain the original failure. */ }
+            throw failure;
+        }
+        if (previous != null && !previous.equals(selected)) try { this.getContext().getContentResolver().releasePersistableUriPermission(previous, Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { /* Keep read access for media already linked from the old folder. */ }
+        // The player and the interface read their settings only at the start.
+        if (restored) { this.restart(); return; }
+        call.resolve(this.snapshot());
     }
     @PluginMethod public void disconnect(PluginCall call) { this.run(call, () -> {
         BackgroundTransfers.get(this.getContext()).folderChanged();

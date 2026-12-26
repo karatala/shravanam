@@ -117,7 +117,7 @@ final class ProfileData {
     }
     /** A change that the earlier data folder did not accept is newer than the folder. */
     private static byte[] unsaved(Context context, String owner, String path) throws Exception { return bytes(new File(context.getNoBackupFilesDir(), "profile-unsaved/" + FolderCrypto.hex(FolderCrypto.sha256(utf8(owner))).substring(0, 32) + "/" + path.replace('/', '_'))); }
-    private static byte[] earlier(Context context, Folder folder, String owner, String path) throws Exception { byte[] kept = unsaved(context, owner, path); return kept != null ? kept : folder.read(path); }
+    static byte[] earlier(Context context, Folder folder, String owner, String path) throws Exception { byte[] kept = unsaved(context, owner, path); return kept != null ? kept : folder.read(path); }
     private static String earlierPath(String store) { return "player/" + store.replaceFirst("^shravanam[.-]", "") + ".json"; }
 
     private static void remove(File file) { File[] children = file.listFiles(); if (children != null) for (File child : children) remove(child); if (file.exists() && !file.delete()) throw new IllegalStateException("Cannot clear an incomplete copy of the data"); }
@@ -126,19 +126,25 @@ final class ProfileData {
     static void open(Context context, ProfileStorage earlier) throws Exception { open(context, earlier == null ? null : earlier::read, ProfileStorage.preferences(context).getString("profile-id", "")); if (earlier != null) keepFolder(context, earlier); }
     static synchronized void open(Context context, Folder earlier, String owner) throws Exception {
         synchronized (lock) { if (entries != null) return; }
-        if (!opened(context)) convert(context, earlier, owner);
+        if (!opened(context)) convert(context, earlier, owner, null);
         load(context);
     }
-    /** For a new installation: replaces its empty data with the data of an earlier folder. The caller starts the application again; until then nothing is written. The replaced data stays in its own folder. */
-    static synchronized void adopt(Context context, Folder earlier, String owner) throws Exception {
+    /** The number of recordings and the time of the last change, 0 when it is unknown. Null: no library. */
+    static JSObject summary(String library) throws org.json.JSONException {
+        int recordings = 0; long changed = 0; JSONArray records = library == null ? new JSONArray() : new JSONObject(library).getJSONObject("library").getJSONArray("records");
+        for (int idx = 0; idx < records.length(); idx++) { JSONObject record = records.getJSONObject(idx); if ("media".equals(record.optString("kind"))) recordings++; changed = Math.max(changed, record.optLong("updatedAt")); }
+        return new JSObject().put("recordings", recordings).put("changed", changed);
+    }
+    /** Replaces the data of the application with the data of an earlier folder. The caller asks the person first and starts the application again; until then nothing is written. The replaced data stays in `library.before-<time>`, and after a failure the current data is open again. Exchange: what the exchange with other devices must still know, from LibraryExchange.replace; null for a new installation. */
+    static synchronized void adopt(Context context, Folder earlier, String owner, JSONObject exchange) throws Exception {
         waitForLibrary(); save();
         synchronized (lock) { closed = true; }
         writer.submit(() -> { }).get(); libraryWorker.submit(() -> { database.close(); }).get();
-        try { convert(context, earlier, owner); }
+        try { convert(context, earlier, owner, exchange); }
         catch (Exception failure) { synchronized (lock) { entries = null; closed = false; } load(context); throw failure; }
     }
     /** Work continues in a new folder that gets its final name last, so an interrupted conversion starts again from the untouched source. */
-    private static void convert(Context context, Folder earlier, String owner) throws Exception {
+    private static void convert(Context context, Folder earlier, String owner, JSONObject exchange) throws Exception {
         Map<String, byte[]> texts = new HashMap<>(); Map<String, Map<String, Object>> values = new HashMap<>(); JSONObject combined = null;
         for (String name : documents) texts.put(name, earlier == null ? legacyDocument(context, name) : earlier(context, earlier, owner, name + ".json"));
         for (String store : stores) {
@@ -152,7 +158,8 @@ final class ProfileData {
                 values.put(store, saved == null ? new HashMap<>() : decode(store, saved));
             } catch (org.json.JSONException damaged) { throw new Exception("Cannot read the saved player data. In the data folder rename the player folder to player-damaged, then select the folder again.", damaged); }
         }
-        for (String store : settingStores) values.put(store, new HashMap<>());
+        // An earlier version had no settings of the exchange, the cache and Trash, so a replacement keeps the current ones.
+        for (String store : settingStores) values.put(store, exchange == null || store.equals(SettingsFile.INTERFACE) ? new HashMap<>() : new HashMap<>(values(store)));
         byte[] settings = earlier == null ? null : earlier.read("settings.json");
         if (settings != null) try { JSONObject saved = parsed(settings).getJSONObject("values"); for (Iterator<String> keys = saved.keys(); keys.hasNext();) { String key = keys.next(); values.get(SettingsFile.INTERFACE).put(key, saved.getString(key)); } } catch (org.json.JSONException damaged) { PlaybackDiagnostics.record("profile.settings.damaged", "The earlier interface settings cannot be read; the usual ones are used", damaged); }
 
@@ -173,10 +180,15 @@ final class ProfileData {
         }
         for (String name : documents) if (!name.equals("library") && texts.get(name) != null) write(documentFile(next, name), texts.get(name));
         for (String store : stores) write(storeFile(next, store), encoded(store, SettingsFile.state(store, values.get(store))));
+        if (exchange != null) {
+            // The person chose these settings now, so they are newer than the copy of this device in the folder.
+            exchange.put("shared", new JSONObject().put("text", SettingsFile.sharedText(values.get("shravanam.playback"))).put("changed", System.currentTimeMillis()).put("written", "")); write(new File(next, "state/sync.json"), utf8(exchange));
+            for (String secret : new String[] { "state/sync-secret", "state/webdav-secret" }) { File current = new File(target, secret); if (current.isFile()) write(new File(next, secret), LibraryFiles.read(current)); }
+        }
         write(new File(next, "config.ini"), utf8(SettingsFile.render(SettingsFile.sections(values))));
-        if (opened(context)) { if (!target.renameTo(new File(target.getPath() + ".before-" + System.currentTimeMillis()))) throw new IOException("Cannot prepare your data on this device. Free some space and try again."); }
-        else remove(target);
-        if (!next.renameTo(target)) throw new IOException("Cannot prepare your data on this device. Free some space and try again.");
+        File before = opened(context) ? new File(target.getPath() + ".before-" + System.currentTimeMillis()) : null;
+        if (before == null) remove(target); else if (!target.renameTo(before)) throw new IOException("Cannot prepare your data on this device. Free some space and try again.");
+        if (!next.renameTo(target)) { if (before != null && !before.renameTo(target)) PlaybackDiagnostics.record("profile.replace.failed", "The current data stays in " + before.getName()); throw new IOException("Cannot prepare your data on this device. Free some space and try again."); }
     }
     /** The number of old records that did not move to the new library. They are still in the old files. */
     static int notMoved(Context context) throws IOException { String text = LibraryFiles.readText(new File(home(context), notMovedPath)); return text == null ? 0 : Integer.parseInt(text); }

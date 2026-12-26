@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import type { DataFolderState, FolderRequest } from "./data/folder-sync";
+import type { DataFolderState, EarlierLibrary, FolderRequest } from "./data/folder-sync";
 import type { ExchangeCommand, ExchangeReply } from "./library-exchange";
-const androidFolder = registerPlugin<{ state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; exchange(options: { command: ExchangeCommand }): Promise<ExchangeReply> }>("ShravanamFolder");
+const androidFolder = registerPlugin<{ state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; earlier(): Promise<{ earlier: EarlierLibrary | null }>; earlierHere(): Promise<{ earlier: EarlierLibrary }>; answerEarlier(options: { take: number | null }): Promise<DataFolderState>; exchange(options: { command: ExchangeCommand }): Promise<ExchangeReply> }>("ShravanamFolder");
 async function request(request: FolderRequest): Promise<any> {
   if (Capacitor.getPlatform() === "android") {
     if (request.type === "dismiss") return androidFolder.dismissSetup();
@@ -33,4 +33,10 @@ export const dataFolder = {
     return request({ type: "state" });
   },
   choose: (): Promise<DataFolderState> => request({ type: "choose" }), dismissSetup: (): Promise<DataFolderState> => request({ type: "dismiss" }), disconnect: (): Promise<DataFolderState> => request({ type: "disconnect" }),
+  /** Only Android moves its library from another place, so only there a folder can have an earlier one. */
+  earlier: async (): Promise<EarlierLibrary | null> => Capacitor.getPlatform() === "android" ? (await androidFolder.earlier()).earlier : null,
+  /** Earlier libraries in the selected folder. An error says that there are none. */
+  earlierHere: async (): Promise<EarlierLibrary> => (await androidFolder.earlierHere()).earlier,
+  /** Take: the place of a library in `there`. Then the application starts again with it and does not answer. Null: the library on the phone stays. */
+  answerEarlier: (take: number | null): Promise<DataFolderState> => androidFolder.answerEarlier({ take }),
 };

@@ -254,7 +254,33 @@ public final class LibraryExchangeTest {
 
     @Test public void theEarlierFolderReplacesOnlyTheDataOfANewInstallation() throws Exception {
         this.install(0); byte[] library = LibraryDatabaseTest.library(3).toString().getBytes(StandardCharsets.UTF_8);
-        ProfileData.adopt(this.context, path -> path.equals("library.json") ? library : null, "earlier"); ProfileData.forget(); assertTrue(ProfileData.ready(this.context)); assertEquals(3, this.media());
+        ProfileData.adopt(this.context, path -> path.equals("library.json") ? library : null, "earlier", null); ProfileData.forget(); assertTrue(ProfileData.ready(this.context)); assertEquals(3, this.media());
         String[] kept = this.context.getNoBackupFilesDir().list((place, name) -> name.startsWith("library.before-")); assertNotNull(kept); assertEquals(1, kept.length);
+    }
+
+    private void replaceLibrary(LibraryExchange exchange, SharedFolder target) throws Exception {
+        byte[] library = LibraryDatabaseTest.library(1).toString().getBytes(StandardCharsets.UTF_8), player = "{\"version\":1,\"values\":{\"speed\":{\"type\":\"float\",\"value\":\"1.5\"}}}".getBytes(StandardCharsets.UTF_8);
+        exchange.replace(path -> path.equals("library.json") ? library : path.equals("player/playback.json") ? player : null, "earlier", target); ProfileData.forget(); assertTrue(ProfileData.ready(this.context)); assertEquals(1, this.media());
+    }
+    private void replacedLibraryWins(LibraryExchange next) throws Exception {
+        next.setFolder(this.folder); for (int round = 0; round < 2; round++) { assertEquals("phone", synced(next).getString("device")); assertEquals(1, this.media()); assertEquals(1.5f, ProfilePreferences.get(this.context, "shravanam.playback").getFloat("speed", 0), 0); }
+    }
+
+    @Test public void theExchangeDoesNotBringTheReplacedLibraryBack() throws Exception {
+        LibraryExchange exchange = this.opened("phone"); exchange.request(command("settings").put("device", "phone").put("minutes", 45)); synced(exchange); byte[] before = Files.readAllBytes(this.folder.file("sync", "phone.db").toPath());
+        this.replaceLibrary(exchange, null); this.replacedLibraryWins(this.exchange()); assertEquals("45", ProfileData.values("sync").get("EveryMin").toString());
+        assertFalse(java.util.Arrays.equals(before, Files.readAllBytes(this.folder.file("sync", "phone.db").toPath())));
+        // The snapshot is written again, so another device gets only the recording of the new library.
+        this.install(0); LibraryExchange tablet = this.opened("tablet"); synced(tablet); assertEquals(1, this.media());
+    }
+
+    @Test public void aReplacementWithANewlyChosenFolderAlsoWins() throws Exception {
+        synced(this.opened("phone")); this.install(2); ProfileData.edit("sync", false, Collections.singletonMap("DeviceName", "phone"));
+        this.replaceLibrary(this.exchange(), this.folder); this.replacedLibraryWins(this.exchange());
+    }
+
+    @Test public void aReplacedLibraryStaysEncryptedInTheFolder() throws Exception {
+        LibraryExchange exchange = this.encrypted("phone"); synced(exchange); assertFalse(this.plain("phone.db")); this.replaceLibrary(exchange, null); LibraryExchange next = this.exchange(); this.replacedLibraryWins(next);
+        assertTrue(next.state().getBoolean("encrypt")); assertFalse(this.plain("phone.db"));
     }
 }
