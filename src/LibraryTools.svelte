@@ -5,6 +5,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import LibraryFileViewer from "./LibraryFileViewer.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
@@ -135,30 +136,23 @@
   function copyFailure(error: unknown) { report(error); const value = failure; failure = ""; return value; }
 </script>
 
-<section class="library-tools" aria-label={text("Data and backups", "Данные и резервные копии")}>
-  <div class="heading">
-    <h3>{text("Portable archive", "Переносимый архив")}</h3>
-    <UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Portable archive", "Переносимый архив"), text:text("Save browser library data and playback positions as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера и позиции в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}, {title: text("Recovery", "Восстановление"), text: text("The browser keeps a recovery copy before a library import or replacement.", "Перед импортом или заменой библиотеки браузер сохраняет копию для восстановления.")}]} />
-  </div>
-  <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
-  <div class="setting-row wide"><span>{text("Archive file", "Файл архива")}</span><div class="actions">
+<div class="library-tools">
+<SettingsGroup title={text("Library file", "Файл библиотеки")}>
+  <LibraryFileViewer disabled={busy || !enabled} copy={copyLibrary} copyFailure={copyFailure} join={joinFile} undo={() => void inspectPrevious()} onsaved={value => { message = value; }} />
+  {#if previousDate !== null}<div class="setting-row wide"><span>{text("Before the last change", "До последнего изменения")}<small>{date(previousDate)}</small></span><BusyButton busy={busyAction === "restore"} label={text("Reading recovery copy…", "Чтение резервной копии…")}><UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore", "Восстановить")} disabled={busy || !enabled} path={iconPaths.history} onclick={inspectPrevious} /></BusyButton></div>{/if}
+</SettingsGroup>
+<SettingsGroup title={text("Portable archive (JSON)", "Переносимый архив (JSON)")}>
+  {#snippet help()}<UiHelp label={text("Backup help", "Справка о резервных копиях")} sections={[{title:text("Portable archive", "Переносимый архив"), text:text("Save browser library data and playback positions as a portable archive. Audio and video files stay on this device.", "Сохраните данные библиотеки браузера и позиции в переносимый архив. Аудио и видеофайлы остаются на устройстве.")}, {title: text("Recovery", "Восстановление"), text: text("The browser keeps a recovery copy before a library import or replacement.", "Перед импортом или заменой библиотеки браузер сохраняет копию для восстановления.")}]} />{/snippet}
+  <div class="archive-actions"><div class="actions" role="group" aria-label={text("Archive file", "Файл архива")}>
     <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} tone="primary" path={iconPaths.download} disabled={busy || !enabled} onclick={exportData} /></BusyButton>
     <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} path={iconPaths.upload} disabled={busy || !enabled} onclick={() => input.click()} /></BusyButton>
   </div></div>
+</SettingsGroup>
+  <ErrorNotice message={warnings ? text(`Could not migrate ${warnings} old entries. Their original browser data is retained, but these entries are not in the archive.`, `Не удалось перенести старые записи: ${warnings}. Исходные данные сохранены в браузере, но эти записи не попадут в архив.`) : ""} />
   <input bind:this={input} type="file" accept=".json,application/json" hidden onchange={() => void inspect(input.files?.[0])} />
-  <LibraryFileViewer disabled={busy || !enabled} copy={copyLibrary} copyFailure={copyFailure} join={joinFile} undo={() => void inspectPrevious()} onsaved={value => { message = value; }} />
-  {#if previousDate !== null}
-    <div class="recovery">
-      <h3>{text("Local recovery", "Локальное восстановление")}</h3>
-      <div class="actions">
-        <BusyButton busy={busyAction === "restore"} label={text("Reading recovery copy…", "Чтение резервной копии…")}><UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} disabled={busy || !enabled} path={iconPaths.history} onclick={inspectPrevious} /></BusyButton>
-        <small>{date(previousDate)}</small>
-      </div>
-    </div>
-  {/if}
   {#if message}<p class="feedback" role="status" title={message}>{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
-</section>
+</div>
 
 {#if preview}
 <UiModalDialog title={preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")} layoutKey="browser-library-changes" onclose={() => { if (!busy) clearPreview(); }}>
@@ -178,14 +172,11 @@
 {/if}
 
 <style>
-  .library-tools { min-width: 0; padding-top: 6px; }
-  .heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
-  h3 { margin: 0; }
+  .library-tools { display: grid; gap: 12px; min-width: 0; }
   p { font-size: var(--ui-font-normal); line-height: 1.5; color: var(--karatala-color-text); }
-  .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
+  .archive-actions { padding-block: 4px; }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  .recovery { margin-top: 10px; }
-  .recovery h3 { margin-bottom: 4px; }
   small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
   .feedback { min-height: 16px; margin: 4px 0; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

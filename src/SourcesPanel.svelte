@@ -4,6 +4,7 @@
   import { sortLibraryItems, type LibrarySort } from "./library-sort";
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import ConfirmButton from "./ConfirmButton.svelte";
   import { downloadFactsLabel } from "./download-facts";
   import RecordingCard from "./RecordingCard.svelte";
   import { recordingCards, recordingCardData } from "./recording-card";
@@ -233,7 +234,7 @@
       <UiButton label={text("Save site parser", "Сохранить парсер сайта")} data-icon-action title={text("Save site parser", "Сохранить парсер сайта")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
     </form>
     <ul>
-      {#each sources.siteConfigs ?? [] as config (config.id)}<li><span>{config.name}</span><span class="matches">{config.hosts.join(", ")}</span><UiButton label={text("Edit", "Изменить")} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editConfig(config.source)} variant="icon" path={iconPaths["edit"]} /><UiButton label={text("Remove", "Удалить")} data-icon-action title={text("Remove", "Удалить")} disabled={busy} onclick={() => action({ type: "remove-site-config", id: config.id })} variant="icon" path={iconPaths["delete"]} /></li>{/each}
+      {#each sources.siteConfigs ?? [] as config (config.id)}<li><span>{config.name}</span><span class="matches">{config.hosts.join(", ")}</span><UiButton label={text("Edit", "Изменить")} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editConfig(config.source)} variant="icon" path={iconPaths["edit"]} /><ConfirmButton variant="icon" label={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} message={text(`Delete the site parser “${config.name}”? A built-in parser with the same id works again.`, `Удалить парсер сайта «${config.name}»? Встроенный парсер с тем же id снова будет работать.`)} confirm={text("Delete", "Удалить")} run={() => action({ type: "remove-site-config", id: config.id })} /></li>{/each}
       {#each builtinConfigs.filter(config => !(sources.siteConfigs ?? []).some(user => user.id === config.id)) as config (config.id)}<li><span>{config.name}</span><span class="matches">{text("Built-in", "Встроенный")} · {config.hosts.join(", ")}</span><UiButton label={text("Copy to editor", "Скопировать в редактор")} data-icon-action title={text("Copy to editor", "Скопировать в редактор")} disabled={busy} onclick={() => { configSource = JSON.stringify(config, null, 2); }} variant="icon" path={iconPaths["copy"]} /></li>{/each}
     </ul>
   </div>

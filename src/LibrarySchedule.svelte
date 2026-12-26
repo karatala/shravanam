@@ -8,12 +8,13 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import { onMount } from "svelte";
   import { Capacitor } from "@capacitor/core";
   import { libraryFailure, requestLibrary } from "./library-client";
   import { backupCounts, backupDays, backupMinutes, due, maintainLibrary, type MaintenanceCommand, type MaintenanceState, type Schedule } from "./data/library-maintenance";
 
-  let { blocked, onbusy, onrestore }: { blocked: boolean; onbusy: (value: boolean) => void; onrestore: (archive: string) => Promise<void> } = $props();
+  let { blocked, onbusy, onrestore, onsummary }: { blocked: boolean; onbusy: (value: boolean) => void; onrestore: (archive: string) => Promise<void>; onsummary?: (value: string) => void } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   let stored = $state.raw<MaintenanceState | null>(null);
@@ -71,6 +72,7 @@
     return () => { mounted = false; clearInterval(interval); document.removeEventListener("visibilitychange", tick); };
   });
 
+  $effect(() => { if (stored) onsummary?.(stored.settings.backup ? text(`Copies every ${intervalLabel(stored.settings.backup)}`, `Копии каждые ${intervalLabel(stored.settings.backup)}`) : text("Automatic copies off", "Автокопии выключены")); });
   function intervalLabel(minutes: number) {
     if (minutes === 0) return text("Off", "Выкл.");
     if (minutes < 60) return minutes + text(" min", " мин");
@@ -80,32 +82,23 @@
 </script>
 
 {#if stored}
-  <section class="schedule" aria-label={text("Local backups", "Локальные копии")}>
-    <div class="heading">
-      <h3>{text("Local backups", "Локальные копии")}</h3>
-      <BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>
-    </div>
-    <div class="settings">
+  <SettingsGroup title={text("Local backups", "Локальные копии")}>
+      {#snippet actions()}<BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>{/snippet}
       <div class="setting-row wide"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
       <div class="setting-row wide"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
       <div class="setting-row wide"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
-    </div>
     {#if stored.backups.length}
     <div class="versions">
       <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
       <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
     </div>
     {/if}
-  </section>
+  </SettingsGroup>
 {/if}
 <ErrorNotice message={failure} action={!stored ? {label: text("Reload settings", "Повторить загрузку"), run: () => run(() => update({ type: "state" })).then(tick)} : undefined} />
 
 <style>
   /* Rows use the shared settings row layout ("wide" keeps long choice lists at their natural width at the right). */
-  .schedule { min-width: 0; margin-top: 10px; }
-  .schedule > .heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin-bottom: 2px; }
-  h3 { margin: 0; }
-  .settings { display: grid; gap: 4px; }
-  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-top: 6px; }
+  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding-block: 4px; }
 
 </style>

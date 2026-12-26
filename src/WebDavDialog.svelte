@@ -26,7 +26,7 @@
 
 <UiModalDialog title={text("Library folder on a WebDAV server", "Папка библиотеки на сервере WebDAV")} layoutKey="webdav-connection" onclose={() => { if (!busy) onclose(); }}>
   <ErrorNotice message={problem} />
-  <p>{text("Use the same address on all your devices. The files go there as usual files. You can turn on encryption of the library file later in Settings, Data.", "Укажите один и тот же адрес на всех своих устройствах. Файлы попадают туда обычными. Шифрование файла библиотеки можно включить потом в Настройках, раздел «Данные».")}</p>
+  <p>{text("Use the same address on all your devices. The files go there as usual files. You can turn on encryption of the library file later in Settings, Library and sync.", "Укажите один и тот же адрес на всех своих устройствах. Файлы попадают туда обычными. Шифрование файла библиотеки можно включить потом в Настройках, раздел «Библиотека и обмен».")}</p>
   <form id="webdav-form" class="fields" onsubmit={connect}>
     <UiTextInput type="url" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength={1024} bind:value={url} aria-label={text("Address of the WebDAV folder", "Адрес папки WebDAV")} placeholder="https://cloud.example.com/dav/Shravanam/" />
     <UiTextInput spellcheck="false" autocapitalize="off" autocomplete="username" maxlength={1024} bind:value={user} aria-label={text("User name on the server", "Имя пользователя на сервере")} placeholder={text("User name on the server", "Имя пользователя на сервере")} />

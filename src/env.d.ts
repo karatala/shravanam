@@ -1,6 +1,8 @@
 interface Window {
   shravanamDesktopHost?: boolean;
   shravanamBunHost?: { token: string };
+  /** Called by the Android system Back button. It returns true when the page handled Back itself. */
+  shravanamBack?: () => boolean;
   shravanamOfflineEnabled?: boolean;
   shravanamSourceTools?: boolean;
   shravanamSources?: import("./sources").SourceBridge;

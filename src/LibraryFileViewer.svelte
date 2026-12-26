@@ -33,6 +33,7 @@
   let shownKind = $state("media");
   let details = $state(false);
   let opened = $state.raw<LibraryFileView | null>(null);
+  let restoreAfterOpen = $state(false);
   /** The file as a snapshot, with the numbers of the join rules. A merge uses the same snapshot. */
   let prepared = $state.raw<{ snapshot: Uint8Array; skipped: number; marksLeft: number; counts: TableCounts } | null>(null);
   const rows = $derived(opened ? libraryRows(opened.library) : []);
@@ -171,6 +172,9 @@
       prepared = { snapshot, skipped, marksLeft, counts }; opened = view;
     } catch (error) { failure = problem(error); }
     finally { busy = false; busyAction = ""; input.value = ""; }
+    // The Restore button of the settings row opens the file at its restore step.
+    if (restoreAfterOpen && opened) await prepareRestore();
+    restoreAfterOpen = false;
   }
   function close() { if (busy) return; opened = null; prepared = null; name = ""; query = ""; plan = null; done = null; failure = ""; }
   /** Counts what a merge changes. Nothing changes yet. */
@@ -200,19 +204,17 @@
       if (!changed) { close(); onsaved?.(text("Nothing to merge: the library already has all of this file.", "Объединять нечего: в библиотеке уже есть всё из этого файла.")); return; }
       plan = null; done = { counts, ...(selected.replace ? { replace: { everywhere: selected.replace.everywhere } } : {}) }; details = false;
       if (!selected.replace) onsaved?.(text("File merged into the library.", "Файл объединён с библиотекой."));
-      else onsaved?.(selected.replace.everywhere ? text("Library restored from the file. Other devices get it at the next exchange.", "Библиотека восстановлена из файла. Другие устройства получат её при следующем обмене.") : text("Library restored from the file on this device. If a sync folder is chosen, the exchange is on pause until you resume it in Settings, Data.", "Библиотека восстановлена из файла на этом устройстве. Если выбрана папка обмена, обмен на паузе, пока вы не возобновите его в Настройках, Данные."));
+      else onsaved?.(selected.replace.everywhere ? text("Library restored from the file. Other devices get it at the next exchange.", "Библиотека восстановлена из файла. Другие устройства получат её при следующем обмене.") : text("Library restored from the file on this device. If a sync folder is chosen, the exchange is on pause until you resume it in Settings, Library and sync.", "Библиотека восстановлена из файла на этом устройстве. Если выбрана папка обмена, обмен на паузе, пока вы не возобновите его в Настройках, «Библиотека и обмен»."));
     } catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
   const detailsLabel = $derived(details ? text("Hide details", "Скрыть подробности") : text("Show details", "Показать подробности"));
 </script>
 
-<div class="setting-row wide">
-  <span>{text("Library file", "Файл библиотеки")}</span>
-  <div class="actions">
+<div class="file-actions" role="group" aria-label={text("Library file", "Файл библиотеки")}>
     {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
-    <BusyButton busy={busyAction === "open"} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it or merge it", "Открыть файл библиотеки, чтобы посмотреть или объединить")} text={text("Open", "Открыть")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => input.click()} /></BusyButton>
-  </div>
+    <BusyButton busy={busyAction === "open" && !restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it or merge it", "Открыть файл библиотеки, чтобы посмотреть или объединить")} text={text("Open", "Открыть")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => { restoreAfterOpen = false; input.click(); }} /></BusyButton>
+    {#if join}<BusyButton busy={busyAction === "open" && restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Restore from file: choose a library file and make the library the same, with a copy of the current one first", "Восстановить из файла: выбрать файл библиотеки и сделать библиотеку такой же, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoreAfterOpen = true; input.click(); }} /></BusyButton>{/if}
 </div>
 <input bind:this={input} type="file" hidden onchange={() => void open(input.files?.[0])} />
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
@@ -222,7 +224,7 @@
   <div class="viewer">
     {#if done?.replace}
       <ul class="lines">{#each restoreLines(done.counts, true) as line (line)}<li>{line}</li>{/each}</ul>
-      <p class="muted">{done.replace.everywhere ? text("Other devices get the same library at the next exchange.", "Другие устройства получат такую же библиотеку при следующем обмене.") : text("If a sync folder is chosen, the exchange with it is on pause. Resume it in Settings, Data.", "Если выбрана папка обмена, обмен с ней на паузе. Возобновите его в Настройках, Данные.")}</p>
+      <p class="muted">{done.replace.everywhere ? text("Other devices get the same library at the next exchange.", "Другие устройства получат такую же библиотеку при следующем обмене.") : text("If a sync folder is chosen, the exchange with it is on pause. Resume it in Settings, Library and sync.", "Если выбрана папка обмена, обмен с ней на паузе. Возобновите его в Настройках, «Библиотека и обмен».")}</p>
       <p class="muted">{text("The library before the restore is kept as a copy.", "Библиотека до восстановления сохранена как копия.")}</p>
     {:else if done}
       <ul class="lines">{#each changes(done.counts, true) as line (line)}<li>{line}</li>{/each}</ul>
@@ -231,7 +233,7 @@
       {@const choice = plan.replace}
       <ul class="lines">{#each restoreLines(plan.counts, false) as line (line)}<li>{line}</li>{/each}</ul>
       <SegmentedControl label={text("Where to restore", "Где восстановить")} value={choice.everywhere} disabled={busy} options={[{ value: false, label: text("Only on this device", "Только на этом устройстве") }, { value: true, label: text("On all devices", "На всех устройствах") }]} onchange={value => { if (value !== choice.everywhere) void prepareRestore({ ...choice, everywhere: value }); }} />
-      <p class="muted">{choice.everywhere ? text("Other devices get the same library at the next exchange: what the file does not have is removed there too.", "Другие устройства получат такую же библиотеку при следующем обмене: то, чего нет в файле, удалится и там.") : text("The exchange with the sync folder goes on pause, so other devices do not bring old records back. Resume it later in Settings, Data.", "Обмен с папкой обмена встанет на паузу, чтобы другие устройства не вернули старые записи. Возобновить его можно в Настройках, Данные.")}</p>
+      <p class="muted">{choice.everywhere ? text("Other devices get the same library at the next exchange: what the file does not have is removed there too.", "Другие устройства получат такую же библиотеку при следующем обмене: то, чего нет в файле, удалится и там.") : text("The exchange with the sync folder goes on pause, so other devices do not bring old records back. Resume it later in Settings, Library and sync.", "Обмен с папкой обмена встанет на паузу, чтобы другие устройства не вернули старые записи. Возобновить его можно в Настройках, «Библиотека и обмен».")}</p>
       <UiCheckboxButton compact label={fileSettings ? text("Take settings from the file too: speed and seek steps", "Взять и настройки из файла: скорость и шаги перемотки") : text("Take settings from the file too (this file has no settings)", "Взять и настройки из файла (в этом файле настроек нет)")} checked={choice.settings && !!fileSettings} disabled={busy || !fileSettings} onchange={checked => { plan = { ...plan!, replace: { ...choice, settings: checked } }; }} />
       <p class="muted">{text("Before the restore the current library is saved as a copy, so you can return to it.", "Перед восстановлением текущая библиотека сохранится как копия, и к ней можно будет вернуться.")}</p>
     {:else if plan}
@@ -296,8 +298,8 @@
 {/if}
 
 <style>
-  .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
-  .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
+  .file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding-block: 4px; }
+  .file-actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .viewer { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: 100%; min-height: 0; font-size: var(--ui-font-normal); }
   p { margin: 0; line-height: 1.45; }
   .muted { color: var(--karatala-color-muted); }

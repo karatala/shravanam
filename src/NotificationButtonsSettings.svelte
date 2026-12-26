@@ -2,6 +2,7 @@
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import Icon from "./Icon.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import type { IconName } from "./icon-paths";
   import { canBeEmpty, notificationActions, notificationPlaces, setNotificationButton, type NotificationAction, type NotificationButtons } from "./notification-buttons";
 
@@ -18,9 +19,8 @@
 
 {#snippet preview(action: NotificationAction)}<span class="place" class:empty={action === "none"} title={actions[action]}>{#if action !== "none"}<Icon name={icons[action]} size={20} />{/if}</span>{/snippet}
 
-<div class="heading"><h3>{text("Notification buttons", "Кнопки в уведомлении")}</h3>
-  <UiHelp label={text("Notification buttons help", "Справка о кнопках в уведомлении")} sections={[{ title: text("Notification and lock screen", "Уведомление и экран блокировки"), text: text("Play/Pause always stays in the middle. An action has one place: if you choose an action that is already shown, the two places change. Android decides how many buttons are visible; the collapsed notification can show only the middle ones. Headset buttons do not change.", "Кнопка «Пауза» всегда в середине. У действия одно место: если выбрать уже показанное действие, места поменяются. Сколько кнопок видно, решает Android; в свёрнутом уведомлении могут быть только средние. Кнопки гарнитуры не меняются.") }]} />
-</div>
+<SettingsGroup title={text("Notification buttons", "Кнопки в уведомлении")}>
+  {#snippet help()}<UiHelp label={text("Notification buttons help", "Справка о кнопках в уведомлении")} sections={[{ title: text("Notification and lock screen", "Уведомление и экран блокировки"), text: text("Play/Pause always stays in the middle. An action has one place: if you choose an action that is already shown, the two places change. Android decides how many buttons are visible; the collapsed notification can show only the middle ones. Headset buttons do not change.", "Кнопка «Пауза» всегда в середине. У действия одно место: если выбрать уже показанное действие, места поменяются. Сколько кнопок видно, решает Android; в свёрнутом уведомлении могут быть только средние. Кнопки гарнитуры не меняются.") }]} />{/snippet}
 <div class="preview" role="img" aria-label={notificationPlaces.map(place => `${places[place]}: ${actions[buttons[place]]}`).join(", ")}>
   {@render preview(buttons.backSecondary)}{@render preview(buttons.back)}<span class="place main"><Icon name="pause" size={24} /></span>{@render preview(buttons.forward)}{@render preview(buttons.forwardSecondary)}
 </div>
@@ -29,11 +29,10 @@
     {#each notificationActions.filter(action => action !== "none" || canBeEmpty(place)) as action (action)}<option value={action}>{actions[action]}</option>{/each}
   </UiSelect></div>
 {/each}
+</SettingsGroup>
 
 <style>
-  .heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-block-start: 14px; }
-  .heading h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
-  .preview { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border-radius: 10px; background: var(--karatala-color-surface); color: var(--karatala-color-text); }
+  .preview { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px; color: var(--karatala-color-text); }
   .place { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
   .place.main { background: var(--karatala-color-neutral); }
   .place.empty { background: color-mix(in srgb, var(--karatala-color-neutral) 40%, transparent); }

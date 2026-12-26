@@ -1,13 +1,7 @@
 <script lang="ts">
-  import UiThemeSelect from "@karatala/ui/UiThemeSelect.svelte";
-  import { appTheme, setAppTheme, themeEditorOpen } from "./app-theme";
-  import { themeList, themeModes } from "./own-themes";
 
-  import { localization, setAppLanguage } from "./localization";
-  import DateFormatSetting from "./DateFormatSetting.svelte";
+  import { localization } from "./localization";
   import YouTubeLinkSettings from "./YouTubeLinkSettings.svelte";
-  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
-  import FilenameIdsSettings from "./FilenameIdsSettings.svelte";
   import AppDataFolderSettings from "./AppDataFolderSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
@@ -21,11 +15,8 @@
   import { activityMergeSeconds, setActivityMergeSeconds, returnPointMinutes, setReturnPointMinutes } from "./timeline-preferences";
   import type { ClipboardMarker } from "./marker-clipboard";
   import ErrorNotice from "./ErrorNotice.svelte";
-  import UiZoomSelect from "@karatala/ui-rachana/UiZoomSelect.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
-  import { uiScale, setUiScale } from "./ui-scale";
-  import { tooltipDelay, setTooltipDelay } from "./tooltip-delay";
-  import { TOOLTIP_DELAY_OPTIONS } from "@karatala/ui/tooltip-delay.ts";
+  import { uiScale } from "./ui-scale";
   import RecordingCover from "./RecordingCover.svelte";
   import SeekIcon from "./SeekIcon.svelte";
   import { recordingCover } from "./recording-cover";
@@ -42,7 +33,6 @@
   import { recordingTransfers } from "./recording-transfer";
   import { mdiPlaylistPlus } from "@mdi/js";
   import { readLibraryView, readSeparateLibraryViews, saveLibraryView, saveSeparateLibraryViews } from "./library-layout";
-  import { collectionStackStyle, setCollectionStackStyle } from "./collection-stack";
   import { readLibrarySort, saveLibrarySort, type LibrarySort } from "./library-sort";
   import ResumePositions from "./ResumePositions.svelte";
   import PlayerDownload from "./PlayerDownload.svelte";
@@ -104,11 +94,19 @@
   import SavedItems from "./SavedItems.svelte";
   import SavedReader from "./SavedReader.svelte";
   import NotificationSettings from "./NotificationSettings.svelte";
+  import SettingsLayout from "./SettingsLayout.svelte";
+  import MoreSettings from "./MoreSettings.svelte";
+  import AppearanceSettings from "./AppearanceSettings.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
+  import ConflictReview from "./ConflictReview.svelte";
+  import { focusSettingsRow, focusSettingsSection, revealSetting, settingsParent, settingsSection, type SettingsEntry, type SettingsPlace, type SettingsSectionId } from "./settings-sections";
+  import { settingsSummaries as summarizeSettings } from "./settings-summary";
+  import { cardSwipes } from "./card-swipes";
   import { shouldAutoLoadYouTubeMaterials } from "./youtube-library";
   import { allowMaterialAttempt, rememberMaterialAttempt } from "./material-attempts";
   import { recordLog } from "./app-log";
   import SubtitlePreferences from "./SubtitlePreferences.svelte";
-  import { subtitlePreferences, primarySubtitleLanguage } from "./subtitle-preferences";
+  import { automaticSubtitlePreferences, subtitlePreferences, primarySubtitleLanguage } from "./subtitle-preferences";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { readCachedCover, writeCachedCover } from "./player-startup-cache";
   import { appPageIcons, appPageLabel, appPageOf, appPageTargets, splitPages, tabPreferences, type AppPageId } from "./app-pages";
@@ -120,7 +118,6 @@
   let { connectionStatus = "", online = true }: { connectionStatus?: string; online?: boolean } = $props();
 
   const russian = $derived($localization.language === "ru");
-  let languageSaveFailed = $state(false);
   const text = (english: string, translation: string) => russian ? translation : english;
   const speedSteps = [0.25, 0.5, 0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.5, 1.75, 2, 2.5, 3];
   let customSpeedOpen = $state(false);
@@ -267,8 +264,28 @@
   type NavigationEntry = { panel: string; savedView: string; settingsPage: string; scroll: number };
   let navigationHistory = $state.raw<NavigationEntry[]>([]);
   let navigationRevision = 0;
-  let settingsPage = $state(rememberedView?.settingsPage || "player");
-  const settingsSections = $derived([{ value: "player", label: text("General", "Общие"), icon: "settings" as const }, { value: "notifications", label: text("Alerts", "Оповещения"), icon: "volume" as const }, { value: "sleep", label: text("Sleep", "Сон"), icon: "moon" as const }, { value: "speech", label: text("Voice and time", "Голос и время"), icon: "clock" as const }, { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const }, { value: "data", label: text("Data", "Данные"), icon: "library" as const }, { value: "logs", label: text("Log", "Журнал"), icon: "description" as const }, ...((nativeDesktop || android && playback.sourceScriptsSupported) ? [{ value: "scripts", label: text("Site scripts", "Скрипты сайтов"), icon: "code" as const }] : [])]);
+  /** The open settings section, or "" for the list of sections. */
+  let settingsPage = $state<string>(settingsSection(rememberedView?.settingsPage));
+  let settingsQuery = $state("");
+  let librarySummary = $state(""), backupSummary = $state("");
+  // Settings: a list of sections, and the open section beside it on a wide screen or instead of it on a narrow one.
+  const settingsWide = $derived(settingsWidth >= 720);
+  const settingsShown = $derived<SettingsSectionId | "">(settingsSection(settingsPage) || (settingsWide ? "view" : ""));
+  const settingsPlaces = $derived(new Set<SettingsPlace>(["all", ...(nativeDesktop ? ["desktop", "native"] as const : []), ...(android ? ["android", "native"] as const : [])]));
+  const settingsSummaries = $derived(summarizeSettings({ russian, playback, swipes: $cardSwipes, language: $localization.preference, scale: $uiScale, subtitles: $subtitlePreferences.preferred, automaticSubtitles: $automaticSubtitlePreferences, library: librarySummary, backups: backupSummary, scripts: nativeDesktop || android && !!playback.sourceScriptsSupported }));
+  /** Opens a section from the list. A setting found by the search is shown and marked for a moment. */
+  function openSettingsSection(section: SettingsSectionId, found?: SettingsEntry, keyboard = false) {
+    navigate("settings", { settingsPage: section });
+    void tick().then(() => { if (found) revealSetting(section, russian ? found.ru : found.en); if (keyboard) focusSettingsSection(section); });
+  }  /** Back from a section goes to the list, and from the log or site scripts to More. */
+  function closeSettingsSection(keyboard = false) {
+    const closed = settingsShown, parent = settingsParent(closed);
+    const previous = navigationHistory.at(-1);
+    if (previous?.panel === "settings" && previous.settingsPage === parent) goBack(); else navigate("settings", { settingsPage: parent });
+    if (keyboard) void tick().then(() => focusSettingsRow(closed));
+  }
+  // The Android system Back button closes an open settings section; on other pages it keeps its usual action.
+  onMount(() => { window.shravanamBack = () => { if (panel !== "settings" || !settingsPage) return false; closeSettingsSection(); return true; }; return () => { delete window.shravanamBack; }; });
   let addingBookmark = $state(false);
   let bookmarkError = $state("");
   let intakeMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
@@ -435,7 +452,7 @@
     if (failure.code === "youtube-refused") return text(`YouTube found the video${name} but refused to send its audio to this network (HTTP 403). Retry later or switch between Wi-Fi and mobile data.`, `YouTube нашёл ролик${name}, но не отдаёт его звук в эту сеть (HTTP 403). Повторите позже или переключитесь между Wi-Fi и мобильным интернетом.`);
     if (failure.code === "youtube-live") return text("Cannot open this live or upcoming stream yet. Open a recorded YouTube video instead.", "Прямой эфир или запланированная трансляция пока не поддерживается. Откройте записанный ролик YouTube.");
     if (failure.code === "format") return text(`Cannot open${name}. Choose a supported audio or video file, for example book.mp3 or chapter.m4b.`, `Не удалось открыть${name}. Выберите аудио или видео поддерживаемого формата, например book.mp3 или chapter.m4b.`);
-    if (failure.code === "missing-player") return text("Cannot start playback: no supported player was found. Enter the full path to mpv in Player settings below, apply it, then press Play or open the file again.", "Не удалось начать воспроизведение: плеер не найден. Укажите полный путь к mpv в настройках плеера ниже, примените его и нажмите «Воспроизвести» или откройте файл снова.");
+    if (failure.code === "missing-player") return text("Cannot start playback: no supported player was found. Enter the full path to mpv in Settings, Playback, apply it, then press Play or open the file again.", "Не удалось начать воспроизведение: плеер не найден. Укажите полный путь к mpv в Настройках, «Воспроизведение», примените его и нажмите «Воспроизвести» или откройте файл снова.");
     if (failure.code === "player-settings") return text("Cannot read or save the mpv path. Check free space and access to the application data folder, then apply the path again.", "Не удалось прочитать или сохранить путь к mpv. Проверьте свободное место и доступ к папке данных приложения, затем примените путь снова.");
     if (failure.code === "player-path") return text(`Cannot use mpv${name}. Enter the full path to its executable file, for example ${mpvExample}, without quotes or arguments. Check that it exists and can run, apply the path, then press Play. Clear the field to use automatic search.`, `Не удалось использовать mpv${name}. Укажите полный путь к исполняемому файлу, например ${mpvExample}, без кавычек и параметров. Проверьте, что файл существует и запускается, примените путь и нажмите «Воспроизвести». Очистите поле для автоматического поиска.`);
     if (failure.code === "iina-player") return text("Cannot connect to the IINA player started by Shravanam. Restart Shravanam and open the file again. If this continues, open IINA from Applications to check that macOS allows it to run.", "Не удалось подключиться к IINA, запущенному из Shravanam. Перезапустите Shravanam и откройте файл снова. Если ошибка осталась, откройте IINA из папки «Программы» и проверьте, что macOS разрешает его запуск.");
@@ -690,7 +707,7 @@
     const section = event.target.closest<HTMLElement>("[data-notice-settings]");
     if (source?.dataset.noticePage) navigate(source.dataset.noticePage, {settingsPage: section?.dataset.noticeSettings});
   }
-  function openPlayerSettings() { navigate("settings", {settingsPage:"player"}); }
+  function openPlayerSettings() { navigate("settings", {settingsPage:"playback"}); }
   async function repairPlayback() {
     if (playerPathFailure) { openPlayerSettings(); return; }
     if ((interfaceError ?? playback.error)?.code === "offline") { navigate("saved", {savedView:"downloads"}); return; }
@@ -1172,55 +1189,58 @@
       {/if}
     </LibraryAddPopup>
   {/if}
-  <div class="workspace-panel settings" data-notice-page="settings" hidden={panel !== "settings"} style:--settings-sticky-top={`calc(var(--app-safe-top) + ${navigationHeight}px)`}>
-    <div class="settings-nav" class:compact={settingsWidth > 0 && settingsWidth < 300} bind:clientWidth={settingsWidth}><span class="settings-caption" title={settingsSections.find(section => section.value === settingsPage)?.label}>{settingsSections.find(section => section.value === settingsPage)?.label}</span><div class="settings-options"><UiSegmentedGroup label={text("Settings section", "Раздел настроек")} class="is-compact" hover="color">{#each settingsSections as section}<UiSegmentedButton label={section.label} text={section.label} path={iconPaths[section.icon]} active={settingsPage === section.value} labelMode="icons" onclick={() => navigate("settings", {settingsPage:section.value})} />{/each}</UiSegmentedGroup></div></div>
-
-    <div hidden={settingsPage !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div hidden={!["sleep", "speech"].includes(settingsPage)}>{#if playback.sleep}<SleepPanel view={settingsPage === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div class="general-settings" data-notice-settings="player" hidden={settingsPage !== "player"}>
-    <div class="setting-row language-setting"><span>{text("App language", "Язык приложения")}</span><UiSelect label={text("App language", "Язык приложения")} value={$localization.preference} onchange={event => { languageSaveFailed = !setAppLanguage(event.currentTarget.value); if (languageSaveFailed) event.currentTarget.value = $localization.preference; }}><option value="auto">{text("Automatic", "Автоматически")}</option><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></UiSelect></div>
-    {#if languageSaveFailed}<ErrorNotice message={text("Cannot save the app language. Allow local storage and try again.", "Не удалось сохранить язык приложения. Разрешите локальное хранилище и повторите попытку.")} />{/if}
-    <DateFormatSetting {russian} />
-    <div class="setting-row tooltip-delay-setting"><span>{text("Tooltip delay", "Задержка подсказки")}</span><UiSelect label={text("Tooltip delay", "Задержка подсказки")} value={String($tooltipDelay)} onchange={event => setTooltipDelay(Number(event.currentTarget.value))}>{#each TOOLTIP_DELAY_OPTIONS as milliseconds}<option value={String(milliseconds)}>{milliseconds} {text("ms", "мс")}</option>{/each}</UiSelect></div>
-    <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
-    <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiThemeSelect label={text("Theme", "Тема")} selection={$appTheme} modes={themeModes(russian)} modeFor={palette => palette} list={themeList} {russian} onChange={setAppTheme} /></div>
-    <div class="setting-row"><span>{text("Theme colors", "Цвета темы")}</span><UiButton label={text("Theme editor…", "Редактор тем…")} text={text("Theme editor…", "Редактор тем…")} onclick={() => themeEditorOpen.set(true)} /></div>
-    <div class="setting-row"><span>{text("Collection cards", "Карточки коллекций")}</span><UiSegmentedControl fillWidth showLabels hover="color" label={text("Collection card style", "Вид карточек коллекций")} value={$collectionStackStyle} onchange={value => setCollectionStackStyle(value === "fan" ? "fan" : "badge")} options={[{ value: "badge", label: text("Stack", "Стопка") }, { value: "fan", label: text("Fan", "Веер") }]} /></div>
-    {#if typeof playback.preloadNext === "boolean"}<div class="setting-row natural"><span title={text("The next recording of the queue is prepared 3 minutes before the current one ends, so it starts without a wait", "Следующая запись очереди готовится за 3 минуты до конца текущей и включается без ожидания")}>{text("Preload the next recording", "Предзагрузка следующей записи")}</span><UiSwitch text="" label={text("Preload the next recording", "Предзагрузка следующей записи")} checked={playback.preloadNext} onchange={value => command({ type: "preload-next", value })} /></div>{/if}
-    <div class="setting-row natural"><span>{text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")}</span><UiSwitch text="" label={text("Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки")} checked={separateLibraryViews} onchange={setSeparateLibraryViews} /></div>
-    {#if android}<div class="device-tools"><UiHelp label={text("Playback help", "Справка о воспроизведении")} sections={[{ title: text("Files and playback", "Файлы и воспроизведение"), text: text("For temporary file access, select the file again with Open files. Downloaded copies share their position with YouTube. Native features require an updated APK; a page reload changes only the interface.", "При временном доступе выберите файл снова через «Открыть файлы». Скачанная копия и YouTube используют общую позицию. Для новых нативных функций нужен обновлённый APK; перезагрузка страницы меняет только интерфейс.") }]} />{#if playback.diagnosticsSupported}<UiButton label={text("Playback diagnostics", "Диагностика плеера")} variant="icon" path={iconPaths.code} onclick={openDiagnostics} />{/if}</div>{/if}
-    {#if android}<YouTubeLinkSettings {russian} />{/if}
-    {#if nativeDesktop}
-      <h3>MPV Player</h3>
-      <form class="path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
-        <UiButton label={String(text("Browse", "Обзор"))} type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} path={iconPaths["folderOpen"]} variant="icon" />
-        <div class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}><UiTextInput type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength={32768} placeholder={mpvExample} autocomplete="off" spellcheck="false" /></div>
-        <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
-      </form>
-    {/if}
-    <CardSwipeSettings {russian} />
-    <h3>{text("Seek intervals", "Интервалы перемотки")}</h3>
+  <SettingsLayout {russian} hidden={panel !== "settings"} wide={settingsWide} shown={settingsShown} summaries={settingsSummaries} places={settingsPlaces} stickyTop={`calc(var(--app-safe-top) + ${navigationHeight}px)`} bind:width={settingsWidth} bind:query={settingsQuery} onopen={openSettingsSection} onclose={closeSettingsSection}>
+    <div class="settings-section" data-settings-section="view" data-notice-settings="view" hidden={settingsShown !== "view"}>
+    <AppearanceSettings {russian} separateViews={separateLibraryViews} onseparateviews={setSeparateLibraryViews} />
+    </div>
+    <div class="settings-section" data-settings-section="playback" data-notice-settings="playback" hidden={settingsShown !== "playback"}>
+    <SettingsGroup title={text("Seek steps", "Шаги перемотки")}>
     <div class="setting-row"><span>{text("Back", "Назад")}</span><UiNumberStepper label={String(text("Back, sec", "Назад, сек"))} value={(playback.backward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: Number(event.currentTarget.value), forward: playback.forward }); } }} suffix={text("sec", "сек")} /></div>
     <div class="setting-row"><span>{text("Forward", "Вперёд")}</span><UiNumberStepper label={String(text("Forward, sec", "Вперёд, сек"))} value={(playback.forward)} min={1} max={600} step={1} field={{ required: true, onchange: event => { if (event.currentTarget.reportValidity()) void command({ type: "intervals", backward: playback.backward, forward: Number(event.currentTarget.value) }); } }} suffix={text("sec", "сек")} /></div>
-    {#if playback.notificationButtons}<NotificationButtonsSettings buttons={playback.notificationButtons} {russian} disabled={!ready} onsave={value => { void command({ type: "notification-buttons", value }); }} />{/if}
-    <h3>{text("Listening history", "История прослушивания")}</h3>
+    </SettingsGroup>
+    <SettingsGroup title={text("Queue and history", "Очередь и история")}>
+    {#if typeof playback.preloadNext === "boolean"}<div class="setting-row natural"><span title={text("The next recording of the queue is prepared 3 minutes before the current one ends, so it starts without a wait", "Следующая запись очереди готовится за 3 минуты до конца текущей и включается без ожидания")}>{text("Preload the next recording", "Предзагрузка следующей записи")}</span><UiSwitch text="" label={text("Preload the next recording", "Предзагрузка следующей записи")} checked={playback.preloadNext} onchange={value => command({ type: "preload-next", value })} /></div>{/if}
     <div class="setting-row"><span>{text("Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания")}</span><UiNumberStepper label={text("Continuous playback before recording a return point", "Непрерывное воспроизведение до точки возврата")} value={$returnPointMinutes} min={1} max={10} step={1} suffix={text("min", "мин")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setReturnPointMinutes(Number(event.currentTarget.value)); } }} /></div>
     <div class="setting-row"><span>{text("Group timeline activity within", "Группировать активность на шкале за")}</span><UiNumberStepper label={text("Activity grouping window", "Интервал группировки активности")} value={$activityMergeSeconds} min={1} max={60} step={1} suffix={text("sec", "сек")} field={{ onchange: event => { if (event.currentTarget.reportValidity()) setActivityMergeSeconds(Number(event.currentTarget.value)); } }} /></div>
+    </SettingsGroup>
+    {#if nativeDesktop}
+    <SettingsGroup title={text("Path to mpv", "Путь к mpv")}>
+          <form class="path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
+            <UiButton label={String(text("Browse", "Обзор"))} type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} path={iconPaths["folderOpen"]} variant="icon" />
+            <div class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}><UiTextInput type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength={32768} placeholder={mpvExample} autocomplete="off" spellcheck="false" /></div>
+            <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
+          </form>
+    </SettingsGroup>
+    {/if}
+    </div>
+    <div class="settings-section" data-settings-section="controls" data-notice-settings="controls" hidden={settingsShown !== "controls"}>
+    <CardSwipeSettings {russian} />
+    {#if playback.notificationButtons}<NotificationButtonsSettings buttons={playback.notificationButtons} {russian} disabled={!ready} onsave={value => { void command({ type: "notification-buttons", value }); }} />{/if}
+    {#if android}<YouTubeLinkSettings {russian} />{/if}
     {#if playback.systemControls?.supported}
       <SystemControlsSettings state={playback.systemControls} {russian} onsave={async value => { await command({ type: "system-controls", value }); return playback.systemControls?.settings; }} />
     {/if}
-    {#if nativeDesktop || (android && playback.sourceScriptsSupported)}<FilenameIdsSettings active={panel === "settings" && settingsPage === "player"} />{/if}
     </div>
-    <div data-notice-settings="subtitles" hidden={settingsPage !== "subtitles"}><SubtitlePreferences {russian} /></div>
-    <div data-notice-settings="logs" hidden={settingsPage !== "logs"}><LogSettings bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "settings" && settingsPage === "logs"} nativeDiagnostics={playback.diagnosticsSupported ? openDiagnostics : undefined} /></div>
-    <div data-notice-settings="data" hidden={settingsPage !== "data"}>
-    <StorageSettings {playback} {russian} {command} />
-    <AppDataFolderSettings active={panel === "settings" && settingsPage === "data"} />
-    <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsPage === "data"} onrefresh={refreshLibrary} />
-    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} onrefresh={refreshLibrary} />{/if}
+    <div class="settings-section" data-settings-section={settingsShown === "speech" ? "speech" : "sleep"} data-notice-settings={settingsShown === "speech" ? "speech" : "sleep"} hidden={settingsShown !== "sleep" && settingsShown !== "speech"}>{#if playback.sleep}<SleepPanel view={settingsShown === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div class="settings-section" data-settings-section="notifications" data-notice-settings="notifications" hidden={settingsShown !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div class="settings-section" data-settings-section="subtitles" data-notice-settings="subtitles" hidden={settingsShown !== "subtitles"}><SubtitlePreferences {russian} /></div>
+    <div class="settings-section" data-settings-section="library" data-notice-settings="library" hidden={settingsShown !== "library"}>
+    <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsShown === "library"} onrefresh={refreshLibrary} onsummary={value => { librarySummary = value; }} />
+    {#if nativeLibrary && (nativeDesktop || android && playback.librarySupported)}<ConflictReview library={nativeLibrary.library} {russian} onresolve={async (id, index, expected) => { await requestLibrary({ type: "resolve-conflict", id, index, expected }); await refreshLibrary(); }} />{/if}
+    </div>
+    <div class="settings-section" data-settings-section="backups" data-notice-settings="backups" hidden={settingsShown !== "backups"}>
+    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<NativeLibraryTools state={nativeLibrary} onrefresh={refreshLibrary} onsummary={value => { backupSummary = value; }} />{/if}
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
-  </div>
+    <div class="settings-section" data-settings-section="storage" data-notice-settings="storage" hidden={settingsShown !== "storage"}>
+    <StorageSettings {playback} {russian} {command} />
+    <AppDataFolderSettings active={panel === "settings" && settingsShown === "storage"} />
+    </div>
+    <div class="settings-section" data-settings-section="more" data-notice-settings="more" hidden={settingsShown !== "more"}>
+    <MoreSettings {russian} {android} diagnostics={!!playback.diagnosticsSupported} scripts={nativeDesktop || android && !!playback.sourceScriptsSupported} active={panel === "settings" && settingsShown === "more"} onopen={section => navigate("settings", { settingsPage: section })} ondiagnostics={openDiagnostics} />
+    </div>
+    <div class="settings-section" data-settings-section="logs" data-notice-settings="logs" hidden={settingsShown !== "logs"}><LogSettings bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "settings" && settingsShown === "logs"} /></div>
+  </SettingsLayout>
   {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel" class:source-panel={panel === "settings"} hidden={!sourcesVisible}><SourcesPanel bind:this={desktopDownloadsPanel} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
   {#if libraryError}<ErrorNotice message={libraryError} action={{label: text("Retry", "Повторить"), run: refreshLibrary}} />{/if}
   {#if clipboardFailure}<ErrorNotice message={clipboardFailure} action={{label: text("Retry", "Повторить"), run: clipboardLink}} />{/if}
@@ -1253,7 +1273,6 @@
   .player, .workspace { padding: 0; }
   .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .device-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-bottom: 8px; }
   .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; }
   .player-layout { display: grid; align-items: start; gap: 6px; }
@@ -1307,19 +1326,8 @@
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
   .nav-mode { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-  /* General settings: every row has the label at the left and the control in one right column of the same width. Child setting components use the same row classes. */
-  .general-settings { display: flex; flex-direction: column; gap: 4px; }
-  .general-settings[hidden] { display: none; }
-  .general-settings h3 { margin: 14px 0 2px; }
-  /* Every settings page (also Site scripts, which lives in its own panel) shares the width, the row layout and the section heading style. */
-  .workspace-panel.settings, .source-panel { --settings-control-width: min(52%, 200px); }
-  .source-panel { max-width: 760px; }
-  .workspace-panel.settings :global(.setting-row), .source-panel :global(.setting-row) { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-control-width); align-items: center; gap: 8px; min-height: 34px; }
-  .workspace-panel.settings :global(.setting-row > :last-child), .source-panel :global(.setting-row > :last-child) { width: 100%; min-width: 0; }
-  .workspace-panel.settings :global(.setting-row.natural > :last-child), .source-panel :global(.setting-row.natural > :last-child) { width: auto; justify-self: end; }
-  .workspace-panel.settings :global(.setting-row.wide), .source-panel :global(.setting-row.wide) { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
-  .workspace-panel.settings :global(.setting-row.wide > :last-child), .source-panel :global(.setting-row.wide > :last-child) { width: auto; max-width: 100%; justify-self: end; }
-  .workspace-panel.settings :global(h3), .source-panel :global(h3) { font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
+  /* Site scripts lives in its own panel; SettingsLayout gives it the same row layout as the Settings sections. */
+  .source-panel :global(h3) { font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
   .path-controls .path-field { min-width: 0; }
 
@@ -1331,13 +1339,7 @@
   .page-heading.with-mode > .record-title { flex: 1; min-width: 0; }
   .record-title { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); min-width: 0; overflow-wrap: anywhere; flex: 1; }
   /* The section caption and icons stay under the page tabs while the settings scroll, as the Library controls do. */
-  .settings-nav { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 8px; position: sticky; top: var(--settings-sticky-top); z-index: 23; padding-block: 4px; background: var(--karatala-color-background); box-shadow: 0 -8px 0 var(--karatala-color-background); }
-  .settings-nav.compact { flex-wrap: wrap; gap: 4px; }
-  .settings-nav.compact .settings-caption { flex-basis: 100%; }
-  .settings-nav.compact .settings-options { margin-left: 0; }
-  .settings-caption { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .04em; font-size: var(--ui-font-small); color: var(--karatala-color-focus); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .settings-options { width: auto; min-width: 0; max-width: 100%; margin-left: auto; }
-  .source-panel { margin-top: 6px; }
+  .source-panel { margin-top: 6px; max-width: 760px; }
   .reader-content { flex: 1; min-height: 0; }
   .empty-editor { margin: 12px 0; color: var(--karatala-color-muted); }
   .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: var(--app-safe-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; }
@@ -1348,10 +1350,8 @@
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
   .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: 4px; }
   .library-add-space { height: 42px; }
-  .workspace-panel.settings { max-width: 760px; }
   .workspace-panel[hidden] { display: none; }
-  h3 { margin: 8px 0 5px; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   .path-field { flex: 1; min-width: 180px; }
   .hint { margin: 8px 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }
-  @media (max-width: 300px) { .settings-nav { flex-wrap: wrap; gap: 4px; } .settings-caption { flex-basis: 100%; } .settings-options { margin-left: 0; } .page-nav { gap: 0; } }
+  @media (max-width: 300px) { .page-nav { gap: 0; } }
 </style>

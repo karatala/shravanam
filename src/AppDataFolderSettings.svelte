@@ -7,6 +7,7 @@
   import { desktopProfileFolder } from "./data-folder-client";
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
 
   let { active = false }: { active?: boolean } = $props();
   const russian = $derived($localization.language === "ru");
@@ -29,11 +30,10 @@
 </script>
 
 {#if active && desktop}
-<section class="app-data-folder" aria-label={text("App data folder", "Папка данных приложения")}>
-  <div class="heading"><h3>{text("App data folder", "Папка данных приложения")}</h3>
-    <UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[{ title: text("What is saved", "Что сохраняется"), text: text("The desktop app keeps its library, positions and settings in this folder. Removing the program does not delete it.", "Программа на компьютере хранит в этой папке библиотеку, позиции и настройки. При удалении программы папка остаётся.") }]} /></div>
+<SettingsGroup title={text("App data folder", "Папка данных приложения")}>
+  {#snippet help()}<UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[{ title: text("What is saved", "Что сохраняется"), text: text("The desktop app keeps its library, positions and settings in this folder. Removing the program does not delete it.", "Программа на компьютере хранит в этой папке библиотеку, позиции и настройки. При удалении программы папка остаётся.") }]} />{/snippet}
   <div class="row"><span class="path">{path}</span><UiButton label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openDesktopFolder} /></div>
-</section>
+</SettingsGroup>
 {/if}
 <ErrorNotice message={$dataFolderFailure && dataFolderError(russian, $dataFolderFailure)} action={{ label: text("Retry", "Повторить"), run: retryDataFolder }} />
 <ErrorNotice message={libraryFailure.split(" / ")[russian ? 1 : 0] ?? ""} action={{ label: text("Open folder", "Открыть папку"), run: openDesktopFolder }} />
@@ -41,9 +41,6 @@
 <ErrorNotice message={openFailed ? text("Cannot open the app data folder.", "Не удалось открыть папку данных приложения.") : ""} action={{ label: text("Retry", "Повторить"), run: openDesktopFolder }} />
 
 <style>
-  .app-data-folder { display: grid; gap: 4px; margin-bottom: 8px; min-width: 0; }
-  .heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  h3 { margin: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .path { min-width: 0; overflow-wrap: anywhere; user-select: text; }
 </style>

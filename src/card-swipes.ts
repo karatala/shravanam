@@ -4,6 +4,9 @@ import type { RecordingCardAction } from "./recording-card";
 export const swipeActionIds = ["append", "next", "edit", "share", "trash"] as const;
 export type SwipeActionId = typeof swipeActionIds[number];
 export type SwipeDirection = "left" | "right";
+const swipeActionNames: Record<SwipeActionId, readonly [string, string]> = { append: ["Add to queue", "В конец очереди"], next: ["Play next", "После текущей"], edit: ["Edit", "Изменить"], share: ["Share", "Поделиться"], trash: ["Move to Trash", "В корзину"] };
+/** The name of a swipe action in the settings and in their summary. */
+export function swipeActionLabel(id: SwipeActionId, russian: boolean) { return swipeActionNames[id][russian ? 1 : 0]; }
 type SwipePreferences = Record<SwipeDirection, readonly SwipeActionId[]>;
 type CardAction = RecordingCardAction & { tone?: "default" | "primary" | "danger" };
 const key = "shravanam-recording-swipes";

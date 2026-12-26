@@ -1,6 +1,8 @@
 <script lang="ts">
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import ConfirmButton from "./ConfirmButton.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
@@ -157,14 +159,17 @@
 </script>
 
 <section aria-label={text("Sound and speech notifications", "Звуки и озвучивание")}>
-  <div class="heading"><h3>{text("Notifications", "Оповещения")}</h3><span class="saving" role="status">{saving ? text("Saving…", "Сохранение…") : ""}</span><span class="heading-spacer"></span><UiHelp label={text("Notification help", "Справка об оповещениях")} sections={[{ title: text("Phrase variables", "Переменные фразы"), text: text("{minutes}: total minutes until pause. {hour}:{minute}: current time.", "{minutes}: всего минут до остановки. {hour}:{minute}: текущее время.") }]} /></div>
+  <SettingsGroup title={text("Events", "События")}>
+  {#snippet help()}<UiHelp label={text("Notification help", "Справка об оповещениях")} sections={[{ title: text("Phrase variables", "Переменные фразы"), text: text("{minutes}: total minutes until pause. {hour}:{minute}: current time.", "{minutes}: всего минут до остановки. {hour}:{minute}: текущее время.") }, { title: text("Time of day", "Текущее время"), text: text("The spoken time is turned on and off in Voice and time. Its button here opens that section.", "Озвучивание времени включается и выключается в разделе «Голос и время». Его кнопка здесь открывает этот раздел.") }]} />{/snippet}
+  {#snippet actions()}<span class="saving" role="status">{saving ? text("Saving…", "Сохранение…") : ""}</span>{/snippet}
   {#if sleepState.notificationSettingsSupported !== true}
     <p class="muted">{text("Update the application to configure event sounds and speech.", "Обновите приложение, чтобы настроить звуки и озвучивание событий.")}</p>
   {:else}
     <ul class="event-list" aria-label={text("Event notifications", "Оповещения о событиях")}>
       {#each notificationEvents as event (event)}
         <li class="event-row">
-          <UiCheckboxButton appearance="table" label={`${labels[event]}: ${text("enabled", "включено")}`} checked={draft[event].sound || draft[event].speech} disabled={busy} onchange={enabled => setEventEnabled(event, enabled)} text="" />
+          {#if event === "clock" && onvoiceSettings}<UiButton class="clock-link" variant="icon" size={22} iconSize={18} path={iconPaths.clock} active={draft.clock.sound || draft.clock.speech} label={(draft.clock.sound || draft.clock.speech ? text("Time of day is on", "Текущее время включено") : text("Time of day is off", "Текущее время выключено")) + text(". Turn it on or off in Voice and time", ". Включается в разделе «Голос и время»")} onclick={openVoiceSettings} />
+          {:else}<UiCheckboxButton appearance="table" label={`${labels[event]}: ${text("enabled", "включено")}`} checked={draft[event].sound || draft[event].speech} disabled={busy} onchange={enabled => setEventEnabled(event, enabled)} text="" />{/if}
           <span class="event-name">{labels[event]}</span>
           <UiMiniPopup label={`${labels[event]}: ${text("settings", "настройки")}`} width={304} open={eventOpen === event} onopenchange={open => popupChanged(event, open)}>
             {#snippet trigger(props)}<UiButton {...props} label={`${labels[event]}: ${text("settings", "настройки")}`} title={`${labels[event]} · ${kind(event).label}`} path={kind(event).path} variant="icon" disabled={busy} />{/snippet}
@@ -179,9 +184,10 @@
       {/each}
     </ul>
   {/if}
+  </SettingsGroup>
   <ErrorNotice message={failure} />
   {#if patternEvent}<UiModalDialog title={`${labels[patternEvent]}: ${text("sound", "звук")}`} layoutKey="notification-pattern" onclose={() => { void stopPreview(); patternEvent = null; }}>
-    <div class="pattern-header"><div class="parameter-field"><span>{text("Repeats", "Повторы")}</span><UiNumberStepper label={text("Pattern repeats", "Повторы паттерна")} min={1} max={16} value={patternDraft.repeats} field={numberField(value => { patternDraft.repeats = value; patternEdited(); })} /></div><output>{Math.round(notificationPatternSeconds(patternDraft) * 100) / 100} {text("sec", "сек")}</output><span></span><UiHelp label={text("Pattern help", "Справка о паттерне")} sections={[{ title: text("Sequence", "Последовательность"), text: text("Each step has a sound, duration and following pause. Repeats play the whole sequence. Total length is at most 30 seconds. A sleep-check sound stops when the configured signal interval ends.", "У каждого шага есть звук, длительность и пауза после него. Повторы проигрывают всю последовательность. Общая длительность до 30 секунд. Звук проверки сна прекращается по окончании заданной длительности сигнала.") }]} /><UiButton label={previewing ? text("Stop preview", "Остановить пример") : text("Preview pattern", "Прослушать паттерн")} path={iconPaths[previewing ? "stop" : "play"]} variant="icon" disabled={!previewing && (testing || saving || !validNotificationPattern(patternDraft))} onclick={() => { if (previewing) void stopPreview(); else void preview(patternEvent!); }} /><UiButton label={text("Default sound", "Исходный звук")} path={iconPaths.refresh} variant="icon" onclick={resetPattern} /></div>
+    <div class="pattern-header"><div class="parameter-field"><span>{text("Repeats", "Повторы")}</span><UiNumberStepper label={text("Pattern repeats", "Повторы паттерна")} min={1} max={16} value={patternDraft.repeats} field={numberField(value => { patternDraft.repeats = value; patternEdited(); })} /></div><output>{Math.round(notificationPatternSeconds(patternDraft) * 100) / 100} {text("sec", "сек")}</output><span></span><UiHelp label={text("Pattern help", "Справка о паттерне")} sections={[{ title: text("Sequence", "Последовательность"), text: text("Each step has a sound, duration and following pause. Repeats play the whole sequence. Total length is at most 30 seconds. A sleep-check sound stops when the configured signal interval ends.", "У каждого шага есть звук, длительность и пауза после него. Повторы проигрывают всю последовательность. Общая длительность до 30 секунд. Звук проверки сна прекращается по окончании заданной длительности сигнала.") }]} /><UiButton label={previewing ? text("Stop preview", "Остановить пример") : text("Preview pattern", "Прослушать паттерн")} path={iconPaths[previewing ? "stop" : "play"]} variant="icon" disabled={!previewing && (testing || saving || !validNotificationPattern(patternDraft))} onclick={() => { if (previewing) void stopPreview(); else void preview(patternEvent!); }} /><ConfirmButton variant="icon" label={text("Default sound", "Исходный звук")} path={iconPaths.refresh} message={text("Replace this sequence with the default sound? The steps that you made are lost.", "Заменить эту последовательность исходным звуком? Сделанные шаги пропадут.")} confirm={text("Replace", "Заменить")} run={resetPattern} /></div>
     <ol class="pattern-steps">{#each patternDraft.steps as step, idx}
       <li><div class="step-heading"><span>{idx + 1}</span><UiSegmentedGroup label={text(`Step ${idx + 1} sound`, `Звук шага ${idx + 1}`)} class="is-compact" hover="color">{#each soundOptions as sound (sound.value)}<UiSegmentedButton label={sound.label} path={sound.path} labelMode="icons" active={step.soundId === sound.value} onclick={() => changeStep(idx, "soundId", sound.value)} />{/each}</UiSegmentedGroup><span class="step-spacer"></span><UiButton label={text(`Remove step ${idx + 1}`, `Удалить шаг ${idx + 1}`)} path={iconPaths.close} variant="icon" disabled={patternDraft.steps.length === 1} onclick={() => { patternDraft.steps = patternDraft.steps.filter((_, stepIndex) => stepIndex !== idx); patternEdited(); }} /></div>
         <div class="step-values"><div class="parameter-field"><span>{text("Duration", "Длительность")}</span><UiNumberStepper label={text(`Step ${idx + 1} duration`, `Длительность шага ${idx + 1}`)} min={0.02} max={30} step={0.01} value={step.seconds} suffix={text("sec", "сек")} field={numberField(value => changeStep(idx, "seconds", value))} /></div><div class="parameter-field"><span>{text("Gap", "Пауза")}</span><UiNumberStepper label={text(`Step ${idx + 1} gap`, `Пауза шага ${idx + 1}`)} min={0} max={5} step={0.01} value={step.gapSeconds} suffix={text("sec", "сек")} field={numberField(value => changeStep(idx, "gapSeconds", value))} /></div>{#if step.soundId === "tone"}<div class="parameter-field"><span>{text("Pitch", "Тон")}</span><UiNumberStepper label={text(`Step ${idx + 1} frequency`, `Частота шага ${idx + 1}`)} min={20} max={3000} step={1} value={step.frequency} suffix="Hz" field={numberField(value => changeStep(idx, "frequency", value))} /></div>{/if}</div>
@@ -194,10 +200,8 @@
 
 <style>
   section { min-width: 0; width: 100%; }
-  .heading, .popup-heading, .channel-row, .pattern-header, .step-heading, .pattern-footer { display: flex; align-items: center; gap: 6px; }
-  .heading { min-height: 28px; margin-bottom: 4px; }
-  .heading-spacer, .popup-heading > span, .step-spacer { flex: 1; }
-  h3 { margin: 0; font-size: var(--ui-font-normal); }
+  .popup-heading, .channel-row, .pattern-header, .step-heading, .pattern-footer { display: flex; align-items: center; gap: 6px; }
+  .popup-heading > span, .step-spacer { flex: 1; }
   .saving, .muted, .voice-name { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .event-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
   .event-row { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 6px; min-height: 30px; }

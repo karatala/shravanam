@@ -19,8 +19,9 @@
   import { canonical, DataError, MAX_BYTES } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import LibrarySchedule from "./LibrarySchedule.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
 
-  let { state: libraryState, onrefresh }: { state: NativeLibraryState; onrefresh: () => Promise<void> } = $props();
+  let { state: libraryState, onrefresh, onsummary }: { state: NativeLibraryState; onrefresh: () => Promise<void>; /** Gets the state of the automatic backups in a few words, for the list of settings sections. */ onsummary?: (value: string) => void } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
@@ -121,35 +122,27 @@
   function copyFailure(error: unknown) { console.error("Cannot copy the library", error); const labels = libraryFailure(error).split(" / "); return russian ? labels.at(-1)! : labels[0]; }
 </script>
 
-<section class="library-tools" aria-label={text("Archive and backups", "Архив и копии")}>
-  <div class="view-nav">
-    <h3>{text("Archive and backups", "Архив и копии")}</h3>
-    <UiHelp label={text("Data tools help", "Справка о работе с данными")} sections={[
+<div class="library-tools">
+<SettingsGroup title={text("Library file", "Файл библиотеки")}>
+  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} undo={restoreRecovery} onsaved={value => { message = value; }} />
+  {#if libraryState.recovery}<div class="setting-row wide"><span>{text("Before the last change", "До последнего изменения")}<small>{date(libraryState.recovery.createdAt)}</small></span><UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore", "Восстановить")} path={iconPaths.history} disabled={unavailable} onclick={restoreRecovery} /></div>{/if}
+</SettingsGroup>
+  <LibrarySchedule onsummary={onsummary} blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
+<SettingsGroup title={text("Portable archive (JSON)", "Переносимый архив (JSON)")}>
+  {#snippet help()}<UiHelp label={text("Data tools help", "Справка о работе с данными")} sections={[
       {title:text("Portable archive", "Переносимый архив"), text:text("The archive contains library data and playback positions. Audio and video files stay on this device.", "Архив содержит данные библиотеки и позиции. Аудио и видео остаются на этом устройстве.")},
       {title:text("Local backups", "Локальные копии"), text:text("Schedule copies on this device or create one now. Automatic backups run with the app open and use up to 48 MiB. A separate recovery copy is saved before importing or replacing the library.", "Настройте создание копий на этом устройстве или создайте копию сейчас. Автокопии создаются при открытом приложении и занимают до 48 МиБ. Перед импортом или заменой библиотеки сохраняется отдельная копия для восстановления.")},
-    ]} />
-  </div>
-  <div class="setting-row wide">
-    <span>{text("Portable archive", "Переносимый архив")}</span>
-    <div class="actions">
+    ]} />{/snippet}
+  <div class="archive-actions"><div class="actions" role="group" aria-label={text("Archive file", "Файл архива")}>
       <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
       <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
     </div>
   </div>
+</SettingsGroup>
   <input hidden type="file" accept=".json,application/json" bind:this={archiveInput} onchange={() => void action(() => inspectArchive(archiveInput.files?.[0]), "import")} />
-  <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} undo={restoreRecovery} onsaved={value => { message = value; }} />
-
-  <LibrarySchedule blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
-  {#if libraryState.recovery}
-    <div class="recovery">
-      <UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore pre-change copy", "Восстановить копию до изменений")} path={iconPaths.history} disabled={unavailable} onclick={restoreRecovery} />
-      <small>{date(libraryState.recovery.createdAt)}</small>
-    </div>
-  {/if}
-  <ConflictReview library={libraryState.library} {russian} onresolve={async(id,index,expected)=>{await requestLibrary({type:"resolve-conflict",id,index,expected});await onrefresh();}} />
   {#if message}<p class="feedback" role="status" title={message}>{message}</p>{/if}
   {#if failure && !dialogOpen}<ErrorNotice message={failure} />{/if}
-</section>
+</div>
 
 {#if preview}
 <UiModalDialog title={preview.type === "import" ? text("Import archive", "Импорт архива") : text("Restore a backup", "Восстановить копию")} layoutKey="native-library-changes" onclose={() => { if (!unavailable) clearPreview(); }}>
@@ -170,15 +163,11 @@
 {/if}
 
 <style>
-  .library-tools { min-width: 0; padding-top: 10px; }
-  .setting-row .actions { justify-content: flex-end; }
-  .view-nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
-  h3 { margin: 0 0 4px; }
+  .library-tools { display: grid; gap: 12px; min-width: 0; }
+  .archive-actions { padding-block: 4px; }
   p { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
   p { margin: 5px 0; }
-  .recovery small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
-  .actions, .recovery { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
-  .recovery { margin-top: 6px; }
-  .actions :global(.ui-button), .recovery :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .feedback { min-height: 16px; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

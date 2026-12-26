@@ -8,6 +8,7 @@
   import BusyButton from "./BusyButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import MediaCopySettings from "./MediaCopySettings.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import PasswordDialog, { type PasswordMode, type PasswordValues } from "./PasswordDialog.svelte";
   import { exchangeRequest } from "./data-folder-client";
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
@@ -17,7 +18,7 @@
   import type { ExchangeCommand, ExchangeState } from "./library-exchange";
 
   /** Settings Data: the exchange of the library with other devices through the chosen folder, and the optional encryption of the library there. */
-  let { active = false, folder, server = false, russian, onrefresh, onsignin }: { active?: boolean; folder: string | null; /** The folder is on a WebDAV server. */ server?: boolean; russian: boolean; onrefresh: () => Promise<unknown>; onsignin: () => void } = $props();
+  let { active = false, folder, server = false, russian, onrefresh, onsignin, onsummary }: { active?: boolean; folder: string | null; /** The folder is on a WebDAV server. */ server?: boolean; russian: boolean; onrefresh: () => Promise<unknown>; onsignin: () => void; /** Gets the state of the exchange in a few words, for the list of settings sections. */ onsummary?: (value: string) => void } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let current = $state.raw<ExchangeState | null>(null);
   let device = $state(""), minutes = $state(0);
@@ -65,6 +66,7 @@
   const needsKey = $derived(Boolean(current && current.status === "open" && current.key !== "open" && (current.encrypt || current.locked.devices.length || current.locked.files)));
   const lockedNames = $derived(current ? [...current.locked.devices.map(name => text(`the library of ${name}`, `библиотека ${name}`)), ...(current.locked.files ? [text(`covers, subtitles and copies: ${current.locked.files}`, `обложки, субтитры и копии: ${current.locked.files}`)] : [])].join(", ") : "");
   const status = $derived(!current ? "" : current.running ? text("Exchange in progress", "Идёт обмен") : needsKey && current.key !== "waiting" ? text("Encrypted files wait for the folder password", "Зашифрованное ждёт пароля папки") : needsKey ? text("Waiting for the key file from another device", "Ожидается файл ключа с другого устройства") : current.status === "signed-out" ? text("The server needs its password", "Нужен пароль сервера") : server && current.status === "unavailable" ? text("The server does not answer now", "Сервер сейчас не отвечает") : current.waitingForPause ? text("Changes wait until playback stops", "Изменения ждут паузы") : current.finishedAt ? `${text("Last exchange", "Последний обмен")} · ${formatDateTime(current.finishedAt, $dateFormat, russian ? "ru" : "en")}` : "");
+  $effect(() => { onsummary?.(current?.held ? text("Exchange on pause", "Обмен на паузе") : status); });
   // A state that stops the exchange is a notice with a button that opens this section.
   const page = !Capacitor.isNativePlatform() && !window.shravanamDesktopHost && !window.shravanamBunHost;
   // A device without a connection is usual, so a server that does not answer is only a status.
@@ -80,7 +82,12 @@
 
 {#if folder && current}
   <div class="exchange" hidden={!active}>
-    <div class="setting-row wide"><span>{text("Exchange with devices", "Обмен с устройствами")}</span><BusyButton busy={busy || current.running} label={text("Exchange in progress…", "Идёт обмен…")}><UiButton label={text("Exchange with other devices now", "Обменяться с другими устройствами сейчас")} text={text("Sync now", "Обменяться сейчас")} path={iconPaths.refresh} disabled={busy || current.running || current.status !== "open" && current.status !== "unavailable"} onclick={sync} /></BusyButton></div>
+    <SettingsGroup title={text("Exchange with devices", "Обмен с устройствами")}>
+    {#if current.held}
+      <div class="setting-row wide"><span>{text("Exchange on pause", "Обмен на паузе")}<small>{text("The library was restored from a file only on this device, so nothing goes to other devices and nothing comes from them.", "Библиотека восстановлена из файла только на этом устройстве, поэтому ничего не уходит на другие устройства и не приходит с них.")}</small></span><BusyButton busy={busy || current.running} label={text("Exchange in progress…", "Идёт обмен…")}><UiButton tone="primary" label={text("Resume the exchange with other devices", "Возобновить обмен с другими устройствами")} text={text("Resume", "Возобновить")} path={iconPaths.play} disabled={busy || current.running} onclick={() => action({ type: "resume" })} /></BusyButton></div>
+    {:else}
+    <div class="setting-row wide"><span>{text("Sync now", "Обменяться сейчас")}</span><BusyButton busy={busy || current.running} label={text("Exchange in progress…", "Идёт обмен…")}><UiButton label={text("Exchange with other devices now", "Обменяться с другими устройствами сейчас")} text={text("Sync now", "Обменяться сейчас")} path={iconPaths.refresh} disabled={busy || current.running || current.status !== "open" && current.status !== "unavailable"} onclick={sync} /></BusyButton></div>
+    {/if}
     <small class="status" role="status" title={status}>{status}</small>
     <div class="setting-row"><span>{text("Name of this device", "Имя этого устройства")}</span><UiTextInput maxlength={40} spellcheck="false" autocomplete="off" aria-label={text("Name of this device", "Имя этого устройства")} placeholder={Capacitor.getPlatform() === "android" ? "phone" : "home-pc"} bind:value={device} onchange={saveSettings} /></div>
     <div class="setting-row"><span>{text("Exchange every (0 = by button)", "Обмен каждые (0 = кнопкой)")}</span><UiNumberStepper label={text("Minutes between exchanges", "Минут между обменами")} min={0} max={10080} step={15} value={minutes} suffix={text("min", "мин")} field={{ required: true, onchange: event => { if (event.currentTarget.validity.valid) { minutes = event.currentTarget.valueAsNumber; saveSettings(); } } }} /></div>
@@ -92,6 +99,7 @@
       {:else if current.key === "open"}<UiButton label={text("Change the folder password", "Сменить пароль папки")} text={text("Change…", "Сменить…")} onclick={() => { dialog = "change"; }} /><UiButton label={text("Set a new password with the recovery key", "Задать новый пароль по ключу восстановления")} text={text("Recovery key…", "Ключ восстановления…")} onclick={() => { dialog = "recover"; }} />{/if}
     </div></div>{/if}
     {#if current.status === "open" && current.key === "open" && current.rememberSupported}<div class="setting-row natural"><span>{text("Remember on this device", "Запомнить на этом устройстве")}</span><UiSwitch text="" label={text("Remember on this device", "Запомнить на этом устройстве")} checked={current.remembered} disabled={busy} onchange={value => { if (value) dialog = "remember"; else void action({ type: "remember", value: false, password: "" }); }} /></div>{/if}
+    </SettingsGroup>
     {#if current.status === "open"}<MediaCopySettings {active} media={current.media} {russian} {send} />{/if}
     <ErrorNotice message={stopped} />
     <ErrorNotice message={current.problems.map(item => encryptionMessage(item, russian)).join("\n")} />
@@ -101,7 +109,7 @@
 {/if}
 
 <style>
-  .exchange { display: grid; gap: 4px; min-width: 0; }
+  .exchange { display: grid; gap: 12px; min-width: 0; }
   .exchange[hidden] { display: none; }
   .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   /* A long label wraps inside the button at a large interface scale. */

@@ -1,5 +1,6 @@
 <script lang="ts">
   import ErrorNotice from "./ErrorNotice.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import { iconPaths } from "./icon-paths";
@@ -22,11 +23,8 @@
   }
 </script>
 
-<section aria-label={text("Preferred subtitle languages", "Предпочитаемые языки субтитров")}>
-  <div class="language-heading">
-    <h3>{text("Subtitle languages", "Языки субтитров")}</h3>
-    <UiButton label={text("Detect subtitle languages automatically", "Определять языки субтитров автоматически")} text={text("Automatic order", "Автопорядок")} active={$automaticSubtitlePreferences} disabled={$automaticSubtitlePreferences} onclick={() => save(null)} />
-  </div>
+<SettingsGroup title={text("Subtitle languages", "Языки субтитров")}>
+  {#snippet actions()}<UiButton label={text("Detect subtitle languages automatically", "Определять языки субтитров автоматически")} text={text("Automatic order", "Автопорядок")} active={$automaticSubtitlePreferences} disabled={$automaticSubtitlePreferences} onclick={() => save(null)} />{/snippet}
   <div class="languages">{#each $subtitlePreferences.preferred as language, idx (idx)}<div class="language-row">
     <span class="priority">{idx + 1}</span>
     <UiSelect label={idx === 0 ? text("Primary subtitle language", "Основной язык субтитров") : text(`Preferred language ${idx + 1}`, `Предпочитаемый язык ${idx + 1}`)} value={language} onchange={event => save($subtitlePreferences.preferred.map((value, itemIdx) => itemIdx === idx ? event.currentTarget.value : value))}>
@@ -40,15 +38,12 @@
     <UiSelect label={text("Add subtitle language", "Добавить язык субтитров")} value={nextLanguage} onchange={event => nextLanguage = event.currentTarget.value}><option value="" disabled>{text("Choose language…", "Выберите язык…")}</option>{#each available as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
     <UiButton label={text("Add language", "Добавить язык")} path={iconPaths.plus} variant="icon" disabled={!available.some(option => option.value === nextLanguage)} onclick={() => save([...$subtitlePreferences.preferred, nextLanguage])} />
   </div>{/if}
-  {#if failure}<ErrorNotice message={failure} />{/if}
-</section>
+</SettingsGroup>
+{#if failure}<ErrorNotice message={failure} />{/if}
 
 <style>
-  section { min-width: 0; }
-  .language-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; max-width: 440px; margin-bottom: 6px; }
-  h3 { font-size: var(--ui-font-normal); font-weight: 500; margin: 0; }
   .languages { display: grid; gap: 4px; }
-  .language-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; max-width: 440px; }
+  .language-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; }
   .priority { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .add-language { margin-top: 4px; }
   @media (max-width: 540px) { .language-row { grid-template-columns: 12px minmax(0, 1fr) auto auto auto; gap: 3px; } }

@@ -4,6 +4,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import TextEditor from "./TextEditor.svelte";
   import { registerApplicationWriter } from "./application-writes";
   import { iconPaths } from "./icon-paths";
@@ -55,18 +56,12 @@
   }
 </script>
 
-<section aria-label={text("Filename source IDs", "ID источника в имени файла")}>
-  <header>
-    <h3>{text("Filename source IDs", "ID источника в имени файла")}</h3>
-    <UiHelp label={text("Filename rules help", "Справка о правилах имён файлов")} sections={[{title:text("Source IDs", "ID источников"), text:text(`YouTube uses yt_ID. For another service, specify a hostname, prefix, and query parameter or zero-based path segment. Example ${example}.`, `Для YouTube используется yt_ID. Для другого сервиса укажите домен, префикс и параметр запроса или номер части пути с нуля. Пример ${example}.`)}]} />
-    <UiButton label={text("Save filename rules", "Сохранить правила имён файлов")} disabled={!loaded || busy || !dirty} variant="icon" path={iconPaths.save} onclick={save} />
-  </header>
+<SettingsGroup title={text("Filename source IDs", "ID источника в имени файла")}>
+  {#snippet help()}<UiHelp label={text("Filename rules help", "Справка о правилах имён файлов")} sections={[{title:text("Source IDs", "ID источников"), text:text(`YouTube uses yt_ID. For another service, specify a hostname, prefix, and query parameter or zero-based path segment. Example ${example}.`, `Для YouTube используется yt_ID. Для другого сервиса укажите домен, префикс и параметр запроса или номер части пути с нуля. Пример ${example}.`)}]} />
+    {/snippet}
+  {#snippet actions()}<UiButton label={text("Save filename rules", "Сохранить правила имён файлов")} disabled={!loaded || busy || !dirty} variant="icon" path={iconPaths.save} onclick={save} />{/snippet}
   <TextEditor label={text("Filename rules", "Правила имён файлов")} language="json" rows={3} maxLength={8192} bind:value={draft} disabled={!loaded || busy} />
-  <ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"), run:retry} : undefined} />
-</section>
+</SettingsGroup>
+<ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"), run:retry} : undefined} />
 
-<style>
-  section { min-width: 0; margin-top: 14px; }
-  header { display: flex; align-items: center; gap: 4px; padding-block: 2px; }
-  h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
-</style>
+

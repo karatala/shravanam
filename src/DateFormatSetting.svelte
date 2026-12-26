@@ -22,7 +22,7 @@
 </div>
 
 <style>
-  /* The row layout comes from the General settings .setting-row rule; the preview stays under the field in the control column. */
+  /* The row layout comes from the Settings .setting-row rule; the preview stays under the field in the control column. */
   .date-format-setting > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
   .date-format-control { display: grid; gap: 2px; min-width: 0; }
   .date-format-preview { color: var(--karatala-color-muted); font-size: var(--ui-font-small); overflow-wrap: anywhere; }

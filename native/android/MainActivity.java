@@ -1,6 +1,7 @@
 package org.karatala.shravanam;
 
 import android.os.Bundle;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import org.karatala.shravanam.player.DevelopmentServer;
 import org.karatala.shravanam.player.SharedYouTubeIntent;
@@ -19,6 +20,20 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(org.karatala.shravanam.player.SourceFeedsPlugin.class);
         this.config = DevelopmentServer.configuration(this);
         super.onCreate(savedInstanceState);
+        // The system Back button first asks the interface (an open settings section goes back to the list); else Android does its usual Back.
+        this.getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                OnBackPressedCallback callback = this;
+                if (MainActivity.this.getBridge() == null) { MainActivity.this.systemBack(callback); return; }
+                MainActivity.this.getBridge().getWebView().evaluateJavascript("Boolean(window.shravanamBack && window.shravanamBack())", value -> { if (!"true".equals(value)) MainActivity.this.systemBack(callback); });
+            }
+        });
+    }
+
+    private void systemBack(OnBackPressedCallback callback) {
+        callback.setEnabled(false);
+        this.getOnBackPressedDispatcher().onBackPressed();
+        callback.setEnabled(true);
     }
 
     @Override

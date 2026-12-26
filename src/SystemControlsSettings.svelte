@@ -5,6 +5,7 @@
   import { codeFromKey, keyFromCode, type KeyboardShortcut } from "@karatala/ui/shortcut-codec.ts";
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import { capturedSystemShortcut, systemShortcut, systemShortcutActions, validSystemControlSettings, normalizedSystemControlSettings, type SystemControlSettings, type SystemShortcutAction } from "./system-controls";
   import type { SystemControlsState } from "./playback";
   import { registerApplicationWriter } from "./application-writes";
@@ -62,15 +63,13 @@
   }
 </script>
 
-<section bind:this={host} aria-label={text("System controls", "Системное управление")}>
-  <div class="toolbar">
-    <h3>{text("System controls", "Системное управление")}</h3><span class="spacer"></span>
-    <UiHelp label={text("System controls help", "Справка о системном управлении")} sections={[
+<div bind:this={host} class="system-controls">
+<SettingsGroup title={text("System controls", "Системное управление")}>
+  {#snippet help()}<UiHelp label={text("System controls help", "Справка о системном управлении")} sections={[
       { title: text("Media keys", "Медиаклавиши"), text: text("Control playback with system media keys or a headset. Previous and Next use your seek intervals. Screen and volume observation continues when media keys are turned off.", "Системные кнопки и гарнитура управляют воспроизведением. Предыдущий и следующий используют интервалы перемотки. Наблюдение экрана и громкости работает и при выключенных медиаклавишах.") },
       { title: text("Global shortcuts", "Глобальные сочетания"), text: text("Press the + key and enter a combination to save it. The pencil shows a cross that removes the combination. On Wayland the desktop may ask for permission.", "Нажмите клавишу + и введите сочетание, чтобы сохранить его. Карандаш показывает крестик, который снимает сочетание. В Wayland может появиться запрос разрешения.") },
       ...(controlState.capabilities && (!controlState.capabilities.screenLock || !controlState.capabilities.displayPower) ? [{ title: text("Sleep countdown", "Отсчёт сна"), text: text("This desktop session cannot confirm both screen lock and display power reliably. The sleep countdown waits for these states.", "Эта сессия не может надёжно подтвердить блокировку и выключение экрана. Отсчёт сна ждёт этих состояний.") }] : [])
-    ]} />
-  </div>
+    ]} />{/snippet}
   <div class="setting-row natural"><span>{text("OS media keys", "Системные медиаклавиши")}</span><UiSwitch text="" checked={controlState.settings.mediaEnabled} disabled={saving} label={text("OS media keys", "Системные медиаклавиши")} onchange={value => { void save(value, false); }} /></div>
   <div class="shortcuts" role="group" aria-label={text("Global shortcuts", "Глобальные сочетания")}>
     {#each systemShortcutActions as action}
@@ -80,16 +79,13 @@
       </div>
     {/each}
   </div>
+</SettingsGroup>
   <ErrorNotice message={failure || (controlState.error.split(" / ")[russian ? 1 : 0] ?? controlState.error)} action={retry ? { label: text("Retry", "Повторить"), run: retry } : { label: text("Settings", "Настройки"), run: focusShortcut }} />
-</section>
+</div>
 
 <style>
-  section { min-width: 0; }
-  section { display: grid; gap: 4px; }
-  .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: 14px; }
-  .spacer { flex: 1; }
-  h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
-  /* The shortcut editor takes the width of the General settings control column. */
+  .system-controls { display: grid; gap: 4px; min-width: 0; }
+  /* The shortcut editor takes the width of the Settings control column. */
   .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) var(--settings-control-width, 180px); align-items: center; gap: 6px; min-height: 34px; }
   .shortcuts { display: grid; gap: 4px; }
   .shortcut-label { overflow-wrap: anywhere; }

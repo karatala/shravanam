@@ -4,6 +4,7 @@
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiSwitch from "@karatala/ui-rachana/UiSwitch.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import { androidPlayer, type YouTubeLinksState } from "./android-player";
   import { iconPaths } from "./icon-paths";
 
@@ -36,7 +37,7 @@
 </script>
 
 {#if links?.supported}
-  <h3>{text("YouTube links", "Ссылки YouTube")}</h3>
+  <SettingsGroup title={text("YouTube links", "Ссылки YouTube")}>
   <div class="setting-row natural">
     <span class="youtube-links-label">{text("Open YouTube links in Shravanam", "Открывать ссылки YouTube в Shravanam")}
       <UiHelp label={text("Help", "Справка")} sections={[{ title: text("YouTube links", "Ссылки YouTube"), text: text("Android lets only YouTube itself claim youtube.com links. To open them here without a question, press Open by default, then Add link and select all YouTube addresses. Shared links and the ReVanced download button (external downloader org.karatala.shravanam) always work. Turn this off to give the links back to other apps; a recording menu still has Open in YouTube app.", "Android разрешает автоматически забирать ссылки youtube.com только самому YouTube. Чтобы они открывались здесь без вопроса, нажмите «Открывать по умолчанию», затем «Добавить ссылку» и отметьте все адреса YouTube. «Поделиться» и кнопка загрузки ReVanced (внешний загрузчик org.karatala.shravanam) работают всегда. Выключите, чтобы вернуть ссылки другим приложениям; в меню записи остаётся «Открыть в приложении YouTube».") }]} /></span>
@@ -46,6 +47,7 @@
     <small class="youtube-links-status">{status}</small>
     <UiButton label={text("Open by default", "Открывать по умолчанию")} text={text("Open by default", "Открывать по умолчанию")} path={iconPaths.link} disabled={!links.enabled} onclick={openSettings} />
   </div>
+  </SettingsGroup>
   {#if failure}<ErrorNotice message={failure} />{/if}
 {/if}
 

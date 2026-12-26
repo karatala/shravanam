@@ -4,6 +4,8 @@
   import {canonical, type Library, type LibraryRecord, type Tombstone} from "./data/model";
   import {conflictGroups} from "./data/causal";
   import ErrorNotice from "./ErrorNotice.svelte";
+  import ConfirmButton from "./ConfirmButton.svelte";
+  import SettingsGroup from "./SettingsGroup.svelte";
   import {libraryFailure} from "./library-client";
   import {iconPaths} from "./icon-paths";
   let {library, onresolve, russian = false}: {library:Library; onresolve:(id:string,index:number,expected:string)=>Promise<void>; russian?:boolean} = $props();
@@ -33,24 +35,21 @@
   }
 </script>
 {#if conflicts.length}
-<section class="conflict-review" aria-label={text("Resolve conflicting versions","Выбор версий") }>
-  <h3>{text("Choose a version","Выберите версию")} · {conflicts.length}</h3>
+<SettingsGroup title={`${text("Choose a version","Выберите версию")} · ${conflicts.length}`}>
   {#each conflicts as item (item.id)}
     <article>
-      <div class="row"><span class="title">{title(item.choices[0])}</span><UiButton variant="icon" path={iconPaths.check} label={text("Use selected version","Использовать выбранную версию")} disabled={busy !== null} onclick={()=>apply(item.id,item.choices)} /></div>
+      <div class="row"><span class="title">{title(item.choices[0])}</span>{#if "value" in (item.choices[Number(selected[item.id] ?? "0")] ?? item.choices[0])}<UiButton variant="icon" path={iconPaths.check} label={text("Use selected version","Использовать выбранную версию")} disabled={busy !== null} onclick={()=>apply(item.id,item.choices)} />{:else}<ConfirmButton variant="icon" path={iconPaths.delete} label={text("Delete this item on all devices","Удалить эту запись на всех устройствах")} disabled={busy !== null} message={text(`Delete “${title(item.choices[0])}” on all your devices? The other versions are not kept.`,`Удалить «${title(item.choices[0])}» на всех ваших устройствах? Другие версии не сохранятся.`)} confirm={text("Delete","Удалить")} run={()=>apply(item.id,item.choices)} />{/if}</div>
       <UiSelect label={text("Version","Версия")} value={selected[item.id] ?? "0"} onchange={event=>{selected[item.id]=event.currentTarget.value;}}>
         {#each item.choices as choice, idx}<option value={String(idx)}>{"value" in choice ? `${idx+1} · ${preview(choice).slice(0,80)}` : text("Delete","Удалить")}</option>{/each}
       </UiSelect>
       <p>{preview(item.choices[Number(selected[item.id] ?? "0")] ?? item.choices[0])}</p>
     </article>
   {/each}
-  <ErrorNotice message={failure} />
-</section>
+</SettingsGroup>
+<ErrorNotice message={failure} />
 {/if}
 <style>
-  section { min-width:0; }
-  h3 {font-size:var(--ui-font-normal);margin:6px 0;}
-  article {margin:6px 0;padding:6px;background:var(--karatala-color-surface);border-radius:4px;min-width:0;}
+  article {padding:6px 0;min-width:0;}
   .row {display:flex;align-items:center;gap:6px;}
   .title {flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--ui-font-normal);}
   p {font-size:var(--ui-font-normal);white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;margin:6px 0 0;}
