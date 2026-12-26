@@ -189,7 +189,7 @@
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
 
 {#if opened && prepared}
-<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file" fullHeight onclose={close}>
+<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file-sheet" portraitHeight={0.85} onclose={close}>
   <div class="viewer">
     {#if done}
       <ul class="lines">{#each changes(done, true) as line (line)}<li>{line}</li>{/each}</ul>
@@ -212,7 +212,7 @@
       {/if}
     {:else}
       <p class="muted file">{opened.latest !== null ? `${text("Changed", "Изменён")} ${date(opened.latest)} · ` : ""}{name}</p>
-      {#if rows.length}<div class="numbers">{#each mainKinds as key (key)}<span>{counted(prepared.counts[key], words(key))}</span>{/each}<UiButton label={detailsLabel} text={text("Details", "Подробнее")} path={details ? iconPaths.collapse : iconPaths.expand} onclick={() => { details = !details; }} /></div>{/if}
+      {#if rows.length}<div class="numbers">{#each mainKinds as key (key)}<span>{counted(prepared.counts[key], words(key))}</span>{/each}<UiButton label={detailsLabel} path={details ? iconPaths.collapse : iconPaths.expand} active={details} onclick={() => { details = !details; }} /></div>{/if}
       {#if details && rows.length}
         <dl>
           {#each tableWords.filter(([key]) => !mainKinds.includes(key)) as [key, forms] (key)}<div><dt>{caption(forms)}</dt><dd>{prepared.counts[key]}</dd></div>{/each}
@@ -230,13 +230,12 @@
             <option value="all">{text("All", "Все")}</option>
           </UiSelect>
         </div>
-        <ul class="rows">
+        <ul class="rows" data-dialog-scroll>
           {#each found.slice(0, shownRows) as row (row.id)}{@const [first, second] = rowLines(row)}<li><span class="title">{first}</span>{#if second}<span class="muted">{second}</span>{/if}</li>{/each}
           {#if !found.length}<li class="empty muted">{text("Nothing found.", "Ничего не найдено.")}</li>{/if}
           {#if found.length > shownRows}<li class="empty muted">{text(`Shown ${shownRows} of ${found.length}. Search to find the others.`, `Показано ${shownRows} из ${found.length}. Остальные найдите поиском.`)}</li>{/if}
         </ul>
       {:else}<p class="muted">{text("The file has no records.", "В файле нет записей.")}</p>{/if}
-      {#if join && rows.length}<p class="muted note">{text("Your library does not change until you confirm the merge.", "Ваша библиотека не изменится, пока вы не подтвердите объединение.")}</p>{/if}
     {/if}
     {#if failure}<ErrorNotice message={failure} />{/if}
   </div>
@@ -256,11 +255,11 @@
 <style>
   .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 6px; }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  .viewer { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--ui-font-normal); }
+  .viewer { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: 100%; min-height: 0; font-size: var(--ui-font-normal); }
   p { margin: 0; line-height: 1.45; }
   .muted { color: var(--karatala-color-muted); }
   .file { font-size: var(--ui-font-small); overflow-wrap: anywhere; }
-  .numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-weight: 600; line-height: 1.45; }
+  .numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-weight: 600; line-height: 1.35; }
   .numbers :global(.ui-button) { height: auto; min-height: 24px; font-weight: normal; }
   .lines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; line-height: 1.45; }
   .toggle { display: flex; }
@@ -274,11 +273,10 @@
   .table .row span:not(:first-child) { text-align: right; }
   .table .head { color: var(--karatala-color-muted); }
   /* The search stays at the top while the window content scrolls. */
-  .search { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(7em, max-content); gap: 6px; align-items: center; padding-block: 4px; background: var(--karatala-color-background); }
-  .rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .rows li { display: grid; gap: 1px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--karatala-color-surface); }
+  .search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7em, max-content); gap: 6px; align-items: center; }
+  .rows { display: grid; align-content: start; gap: 4px; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+  .rows li { display: grid; gap: 1px; min-width: 0; padding: 5px 8px; border-radius: 8px; background: var(--karatala-color-surface); }
   .rows li span { min-width: 0; overflow-wrap: anywhere; }
   .rows .empty { background: none; }
   .rows .muted { font-size: var(--ui-font-small); }
-  .note { font-size: var(--ui-font-small); }
 </style>
