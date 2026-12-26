@@ -128,7 +128,11 @@ final class ProfileData {
         synchronized (lock) { if (entries != null) return; }
         if (!opened(context)) convert(context, earlier, owner, null);
         // One time: recordings that did not change after the move get back the time of the moved library (restoreMovedTimes). Until it is done, the moved library is read again.
-        byte[] moved = earlier == null || new File(home(context), movedTimesPath).exists() ? null : earlier(context, earlier, owner, "library.json");
+        byte[] moved = null;
+        if (earlier != null && !new File(home(context), movedTimesPath).exists()) {
+            try { moved = earlier(context, earlier, owner, "library.json"); }
+            catch (Exception error) { PlaybackDiagnostics.record("profile.moved-times.failed", "Cannot read the moved library to restore its times", error); }
+        }
         load(context, moved);
     }
     /** The number of recordings and the time of the last change, 0 when it is unknown. Null: no library. */
@@ -264,7 +268,13 @@ final class ProfileData {
     }
 
     private static boolean loaded() { synchronized (lock) { return entries != null; } }
-    private static void require(Context context) throws Exception { if (!loaded()) { if (!opened(context)) throw new IllegalStateException("Open Shravanam once to prepare its data"); open(context, null, ""); } }
+    private static void require(Context context) throws Exception { if (!loaded()) { if (!opened(context)) throw new IllegalStateException("Open Shravanam once to prepare its data"); open(context, movedSource(context), ProfileStorage.preferences(context).getString("profile-id", "")); } }
+    /** The earlier folder until the moved recordings have their times back, also when work without the interface opens the data first. Null: done, or the folder cannot be used now. */
+    private static Folder movedSource(Context context) {
+        if (new File(home(context), movedTimesPath).exists()) return null;
+        try { return ProfileStorage.current(context)::read; }
+        catch (Exception error) { PlaybackDiagnostics.record("profile.moved-times.failed", "Cannot open the earlier folder to restore the times of the moved library", error); return null; }
+    }
     /** For work without the interface. */
     static boolean ready(Context context) {
         if (loaded()) return true;
