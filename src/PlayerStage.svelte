@@ -82,6 +82,8 @@
   .wide :global(.listening .player-status) { grid-area: status; justify-self: center; width: min(100%, var(--stage-player)); }
   .wide :global(.listening .marker-list) { grid-area: panel; position: relative; z-index: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 6px 8px; }
   .wide :global(.listening .marker-tools) { top: 0; background: var(--stage-surface); }
+  /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
+  .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: 8px; }
   /* One control row: the side buttons stay next to the centered Back, Play and Forward block. */
   .wide :global(.transport-side.start) { justify-content: flex-end; }

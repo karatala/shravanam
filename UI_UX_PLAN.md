@@ -82,3 +82,10 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ The queue is the same PlaybackQueueSheet, docked in the panel. The markers list stays one PlaybackTimeline instance. An empty marker panel shows a short hint.
 - [ ] The owner chooses the look of the player block (title, buttons, timeline) from the mockup variants; then apply the chosen variant.
 - [ ] Check on a real tablet and on a desktop window (APK and Debug Desktop), including native video in the mpv window and the Android video screen.
+
+## Stage 10: Marker list and its filter (2026-12-26)
+
+- ✅ The filter is the shared UiFilterSegments: one calm row with the colored icon and the count of each kind. A press keeps one kind, a stroke chooses or removes several, Ctrl and a press switch one kind, the arrows move between segments; an empty choice shows all.
+- ✅ Rows: name at the left, icon and time in one even right column, no colored strip and no time badge. Chapters are bold and the other rows are indented under shown chapters.
+- ✅ Pauses and rewinds show no text unless named; two or more of them in a row collapse into one row with their icons ("+N" after 7), which opens and closes with a press.
+- [ ] Check the stroke on the filter with a finger on the phone (APK) and the list in a recording longer than one hour.
