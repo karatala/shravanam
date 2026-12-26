@@ -45,3 +45,13 @@ test("an imported device's rewind stays selectable without changing the current 
   expect(incoming.records.filter(record => record.kind === "progress").map(record => record.value.position)).toEqual([7773, 60]);
   expect(playerChanges(phone, phone.library, incoming)).toBeNull();
 });
+
+test("a position equal at the precision of the tables keeps its time, so it does not become later than the same position of another device", async () => {
+  const store = newAndroidRecords();
+  await collectPlayback(store, { ...facts, files: [{ ...file, position: 7773, duration: 11200 }] }, 100);
+  // The tables give back the rounded duration, and the service reports its fraction again.
+  await collectPlayback(store, { ...facts, files: [{ ...file, position: 7773.02, duration: 11199.7 }] }, 200);
+  expect(store.library.records.find(record => record.kind === "progress")?.updatedAt).toBe(100);
+  await collectPlayback(store, { ...facts, files: [{ ...file, position: 7774, duration: 11200 }] }, 300);
+  expect(store.library.records.find(record => record.kind === "progress")).toMatchObject({ updatedAt: 300, value: { position: 7774 } });
+});

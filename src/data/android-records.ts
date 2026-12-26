@@ -121,6 +121,9 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
     if (purgedFile(file) || store.omitted[file.id] === canonical(file)) continue;
     delete store.omitted[file.id];
     const binding = bind(store, file, now, hash, rules, inFeed);
+    // The tables keep the position in tenths of a second and the duration in whole seconds. A value that is equal at this precision is no change and keeps its time; otherwise each collect would make the position later than the same one on other devices.
+    const saved = store.library.records.find(record => record.id === binding.progressId && record.kind === "progress");
+    if (saved?.kind === "progress" && saved.value.mediaId === binding.mediaId && saved.value.completed === file.completed && Math.round(saved.value.position * 10) === Math.round(file.position * 10) && Math.round(saved.value.duration) === Math.round(file.duration)) continue;
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });
   }
   if (!validSettings(facts.settings)) throw new DataError("format");
