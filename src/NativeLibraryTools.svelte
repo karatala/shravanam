@@ -9,7 +9,7 @@
   import BusyButton from "./BusyButton.svelte";
   import LibraryFileViewer from "./LibraryFileViewer.svelte";
   import { androidLibraryFileBytes, maxLibraryFileBytes } from "./data/library-file";
-  import type { JoinCounts } from "./data/db/join-file";
+  import type { JoinCounts, JoinFileOptions } from "./data/db/join-file";
   import { iconPaths } from "./icon-paths";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -107,7 +107,7 @@
   }
   /** Base64 in parts, because one String.fromCharCode call cannot take a large file. */
   function base64(bytes: Uint8Array) { let value = ""; for (let idx = 0; idx < bytes.length; idx += 0x8000) value += String.fromCharCode(...bytes.subarray(idx, idx + 0x8000)); return btoa(value); }
-  async function joinFile(file: Uint8Array, options: { revive: boolean; check: boolean }) {
+  async function joinFile(file: Uint8Array, options: JoinFileOptions) {
     message = "";
     await flushApplicationWrites();
     const result = await requestLibrary({ type: "join-file", file: base64(file), ...options }) as { changed: boolean; counts: JoinCounts };

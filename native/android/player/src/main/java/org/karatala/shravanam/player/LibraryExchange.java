@@ -102,7 +102,7 @@ final class LibraryExchange {
         if (!tree.isEmpty()) return new TreeFolder(context, Uri.parse(tree));
         return server.isEmpty() ? null : new DavFolder(HttpUrl.get(server), user, serverPassword(context, server, user), pendingName(context));
     }
-    private static boolean connected(Context context) { return !choice(context).getString("tree", "").isEmpty() || !choice(context).getString("server", "").isEmpty(); }
+    static boolean connected(Context context) { return !choice(context).getString("tree", "").isEmpty() || !choice(context).getString("server", "").isEmpty(); }
     private static String pendingName(Context context) throws Exception { return ProfileStorage.deviceKey(context).replaceAll("[^A-Za-z0-9]", "").substring(0, 8); }
 
     // The login of the server: in memory, and in the protected storage when the person allows it.
@@ -176,10 +176,13 @@ final class LibraryExchange {
     private List<String> own() { List<String> result = new ArrayList<>(); JSONArray list = this.saved.optJSONArray("own"); for (int idx = 0; list != null && idx < list.length(); idx++) result.add(list.optString(idx)); return result; }
     private <Result> Result run(Callable<Result> task) throws Exception { try { return this.worker.submit(task).get(); } catch (ExecutionException failure) { throw failure.getCause() instanceof Exception ? (Exception) failure.getCause() : failure; } }
     JSONObject state() throws Exception {
-        JSONObject result = new JSONObject().put("status", this.status).put("running", this.running).put("device", device()).put("minutes", minutes()).put("finishedAt", this.finishedAt == 0 ? JSONObject.NULL : this.finishedAt).put("waitingForPause", this.waiting).put("merged", this.merged).put("problems", new JSONArray(this.problems)).put("media", this.copies.state().put("auto", this.automatic()));
+        JSONObject result = new JSONObject().put("status", this.status).put("running", this.running).put("device", device()).put("minutes", minutes()).put("finishedAt", this.finishedAt == 0 ? JSONObject.NULL : this.finishedAt).put("waitingForPause", this.waiting).put("held", held()).put("merged", this.merged).put("problems", new JSONArray(this.problems)).put("media", this.copies.state().put("auto", this.automatic()));
         result.put("encrypt", encrypts()).put("key", this.key.status()).put("locked", new JSONObject().put("devices", new JSONArray(this.lockedDevices)).put("files", this.lockedFiles + this.copies.locked()));
         this.key.state(result); return result;
     }
+    /** The exchange of this device is on pause (`Hold` of config.ini), for example after the library was replaced from a file only on this device. */
+    static boolean held() { return "1".equals(String.valueOf(ProfileData.values("sync").get("Hold"))); }
+    static void hold(boolean value) { ProfileData.edit("sync", false, Collections.singletonMap("Hold", value ? 1 : 0)); }
     private static boolean encrypts() { return "1".equals(String.valueOf(ProfileData.values("sync").get("Encrypt"))); }
     private static void encrypt(boolean value) { ProfileData.edit("sync", false, Collections.singletonMap("Encrypt", value ? 1 : 0)); }
     private boolean automatic() { return "auto".equals(ProfileData.values("sync").get("CopyMedia")); }
@@ -444,6 +447,7 @@ final class LibraryExchange {
             JSONArray files = this.player.files(); ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "files").put("files", files).put("settings", settings)));
             // A server without a connection is usual for a phone. The next exchange tries again.
             if (!this.attach()) return this.folder == null || this.folder instanceof DavFolder;
+            if (held()) return true;
             if (!validDevice(device)) { this.found.add(nameProblem(device)); return true; }
             if (this.readDevices(device)) this.publish(device);
             if (this.sameName) this.found.add(sameNameProblem(device));
@@ -505,6 +509,8 @@ final class LibraryExchange {
         switch (type) {
             case "state": return this.state();
             case "sync": this.sync(); return this.state();
+            // After the pause the libraries of the other devices are read again, as after a restart.
+            case "resume": this.run(() -> { hold(false); this.seen.clear(); return null; }); this.sync(); return this.state();
             case "cancel-media": this.copies.cancel(); return this.state();
             case "copy-media": this.copies.copy(command.getString("mediaId")); return this.state();
             case "restore-media": this.copies.restore(command.getString("name")); return this.state();

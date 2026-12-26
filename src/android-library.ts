@@ -200,9 +200,12 @@ async function dispatch(request: LibraryRequest) {
     case "export": return { archive: await encodeArchive(store.library) };
     case "copy": return androidData.copyLibrary();
     case "join-file": {
-      const { failed, changed, counts } = await androidData.joinLibraryFile({ file: request.file, revive: request.revive, check: request.check, ...(facts.revision ? { revision: facts.revision } : {}) });
+      const { failed, changed, counts } = await androidData.joinLibraryFile({ file: request.file, revive: request.revive, check: request.check, ...(request.replace ? { replace: true, everywhere: request.replace.everywhere } : {}), ...(facts.revision ? { revision: facts.revision } : {}) });
       if (failed) throw new DataError(failed as DataError["code"]);
       if (changed && !request.check) await load();
+      // The playback settings of the file go to the service the same way as a restored library gives them.
+      const settings = changed && !request.check ? request.replace?.settings : null;
+      if (settings) { store.pending = { ...(store.pending ?? { positions: {} }), settings, ...(facts.revision ? { expectedRevision: facts.revision } : {}) }; putPrimary(store.library, { id: "playback-settings", kind: "settings", updatedAt: Date.now(), value: settings }); await persist(); await projectPlayback(); }
       return { changed, counts };
     }
     case "youtube-comments": {

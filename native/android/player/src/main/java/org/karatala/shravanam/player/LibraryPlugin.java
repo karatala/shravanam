@@ -100,7 +100,7 @@ public final class LibraryPlugin extends Plugin {
       });
     }
 
-    /** Joins a library file that the person opened, in the form of a database that the page made from it. `check` only counts; nothing changes. */
+    /** Joins a library file that the person opened, in the form of a database that the page made from it, or replaces the library with it. `check` only counts; nothing changes. A replacement only on this phone puts the exchange with the folder on pause. */
     @PluginMethod
     public void joinLibraryFile(PluginCall call) {
       String data = call.getString("file", "");
@@ -112,10 +112,11 @@ public final class LibraryPlugin extends Plugin {
             if (bytes.length == 0 || bytes.length > MAX_FILE) { call.reject("The library file is empty or too large", "size"); return; }
             staged = File.createTempFile("shravanam-join-", ".db", this.getContext().getCacheDir());
             try (OutputStream output = new FileOutputStream(staged)) { output.write(bytes); }
-            boolean check = Boolean.TRUE.equals(call.getBoolean("check", true)), revive = Boolean.TRUE.equals(call.getBoolean("revive", false));
+            boolean check = Boolean.TRUE.equals(call.getBoolean("check", true)), revive = Boolean.TRUE.equals(call.getBoolean("revive", false)), replace = Boolean.TRUE.equals(call.getBoolean("replace", false)), everywhere = Boolean.TRUE.equals(call.getBoolean("everywhere", false));
             File file = staged;
-            JSONObject result = ProfileData.withLibrary(this.getContext(), !check, (database, settings) -> database.joinFile(file, revive, check, null, settings, call.getString("revision")));
+            JSONObject result = ProfileData.withLibrary(this.getContext(), !check, (database, settings) -> database.joinFile(file, revive, check, replace, everywhere, null, settings, call.getString("revision")));
             if (result.has("failed")) { call.reject("Cannot join the library file", result.getString("failed")); return; }
+            if (replace && !everywhere && !check && result.getBoolean("changed") && LibraryExchange.connected(this.getContext())) LibraryExchange.hold(true);
             call.resolve(new JSObject().put("changed", result.getBoolean("changed")).put("counts", result.getJSONObject("counts")));
         } catch (Exception failure) { PlaybackDiagnostics.record("library.join.failed", "Cannot join the library file", failure); call.reject("Cannot save library file", "storage"); }
         finally { if (staged != null) staged.delete(); }

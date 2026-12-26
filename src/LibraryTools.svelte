@@ -13,6 +13,7 @@
   import { onMount, onDestroy } from "svelte";
   import { registerApplicationWriter } from "./application-writes";
   import { browserLibrary } from "./data/browser-store";
+  import type { JoinFileOptions } from "./data/db/join-file";
   import { decodeArchive, encodeArchive, type Archive } from "./data/archive";
   import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
 
@@ -122,8 +123,8 @@
   }
   function clearPreview() { dialogOpen = false; preview = null; }
   async function copyLibrary() { message = ""; await beforeExport(); return (await browserLibrary()).deviceSnapshot(); }
-  /** A check only counts. An applied join stops the player first and opens it again after, as an import does. */
-  async function joinFile(file: Uint8Array, options: { revive: boolean; check: boolean }) {
+  /** A check only counts. An applied join or replacement stops the player first and opens it again after, as an import does. */
+  async function joinFile(file: Uint8Array, options: JoinFileOptions) {
     message = "";
     if (options.check) { await beforeExport(); return (await browserLibrary()).joinLibraryFile(file, options); }
     await beforeChange();

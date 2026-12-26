@@ -6,7 +6,7 @@ import { convertLibrary, type ConvertedFile } from "./db/convert";
 import { leftReasons, recordsLeft, usableLibrary, usableRecords, type LeftRecord } from "./db/earlier";
 import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
-import { joinFile, type JoinCounts } from "./db/join-file";
+import { joinFile, replaceWithFile, type JoinCounts, type JoinFileOptions } from "./db/join-file";
 import { importCounts, joinedFiles } from "./db/import";
 import { addressMediaId, clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId } from "./db/records";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
@@ -265,8 +265,9 @@ export class AndroidTables {
   /**
    * Joins a library file that the person opened (`joinFile`). With `check` nothing changes and only the numbers come back.
    * An applied join keeps the library before it as the recovery copy, so "Restore pre-change copy" takes it back. `open` is the native key of the open recording: its removal waits.
+   * With `replace` the library becomes equal to the file (`replaceWithFile`) instead of a join.
    */
-  joinLibraryFile(snapshot: OtherSnapshot, options: { revive: boolean; check: boolean }, open: string | null, settings: PlaybackSettings, revision?: string): { changed: boolean; counts: JoinCounts; store: string | null } & Partial<TableState> {
+  joinLibraryFile(snapshot: OtherSnapshot, options: JoinFileOptions, open: string | null, settings: PlaybackSettings, revision?: string): { changed: boolean; counts: JoinCounts; store: string | null } & Partial<TableState> {
     return this.reread(settings, before => {
       const keep = open === null ? undefined : this.state.bindings[open];
       try {
@@ -275,7 +276,7 @@ export class AndroidTables {
         if (version !== databaseVersion || other.all<{ quick_check: string }>("PRAGMA quick_check(1)")[0].quick_check !== "ok") throw new DataError("format");
         this.sql.exec("BEGIN IMMEDIATE");
         let result: ReturnType<typeof joinFile>;
-        try { result = joinFile(this.sql, other, { keep, revive: options.revive ? Math.floor(Date.now() / 1000) : undefined }); if (result.changed) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings)))); }
+        try { result = options.replace ? replaceWithFile(this.sql, other, { everywhere: options.replace.everywhere, now: Date.now(), keep }) : joinFile(this.sql, other, { keep, revive: options.revive ? Math.floor(Date.now() / 1000) : undefined }); if (result.changed) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings)))); }
         catch (error) { this.sql.exec("ROLLBACK"); throw error; }
         if (options.check || !result.changed) { this.sql.exec("ROLLBACK"); return { changed: result.changed, counts: result.counts, store: null }; }
         this.sql.exec("COMMIT");

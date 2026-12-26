@@ -88,7 +88,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     serial = result.catch(() => {});
     return result;
   }
-  function state(): ExchangeReply { return { status, running, device: name, minutes: config.EveryMin, finishedAt, waitingForPause, merged, problems, encrypt: config.Encrypt, key: key.status, locked: { devices: lockedDevices, files: lockedFiles + copies.locked() }, media: copies.state(), ...key.state() }; }
+  function state(): ExchangeReply { return { status, running, device: name, minutes: config.EveryMin, finishedAt, waitingForPause, held: config.Hold, merged, problems, encrypt: config.Encrypt, key: key.status, locked: { devices: lockedDevices, files: lockedFiles + copies.locked() }, media: copies.state(), ...key.state() }; }
 
   /** Finds the folder and its key. The result is the folder when the exchange can work. Only encrypted files need the key. */
   async function attach() {
@@ -342,13 +342,13 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     await save();
   }
 
-  /** One exchange. At the end of the application only the library of this device is written. */
+  /** One exchange. At the end of the application only the library of this device is written. On pause (`Hold`) nothing is read or written. */
   async function exchange(last = false) {
     found = []; waitingForPause = false; running = true;
     try {
       const folder = await attach();
       nextRun = Date.now() + config.EveryMin * tick;
-      if (!folder) return;
+      if (!folder || config.Hold) return;
       if (!validDeviceName(name)) { found.push(problem.name(name)); return; }
       const own = snapshotName(name);
       if (last) { if (config.EveryMin && ((await folder.stat(`sync/${own}`))?.fact ?? null) === (seen.get(own) ?? null)) { await publish(folder); await noteShared(); await publishSettings(folder); } return; }
@@ -389,6 +389,8 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
     async request(command: ExchangeCommand): Promise<ExchangeReply> {
       if (command.type === "state") { await readConfig(); return state(); }
       if (command.type === "sync") { await run(() => exchange()); return state(); }
+      // After the pause the libraries of the other devices are read again, as after a restart.
+      if (command.type === "resume") { await run(async () => { await device.saveConfig({ Sync: { Hold: false } }); await readConfig(); seen.clear(); return exchange(); }); return state(); }
       if (command.type === "cancel-media") { copies.cancel(); return state(); }
       if (command.type === "copy-media") { copies.copy(command.mediaId); return state(); }
       if (command.type === "remove-media") { await run(() => copies.remove(command.name)); return state(); }

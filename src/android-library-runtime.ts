@@ -27,7 +27,7 @@ export type LibraryRequest = { settings: PlaybackSettings } & (
   | { type: "snapshot" }
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
   | { type: "import"; library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }
-  | { type: "join-file"; revive: boolean; check: boolean; open: string | null; revision?: string }
+  | { type: "join-file"; revive: boolean; check: boolean; replace?: boolean; everywhere?: boolean; open: string | null; revision?: string }
   | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[] }
   | { type: "media" }
   | { type: "cover"; key: string; url?: string }
@@ -66,7 +66,7 @@ function answer(raw: string, host: LibraryHost): string {
       try { return JSON.stringify(tables.importLibrary(JSON.parse(request.library) as Library, request.prefer, settings, request.check, request.revision)); }
       catch (error) { if (error instanceof DataError) return JSON.stringify({ failed: error.code, store: null }); throw error; }
     case "join-file":
-      try { return JSON.stringify(tables.joinLibraryFile({ device: "file", open: () => { host.openSnapshot(0); return connection(host, 1); }, close: () => host.closeSnapshot() }, request, request.open, settings, request.revision)); }
+      try { return JSON.stringify(tables.joinLibraryFile({ device: "file", open: () => { host.openSnapshot(0); return connection(host, 1); }, close: () => host.closeSnapshot() }, { revive: request.revive, check: request.check, ...(request.replace ? { replace: { everywhere: request.everywhere === true, settings: null } } : {}) }, request.open, settings, request.revision)); }
       catch (error) { if (error instanceof DataError || error instanceof DatabaseVersionError) return JSON.stringify({ failed: error instanceof DataError ? error.code : "version", store: null }); throw error; }
     case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings));
     case "media": return JSON.stringify({ media: tables.mediaFiles(), codes: tables.codes() });

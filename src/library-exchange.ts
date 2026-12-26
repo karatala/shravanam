@@ -32,6 +32,8 @@ export interface ExchangeState {
   finishedAt: number | null;
   /** Changes of other devices wait until playback stops. */
   waitingForPause: boolean;
+  /** The exchange of this device is on pause (`Sync.Hold`), for example after the library was replaced from a file only on this device. The command `resume` ends it. */
+  held: boolean;
   /** Grows when the exchange changes the library, so the interface reads it again. */
   merged: number;
   /** Texts in the form "English / Русский". */
@@ -49,7 +51,7 @@ export interface ExchangeState {
 export type ExchangeReply = ExchangeState & { /** Only after a new password is set, one time. */ recoveryKey?: string };
 
 export type ExchangeCommand =
-  | { type: "state" | "sync" | "media" | "cancel-media" }
+  | { type: "state" | "sync" | "media" | "cancel-media" | "resume" }
   | { type: "media-mode"; auto: boolean }
   | { type: "encrypt"; value: boolean }
   | { type: "copy-media"; mediaId: string }
@@ -61,7 +63,7 @@ export type ExchangeCommand =
   | { type: "reset-password"; recoveryKey: string; password: string }
   | { type: "remember"; value: boolean; password: string };
 
-const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], "media-mode": ["auto"], encrypt: ["value"], "copy-media": ["mediaId"], "restore-media": ["name"], "remove-media": ["name"], settings: ["device", "minutes"], webdav: ["password", "remember", "url", "user"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
+const fields: Record<ExchangeCommand["type"], string[]> = { state: [], sync: [], media: [], "cancel-media": [], resume: [], "media-mode": ["auto"], encrypt: ["value"], "copy-media": ["mediaId"], "restore-media": ["name"], "remove-media": ["name"], settings: ["device", "minutes"], webdav: ["password", "remember", "url", "user"], "set-password": ["password", "remember"], unlock: ["password", "remember"], "change-password": ["current", "next"], "reset-password": ["password", "recoveryKey"], remember: ["password", "value"] };
 export function validExchangeCommand(value: unknown): value is ExchangeCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const command = value as Record<string, unknown>, names = typeof command.type === "string" && Object.hasOwn(fields, command.type) ? fields[command.type as ExchangeCommand["type"]] : null;

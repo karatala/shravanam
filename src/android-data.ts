@@ -15,7 +15,7 @@ interface DataBridge {
   /** Adds the records of an archive to the tables. `check` only counts them. */
   importLibrary(options: { library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }): Promise<{ added: number; conflicts: number; duplicates: number; failed?: string }>;
   /** Joins a library file that the page converted to a database (base64). `check` only counts. */
-  joinLibraryFile(options: { file: string; revive: boolean; check: boolean; revision?: string }): Promise<{ changed: boolean; counts: JoinCounts; failed?: string }>;
+  joinLibraryFile(options: { file: string; revive: boolean; check: boolean; replace?: boolean; everywhere?: boolean; revision?: string }): Promise<{ changed: boolean; counts: JoinCounts; failed?: string }>;
   /** The snapshot of the current library in base64, without local paths. */
   copyLibrary(): Promise<{ copy: string }>;
   saveCopy(options: { copy: string; filename: string }): Promise<{ saved: boolean }>;

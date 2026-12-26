@@ -2,8 +2,8 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { encodeArchive } from "../src/data/archive";
 import { convertLibrary } from "../src/data/db/convert";
-import { fillSnapshot } from "../src/data/db/exchange";
-import { joinFile } from "../src/data/db/join-file";
+import { fillSnapshot, mergeSnapshot } from "../src/data/db/exchange";
+import { joinFile, replaceWithFile } from "../src/data/db/join-file";
 import { deletedKinds, openSchema, transaction, type Sql, type SqlValue } from "../src/data/db/schema";
 import { librarySnapshot, type OpenDatabase, type SnapshotDatabase } from "../src/data/library-file";
 import { validateLibrary, type Library, type LibraryRecord } from "../src/data/model";
@@ -110,4 +110,40 @@ test("a removal in the file removes a row here only when it is later than the ch
   expect(removed.counts.after.recordings).toBe(1);
   expect(removed.counts.tally.removedByFile).toBe(1);
   expect(joined(unchanged, file).changed).toBe(false);
+});
+
+/** The replacement in one transaction, as the hosts run it. */
+function replaced(sql: Open, file: Uint8Array, everywhere: boolean, now = time + 600000) {
+  const other = openDatabase(file);
+  try { return transaction(sql, () => replaceWithFile(sql, other, { everywhere, now })); } finally { other.close(); }
+}
+const titles = (sql: Sql) => sql.all<{ title: string }>("SELECT title FROM media WHERE changed > 0 ORDER BY title").map(row => row.title);
+
+test("replace makes the library equal to the file", async () => {
+  const here = database(library(list => [...list, { id: "m-three", kind: "media", updatedAt: time + 300000, value: { title: "only_here", mediaType: "audio", file: { name: "only_here.mp3", size: 5, lastModified: 1 }, sourceId: null } }]));
+  const file = snapshotOf(database(library(list => list.filter(record => record.id !== "b-one"))));
+  const result = replaced(here, file, false);
+  expect(result.counts.before).toMatchObject({ recordings: 3, bookmarks: 1 });
+  expect(result.counts.after).toMatchObject({ recordings: 2, bookmarks: 0, positions: 1 });
+  expect(titles(here)).toEqual(["Lecture", "song_two"]);
+  // Only on this device: the rows keep the times of the file and no removal marks are made.
+  expect(here.all<{ count: number }>("SELECT count(*) AS count FROM deleted")[0].count).toBe(0);
+  expect(Math.max(...here.all<{ changed: number }>("SELECT changed FROM media WHERE changed > 0").map(row => row.changed))).toBe(time / 1000);
+});
+
+test("replace on all devices wins over the earlier library of another device and removes what the file does not have", async () => {
+  const other = database(library(list => [...list, { id: "m-three", kind: "media", updatedAt: time + 300000, value: { title: "only_here", mediaType: "audio", file: { name: "only_here.mp3", size: 5, lastModified: 1 }, sourceId: null } }]));
+  const here = database(library(list => [...list, { id: "m-three", kind: "media", updatedAt: time + 300000, value: { title: "only_here", mediaType: "audio", file: { name: "only_here.mp3", size: 5, lastModified: 1 }, sourceId: null } }]));
+  const file = snapshotOf(database(library(list => list.filter(record => record.id !== "b-one").map(record => record.id === "m-two" ? { ...record, value: { ...record.value, title: "song_two (old name)" } } as LibraryRecord : record))));
+  replaced(here, file, true);
+  expect(titles(here)).toEqual(["Lecture", "song_two (old name)"]);
+  // The other device joins this library at the next exchange and gets the same rows.
+  const snapshot = openDatabase(snapshotOf(here));
+  try { transaction(other, () => mergeSnapshot(other, snapshot)); } finally { snapshot.close(); }
+  expect(titles(other)).toEqual(["Lecture", "song_two (old name)"]);
+  expect(other.all<{ count: number }>("SELECT count(*) AS count FROM bookmark")[0].count).toBe(0);
+  // And its older library does not bring the old rows back here.
+  const back = openDatabase(snapshotOf(database(library(list => [...list, { id: "m-three", kind: "media", updatedAt: time + 300000, value: { title: "only_here", mediaType: "audio", file: { name: "only_here.mp3", size: 5, lastModified: 1 }, sourceId: null } }]))));
+  try { expect(transaction(here, () => mergeSnapshot(here, back))).toBe(false); } finally { back.close(); }
+  expect(titles(here)).toEqual(["Lecture", "song_two (old name)"]);
 });

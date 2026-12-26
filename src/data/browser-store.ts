@@ -15,6 +15,7 @@ import { IniDocument } from "./db/ini";
 import { tableProgressId } from "./db/records";
 import type { IncomingFile, JoinedLibrary, LibraryFolder } from "../exchange-device";
 import { canonical, DataError, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
+import type { JoinFileOptions } from "./db/join-file";
 
 export type Binding = { mediaId: string; progressId: string; generation: number };
 export type BrowserRecent = { id: string; file: FileIdentity; kind: "audio" | "video"; handle?: BrowserFileHandle };
@@ -323,12 +324,19 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
       work.device.generation++;
       return true;
     }),
-    /** Joins a library file in the form of a database (`joinLibraryFile`). With `check` nothing is saved. An applied join changes the generation, as an import does. */
-    joinLibraryFile: (bytes: Uint8Array, options: { revive: boolean; check: boolean }) => change(work => {
+    /**
+     * Joins a library file in the form of a database (`joinLibraryFile`), or replaces the library with it (`replace`). With `check` nothing is saved. An applied change changes the generation, as an import does.
+     * A replacement takes the settings of the file when the person chose this. Without `everywhere` it puts the exchange on pause while a folder is chosen.
+     */
+    joinLibraryFile: (bytes: Uint8Array, options: JoinFileOptions) => change(work => {
       work.flush();
       let other: ReturnType<BrowserSqlite["openSnapshot"]> | undefined;
       const result = work.loaded.tables.joinLibraryFile({ device: "file", open: () => other = sqlite.openSnapshot(bytes), close: () => other?.close() }, options, null, work.settings());
       work.accept(result);
+      if (result.store && options.replace) {
+        if (options.replace.settings) work.saveSettings(options.replace.settings);
+        if (!options.replace.everywhere && work.config().Sync.Folder) work.saveConfig({ Sync: { Hold: true } });
+      }
       if (result.store) work.device.generation++;
       return { changed: result.changed, counts: result.counts };
     }),

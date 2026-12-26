@@ -4,11 +4,12 @@ import { validFeedCommand, type FeedCommand } from "./source-feeds";
 import { DataError, MAX_BYTES, type Library } from "./data/model";
 import { validLibraryCommand, type LibraryCommand } from "./library";
 import { validMaintenance, type MaintenanceCommand } from "./data/library-maintenance";
+import { validJoinFileOptions, type JoinFileOptions } from "./data/db/join-file";
 import { commentLimits } from "./youtube-library";
 import { validTranscriptionCommand, type TranscriptionCommand } from "./transcription";
 
 export type LocalChapterRequest = { type: "local-chapters"; mediaId: string; requestId: string } | { type: "cancel-local-chapters"; requestId: string };
-export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "copy" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | { type: "join-file"; file: string; revive: boolean; check: boolean } | { type: "youtube-comments"; mediaId: string; limit: number };
+export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "copy" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | ({ type: "join-file"; file: string } & JoinFileOptions) | { type: "youtube-comments"; mediaId: string; limit: number };
 export type NativeLibraryState = { sync?: {deviceId:string;pending:number}; library: Library; mediaId: string | null; recovery: { createdAt: number; library: Library } | null; playlistId: string | null; };
 export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
@@ -27,7 +28,7 @@ export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (request.type === "maintenance") return fields("command") && validMaintenance(request.command);
   if (request.type === "restore-archive") return fields("token") && typeof request.token === "string" && /^[a-f0-9]{64}$/.test(request.token);
   // The file is a database in base64 that the page made from a library file of at most 512 MiB (maxLibraryFileBytes).
-  if (request.type === "join-file") return fields("file", "revive", "check") && typeof request.file === "string" && request.file.length > 0 && request.file.length <= 4 * Math.ceil(512 * 1024 * 1024 / 3) && /^[A-Za-z0-9+/]+=*$/.test(request.file.slice(-8)) && typeof request.revive === "boolean" && typeof request.check === "boolean";
+  if (request.type === "join-file") return fields("file", "revive", "check", "replace") && typeof request.file === "string" && request.file.length > 0 && request.file.length <= 4 * Math.ceil(512 * 1024 * 1024 / 3) && /^[A-Za-z0-9+/]+=*$/.test(request.file.slice(-8)) && validJoinFileOptions(request);
   if (request.type === "preview-import") return fields("archive") && typeof request.archive === "string" && new TextEncoder().encode(request.archive).length <= MAX_BYTES;
   if (request.type === "command") return fields("command") && validLibraryCommand(request.command);
   if (request.type === "restore") return fields("expected") && typeof request.expected === "string" && new TextEncoder().encode(request.expected).length <= MAX_BYTES;

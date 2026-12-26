@@ -197,3 +197,29 @@ test("a browser makes usual files from encrypted ones of an earlier version", as
   expect(await readdir(join(shared, "covers"))).toEqual([`${code}.png`]);
   expect(values(await page.library.snapshot(), "image")).toMatchObject([{ targetId: online.mediaId, dataUrl: cover }]);
 }, 60_000);
+
+test("a restore from a file only on this device puts the exchange on pause, and on all devices the others take it", async () => {
+  const source = await browser(await folder(), "source");
+  await source.library.openMedia({ name: "Other.mp3", size: 7000, lastModified: 7 }, "audio", 0);
+  const file = await source.library.deviceSnapshot(), shared = await folder(), first = await browser(shared, "first"), titles = async (device: typeof first) => values(await device.library.snapshot(), "media").map(media => media.title).sort();
+  await first.library.openMedia(book, "audio", 0);
+  await first.sync();
+  const second = await browser(shared, "second");
+  await second.sync();
+  expect(await titles(second)).toEqual(["Book.mp3"]);
+  // Only on this device: the settings of the file come too, and nothing goes to the folder until the person resumes the exchange.
+  await second.library.joinLibraryFile(file, { revive: false, check: false, replace: { everywhere: false, settings: { speed: 1.25, backward: 5, forward: 45 } } });
+  expect(await titles(second)).toEqual(["Other.mp3"]);
+  expect((await second.library.config()).Shared).toMatchObject({ Speed: 1.25, SeekBack: 5, SeekForward: 45 });
+  expect(await second.sync()).toMatchObject({ held: true });
+  await first.sync();
+  expect(await titles(first)).toEqual(["Book.mp3"]);
+  // After the resume the other devices add their records again with the usual rules.
+  expect(await second.exchange.request({ type: "resume" })).toMatchObject({ held: false, problems: [] });
+  expect(await titles(second)).toEqual(["Book.mp3", "Other.mp3"]);
+  // On all devices: the other device removes what the file does not have.
+  await second.library.joinLibraryFile(file, { revive: false, check: false, replace: { everywhere: true, settings: null } });
+  expect(await second.sync()).toMatchObject({ held: false, problems: [] });
+  await first.sync();
+  expect(await titles(first)).toEqual(["Other.mp3"]);
+}, 60_000);

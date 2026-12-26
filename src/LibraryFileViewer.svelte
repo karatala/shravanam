@@ -12,12 +12,14 @@
   import { localization } from "./localization";
   import { libraryFileReader, snapshotDatabase } from "./library-file-reader";
   import { checkLibraryCopy, findRows, libraryCopyName, libraryCounts, librarySnapshot, libraryRows, LibraryFileError, maxLibraryFileBytes, memoryShortage, snapshotCounts, type LibraryFileRow, type LibraryFileView, type OpenDatabase } from "./data/library-file";
-  import type { JoinCounts, TableCounts } from "./data/db/join-file";
+  import SegmentedControl from "./SegmentedControl.svelte";
+  import { validSettings, type PlaybackSettings } from "./data/model";
+  import type { JoinCounts, JoinFileOptions, TableCounts } from "./data/db/join-file";
 
   /** One window that opens a library file from any folder to look at it. Nothing changes in the current library until the person confirms a merge. */
   /** `copy` gives the snapshot of the current library; without it the row has no Save copy button. `save` gives a checked copy to the person (Android); without it the page downloads it. */
-  /** `join` merges a file in the form of a snapshot into the current library; with `check` it only counts. Without it the window has no Merge button. `undo` opens the host's restore of the copy made before the merge. */
-  type Join = (file: Uint8Array, options: { revive: boolean; check: boolean }) => Promise<{ changed: boolean; counts: JoinCounts }>;
+  /** `join` merges a file in the form of a snapshot into the current library, or with `replace` makes the library equal to it; with `check` it only counts. Without it the window has no Merge and Restore buttons. `undo` opens the host's restore of the copy made before the change. */
+  type Join = (file: Uint8Array, options: JoinFileOptions) => Promise<{ changed: boolean; counts: JoinCounts }>;
   let { disabled = false, limit = maxLibraryFileBytes, copy, save, copyFailure = () => "", join, undo, onsaved }: { disabled?: boolean; limit?: number; copy?: () => Promise<Uint8Array>; save?: (bytes: Uint8Array, filename: string) => Promise<boolean>; copyFailure?: (error: unknown) => string; join?: Join; undo?: () => void; onsaved?: (message: string) => void } = $props();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -36,10 +38,18 @@
   const rows = $derived(opened ? libraryRows(opened.library) : []);
   const found = $derived(findRows(rows.filter(row => shownKind === "all" ? row.kind !== "progress" && row.kind !== "source" : row.kind === shownKind), query));
   let busyAction = $state("");
-  /** A merge that the person sees before it is applied: the numbers come from a check that changed nothing. */
-  let plan = $state.raw<{ revive: boolean; changed: boolean; counts: JoinCounts } | null>(null);
-  /** The numbers of an applied merge. */
-  let done = $state.raw<JoinCounts | null>(null);
+  /** The counting started from Restore, so its button shows the spinner. */
+  let restoring = $state(false);
+  /** A merge or a restore that the person sees before it is applied: the numbers come from a check that changed nothing. `everywhere` and `settings` belong to a restore. */
+  let plan = $state.raw<{ revive: boolean; changed: boolean; counts: JoinCounts; replace?: { everywhere: boolean; settings: boolean } } | null>(null);
+  /** The numbers of an applied merge or restore. */
+  let done = $state.raw<{ counts: JoinCounts; replace?: { everywhere: boolean } } | null>(null);
+  /** The playback settings of an archive or an earlier library.json. A database has no settings. */
+  const fileSettings = $derived.by((): PlaybackSettings | null => {
+    if (!opened || (opened.format !== "archive" && opened.format !== "earlier")) return null;
+    const value = opened.library.records.find(record => record.kind === "settings")?.value;
+    return validSettings(value) ? value : null;
+  });
 
   /** Count words: English singular and plural, Russian forms for 1, 2 and 5, and the Russian name in a list. */
   type Words = [string, string, string, string, string, string];
@@ -98,6 +108,15 @@
     const removed = counts.tally.removedByFile;
     lines.push(removed ? (past ? text(`Removed, because the file removed them later: ${removed}.`, `Удалено, потому что в файле их удалили позже: ${removed}.`) : text(`Removes, because the file removed them later: ${removed}.`, `Удалится, потому что в файле их удалили позже: ${removed}.`)) : past ? text("Nothing was removed.", "Ничего не удалено.") : text("Nothing is removed.", "Ничего не удалится."));
     return lines;
+  }
+  /** What a restore from the file leaves and removes, in words. */
+  function restoreLines(counts: JoinCounts, past: boolean) {
+    const kept = mainKinds.map(key => counted(counts.after[key], words(key))).join(", ");
+    const removed = tableWords.filter(([key]) => counts.before[key] > counts.after[key]).map(([key, forms]) => counted(counts.before[key] - counts.after[key], forms));
+    return [
+      `${past ? text("The library now has", "Теперь в библиотеке") : text("The library will have", "В библиотеке останется")}: ${kept}.`,
+      removed.length ? `${past ? text("Removed", "Удалено") : text("Removes what the file does not have", "Удалится то, чего нет в файле")}: ${removed.join(", ")}.` : past ? text("Nothing was removed.", "Ничего не удалено.") : text("Nothing is removed.", "Ничего не удалится."),
+    ];
   }
 
   function problem(error: unknown) {
@@ -162,16 +181,26 @@
     catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
+  /** Counts what a restore from the file changes. Nothing changes yet. The choice of devices and settings stays when the person goes back to it. */
+  async function prepareRestore(choice = { everywhere: false, settings: false }) {
+    if (!join || !prepared) return;
+    busy = true; busyAction = "check"; failure = "";
+    try { const result = await join(prepared.snapshot, { revive: false, check: true, replace: { everywhere: choice.everywhere, settings: null } }); plan = { revive: false, changed: true, counts: result.counts, replace: choice }; details = false; }
+    catch (error) { failure = copyFailure(error); }
+    finally { busy = false; busyAction = ""; }
+  }
+  const options = (selected: NonNullable<typeof plan>, check: boolean): JoinFileOptions => selected.replace ? { revive: false, check, replace: { everywhere: selected.replace.everywhere, settings: selected.replace.settings ? fileSettings : null } } : { revive: selected.revive, check };
   async function applyJoin() {
     if (!join || !plan || !prepared) return;
     const selected = plan;
     busy = true; busyAction = "join"; failure = "";
     try {
-      const { changed, counts } = await join(prepared.snapshot, { revive: selected.revive, check: false });
+      const { changed, counts } = await join(prepared.snapshot, options(selected, false));
       busy = false;
       if (!changed) { close(); onsaved?.(text("Nothing to merge: the library already has all of this file.", "Объединять нечего: в библиотеке уже есть всё из этого файла.")); return; }
-      plan = null; done = counts; details = false;
-      onsaved?.(text("File merged into the library.", "Файл объединён с библиотекой."));
+      plan = null; done = { counts, ...(selected.replace ? { replace: { everywhere: selected.replace.everywhere } } : {}) }; details = false;
+      if (!selected.replace) onsaved?.(text("File merged into the library.", "Файл объединён с библиотекой."));
+      else onsaved?.(selected.replace.everywhere ? text("Library restored from the file. Other devices get it at the next exchange.", "Библиотека восстановлена из файла. Другие устройства получат её при следующем обмене.") : text("Library restored from the file on this device. If a sync folder is chosen, the exchange is on pause until you resume it in Settings, Data.", "Библиотека восстановлена из файла на этом устройстве. Если выбрана папка обмена, обмен на паузе, пока вы не возобновите его в Настройках, Данные."));
     } catch (error) { failure = copyFailure(error); }
     finally { busy = false; busyAction = ""; }
   }
@@ -189,11 +218,22 @@
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
 
 {#if opened && prepared}
-<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file-sheet" portraitHeight={0.85} onclose={close}>
+<UiModalDialog title={done ? (done.replace ? text("Restored", "Восстановлено") : text("Merged", "Объединено")) : plan ? (plan.replace ? text("Restore from file", "Восстановление из файла") : text("Merge", "Объединение")) : text(...formats[opened.format])} layoutKey="library-file-sheet" portraitHeight={0.85} onclose={close}>
   <div class="viewer">
-    {#if done}
-      <ul class="lines">{#each changes(done, true) as line (line)}<li>{line}</li>{/each}</ul>
+    {#if done?.replace}
+      <ul class="lines">{#each restoreLines(done.counts, true) as line (line)}<li>{line}</li>{/each}</ul>
+      <p class="muted">{done.replace.everywhere ? text("Other devices get the same library at the next exchange.", "Другие устройства получат такую же библиотеку при следующем обмене.") : text("If a sync folder is chosen, the exchange with it is on pause. Resume it in Settings, Data.", "Если выбрана папка обмена, обмен с ней на паузе. Возобновите его в Настройках, Данные.")}</p>
+      <p class="muted">{text("The library before the restore is kept as a copy.", "Библиотека до восстановления сохранена как копия.")}</p>
+    {:else if done}
+      <ul class="lines">{#each changes(done.counts, true) as line (line)}<li>{line}</li>{/each}</ul>
       <p class="muted">{text("The library before the merge is kept as a copy. Covers, subtitles and settings of the file were not merged.", "Библиотека до объединения сохранена как копия. Обложки, субтитры и настройки файла не объединялись.")}</p>
+    {:else if plan?.replace}
+      {@const choice = plan.replace}
+      <ul class="lines">{#each restoreLines(plan.counts, false) as line (line)}<li>{line}</li>{/each}</ul>
+      <SegmentedControl label={text("Where to restore", "Где восстановить")} value={choice.everywhere} disabled={busy} options={[{ value: false, label: text("Only on this device", "Только на этом устройстве") }, { value: true, label: text("On all devices", "На всех устройствах") }]} onchange={value => { if (value !== choice.everywhere) void prepareRestore({ ...choice, everywhere: value }); }} />
+      <p class="muted">{choice.everywhere ? text("Other devices get the same library at the next exchange: what the file does not have is removed there too.", "Другие устройства получат такую же библиотеку при следующем обмене: то, чего нет в файле, удалится и там.") : text("The exchange with the sync folder goes on pause, so other devices do not bring old records back. Resume it later in Settings, Data.", "Обмен с папкой обмена встанет на паузу, чтобы другие устройства не вернули старые записи. Возобновить его можно в Настройках, Данные.")}</p>
+      <UiCheckboxButton compact label={fileSettings ? text("Take settings from the file too: speed and seek steps", "Взять и настройки из файла: скорость и шаги перемотки") : text("Take settings from the file too (this file has no settings)", "Взять и настройки из файла (в этом файле настроек нет)")} checked={choice.settings && !!fileSettings} disabled={busy || !fileSettings} onchange={checked => { plan = { ...plan!, replace: { ...choice, settings: checked } }; }} />
+      <p class="muted">{text("Before the restore the current library is saved as a copy, so you can return to it.", "Перед восстановлением текущая библиотека сохранится как копия, и к ней можно будет вернуться.")}</p>
     {:else if plan}
       {#if plan.changed}<ul class="lines">{#each changes(plan.counts, false) as line (line)}<li>{line}</li>{/each}</ul>
       {:else}<p>{text("Your library already has everything from this file. Nothing changes.", "В библиотеке уже есть всё из этого файла. Ничего не изменится.")}</p>{/if}
@@ -241,12 +281,15 @@
   </div>
   {#snippet actions()}
     {#if done}
-      {#if undo}<UiButton label={text("Undo the merge: restore the library from before it", "Отменить объединение: вернуть библиотеку до него")} text={text("Undo merge", "Отменить объединение")} path={iconPaths.undo} disabled={busy} onclick={() => { const restore = undo; close(); restore?.(); }} />{/if}
+      <!-- One button returns to the copy made before the change. -->
+      {#if undo}<UiButton label={text("Return the library from before this change", "Вернуть библиотеку, какой она была до этого изменения")} text={done.replace ? text("Undo restore", "Отменить восстановление") : text("Undo merge", "Отменить объединение")} path={iconPaths.undo} disabled={busy} onclick={() => { const restore = undo; close(); restore?.(); }} />{/if}
     {:else if plan}
       <UiButton label={text("Back to the file", "Назад к файлу")} text={text("Back", "Назад")} disabled={busy} onclick={() => { plan = null; details = false; }} />
-      <BusyButton busy={busyAction === "join"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge the file into the library", "Объединить файл с библиотекой")} text={text("Merge", "Объединить")} tone="primary" path={iconPaths.merge} disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>
+      {#if plan.replace}<BusyButton busy={busyAction === "join"} label={text("Restoring…", "Восстановление…")}><UiButton label={text("Make the library the same as the file", "Сделать библиотеку такой же, как файл")} text={text("Restore", "Восстановить")} tone="primary" path={iconPaths.restore} disabled={disabled || busy} onclick={applyJoin} /></BusyButton>
+      {:else}<BusyButton busy={busyAction === "join"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge the file into the library", "Объединить файл с библиотекой")} text={text("Merge", "Объединить")} tone="primary" path={iconPaths.merge} disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>{/if}
     {:else if join && rows.length}
-      <BusyButton busy={busyAction === "check"} label={text("Counting…", "Подсчёт…")}><UiButton label={text("See what a merge of this file into the library changes", "Посмотреть, что изменит объединение этого файла с библиотекой")} text={text("Merge…", "Объединить…")} tone="primary" path={iconPaths.merge} disabled={disabled || busy} onclick={() => void prepareJoin()} /></BusyButton>
+      <BusyButton busy={busyAction === "check" && restoring} label={text("Counting…", "Подсчёт…")}><UiButton label={text("Make the library the same as this file, with a copy of the current one first", "Сделать библиотеку такой же, как этот файл, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoring = true; void prepareRestore(); }} /></BusyButton>
+      <BusyButton busy={busyAction === "check" && !restoring} label={text("Counting…", "Подсчёт…")}><UiButton label={text("See what a merge of this file into the library changes", "Посмотреть, что изменит объединение этого файла с библиотекой")} text={text("Merge…", "Объединить…")} tone="primary" path={iconPaths.merge} disabled={disabled || busy} onclick={() => { restoring = false; void prepareJoin(); }} /></BusyButton>
     {/if}
   {/snippet}
 </UiModalDialog>

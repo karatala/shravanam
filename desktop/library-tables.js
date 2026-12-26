@@ -10,7 +10,7 @@ import { importCounts, joinedFiles } from "../src/data/db/import.ts";
 import { fileCodes, mergeSnapshot } from "../src/data/db/exchange.ts";
 import { addSleep } from "../src/data/db/listening.ts";
 import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId, touchLibrary } from "../src/data/db/records.ts";
-import { joinFile as joinFileRows } from "../src/data/db/join-file.ts";
+import { joinFile as joinFileRows, replaceWithFile } from "../src/data/db/join-file.ts";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction } from "../src/data/db/schema.ts";
 import { newSyncState } from "../src/data/causal.ts";
 import { canonical, DataError, validateLibrary } from "../src/data/model.ts";
@@ -255,7 +255,8 @@ export async function openLibraryTables(profile) {
   }
   /**
    * Joins a library file that the person opened, in the form of a database that the page made from it. With `check` nothing changes: `changed` stays false and `differs` says whether the join would change the library.
-   * Before an applied join `previous` becomes the recovery copy. @param {Uint8Array} bytes @param {{ revive: boolean, check: boolean }} options @param {string | undefined} openId
+   * With `replace` the library becomes equal to the file; its settings replace the current ones when the person chose this, and without `everywhere` the exchange goes on pause while a folder is chosen.
+   * Before an applied join `previous` becomes the recovery copy. @param {Uint8Array} bytes @param {import("../src/data/db/join-file.ts").JoinFileOptions} options @param {string | undefined} openId
    * @param {{ createdAt: number, library: import("../src/data/model.ts").Library } | null} previous
    */
   async function joinFile(bytes, options, openId, previous) {
@@ -268,7 +269,8 @@ export async function openLibraryTables(profile) {
       const run = keep => {
         sql.exec("BEGIN IMMEDIATE");
         try {
-          const result = joinFileRows(sql, other, { keep: openId === undefined ? undefined : tables.mediaRow(openId), revive });
+          const keepRow = openId === undefined ? undefined : tables.mediaRow(openId);
+          const result = options.replace ? replaceWithFile(sql, other, { everywhere: options.replace.everywhere, now: Date.now(), keep: keepRow }) : joinFileRows(sql, other, { keep: keepRow, revive });
           if (result.changed) validateLibrary(withMarks(new LibraryTables(sql).load(parts())));
           sql.exec(keep && result.changed ? "COMMIT" : "ROLLBACK");
           return result;
@@ -279,6 +281,11 @@ export async function openLibraryTables(profile) {
       // The recovery copy is written first: a join without it does not start.
       if (previous) await savePrevious(previous);
       const applied = run(true);
+      if (applied.changed && options.replace) {
+        const { Sync } = config.read();
+        await saveSettings(options.replace.settings);
+        if (!options.replace.everywhere && (Sync.Folder || Sync.WebdavUrl)) await config.save({ Sync: { Hold: true } });
+      }
       return { changed: applied.changed, differs: applied.changed, counts: applied.counts };
     } finally { other.close(); }
   }
