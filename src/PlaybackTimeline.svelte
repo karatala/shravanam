@@ -205,11 +205,15 @@
           <span class="return-pin" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>
         {/each}
       </div>
+      <div class="seek">
+      <!-- Wide Player (mockup E): an 8 px bar with the played part, 2 px gaps at chapter starts and a 20 px knob, drawn under the transparent slider with the same position math. -->
+      {#if chapterLine && duration > 0}<div class="bar" aria-hidden="true" style:--bar-at={Math.max(0, Math.min(time, duration)) / duration}><span class="bar-fill"></span>{#each chapterTicks as tick (tick.id)}{#if tick.time > 0 && tick.time < duration}<span class="bar-gap" style:--gap-at={tick.time / duration}></span>{/if}{/each}<span class="bar-knob"></span></div>{/if}
       <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)}
         precision={{presentation: "overlay", openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход"), rulerUnits: "seconds", markers: seekMarkers}}
         oncommit={value => onseek(value)} />
-      <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} />
-      <TimelineTicks {duration} points={chapterTicks} />
+      </div>
+      <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} cells={chapterLine ? 60 : 0} {time} />
+      {#if !chapterLine}<TimelineTicks {duration} points={chapterTicks} />{/if}
         <div class="pins" class:empty={!pinGroups.length} aria-label={text("Recording markers", "Маркеры записи")}>
           {#each pinGroups as group (group.marker.id)}
             {@const mark = group.marker}
@@ -344,6 +348,28 @@
   .run-icons :global(svg) { fill: var(--marker-color); }
   .run-row .row-time { margin-inline-start: 0; }
   .track { display: grid; flex: 1; min-width: 30px; }
+  .seek { position: relative; min-width: 0; }
+  /* Wide Player bar, mockup E: pins above it (24 px row), the bar, then the activity cells and the time row 4 px lower; 16 px text. */
+  .chapter-line .pins { order: -1; height: 24px; margin: 0; }
+  .chapter-line .pin { --karatala-color-muted: var(--karatala-color-focus); --karatala-color-text: var(--karatala-color-focus); }
+  .chapter-line .pin :global(.ui-button.is-icon) { width: 24px !important; min-width: 24px !important; height: 24px !important; min-height: 24px !important; background: transparent; }
+  .chapter-line .pin :global(.ui-button.is-icon svg) { width: 16px; height: 16px; opacity: 1; }
+  .chapter-line .return-lane { margin-inline: 10px; }
+  .chapter-line .seek :global(.position-control) { --position-thumb-size: 20px; height: 28px; }
+  .chapter-line .seek :global(.position-slider) { position: relative; z-index: 1; height: 28px; }
+  .chapter-line .seek :global(.position-slider::-webkit-slider-runnable-track) { height: 8px; background: transparent; }
+  .chapter-line .seek :global(.position-slider::-moz-range-track) { height: 8px; background: transparent; }
+  .chapter-line .seek :global(.position-slider::-webkit-slider-thumb) { margin-top: -6px; opacity: 0; }
+  .chapter-line .seek :global(.position-slider::-moz-range-thumb) { opacity: 0; }
+  .bar { --bar-x: calc(10px + var(--bar-at) * (100% - 20px)); position: absolute; inset: 0; pointer-events: none; }
+  .bar::before { content: ""; position: absolute; inset-inline: 0; top: 10px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
+  .bar-fill { position: absolute; left: 0; top: 10px; width: var(--bar-x); height: 8px; border-radius: 4px; background: var(--karatala-color-accent); }
+  .bar-gap { position: absolute; left: calc(10px + var(--gap-at) * (100% - 20px)); top: 10px; width: 2px; height: 8px; margin-left: -1px; background: var(--karatala-color-background); }
+  .bar-knob { position: absolute; left: var(--bar-x); top: 4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; background: var(--karatala-color-text); }
+  .chapter-line :global(.activity-cells) { margin-top: 0; }
+  .timeline.chapter-line { color: var(--karatala-color-text); font-size: 14px; }
+  .timeline.chapter-line > .time-start, .timeline.chapter-line > .time-end, .timeline.chapter-line > .chapter-now { padding-top: 4px; }
+  .chapter-line .chapter-now { color: var(--karatala-color-muted); }
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pins.empty { height: 0; }
   .pin { position: absolute; top: 0; transform: translateX(-50%); }

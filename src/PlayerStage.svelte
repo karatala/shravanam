@@ -70,7 +70,7 @@
   }
 
   /* Wide layouts: the frame is as high as the rest of the window. Rows 2 and 6 take the free height, so the player stays in the middle of its column. */
-  .wide { --stage-surface: color-mix(in srgb, var(--karatala-color-surface) 45%, var(--karatala-color-background)); --stage-player: 760px; box-sizing: border-box; height: max(320px, calc(var(--app-viewport-height, 100dvh) - var(--stage-top) - var(--app-safe-bottom, 0px) - 12px)); align-items: stretch; gap: 0 16px; overflow: hidden; }
+  .wide { --stage-surface: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --stage-player: 760px; box-sizing: border-box; height: max(320px, calc(var(--app-viewport-height, 100dvh) - var(--stage-top) - var(--app-safe-bottom, 0px) - 12px)); align-items: stretch; gap: 0 16px; overflow: hidden; }
   .wide.triple, .wide.with-video { --stage-player: 960px; }
   .split { grid-template-columns: minmax(0, 1fr) var(--stage-panel); grid-template-rows: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr); grid-template-areas: ". head" ". panel" "art panel" "dock panel" "status panel" ". panel"; }
   .triple { grid-template-columns: 340px minmax(0, 1fr) var(--stage-panel); grid-template-rows: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr); grid-template-areas: "queue . head" "queue . panel" "queue art panel" "queue dock panel" "queue status panel" "queue . panel"; }
@@ -85,12 +85,23 @@
   /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
   .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: 8px; }
+  /* Panel sizes of mockup E (2026-12-26): 16 px main text and 14 px secondary text, rows from 44 px (36 px inside a group), a 44 px filter with 18 px icons. Set here, so the phone list keeps its sizes. */
+  .wide :global(.listening .marker-list) { font-size: 16px; }
+  .wide :global(.listening .marker-list :is(.marker-name, .marker-name-zone)) { font-size: 16px; }
+  .wide :global(.listening .marker-list .row-time) { font-size: 14px; }
+  .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: 44px; }
+  .wide :global(.listening .marker-list .marker-cards article) { min-height: 44px; }
+  .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: 36px; }
+  .wide :global(.listening .marker-tools) { grid-template-columns: 44px minmax(0, 1fr) 44px; min-height: 44px; }
+  .wide :global(.listening .marker-filter .ui-button) { height: 44px !important; min-height: 44px !important; }
+  .wide :global(.listening .marker-filter .ui-button svg) { width: 18px; height: 18px; }
 
   /* The panel surface lies under the panel heading and the markers list; the tab that is not chosen keeps its place and scrolling but is not shown. */
   .side-surface { grid-column: -2 / -1; grid-row: 1 / -1; border-radius: 10px; background: var(--stage-surface); }
   .stacked .side-surface { grid-row: 4 / -1; }
   .side-head { grid-area: head; position: relative; z-index: 1; min-width: 0; padding: 6px 6px 2px; }
   .side-head :global(.side-tabs) { display: flex; width: 100%; }
+  .side-head :global(.side-tabs .ui-button) { height: 44px !important; min-height: 44px !important; font-size: 16px; }
   .side-head h2 { margin: 0; padding: 6px 6px 2px; font-size: var(--ui-font-normal); font-weight: 600; }
   .side-empty { display: none; grid-area: panel; margin: 8px 12px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .wide:has(:global(.marker-list[hidden]))[data-tab="marks"] .side-empty { display: block; }

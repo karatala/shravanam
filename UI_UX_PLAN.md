@@ -99,3 +99,11 @@ Decisions taken without a question (change them here if they are wrong):
 
 - ✅ A complete A-B loop is saved as a segment marker of the library; the marker list has the filter "A-B segments" with its own icon and color; a press repeats the segment; rename, selection, copy and removal work as for bookmarks.
 - [ ] Check segments on the phone after the new APK: the notification A-B button, the exchange with the desktop and an archive with segments.
+
+## Stage 13: Wide player as in mockups E and Zh (2026-12-26)
+
+- ✅ Collection stack: the front card has the full width, the lower sheets show only below it, centered and narrower.
+- ✅ Wide mini player, capsules, timeline bar with pins, activity cells and time row, title 26 px and the markers panel sizes follow the mockups with explicit sizes.
+- ✅ The More menu of the wide Player is one popup: Listen/Watch first, then a flat list without submenus.
+- ✅ Development gallery of all card states at /?demo=gallery, not in the production build.
+- [ ] Compare side by side with the mockups at 840, 1024x768, 683x512, 1920x1000 and 150 percent; fix the measured differences.
