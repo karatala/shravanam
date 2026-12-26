@@ -60,6 +60,8 @@ async function sendLibraryRequest(request: LibraryRequest): Promise<any> {
   try { response = await fetch("/__player", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ method: "library", request }), cache: "no-store" }); }
   catch { throw new Error("Cannot connect to the library. Start bun run dev and reload. / Нет связи с библиотекой. Запустите bun run dev и обновите страницу."); }
   const result = await response.json();
+  // A host that was restarted has a new bridge token, so an older page gets 403 "host" for every request.
+  if (response.status === 403 && result.error === "host") throw Object.assign(new Error("The player was restarted. Reload the page. / Плеер перезапущен. Обновите страницу."), { code: "HTTP_403", cause: new Error(`library.${request.type}: HTTP 403 host`) });
   if (!response.ok) throw Object.assign(new Error(result.error || "Library request failed"), { code: `HTTP_${response.status}`, cause: new Error(`library.${request.type}: HTTP ${response.status}`) });
   return result;
 }
