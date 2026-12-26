@@ -109,34 +109,42 @@
   .mini-progress::-webkit-progress-bar { background: var(--karatala-color-neutral); }
   .mini-progress::-webkit-progress-value { background: var(--karatala-color-accent); }
   .mini-progress::-moz-progress-bar { background: var(--karatala-color-accent); }
-  /* Wide mini player (mockup Zh, 2026-12-26): a rounded panel with a calm surface, inset from the window edges; transport, title with pins and scale, and tools on one horizontal axis. Sizes are explicit, because the common compact buttons (26 px) do not fit here. */
-  .mini-player.is-wide { --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --mini-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background));
-    inset-inline: max(var(--app-page-inset), var(--app-safe-left)) max(var(--app-page-inset), var(--app-safe-right)); bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 24px; padding: 8px 16px; border-radius: 12px; background: var(--mini-panel); }
-  .mini-transport { display: flex; align-items: center; gap: 4px; }
-  .mini-transport :global(.mini-step) { color: var(--karatala-color-text); }
-  .mini-transport :global(.mini-step svg) { opacity: 1; }
+  /* Wide mini player (mockup Zh, 2026-12-26): a rounded panel with a calm surface on the page margins (the same left and right edges as the page content); transport, title with pins and scale, and tools on one horizontal axis. Mockup sizes are multiplied by --app-mockup-scale, so the panel matches the 12 px scale of the application. */
+  .mini-player.is-wide { --m: var(--app-mockup-scale); --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --mini-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background));
+    inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset)));
+    bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto minmax(0, 1fr) auto auto; gap: calc(24px * var(--m)); padding: calc(8px * var(--m)) calc(16px * var(--m)); border-radius: 12px; background: var(--mini-panel); }
+  .mini-transport { display: flex; align-items: center; gap: calc(4px * var(--m)); }
+  .mini-transport :global(.mini-step) { width: calc(48px * var(--m)) !important; min-width: calc(48px * var(--m)) !important; max-width: none !important; height: calc(56px * var(--m)) !important; min-height: calc(56px * var(--m)) !important; color: var(--karatala-color-text); }
+  .mini-transport :global(.mini-step svg) { width: calc(34px * var(--m)); height: calc(34px * var(--m)); opacity: 1 !important; }
+  .mini-transport :global(.ui-button.is-primary) { width: calc(52px * var(--m)) !important; min-width: calc(52px * var(--m)) !important; height: calc(52px * var(--m)) !important; min-height: calc(52px * var(--m)) !important; }
+  .mini-transport :global(.ui-button.is-primary svg) { width: calc(26px * var(--m)); height: calc(26px * var(--m)); }
   .mini-body { display: flex; flex-direction: column; min-width: 0; }
-  .mini-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mini-head { display: flex; align-items: center; gap: calc(8px * var(--m)); min-width: 0; }
   .mini-head > :global(.mini-open) { flex: 1 1 auto; min-width: 0; height: auto; padding: 0; justify-content: flex-start; }
-  .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
-  .mini-state { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--karatala-color-focus); }
-  .mini-head .mini-position { flex: none; min-width: 44px; text-align: end; font-size: 14px; color: var(--karatala-color-text); }
-  .mini-pins { position: relative; height: 20px; }
-  .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: 24px; height: 24px; margin-inline-start: -12px; padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }
-  .mini-scale { position: relative; height: 28px; }
-  .mini-track, .mini-fill { position: absolute; inset-inline-start: 0; top: 10px; height: 8px; border-radius: 4px; pointer-events: none; }
+  .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
+  .mini-state { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--karatala-color-focus); }
+  .mini-state svg { width: 14px; height: 14px; }
+  .mini-head .mini-position { flex: none; min-width: calc(44px * var(--m)); text-align: end; font-size: var(--ui-font-normal); color: var(--karatala-color-text); }
+  .mini-pins { position: relative; height: calc(20px * var(--m)); }
+  .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: 18px; height: 18px; margin-inline-start: -9px; padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }
+  .mini-pin svg { width: 12px; height: 12px; }
+  .mini-scale { --track: calc(8px * var(--m)); --knob: calc(20px * var(--m)); position: relative; height: calc(28px * var(--m)); }
+  .mini-track, .mini-fill { position: absolute; inset-inline-start: 0; top: calc(50% - var(--track) / 2); height: var(--track); border-radius: calc(var(--track) / 2); pointer-events: none; }
   .mini-track { inset-inline-end: 0; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
   .mini-fill { background: var(--karatala-color-accent); }
   /* A chapter start is a 2 px gap of the panel color in the bar. */
-  .mini-tick { position: absolute; top: 10px; width: 2px; height: 8px; margin-inline-start: -1px; background: var(--mini-panel); pointer-events: none; }
-  .mini-knob { position: absolute; top: 4px; width: 20px; height: 20px; margin-inline-start: -10px; border-radius: 10px; background: var(--karatala-color-text); pointer-events: none; }
-  .mini-range { position: absolute; inset: 0; width: 100%; height: 28px; margin: 0; opacity: 0; cursor: pointer; }
+  .mini-tick { position: absolute; top: calc(50% - var(--track) / 2); width: 2px; height: var(--track); margin-inline-start: -1px; background: var(--mini-panel); pointer-events: none; }
+  .mini-knob { position: absolute; top: calc(50% - var(--knob) / 2); width: var(--knob); height: var(--knob); margin-inline-start: calc(var(--knob) / -2); border-radius: 50%; background: var(--karatala-color-text); pointer-events: none; }
+  .mini-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .mini-range:disabled { cursor: default; }
-  /* Tools: equal 44 px cells with 2 px between them, speed 56 px; no surface at rest, the accent surface when on, icons at full brightness. */
+  /* Tools: equal cells with 2 px between them (speed wider), no surface at rest, the accent surface when on, icons at full brightness like the other buttons. */
   .mini-player.is-wide .mini-tools { display: flex; align-items: center; gap: 2px; }
   .mini-tools :global(.play-modes) { gap: 2px; }
-  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon) { width: 44px !important; min-width: 44px !important; max-width: 44px !important; height: 44px !important; min-height: 44px !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); --ui-button-icon-size: 22px; }
-  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon svg) { width: 22px; height: 22px; opacity: 1; }
+  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon) { width: calc(44px * var(--m)) !important; min-width: calc(44px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon svg) { width: 16px; height: 16px; opacity: 1; }
   .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon.is-active), .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
-  .mini-player.is-wide .mini-tools :global(.speed-control .ui-button) { width: 56px !important; min-width: 56px !important; max-width: 56px !important; height: 44px !important; min-height: 44px !important; padding: 0; border-radius: 8px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text); font-size: 16px; font-weight: 500; }
-  .mini-player.is-wide .mini-queue { display: flex; margin-inline-start: -22px; }</style>
+  .mini-player.is-wide .mini-tools :global(.speed-control .ui-button) { width: calc(56px * var(--m)) !important; min-width: calc(56px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; padding: 0; border-radius: 8px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text); }
+  .mini-player.is-wide .mini-tools :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
+  .mini-player.is-wide .mini-queue { display: flex; margin-inline-start: calc(2px - 24px * var(--m)); }
+  /* A touch screen keeps the usual touch size of the application buttons. */
+  @media (pointer: coarse) { .mini-player.is-wide :is(.mini-tools, .mini-queue, .mini-transport) :global(.ui-button) { min-width: 40px !important; min-height: 40px !important; } }</style>

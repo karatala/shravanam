@@ -2,6 +2,8 @@
 :root, :root[data-ui-theme="dark"] {
   --app-nav-height: 40px;
   --app-page-inset: 8px;
+  /* The player mockups E and Zh are drawn with 16 px text; the application uses 12 px text, so their sizes are multiplied by this one factor (12/16). */
+  --app-mockup-scale: .75;
   --app-safe-top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) / var(--app-ui-scale, 1));
   --app-safe-right: calc(max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)) / var(--app-ui-scale, 1));
   --app-safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--app-ui-scale, 1));

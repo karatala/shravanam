@@ -349,26 +349,27 @@
   .run-row .row-time { margin-inline-start: 0; }
   .track { display: grid; flex: 1; min-width: 30px; }
   .seek { position: relative; min-width: 0; }
-  /* Wide Player bar, mockup E: pins above it (24 px row), the bar, then the activity cells and the time row 4 px lower; 16 px text. */
-  .chapter-line .pins { order: -1; height: 24px; margin: 0; }
+  /* Wide Player bar, mockup E proportions (sizes times --app-mockup-scale): pins above it, the bar with chapter gaps and a knob, then the activity cells and the time row. */
+  .chapter-line { --m: var(--app-mockup-scale); --track: calc(8px * var(--m)); --knob: calc(20px * var(--m)); }
+  .chapter-line .pins { order: -1; height: calc(24px * var(--m)); margin: 0; }
   .chapter-line .pin { --karatala-color-muted: var(--karatala-color-focus); --karatala-color-text: var(--karatala-color-focus); }
-  .chapter-line .pin :global(.ui-button.is-icon) { width: 24px !important; min-width: 24px !important; height: 24px !important; min-height: 24px !important; background: transparent; }
-  .chapter-line .pin :global(.ui-button.is-icon svg) { width: 16px; height: 16px; opacity: 1; }
-  .chapter-line .return-lane { margin-inline: 10px; }
-  .chapter-line .seek :global(.position-control) { --position-thumb-size: 20px; height: 28px; }
-  .chapter-line .seek :global(.position-slider) { position: relative; z-index: 1; height: 28px; }
-  .chapter-line .seek :global(.position-slider::-webkit-slider-runnable-track) { height: 8px; background: transparent; }
-  .chapter-line .seek :global(.position-slider::-moz-range-track) { height: 8px; background: transparent; }
-  .chapter-line .seek :global(.position-slider::-webkit-slider-thumb) { margin-top: -6px; opacity: 0; }
+  .chapter-line .pin :global(.ui-button.is-icon) { width: 18px !important; min-width: 18px !important; height: 18px !important; min-height: 18px !important; background: transparent; }
+  .chapter-line .pin :global(.ui-button.is-icon svg) { width: 12px; height: 12px; opacity: 1; }
+  .chapter-line .return-lane { margin-inline: calc(var(--knob) / 2); }
+  .chapter-line .seek :global(.position-control) { --position-thumb-size: var(--knob); height: calc(28px * var(--m)); }
+  .chapter-line .seek :global(.position-slider) { position: relative; z-index: 1; height: calc(28px * var(--m)); }
+  .chapter-line .seek :global(.position-slider::-webkit-slider-runnable-track) { height: var(--track); background: transparent; }
+  .chapter-line .seek :global(.position-slider::-moz-range-track) { height: var(--track); background: transparent; }
+  .chapter-line .seek :global(.position-slider::-webkit-slider-thumb) { margin-top: calc((var(--track) - var(--knob)) / 2); opacity: 0; }
   .chapter-line .seek :global(.position-slider::-moz-range-thumb) { opacity: 0; }
-  .bar { --bar-x: calc(10px + var(--bar-at) * (100% - 20px)); position: absolute; inset: 0; pointer-events: none; }
-  .bar::before { content: ""; position: absolute; inset-inline: 0; top: 10px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
-  .bar-fill { position: absolute; left: 0; top: 10px; width: var(--bar-x); height: 8px; border-radius: 4px; background: var(--karatala-color-accent); }
-  .bar-gap { position: absolute; left: calc(10px + var(--gap-at) * (100% - 20px)); top: 10px; width: 2px; height: 8px; margin-left: -1px; background: var(--karatala-color-background); }
-  .bar-knob { position: absolute; left: var(--bar-x); top: 4px; width: 20px; height: 20px; margin-left: -10px; border-radius: 10px; background: var(--karatala-color-text); }
-  .chapter-line :global(.activity-cells) { margin-top: 0; }
-  .timeline.chapter-line { color: var(--karatala-color-text); font-size: 14px; }
-  .timeline.chapter-line > .time-start, .timeline.chapter-line > .time-end, .timeline.chapter-line > .chapter-now { padding-top: 4px; }
+  .bar { --bar-x: calc(var(--knob) / 2 + var(--bar-at) * (100% - var(--knob))); position: absolute; inset: 0; pointer-events: none; }
+  .bar::before { content: ""; position: absolute; inset-inline: 0; top: calc(50% - var(--track) / 2); height: var(--track); border-radius: calc(var(--track) / 2); background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
+  .bar-fill { position: absolute; left: 0; top: calc(50% - var(--track) / 2); width: var(--bar-x); height: var(--track); border-radius: calc(var(--track) / 2); background: var(--karatala-color-accent); }
+  .bar-gap { position: absolute; left: calc(var(--knob) / 2 + var(--gap-at) * (100% - var(--knob))); top: calc(50% - var(--track) / 2); width: 2px; height: var(--track); margin-left: -1px; background: var(--karatala-color-background); }
+  .bar-knob { position: absolute; left: var(--bar-x); top: calc(50% - var(--knob) / 2); width: var(--knob); height: var(--knob); margin-left: calc(var(--knob) / -2); border-radius: 50%; background: var(--karatala-color-text); }
+  .chapter-line :global(.activity-cells) { height: calc(10px * var(--m)); }
+  .timeline.chapter-line { color: var(--karatala-color-text); font-size: var(--ui-font-normal); }
+  .timeline.chapter-line > .time-start, .timeline.chapter-line > .time-end, .timeline.chapter-line > .chapter-now { padding-top: calc(4px * var(--m)); }
   .chapter-line .chapter-now { color: var(--karatala-color-muted); }
   .pins { position: relative; height: 26px; margin: 0 7px; }
   .pins.empty { height: 0; }

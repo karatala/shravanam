@@ -85,23 +85,20 @@
   /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
   .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: 8px; }
-  /* Panel sizes of mockup E (2026-12-26): 16 px main text and 14 px secondary text, rows from 44 px (36 px inside a group), a 44 px filter with 18 px icons. Set here, so the phone list keeps its sizes. */
-  .wide :global(.listening .marker-list) { font-size: 16px; }
-  .wide :global(.listening .marker-list :is(.marker-name, .marker-name-zone)) { font-size: 16px; }
-  .wide :global(.listening .marker-list .row-time) { font-size: 14px; }
-  .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: 44px; }
-  .wide :global(.listening .marker-list .marker-cards article) { min-height: 44px; }
-  .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: 36px; }
-  .wide :global(.listening .marker-tools) { grid-template-columns: 44px minmax(0, 1fr) 44px; min-height: 44px; }
-  .wide :global(.listening .marker-filter .ui-button) { height: 44px !important; min-height: 44px !important; }
-  .wide :global(.listening .marker-filter .ui-button svg) { width: 18px; height: 18px; }
+  /* Panel proportions of mockup E (sizes times --app-mockup-scale): rows from 33 px (27 px inside a group), a 33 px filter and tabs; the text keeps the application sizes. Set here, so the phone list keeps its sizes. */
+  .wide { --m: var(--app-mockup-scale); }
+  .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: calc(44px * var(--m)); }
+  .wide :global(.listening .marker-list .marker-cards article) { min-height: calc(44px * var(--m)); }
+  .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: calc(36px * var(--m)); }
+  .wide :global(.listening .marker-tools) { min-height: calc(44px * var(--m)); }
+  .wide :global(.listening .marker-filter .ui-button) { height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; }
 
   /* The panel surface lies under the panel heading and the markers list; the tab that is not chosen keeps its place and scrolling but is not shown. */
   .side-surface { grid-column: -2 / -1; grid-row: 1 / -1; border-radius: 10px; background: var(--stage-surface); }
   .stacked .side-surface { grid-row: 4 / -1; }
   .side-head { grid-area: head; position: relative; z-index: 1; min-width: 0; padding: 6px 6px 2px; }
   .side-head :global(.side-tabs) { display: flex; width: 100%; }
-  .side-head :global(.side-tabs .ui-button) { height: 44px !important; min-height: 44px !important; font-size: 16px; }
+  .side-head :global(.side-tabs .ui-button) { height: calc(44px * var(--app-mockup-scale)) !important; min-height: calc(44px * var(--app-mockup-scale)) !important; }
   .side-head h2 { margin: 0; padding: 6px 6px 2px; font-size: var(--ui-font-normal); font-weight: 600; }
   .side-empty { display: none; grid-area: panel; margin: 8px 12px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .wide:has(:global(.marker-list[hidden]))[data-tab="marks"] .side-empty { display: block; }

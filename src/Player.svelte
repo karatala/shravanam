@@ -1151,7 +1151,7 @@
           {@render downloadTool()}
           {#if current && browserAvailable && currentSourceUrl}<UiButton label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
           <UiMiniPopup bind:open={moreOpen} label={text("More", "Ещё")} width={240} align="end" class="more-popup">
-            {#snippet trigger(props)}<UiButton class="more-trigger" label={text("More", "Ещё")} variant="icon" iconSize={22} path={iconPaths.more} {...props} />{/snippet}
+            {#snippet trigger(props)}<UiButton class="more-trigger" label={text("More", "Ещё")} variant="icon" path={iconPaths.more} {...props} />{/snippet}
             {#if modeSupported}<div class="more-mode">{@render playModeSwitch(true)}</div>{/if}
             <div class="more-list" role="group" aria-label={text("More", "Ещё")}>{#each moreActions() as action (action.label)}<UiButton class="more-item" label={action.label} text={action.label} path={action.path} variant="text" filled={false} disabled={"disabled" in action && !!action.disabled} onclick={() => runMore(action)} />{/each}</div>
           </UiMiniPopup>
@@ -1404,11 +1404,10 @@
   .is-tight .transport-side.end { flex-direction: column; align-items: flex-end; gap: 0; }
   @container (max-width: 210px) { .player-header, .playback-group, .transport { gap: 2px; } }
   /* Wide Player: the title starts at the left, with the album and the state under it; the tools stay at the top right. */
-  .player-header.is-wide { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px; margin-block-end: 12px; }
+  .player-header.is-wide { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; margin-block-end: 8px; }
   .is-wide .player-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .is-wide h2 { text-align: start; font-size: 26px; font-weight: 600; line-height: 1.25; }
-  .is-wide .player-meta { gap: 2px 6px; font-size: 14px; }
-  .header-tools :global(.more-trigger.ui-button.is-icon) { width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; }
+  .is-wide h2 { text-align: start; font-size: calc(26px * var(--app-mockup-scale)); font-weight: 600; line-height: 1.25; }
+  .is-wide .player-meta { gap: 2px 6px; }
   .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
   .player-meta .player-album { margin: 0; }
   .header-tools { display: flex; align-items: center; gap: 4px; }
@@ -1419,20 +1418,25 @@
   .more-list { display: flex; flex-direction: column; }
   .more-list :global(.more-item) { justify-content: flex-start; width: 100%; height: 44px; padding: 0 16px 0 12px; gap: 10px; white-space: nowrap; }
   /* Under the timeline: a capsule at each edge and the Back, Play and Forward capsule exactly in the middle. */
-  /* Sizes of mockup E (2026-12-26), set here explicitly because the common compact buttons (26 px) do not fit: side capsules 56 px high with 44 px cells and no gaps (speed 56 px), the middle capsule 64 px high with Back/Forward 60x56 and a round Play of 56 px. A button that is on gets a round accent surface and a light icon; other icons have full brightness. */
-  .playback-group.is-wide { --capsule-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); gap: 12px; margin-block-start: 16px; }
-  .is-wide .transport-side { justify-self: start; gap: 0; box-sizing: border-box; height: 56px; padding: 0 10px; border-radius: 28px; background: var(--karatala-color-field); }
+  /* Mockup E (2026-12-26) proportions: its sizes are multiplied by --app-mockup-scale, so the capsules match the 12 px scale of the application. Side capsules with equal cells and no gaps (speed wider), the middle capsule with Back/Forward and a round Play. A button that is on gets a round accent surface and a light icon; other icons have full brightness. */
+  .playback-group.is-wide { --m: var(--app-mockup-scale); --capsule-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); gap: 12px; margin-block-start: calc(16px * var(--m)); }
+  .is-wide .transport-side { justify-self: start; gap: 0; box-sizing: border-box; height: calc(56px * var(--m)); padding: 0 calc(10px * var(--m)); border-radius: calc(28px * var(--m)); background: var(--karatala-color-field); }
   .is-wide .transport-side.end { justify-self: end; }
   .is-wide .transport-side :global(.play-modes) { gap: 0; }
-  .is-wide .transport-side :global(.ui-button.is-icon) { width: 44px !important; min-width: 44px !important; max-width: 44px !important; height: 44px !important; min-height: 44px !important; border-radius: 22px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
-  .is-wide .transport-side :global(.ui-button.is-icon svg) { width: 22px; height: 22px; opacity: 1; }
+  .is-wide .transport-side :global(.ui-button.is-icon) { width: calc(44px * var(--m)) !important; min-width: calc(44px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; border-radius: 50%; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  .is-wide .transport-side :global(.ui-button.is-icon svg) { width: 16px; height: 16px; opacity: 1; }
   .is-wide .transport-side :global(.ui-button.is-icon.is-active) { background: var(--capsule-active); color: var(--app-on-cover); }
-  .is-wide .transport-side :global(.speed-control .ui-button) { width: 56px !important; min-width: 56px !important; max-width: 56px !important; height: 44px !important; min-height: 44px !important; padding: 0; border-radius: 22px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text); font-size: 16px; font-weight: 500; }
-  .is-wide .transport { gap: 4px; box-sizing: border-box; height: 64px; padding: 0 12px; border-radius: 32px; background: color-mix(in srgb, var(--karatala-color-accent) 45%, var(--karatala-color-background)); }
-  .is-wide .transport :global(.seek-button) { width: 60px !important; min-width: 60px !important; max-width: 60px !important; height: 56px !important; min-height: 56px !important; border-radius: 10px !important; background: transparent; color: var(--karatala-color-text); }
-  .is-wide .transport :global(.ui-button.is-primary) { width: 56px !important; min-width: 56px !important; height: 56px !important; min-height: 56px !important; }
+  .is-wide .transport-side :global(.speed-control .ui-button) { width: calc(56px * var(--m)) !important; min-width: calc(56px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; padding: 0; border-radius: calc(22px * var(--m)); background: transparent !important; box-shadow: none; color: var(--karatala-color-text); }
+  .is-wide .transport-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
+  .is-wide .transport { gap: calc(4px * var(--m)); box-sizing: border-box; height: calc(64px * var(--m)); padding: 0 calc(12px * var(--m)); border-radius: calc(32px * var(--m)); background: color-mix(in srgb, var(--karatala-color-accent) 45%, var(--karatala-color-background)); }
+  .is-wide .transport :global(.seek-button) { width: calc(60px * var(--m)) !important; min-width: calc(60px * var(--m)) !important; max-width: none !important; height: calc(56px * var(--m)) !important; min-height: calc(56px * var(--m)) !important; border-radius: 10px !important; background: transparent; color: var(--karatala-color-text); }
+  .is-wide .transport :global(.seek-button svg) { width: calc(34px * var(--m)); height: calc(34px * var(--m)); }
+  .is-wide .transport :global(.ui-button.is-primary) { width: calc(56px * var(--m)) !important; min-width: calc(56px * var(--m)) !important; height: calc(56px * var(--m)) !important; min-height: calc(56px * var(--m)) !important; }
+  .is-wide .transport :global(.ui-button.is-primary svg) { width: calc(28px * var(--m)); height: calc(28px * var(--m)); }
   /* A column narrower than 560 px scales the capsules down evenly; round shapes stay round. */
   @container (max-width: 560px) { .playback-group.is-wide { zoom: .86; } }
+  /* A touch screen keeps the usual touch size of the application buttons. */
+  @media (pointer: coarse) { .playback-group.is-wide :global(.ui-button) { min-width: 40px !important; min-height: 40px !important; } }
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
   .nav-mode { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
