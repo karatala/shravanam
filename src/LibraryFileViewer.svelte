@@ -189,7 +189,7 @@
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
 
 {#if opened && prepared}
-<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file-viewer" onclose={close}>
+<UiModalDialog title={done ? text("Merged", "Объединено") : plan ? text("Merge", "Объединение") : text(...formats[opened.format])} layoutKey="library-file" fullHeight onclose={close}>
   <div class="viewer">
     {#if done}
       <ul class="lines">{#each changes(done, true) as line (line)}<li>{line}</li>{/each}</ul>
