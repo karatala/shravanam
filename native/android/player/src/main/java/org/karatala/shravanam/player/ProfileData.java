@@ -50,7 +50,7 @@ final class ProfileData {
     /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
     private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
     private static final int retrySeconds = 60, idleSeconds = 60;
-    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times";
+    private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times-restored";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
     private static final Object lock = new Object();
     private static Map<String, Entry> entries;

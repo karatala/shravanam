@@ -450,7 +450,10 @@ export function homelessRecords(library: Library, recording: (target: string) =>
 /** Removes the contents of the library before another copy of it is converted into the tables. Recordings keep their rows, so the queue, the files and the recent list stay. */
 export function clearLibrary(sql: Sql) {
   for (const table of ["bookmark", "note", "description", "comment", "chapter", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
-  sql.exec("DELETE FROM effect_chain WHERE name IS NULL; UPDATE listening SET heat = x''; UPDATE media SET album = NULL, author = NULL, flags = 0, pos = 0, materials = 0, changed = 0");
+  // One statement in each call: the Android engine runs only the first statement of a line.
+  sql.exec("DELETE FROM effect_chain WHERE name IS NULL");
+  sql.exec("UPDATE listening SET heat = x''");
+  sql.exec("UPDATE media SET album = NULL, author = NULL, flags = 0, pos = 0, materials = 0, changed = 0");
 }
 
 /** Gives a restored library the present date, so an older state of another device does not replace it. The person chose this state, so no recording in it is `untouched`. */

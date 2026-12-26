@@ -9,7 +9,8 @@ import type { LibraryRecord } from "../src/data/model";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex"), settings = { speed: 1.25, backward: 15, forward: 30 };
 const deviceId = `d${"a".repeat(32)}`, cover = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
-function connection(database: Database): Sql { return { exec: text => { database.exec(text); }, run: (text, ...values) => { database.query(text).run(...values as SqlValue[]); }, all: <Row>(text: string, ...values: SqlValue[]) => database.query(text).all(...values) as Row[] }; }
+/** `exec` runs the statements as the Android engine does (LibraryDatabase.Connection.exec): a statement ends with ";" and a new line, so a second statement on the same line is not run. */
+function connection(database: Database): Sql { return { exec: text => { for (const part of text.split(/;\s*\n/)) if (part.trim()) database.prepare(part).run(); }, run: (text, ...values) => { database.query(text).run(...values as SqlValue[]); }, all: <Row>(text: string, ...values: SqlValue[]) => database.query(text).all(...values) as Row[] }; }
 function memoryFiles() {
   const saved = new Map<string, Uint8Array | string>(), path = (folder: TableFolder, name: string) => `${folder}/${name}`;
   const files: TableFiles = { list: folder => [...saved.keys()].filter(key => key.startsWith(`${folder}/`)).map(key => key.slice(folder.length + 1)), bytes: (folder, name) => saved.get(path(folder, name)) as Uint8Array, text: (folder, name) => String(saved.get(path(folder, name))), write: (folder, name, data) => { saved.set(path(folder, name), data); }, remove: (folder, name) => { saved.delete(path(folder, name)); } };
