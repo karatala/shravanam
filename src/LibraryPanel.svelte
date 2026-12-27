@@ -212,6 +212,15 @@
     { value: "comments", label: text("Comments", "Комментарии"), icon: "comment" as const },
     { value: "effects", label: text("Effects", "Эффекты"), icon: "effects" as const },
   ]);
+  // A count beside the icon where there is something to count (subtitles count tracks), "99+" above 99; the tooltip and the accessible name keep the full number. An empty tab is dimmed but still opens.
+  const savedNoteCount = $derived(records.filter(record => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).length);
+  const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, notes: savedNoteCount, chapters: chapters.length, comments: savedComments.length });
+  function viewTab(option: { value: string; label: string }) {
+    const count = viewCounts[option.value];
+    const shown = count === undefined || count === 0 ? "" : count > 99 ? "99+" : String(count);
+    const label = count === undefined ? option.label : `${option.label}: ${count}`;
+    return { label, text: panelWidth >= 740 ? [option.label, shown].filter(Boolean).join(" ") : shown || undefined, empty: count === 0 };
+  }
   let previousSubtitle = "";
   $effect(() => { const id = subtitle?.id ?? ""; if (id !== previousSubtitle) { selectedCues = []; previousSubtitle = id; } });
   $effect(() => { currentMediaId; youtubeLanguage = primarySubtitleLanguage($subtitlePreferences); allSubtitleLanguages = false; });
@@ -711,7 +720,7 @@
 <section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
-      {#each views as option (option.value)}<UiSegmentedButton label={option.label} text={option.label} path={iconPaths[option.icon]} labelMode={panelWidth >= 740 ? "all" : "icons"} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
+      {#each views as option (option.value)}{@const tab = viewTab(option)}<UiSegmentedButton label={tab.label} title={tab.label} text={tab.text} path={iconPaths[option.icon]} labelMode={tab.text ? "all" : "icons"} class={tab.empty ? "is-empty-view" : ""} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
     <div class="editor-actions" hidden={!editableView || view === "description" && !editing}>
       <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
@@ -934,6 +943,8 @@
   .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 2 * var(--app-page-inset))); padding: 2px 0; background: var(--karatala-color-background); }
   .inactive { visibility: hidden; }
   .section-icons { width: max-content; margin-left: auto; }
+  .section-icons :global(.is-empty-view:not([aria-pressed="true"])) { opacity: .45; }
+  .section-icons :global(.ui-segmented-button) { font-variant-numeric: tabular-nums; }
   .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
   /* The strip scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a tab that rises on hover. */
   .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
