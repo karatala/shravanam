@@ -74,6 +74,7 @@
   import { initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
   import { largeCover } from "./large-cover";
+  import { pageMotion } from "./expand-motion";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
   import LibraryTools from "./LibraryTools.svelte";
@@ -680,9 +681,10 @@
   }
   function showPanel(next: string, scroll: number) {
     libraryAdding = false;
-    panel = next;
     const revision = ++navigationRevision;
-    void tick().then(() => { if (revision === navigationRevision) window.scrollTo(0, scroll); });
+    const change = async () => { panel = next; await tick(); if (revision === navigationRevision) window.scrollTo(0, scroll); };
+    // Only the change between Player and another page with the mini player moves; other page changes stay immediate.
+    if (playerShown && (panel === "player") !== (next === "player")) pageMotion(change); else void change();
     if (next === "saved" || (!nativePlayer && next === "editor")) void refreshLibrary().catch(browserFailure);
   }
   function navigate(next: string, view?: Partial<Pick<NavigationEntry, "savedView" | "settingsPage">>) {
@@ -1396,7 +1398,9 @@
   .player-status :global(.wait-action) { flex: none; position: relative; margin-block: -3px; }
   .player-status :global(.wait-action::before) { content: ""; position: absolute; inset: -9px -6px; }
   .player.dragging { background: var(--karatala-color-selection); }
-  .player { container-type: inline-size; }
+  .player { container-type: inline-size; view-transition-name: player-sheet; }
+  :global(.mini-player) { view-transition-name: player-sheet; }
+  :global(::view-transition-group(player-sheet)), :global(::view-transition-old(root)), :global(::view-transition-new(root)) { animation-duration: 200ms; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
   .recording-art { position: relative; }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
