@@ -829,6 +829,8 @@
     textTargetId = draft?.targetId ?? currentDescription?.value.targetId ?? mediaId;
     textDraft = draft?.text ?? currentDescription?.value.edited ?? currentDescription?.value.original ?? "";
   }
+  /** Opens the Notes tab with a new note at the current time, for the Note button of the Player. */
+  export function startNote() { view = "notes"; newNote(); }
   export function showsModeSwitch() { return editableView; }
   export function setEditing(value: boolean) {
     mode = value ? "edit" : "read";

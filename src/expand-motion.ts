@@ -11,7 +11,10 @@ export function expand(node: Element) { return slide(node, { duration: reducedMo
  * Without View Transitions or with reduced motion the change is immediate. The transition only animates snapshots: playback and video continue.
  */
 export function pageMotion(update: () => Promise<void> | void) {
-  const start = (document as Document & { startViewTransition?: (callback: () => Promise<void> | void) => { finished: Promise<void> } }).startViewTransition;
+  const start = (document as Document & { startViewTransition?: (callback: () => Promise<void> | void) => { finished: Promise<void>; ready: Promise<void> } }).startViewTransition;
   if (!start || reducedMotion()) { void update(); return; }
-  start.call(document, update).finished.catch(() => {});
+  // A transition that the browser aborts (for example, the window size changes during it) rejects ready and finished; the page change itself is already done, so this is not an application failure.
+  const transition = start.call(document, update);
+  transition.ready.catch(() => {});
+  transition.finished.catch(() => {});
 }

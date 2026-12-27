@@ -9,28 +9,26 @@
   import type { DownloadAvailability } from "./offline-downloads";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, queue, availability = "unknown", transfer, tools, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen, onqueue }: {
+  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, availability = "unknown", transfer, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
     height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
-    /** null: this host has no queue. */
-    queue: { active: boolean; open: boolean } | null;
     /** The saved state of the recording, shown before the time. */
     availability?: DownloadAvailability;
     /** Download or cache state of the web address of the recording, when known. It wins over availability, so the mini player shows the same file icon as the cards. */
     transfer?: RecordingTransfer;
-    /** Bookmark, A-B, speed, Repeat and Shuffle; shown when the panel has room for them. */
-    tools?: Snippet;
+    /** The buttons of the mini set (Settings, View, "Player buttons"): the first half at the left of Back, Play and Forward, the rest at the right. */
+    left?: Snippet; right?: Snippet;
     /** Bookmark times and chapter starts (seconds) of the scale. */
     marks?: readonly { time: number; label: string }[]; chapters?: readonly number[];
     /** Seeks to a position of the recording; the scale and its bookmarks use it. */
     onseekto?: (seconds: number) => void;
-    onseek: (seconds: number) => void; ontoggle: () => void; onopen: () => void; onqueue: (event: MouseEvent) => void;
+    onseek: (seconds: number) => void; ontoggle: () => void; onopen: () => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let width = $state(0);
-  /** One panel on every device (mockup Zh, 2026-12-27 also on a phone): transport, title with state and time over the scale, then the tools when the panel has room for them, then the queue. */
-  const roomForTools = $derived(width === 0 || width >= 560);
+  /** A wide panel keeps one row: left buttons, transport, title and scale, right buttons. A narrower one puts the title and scale above the row of the Player (owner choice of 2026-12-27). */
+  const oneRow = $derived(width >= 720);
   const percent = (seconds: number) => `${Math.max(0, Math.min(100, seconds / Math.max(playback.duration, 1) * 100))}%`;
   const scaleReady = $derived(!opening && playback.duration > 0);
   const shownTime = $derived(scaleReady ? Math.max(0, Math.min(time, playback.duration)) : 0);
@@ -40,7 +38,8 @@
 
 <div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
 <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${height + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
-<div data-ui-owner="MiniPlayer" class="mini-player is-wide" class:narrow={!roomForTools} class:tight={width > 0 && width < 400} bind:clientHeight={height} bind:clientWidth={width}>
+<div data-ui-owner="MiniPlayer" class="mini-player is-wide" class:in-rows={!oneRow} bind:clientHeight={height} bind:clientWidth={width}>
+  <div class="mini-side start">{@render left?.()}</div>
   <div class="mini-transport">
     <UiButton class="mini-step" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(-playback.backward)} variant="icon" filled={false} size={56} width={48}><SeekIcon seconds={playback.backward} size={34} /></UiButton>
     <UiButton tone="primary" shape="circle" size={52} iconSize={26} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
@@ -61,8 +60,7 @@
       <input type="range" class="mini-range" aria-label={text("Playback position", "Позиция воспроизведения")} aria-valuetext={`${formatTime(shownTime)} / ${formatTime(playback.duration)}`} min="0" max={Math.max(playback.duration, 1)} step="1" value={shownTime} disabled={!scaleReady || !canSeek || !onseekto} onchange={event => onseekto?.(Number(event.currentTarget.value))} />
     </div>
   </div>
-  {#if tools && roomForTools}<div class="mini-tools">{@render tools()}</div>{/if}
-  {#if queue}<div class="mini-queue"><UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} active={queue.active} aria-expanded={queue.open} onclick={onqueue} /></div>{/if}
+  <div class="mini-side end">{@render right?.()}</div>
 </div>
 
 <style>
@@ -70,19 +68,21 @@
   .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--karatala-color-background); pointer-events: none; }
   /* The mini player is a dock: full width, down to the bottom edge (its padding covers the safe area), with a shadow only above it. */
   .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
-  .mini-queue { display: flex; }
   .mini-position.seek-preview { color: var(--karatala-color-focus); }
   .mini-position { flex: none; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* Wide mini player (mockup Zh, 2026-12-26): a rounded panel with a calm surface on the page margins (the same left and right edges as the page content); transport, title with pins and scale, and tools on one horizontal axis. Mockup sizes are multiplied by --app-mockup-scale, so the panel matches the 12 px scale of the application. */
   .mini-player.is-wide { --m: var(--app-mockup-scale); --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --mini-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background));
     inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset)));
-    bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto minmax(0, 1fr) auto auto; gap: calc(24px * var(--m)); padding: calc(8px * var(--m)) calc(16px * var(--m)); border-radius: 12px; background: var(--mini-panel); }
-  .mini-transport { display: flex; align-items: center; gap: calc(4px * var(--m)); }
-  .mini-transport :global(.mini-step) { width: calc(48px * var(--m)) !important; min-width: calc(48px * var(--m)) !important; max-width: none !important; height: calc(56px * var(--m)) !important; min-height: calc(56px * var(--m)) !important; color: var(--karatala-color-text); }
-  .mini-transport :global(.mini-step svg) { width: calc(34px * var(--m)); height: calc(34px * var(--m)); opacity: 1 !important; }
-  .mini-transport :global(.ui-button.is-primary) { width: calc(52px * var(--m)) !important; min-width: calc(52px * var(--m)) !important; height: calc(52px * var(--m)) !important; min-height: calc(52px * var(--m)) !important; }
-  .mini-transport :global(.ui-button.is-primary svg) { width: calc(26px * var(--m)); height: calc(26px * var(--m)); }
-  .mini-body { display: flex; flex-direction: column; min-width: 0; }
+    bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "start transport body end"; gap: calc(16px * var(--m)); padding: calc(8px * var(--m)) calc(16px * var(--m)); border-radius: 12px; background: var(--mini-panel); }
+  .mini-side { grid-area: start; display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .mini-side.end { grid-area: end; justify-content: flex-end; }
+  .mini-side :global(.play-modes) { gap: 2px; }
+  .mini-transport { grid-area: transport; display: flex; align-items: center; gap: 2px; }
+  .mini-transport :global(.mini-step) { width: 44px !important; min-width: 44px !important; max-width: none !important; height: 44px !important; min-height: 44px !important; color: var(--karatala-color-text); }
+  .mini-transport :global(.mini-step svg) { width: 30px; height: 30px; opacity: 1 !important; }
+  .mini-transport :global(.ui-button.is-primary) { width: 42px !important; min-width: 42px !important; height: 42px !important; min-height: 42px !important; }
+  .mini-transport :global(.ui-button.is-primary svg) { width: 26px; height: 26px; }
+  .mini-body { grid-area: body; display: flex; flex-direction: column; min-width: 0; }
   .mini-head { display: flex; align-items: center; gap: calc(8px * var(--m)); min-width: 0; }
   .mini-head > :global(.mini-open) { flex: 1 1 auto; min-width: 0; height: auto; padding: 0; justify-content: flex-start; }
   .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
@@ -100,24 +100,14 @@
   .mini-knob { position: absolute; top: calc(50% - var(--knob) / 2); width: var(--knob); height: var(--knob); margin-inline-start: calc(var(--knob) / -2); border-radius: 50%; background: var(--karatala-color-text); pointer-events: none; }
   .mini-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .mini-range:disabled { cursor: default; }
-  /* Tools: equal cells with 2 px between them (speed wider), no surface at rest, the accent surface when on, icons at full brightness like the other buttons. */
-  .mini-player.is-wide .mini-tools { display: flex; align-items: center; gap: 2px; }
-  .mini-tools :global(.play-modes) { gap: 2px; }
-  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon) { width: calc(44px * var(--m)) !important; min-width: calc(44px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
-  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon svg) { width: 16px; height: 16px; opacity: 1; }
-  .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon.is-active), .mini-player.is-wide :is(.mini-tools, .mini-queue) :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
-  .mini-player.is-wide .mini-tools :global(.speed-control .ui-button) { width: calc(56px * var(--m)) !important; min-width: calc(56px * var(--m)) !important; max-width: none !important; height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; padding: 0; border-radius: 8px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text); }
-  .mini-player.is-wide .mini-tools :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
-  .mini-player.is-wide .mini-queue { display: flex; margin-inline-start: calc(2px - 24px * var(--m)); }
-  /* A phone: no tools, smaller gaps; the panel stays low, also on a phone on its side. */
-  .mini-player.is-wide.narrow { gap: 8px; padding-inline: 8px; }
-  .mini-player.is-wide.narrow .mini-queue { margin-inline-start: 0; }
-  /* A narrow phone or 150 percent: the title, time and scale take the first row, the transport sits in the middle of the second row with the queue at its end. */
-  .mini-player.is-wide.tight { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" ". transport queue"; row-gap: 2px; }
-  .tight .mini-body { grid-area: body; }
-  .tight .mini-transport { grid-area: transport; }
-  .tight .mini-queue { grid-area: queue; justify-self: end; }
+  /* Flat buttons as in the Player: no surface at rest, the accent surface when on, icons at full brightness. */
+  .mini-side :global(.ui-button.is-icon) { width: 40px !important; min-width: 40px !important; max-width: none !important; height: 40px !important; min-height: 40px !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  .mini-side :global(.ui-button.is-icon svg) { opacity: 1; }
+  .mini-side :global(.ui-button.is-icon.is-active), .mini-side :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
+  .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: 40px !important; min-height: 40px !important; padding: 0; border-radius: 8px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
+  .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
+  /* A phone or a narrow window: the title, time and scale on top, then the row of the Player with Back, Play and Forward exactly in the middle. */
+  .mini-player.is-wide.in-rows { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" "start transport end"; gap: 0 4px; padding: 6px 8px; }
   /* A phone on its side: no pin row, so the panel stays low; the pins are also on the Player timeline. */
   @media (orientation: landscape) and (max-height: 480px) { .mini-pins { display: none; } }
-  /* A touch screen keeps the usual touch size of the application buttons. */
-  @media (pointer: coarse) { .mini-player.is-wide :is(.mini-tools, .mini-queue, .mini-transport) :global(.ui-button) { min-width: 40px !important; min-height: 40px !important; } }</style>
+</style>

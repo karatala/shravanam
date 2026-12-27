@@ -24,6 +24,3 @@ export function playerPanelWidth(mode: PlayerStageMode, width: number, height = 
   if (mode === "split" && width < 720) return Math.max(200, Math.round(width * (height < shortStageHeight ? .36 : .42)));
   return mode === "triple" || width >= 1200 ? 400 : width >= 1000 ? 340 : 300;
 }
-
-/** Below this width of the player column the control row has no room for Shuffle; the button then goes to the queue panel. */
-export const shuffleRowWidth = 420;
