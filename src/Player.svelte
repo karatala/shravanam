@@ -1188,7 +1188,7 @@
     {/snippet}
   </PlaybackTimeline>{/key}
   {/if}
-  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}{#if statusNote} · {statusNote}{/if}</span>{#if statusNote && waitAction}<UiButton class="wait-action" label={waitAction.label} text={waitAction.label} variant="text" filled={false} size={20} onclick={() => void waitAction?.run()} />{/if}</div>
+  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}{#if statusNote} · {statusNote}{/if}</span>{#if statusNote && waitAction}<UiButton class="wait-action" label={waitAction.label} text={waitAction.label} variant="text" filled={false} size={26} onclick={() => void waitAction?.run()} />{/if}</div>
     </div>
   </PlayerStage>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
@@ -1375,9 +1375,11 @@
 {/if}
 <style>
   .player, .workspace { padding: 0; }
-  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: visible; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .player-status :global(.wait-action) { flex: none; }
+  /* A 26 px button in the 20 px status row: it overflows 3 px up and down, and the ::before zone makes the touch area 44 px high, so the reserved row does not change. */
+  .player-status :global(.wait-action) { flex: none; position: relative; margin-block: -3px; }
+  .player-status :global(.wait-action::before) { content: ""; position: absolute; inset: -9px -6px; }
   .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
