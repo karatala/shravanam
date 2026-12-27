@@ -102,3 +102,27 @@ test("the limit removes the oldest unused entries, and 0 turns the cache off", a
   expect(await cache.playable("ccccccccccc", direct, async () => direct)).toBe(direct);
   await expect(cache.setLimit(-1)).rejects.toThrow("0 to 256 GiB");
 });
+
+test("playback gets the first bytes of a missing range before the whole request arrives", async () => {
+  const bytes = content(200_000);
+  let finish = () => {};
+  const held = new Promise(resolve => { finish = resolve; });
+  // A slow stream: it sends the first part at once and the rest only later.
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
+    const start = Number(range?.[1] ?? 0), end = Math.min(Number(range?.[2] ?? bytes.length - 1), bytes.length - 1);
+    const body = new ReadableStream({ async start(controller) { controller.enqueue(bytes.slice(start, start + 1000)); await held; controller.enqueue(bytes.slice(start + 1000, end + 1)); controller.close(); } });
+    return new Response(body, { status: 206, headers: { "content-range": `bytes ${start}-${end}/${bytes.length}` } });
+  } });
+  cleanup.push(async () => server.stop(true));
+  const { cache } = await store();
+  const stream = await cache.playable("abcdefghijk", { url: `http://127.0.0.1:${server.port}/slow`, headers: [], formatId: "251", size: bytes.length, extension: "webm" }, async () => ({ url: "", headers: [] }));
+  const reader = (await fetch(stream.url, { headers: { range: "bytes=0-" } })).body.getReader();
+  const first = await reader.read();
+  expect(first.value?.length).toBeGreaterThan(0);
+  expect(first.value).toEqual(bytes.slice(0, first.value?.length));
+  finish();
+  const parts = [first.value];
+  for (let part = await reader.read(); !part.done; part = await reader.read()) parts.push(part.value);
+  expect(new Uint8Array(await new Blob(parts).arrayBuffer())).toEqual(bytes);
+});

@@ -109,13 +109,16 @@ export async function createMediaCache(profile, options = {}) {
     return dir;
   }
 
-  /** Reads [start, end) from the upstream address into the store and returns the bytes. A refused (expired) address is renewed at most twice. */
-  async function fetchRange(entry, dir, start, end, signal) {
+  /**
+   * Reads [start, end) from the upstream address into the store and returns the bytes. A refused (expired) address is renewed at most twice.
+   * onPart receives each part as it arrives, so mpv does not wait for the whole request on a slow network.
+   */
+  async function fetchRange(entry, dir, start, end, signal, onPart = (/** @type {Uint8Array} */ part) => {}) {
     const transfer = { bytes: 0 };
     entry.transfers.add(transfer);
-    try { return await requestRange(entry, dir, start, end, signal, transfer); } finally { entry.transfers.delete(transfer); }
+    try { return await requestRange(entry, dir, start, end, signal, transfer, onPart); } finally { entry.transfers.delete(transfer); }
   }
-  async function requestRange(entry, dir, start, end, signal, transfer) {
+  async function requestRange(entry, dir, start, end, signal, transfer, onPart) {
     for (let attempt = 0; ; attempt++) {
       const headers = { range: `bytes=${start}-${end - 1}` };
       for (const line of entry.source.headers) { const split = line.indexOf(":"); if (split > 0) headers[line.slice(0, split).trim().toLowerCase()] = line.slice(split + 1).trim(); }
@@ -138,6 +141,7 @@ export async function createMediaCache(profile, options = {}) {
           bytes.set(part, written);
           written += part.length;
           transfer.bytes = written;
+          onPart(part);
         }
       } finally { await reader.cancel().catch(() => {}); }
       if (written === 0) throw Object.assign(new Error("Stream returned no bytes"), { code: "stream-cache" });
@@ -177,12 +181,10 @@ export async function createMediaCache(profile, options = {}) {
       async pull(controller) {
         try {
           if (position >= end || closing) { release(); controller.close(); return; }
+          const send = (/** @type {Uint8Array} */ bytes) => { const part = bytes.subarray(0, Math.max(0, end - position)); if (!part.length) return; position += part.length; controller.enqueue(part); };
           const stored = filledEnd(entry.ranges, position);
-          const bytes = stored > position ? await readStored(dir, position, Math.min(stored, end, position + mediaCacheBounds.readBytes))
-            : await fetchRange(entry, dir, position, Math.min(nextFilled(entry.ranges, position, entry.length), position + mediaCacheBounds.chunkBytes, entry.length), abort.signal);
-          const part = bytes.subarray(0, Math.min(bytes.length, end - position));
-          position += part.length;
-          controller.enqueue(part);
+          if (stored > position) send(await readStored(dir, position, Math.min(stored, end, position + mediaCacheBounds.readBytes)));
+          else await fetchRange(entry, dir, position, Math.min(nextFilled(entry.ranges, position, entry.length), position + mediaCacheBounds.chunkBytes, entry.length), abort.signal, part => send(part.slice()));
         } catch (error) { release(); controller.error(error); }
       },
       cancel() { release(); },
