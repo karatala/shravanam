@@ -8,6 +8,9 @@
   import MiniPlayer from "./MiniPlayer.svelte";
   import PlaybackQueueSheet from "./PlaybackQueueSheet.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
+  import InlineSpinner from "./InlineSpinner.svelte";
+  import BusyButton from "./BusyButton.svelte";
+  import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import { iconPaths } from "./icon-paths";
   import { localization, setAppLanguage } from "./localization";
   import { provideSharedUiHost } from "./ui-host";
@@ -42,6 +45,7 @@
     transfer: url => transfers.get(url), opening: id => id === openingId, markListened: (id, value) => note(`listened ${id} ${value}`)(),
     current: id => id === playingId ? { paused: false, position: 660 } : id === pausedId ? { paused: true, position: 660 } : undefined });
   /** Light and dark theme preview for this page only; leaving the page restores the saved theme. */
+  let busyDemo = $state(false);
   let light = $state(query.get("theme") === "light");
   $effect(() => { appThemePreview.set(light ? { ...get(appTheme), mode: "light" } : null); });
   onDestroy(() => appThemePreview.set(null));
@@ -131,7 +135,12 @@
     { caption: ["Count without a button (no recordings to show)", "Счётчик без кнопки (нечего раскрывать)"], count: 5, data: card("Канал", { duration: 9000 }) },
     { caption: ["One part downloads: ring on the stack", "Часть качается: кольцо на стопке"], count: 3, toggle: true, data: card("Плейлист с загрузкой", { duration: 5400, sourceUrl: "https://example.org/downloading" }) },
   ];
-  const queueIds = ["q-1", "q-2", "q-3", "q-4", "q-5"];
+  // 40 entries with the current one at 12, so the list scrolls. A new queue object every 500 ms acts as playback updates: the list must keep the place that the person scrolled to.
+  const queueIds = Array.from({ length: 40 }, (_, idx) => `q-${idx + 1}`);
+  let queueCurrent = $state(12), queueClock = $state(0);
+  const queueTimer = setInterval(() => queueClock++, 500);
+  onDestroy(() => clearInterval(queueTimer));
+  const galleryQueue = $derived({ id: "gallery", mediaIds: queueIds, idx: queueCurrent - 1 + queueClock * 0 });
   const queueData = new Map(queueIds.map((id, idx) => [id, card(`Очередь, глава ${idx + 1}`, { mediaId: id, cover: idx === 3 ? undefined : art[idx % art.length] })]));
   let queuePaused = $state(false);
   let miniState = $state<DownloadAvailability | "loading">("ready");
@@ -240,14 +249,33 @@
   </section>
 
   <section>
+    <h2>{text("Loading and waiting", "Загрузка и ожидание")}</h2>
+    <p class="hint">{text("The real indicators of the application. One spinner style (the accent ring) in two sizes: 16 px in a line or a button, 28 px in an empty area. A status line shows its spinner after 300 ms, so a fast operation does not blink; its place is kept, so nothing moves. With reduced motion the ring stands still.", "Настоящие индикаторы приложения. Один стиль (кольцо цвета акцента) двух размеров: 16 px в строке или кнопке, 28 px на пустом месте. Строка статуса показывает крутилку через 300 мс, поэтому быстрая операция не мигает; место под неё оставлено, поэтому ничего не сдвигается. При «уменьшить движение» кольцо стоит.")}</p>
+    <div class="row">
+      <SegmentedControl label={text("Busy button", "Кнопка с ожиданием")} value={busyDemo ? "busy" : "idle"} onchange={value => busyDemo = value === "busy"} options={[{ value: "idle", label: text("Idle", "Ждёт") }, { value: "busy", label: text("Busy", "Работает") }]} />
+    </div>
+    <div class="icons">
+      <div class="icon-cell"><span class="status-line"><InlineSpinner label={text("Loading materials…", "Загрузка материалов…")} /><span>{text("Loading materials…", "Загрузка материалов…")}</span></span><span><b>{text("In progress: status line", "Идёт: строка статуса")}</b><small>{text("Player, Editor, queue, exchange", "Плеер, редактор, очередь, обмен")}</small></span></div>
+      <div class="icon-cell"><BusyButton busy={busyDemo} label={text("Finding comments…", "Поиск комментариев…")}><UiButton label={text("Find comments", "Найти комментарии")} text={text("Find comments", "Найти комментарии")} path={iconPaths.search} disabled={busyDemo} onclick={() => busyDemo = true} /></BusyButton><span><b>{text("In progress: button", "Идёт: кнопка")}</b><small>{text("Keeps its size; the label is hidden", "Размер тот же, подпись скрыта")}</small></span></div>
+      <div class="icon-cell"><span class="loading-area"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></span><span><b>{text("In progress: empty area", "Идёт: пустое место")}</b><small>{text("Cover, player start, lists", "Обложка, запуск плеера, списки")}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading", percent: 37 }} {russian} size={28} /><span><b>{text("With a percent", "С процентом")}</b><small>{transferLabel({ state: "downloading", percent: 37 }, russian)}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading" }} {russian} size={28} /><span><b>{text("Percent not known", "Процент неизвестен")}</b><small>{transferLabel({ state: "downloading" }, russian)}</small></span></div>
+      <div class="icon-cell"><span class="empty-line">{text("No saved comments", "Нет сохранённых комментариев")}</span><span><b>{text("Empty", "Пусто")}</b><small>{text("Plain muted text inside the tab", "Простой приглушённый текст во вкладке")}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "failed" }} {russian} size={28} /><span><b>{text("Error with Retry", "Ошибка с повтором")}</b><small>{text("Floating notice with Retry; on a card the red triangle downloads again", "Всплывающее уведомление с «Повторить»; на карточке красный треугольник качает снова")}</small></span></div>
+    </div>
+    <p class="hint">{text("Not in the application yet: a \"taking long\" state with a time and Cancel, and an offline sign beside the waiting operation (the offline state is only in Settings, Library and sync).", "Пока нет в приложении: состояния «долго» со временем и отменой и знака «нет сети» рядом с ожиданием (состояние сети есть только в Настройках, «Библиотека и обмен»).")}</p>
+  </section>
+
+  <section>
     <h2>{text("Queue and mini player", "Очередь и мини-плеер")}</h2>
-    <p class="hint">{text("Queue rows: a history icon for earlier entries (not a check), \"Now\" and the position. The mini player is at the bottom of the page; its file icon shows only from 720 px of width.", "Строки очереди: значок истории у прошлых (не галочка), «Сейчас» и номер. Мини-плеер внизу страницы; значок файла в нём виден только от 720 px ширины.")}</p>
+    <p class="hint">{text("Queue rows: a history icon for earlier entries (not a check), \"Now\" and the position. The mini player is at the bottom of the page; its tools show only when the panel is 560 px or wider.", "Строки очереди: значок истории у прошлых (не галочка), «Сейчас» и номер. Мини-плеер внизу страницы; его инструменты видны, только когда панель шире 560 px.")}</p>
     <div class="row">
       <SegmentedControl label={text("Current queue entry", "Текущая запись очереди")} value={queuePaused ? "paused" : "playing"} onchange={value => queuePaused = value === "paused"} options={[{ value: "playing", label: text("Plays", "Играет") }, { value: "paused", label: text("Paused", "Пауза") }]} />
+      <UiButton label={text("Next recording", "Следующая запись")} text={text("Next recording", "Следующая запись")} path={iconPaths.next} onclick={() => queueCurrent = queueCurrent % queueIds.length + 1} />
       <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Saved", "Скачано") }, { value: "pending", label: text("Downloads", "Качается") }, { value: "none", label: text("Online", "Онлайн") }, { value: "unknown", label: text("Not checked", "Не проверено") }, { value: "loading", label: text("Loading", "Загрузка") }]} />
     </div>
     <div class="queue-box">
-      <PlaybackQueueSheet docked queue={{ id: "gallery", mediaIds: queueIds, idx: 1 }} current={queueData.get("q-2")} paused={queuePaused} {russian} editing={false} disabled={false}
+      <PlaybackQueueSheet docked queue={galleryQueue} current={queueData.get(`q-${queueCurrent}`)} paused={queuePaused} {russian} editing={false} disabled={false}
         describe={id => queueData.get(id) ?? card(id)} onplay={id => note(`queue play ${id ?? "current"}`)()} onedit={async () => { note("queue edit")(); return false; }} onclose={note("queue close")} />
     </div>
   </section>
@@ -276,5 +304,9 @@
   .open-group.open { padding: 8px; border-radius: 14px; background: color-mix(in srgb, var(--karatala-color-background) 60%, var(--karatala-color-surface)); }
   .members { display: grid; gap: 8px; margin-top: 8px; }
   .queue-box { display: flex; height: 380px; max-width: 480px; }
+  .icon-cell .status-line { display: inline-flex; align-items: center; gap: 4px; min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .loading-area { display: block; width: 64px; height: 36px; border-radius: 6px; background: var(--karatala-color-background); }
+  .loading-area :global(.ui-loading) { min-height: 0; }
+  .empty-line { min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .queue-box > :global(*) { flex: 1; }
 </style>

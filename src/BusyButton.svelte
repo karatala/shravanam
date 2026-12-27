@@ -6,7 +6,7 @@
   let { busy, label, children }: { busy: boolean; label: string; children: Snippet } = $props();
 </script>
 
-<span class="busy-button" class:is-busy={busy}>{@render children()}{#if busy}<InlineSpinner class="busy-button-spinner" {label} />{/if}</span>
+<span class="busy-button" class:is-busy={busy}>{@render children()}{#if busy}<InlineSpinner class="busy-button-spinner" delay={false} {label} />{/if}</span>
 
 <style>
   .busy-button { position: relative; display: inline-flex; max-width: 100%; }
