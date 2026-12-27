@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Chapters from timestamps are tried once per recording and origin in this window, also when the Player details and the Editor both show the recording. */
+  const chapterAttempts = new Set<string>();
+</script>
+
 <script lang="ts">
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
@@ -29,6 +34,8 @@
   import { DraftHistory } from "./draft-history";
   import EditorTimeline from "./EditorTimeline.svelte";
   import { editorPoints } from "./editor-timeline";
+  import { linkedParts } from "./details-tabs";
+  import { queueFollow } from "./queue-follow";
 
   import { iconPaths } from "./icon-paths";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -51,8 +58,17 @@
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand }: {
+  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand, embedded = false, shownView, counts = $bindable({}), oneditor, onopenlink }: {
     active?: boolean;
+    /** The details tabs under the Player: no own tabs, cover, title fields or timeline; the pencil opens the full Editor on the same tab. */
+    embedded?: boolean;
+    /** The tab that the Player details show. */
+    shownView?: string;
+    /** The counts of the tabs, for the details tabs of the Player; undefined where nothing is counted. */
+    counts?: Record<string, number | undefined>;
+    oneditor?: (view: string, edit: boolean) => void;
+    /** Opens a web link of a description or a comment; without it links stay plain text. */
+    onopenlink?: (url: string) => void;
     bottomOffset?: number;
     headingHeight?: number;
     playbackState?: PlaybackState;
@@ -112,6 +128,16 @@
   let panelWidth = $state(0);
   const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? 22 : undefined);
   let panelElement: HTMLElement;
+  let dockBox = $state({ left: 0, width: 0 });
+  $effect(() => {
+    if (embedded) return;
+    const measure = () => { const box = panelElement.getBoundingClientRect(); dockBox = { left: box.left, width: box.width }; };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panelElement);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  });
   let readerToolbar: HTMLDivElement;
   let timelineDock = $state<HTMLDivElement>();
   let subtitleEditor: ReturnType<typeof TextEditor> | undefined = $state();
@@ -229,6 +255,8 @@
   // A count beside the icon where there is something to count (subtitles count tracks), "99+" above 99; the tooltip and the accessible name keep the full number. An empty tab is dimmed but still opens.
   const savedNoteCount = $derived(records.filter(record => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).length);
   const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, notes: savedNoteCount, chapters: chapters.length, comments: savedComments.length + comments.length - hiddenComments.length });
+  $effect(() => { counts = viewCounts; });
+  $effect(() => { if (embedded && shownView && shownView !== untrack(() => view)) selectView(shownView); });
   function viewTab(option: { value: string; label: string }) {
     const count = viewCounts[option.value];
     const shown = count === undefined || count === 0 ? "" : count > 99 ? "99+" : String(count);
@@ -264,7 +292,6 @@
   $effect(() => updateUndoOffset(chapterNotice, noticeOffset));
   let chapterSuggestion = $state<{ mediaId: string; candidate: ChapterCandidate; count: number } | null>(null);
   let addingChapters = false;
-  const chapterAttempts = new Set<string>();
   const chapterLength = $derived(currentTarget ? duration : 0);
   const chapterOriginLabel = (candidate: ChapterCandidate) => candidate.origin.kind === "description" ? text("description", "описания") : text("comment", "комментария");
   $effect(() => {
@@ -725,9 +752,9 @@
     if (view === "notes") return editing && noteEditorOpen ? null : { label: text("New note here", "Новая заметка здесь"), path: iconPaths.plus, run: newNote };
     if (view === "subtitles") {
       if (!subtitles.length && transcriptionSupported) return { label: text("Transcribe", "Распознать"), path: iconPaths.microphone, run: () => transcriptionPanel?.show() };
-      return subtitle && !editing ? { label: text("Edit subtitles", "Править субтитры"), path: iconPaths.edit, run: () => setEditing(true) } : null;
+      return subtitle && !editing ? { label: text("Edit subtitles", "Править субтитры"), path: iconPaths.edit, run: () => embedded ? oneditor?.("subtitles", true) : setEditing(true) } : null;
     }
-    if (view === "description") return editing ? null : { label: text("Edit description", "Править описание"), path: iconPaths.edit, run: () => setEditing(true) };
+    if (view === "description") return editing ? null : { label: text("Edit description", "Править описание"), path: iconPaths.edit, run: () => embedded ? oneditor?.("description", true) : setEditing(true) };
     if (view === "comments" && youtube) {
       const more = previewVisible && commentLimit < 200;
       return { label: more ? text("More comments", "Ещё комментарии") : text("Refresh comments", "Обновить комментарии"), path: iconPaths.refresh, run: () => more ? action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments") : action(() => loadComments(50), "find-comments") };
@@ -737,7 +764,8 @@
   /** Notices rise above the round action, so it never covers their text or actions. */
   const noticeOffset = $derived(bottomOffset + timelineHeight + (floating ? 48 : 0));
   $effect(() => updateUndoOffset(deleteNotice, noticeOffset));
-  $effect(() => { document.documentElement.style.setProperty("--app-action-space", floating ? "48px" : "0px"); return () => document.documentElement.style.setProperty("--app-action-space", "0px"); });
+  // Only the shown panel sets the place of the round action; the Player details and the Editor are two panels.
+  $effect(() => { if (!active) return; document.documentElement.style.setProperty("--app-action-space", floating ? "48px" : "0px"); return () => document.documentElement.style.setProperty("--app-action-space", "0px"); });
   /** The other actions of the tab, in one "More" popup without submenus. */
   const moreItems = $derived.by(() => {
     const refresh = youtube ? [{ label: text("Refresh materials", "Обновить материалы"), path: iconPaths.refresh, disabled: busy || loading, run: () => { void action(importYouTube, "materials"); } }] : [];
@@ -832,6 +860,35 @@
   /** Opens the Notes tab with a new note at the current time, for the Note button of the Player. */
   export function startNote() { view = "notes"; newNote(); }
   export function showsModeSwitch() { return editableView; }
+  /** Opens a tab, for the pencil of the Player details. */
+  export function showView(value: string, edit = false) { selectView(value); if (edit) setEditing(true); }
+  // Subtitles: the current line follows playback while its earlier line was in view and the person does not hold or scroll the list (as the queue, src/queue-follow.ts).
+  let cueList = $state<HTMLUListElement>();
+  let followedCue = "", cueHeld = false, cueScrolled = 0;
+  const currentCue = $derived(subtitle && view === "subtitles" && active ? subtitle.value.cues.slice(0, cueLimit).findIndex(cue => displayTime >= cue.start && displayTime < cue.end) : -1);
+  // A press or a scroll of the person holds the list for 2 seconds; the page scroll counts too, because the details list scrolls with the page on a phone.
+  $effect(() => {
+    if (!cueList) return;
+    const hold = () => { cueHeld = true; }, release = () => { cueHeld = false; cueScrolled = performance.now(); }, scrolled = () => { if (cueHeld) cueScrolled = performance.now(); };
+    const list = cueList;
+    list.addEventListener("pointerdown", hold); window.addEventListener("pointerup", release); window.addEventListener("pointercancel", release); list.addEventListener("wheel", release, { passive: true }); window.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    return () => { list.removeEventListener("pointerdown", hold); window.removeEventListener("pointerup", release); window.removeEventListener("pointercancel", release); list.removeEventListener("wheel", release); window.removeEventListener("scroll", scrolled, { capture: true }); };
+  });
+  function cueVisible(element: Element | null | undefined) {
+    if (!element) return false;
+    const box = element.getBoundingClientRect(), scroller = element.closest(".reader-scroll"), frame = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    return box.bottom > frame.top && box.top < frame.bottom;
+  }
+  $effect(() => {
+    const key = currentCue >= 0 && subtitle ? subtitle.id + ":" + currentCue : "";
+    untrack(() => {
+      const earlier = followedCue ? cueList?.querySelector<HTMLElement>(`[data-cue="${followedCue.split(":").at(-1)}"]`) : null;
+      const decision = queueFollow(followedCue, key, cueVisible(earlier), cueHeld || performance.now() - cueScrolled < 2000);
+      if (decision === "none") return;
+      followedCue = key;
+      if (decision === "scroll" && key) cueList?.querySelector<HTMLElement>(`[data-cue="${currentCue}"]`)?.scrollIntoView({ block: "nearest" });
+    });
+  });
   export function setEditing(value: boolean) {
     mode = value ? "edit" : "read";
     if (!value) { void autosave.finish(); return; }
@@ -930,6 +987,8 @@
   <img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
 {/snippet}
 
+{#snippet linked(value: string)}{#each linkedParts(value, duration > 0 ? duration : Infinity) as part, idx (idx)}{#if part.kind === "time"}<button type="button" class="linked-time" disabled={navigationDisabled} onclick={() => navigateTo(part.time)}>{part.text}</button>{:else if part.kind === "link" && onopenlink}<a href={part.url} rel="noopener noreferrer" onclick={event => { event.preventDefault(); onopenlink?.(part.url); }}>{part.text}</a>{:else}{part.text}{/if}{/each}{/snippet}
+
 {#snippet markRow(record: MarkRecord)}
   {@const chapter = record.kind === "chapter"}{@const start = markTime(record)}{@const name = markName(record)}
   <!-- A chapter ends at its end or where the next chapter starts, so two chapters are never current together. -->
@@ -951,12 +1010,12 @@
   </UiSwipeAction>
 {/snippet}
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} onfocusin={event => { typing = event.target instanceof HTMLElement && !!event.target.closest("input, textarea, [contenteditable='true']"); }} onfocusout={() => { typing = false; }} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} class:embedded data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} onfocusin={event => { typing = event.target instanceof HTMLElement && !!event.target.closest("input, textarea, [contenteditable='true']"); }} onfocusout={() => { typing = false; }} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
-    <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
+    <div class="section-tabs" hidden={embedded}><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
       {#each views as option (option.value)}{@const tab = viewTab(option)}<UiSegmentedButton label={tab.label} title={tab.label} text={tab.text} path={iconPaths[option.icon]} labelMode={tab.text ? "all" : "icons"} class={tab.empty ? "is-empty-view" : ""} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
-    <div class="editor-actions" hidden={!editableView || view === "description" && !editing}>
+    <div class="editor-actions" hidden={!editableView || view === "description" && !editing && !embedded}>
       <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
       <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
       <div class="section-actions">
@@ -966,6 +1025,7 @@
           <UiButton size={toolbarButtonSize} label={text("Finish selecting", "Завершить выбор")} path={iconPaths.check} variant="icon" active onclick={() => { rowSelecting = false; rowChecked = []; }} />
         {:else}
           {#if youtube && view === "comments" && previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
+          {#if embedded && oneditor}<UiButton size={toolbarButtonSize} label={text("Open in the Editor", "Открыть в редакторе")} path={iconPaths.edit} variant="icon" disabled={!currentMediaId} onclick={() => oneditor?.(view, false)} />{/if}
           {#if moreItems.length}<UiContextMenu bind:this={moreMenu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => moreItems}><BusyButton busy={!!busyAction || !!chapterImport} label={text("Working…", "Выполняется…")}><UiButton size={toolbarButtonSize} label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => moreMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></BusyButton></UiContextMenu>{/if}
         {/if}
         <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
@@ -1020,7 +1080,7 @@
     {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
   <div class="library-view" hidden={view !== "description"}>
-    {#if currentMedia && showMetadata}<div class="metadata-layout" class:without-cover={!editing && !coverImage} bind:clientHeight={metadataHeight}>
+    {#if currentMedia && showMetadata && !embedded}<div class="metadata-layout" class:without-cover={!editing && !coverImage} bind:clientHeight={metadataHeight}>
       {#if editing}
         <div class="cover-editor">
           <UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
@@ -1066,12 +1126,13 @@
         {#if currentMedia.value.album || automaticAlbum}<p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>{/if}
       {/if}
     </div>{/if}
-    {#if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+    {#if embedded && !editing && description}<p class="recording-text linked-text">{@render linked(description.value.edited ?? description.value.original)}</p>
+    {:else if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
       {#if editing && textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId!)}</span>{/if}
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
-  <div class="library-view" hidden={view !== "bookmarks"}>
+  <div class="library-view" hidden={view !== "bookmarks" || embedded}>
     {#if view === "bookmarks"}<UiContextMenu bind:this={rowMenu} label={text("Bookmark actions", "Действия с закладками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each bookmarks as mark (mark.id)}{@render markRow(mark)}{/each}</div></UiContextMenu>{/if}
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
@@ -1081,8 +1142,8 @@
       <UiButton label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
       <UiButton label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
     </div>{/if}
-    {#if view === "chapters"}<UiContextMenu bind:this={rowMenu} label={text("Chapter actions", "Действия с главами")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each chapters as chapter (chapter.id)}{@render markRow(chapter)}{/each}</div></UiContextMenu>{/if}
-    {#if !chapters.length && currentMediaId}<p class="empty">{text("No chapters yet.", "Глав пока нет.")}</p>{/if}
+    {#if view === "chapters" && !embedded}<UiContextMenu bind:this={rowMenu} label={text("Chapter actions", "Действия с главами")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each chapters as chapter (chapter.id)}{@render markRow(chapter)}{/each}</div></UiContextMenu>{/if}
+    {#if !chapters.length && currentMediaId && !embedded}<p class="empty">{text("No chapters yet.", "Глав пока нет.")}</p>{/if}
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
@@ -1111,7 +1172,7 @@
       <TextEditor bind:this={subtitleEditor} class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
     </form>
     {:else if subtitle}
-      {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues">{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li class:current={displayTime >= cue.start && displayTime < cue.end}>
+      {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues" bind:this={cueList}>{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li data-cue={idx} class:current={displayTime >= cue.start && displayTime < cue.end}>
         <UiCheckboxButton compact label={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} checked={selectedCues.includes(idx)} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
         <UiButton label={formatTime(cue.start)} class="cue-time" disabled={navigationDisabled} onclick={() => navigateTo(cue.start)} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
       </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
@@ -1128,12 +1189,13 @@
           <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size={22} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", comment.text))} />
         </div>
       </div>
-      <p class="recording-text">{comment.text}</p>
+      <p class="recording-text">{#if embedded}{@render linked(comment.text)}{:else}{comment.text}{/if}</p>
     </article>{/each}
     {#each savedComments as comment (comment.id)}
       {@const commentText = commentDrafts[comment.id] ?? comment.value.edited ?? comment.value.original}
       {@const commentEditor = savedCommentEditorText(comment.value.original, commentText)}
       <article data-record-id={comment.id} tabindex="-1">
+        {#if embedded && !editing}<p class="recording-text">{@render linked(commentText)}</p>{:else}
         <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
           <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
             {#snippet actions()}
@@ -1141,7 +1203,7 @@
               <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size={22} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", commentText))} />
             {/snippet}
           </TextEditor>
-        </form>
+        </form>{/if}
       </article>
     {/each}</div>
     {#if hiddenComments.length}<UiButton filled={false} label={showHiddenComments ? text("Hide emoji comments", "Скрыть комментарии из эмодзи") : text("Show hidden comments", "Показать скрытые комментарии")} text={showHiddenComments ? text("Hide again", "Скрыть снова") : text(`Hidden: ${hiddenComments.length}`, `Скрыто: ${hiddenComments.length}`)} onclick={() => { showHiddenComments = !showHiddenComments; }} />{/if}
@@ -1149,9 +1211,9 @@
   </div>
   {#if currentMediaId}
     <!-- Room under the last row, so the round action does not cover it. -->
-  <div aria-hidden="true" style:height={`${timelineHeight + 6 + (floating ? 48 : 0)}px`}></div>
+  <div aria-hidden="true" style:height={`${(embedded ? 0 : timelineHeight) + 6 + (floating ? 48 : 0)}px`}></div>
   {#if floating}{@const main = floating}<FloatingAction label={main.label} path={main.path} bottomOffset={bottomOffset + timelineHeight} disabled={busy} onclick={main.run} />{/if}
-    <div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, var(--app-safe-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
+    {#if !embedded}<div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:left={`${dockBox.left}px`} style:width={`${dockBox.width}px`} style:bottom={`calc(max(6px, var(--app-safe-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>{/if}
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
@@ -1163,7 +1225,7 @@
   .editor-actions[hidden] { display: none; }
   .section-actions { display: flex; align-items: center; justify-content: safe flex-end; gap: 2px; min-width: 0; margin-inline-start: auto; overflow-x: auto; scrollbar-width: none; }
   .section-actions > :global(.ui-button) { flex-shrink: 0; }
-  .timeline-dock { position: fixed; left: 50%; transform: translateX(-50%); z-index: 23; width: min(640px, calc(100% - 2 * var(--app-page-inset))); padding: 2px 0; background: var(--karatala-color-background); }
+  .timeline-dock { position: fixed; z-index: 23; box-sizing: border-box; padding: 2px 0; background: var(--karatala-color-background); }
   .inactive { visibility: hidden; }
   .section-icons { width: max-content; margin-left: auto; }
   .section-icons :global(.is-empty-view:not([aria-pressed="true"])) { opacity: .45; }
@@ -1253,6 +1315,13 @@
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
   .cue-text { flex: 1; min-width: 0; white-space: pre-wrap; }
   .empty { color: var(--karatala-color-muted); }
+  /* Player details: times seek and links open, inside the plain text. */
+  .linked-time { padding: 0; border: none; background: none; color: var(--karatala-color-focus); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .linked-time:disabled { color: var(--karatala-color-muted); cursor: default; }
+  .recording-text a { color: var(--karatala-color-focus); overflow-wrap: anywhere; }
+  .embedded .reader-toolbar { position: static; margin-bottom: 0; }
+  .embedded .reader-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+  .embedded .section-tabs { display: none; }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

@@ -1,8 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import UiSegmentedGroup from "@karatala/ui/UiSegmentedGroup.svelte";
-  import UiSegmentedButton from "@karatala/ui/UiSegmentedButton.svelte";
-  import { iconPaths } from "./icon-paths";
+  import DetailsTabs from "./DetailsTabs.svelte";
+  import type { DetailsOption, DetailsTab } from "./details-tabs";
   import { uiScale } from "./ui-scale";
   import { playerPanelWidth, playerStageMode, shortStageHeight, type PlayerStageMode } from "./player-stage";
 
@@ -10,8 +9,9 @@
    * The frame of the Player tab. On a phone it is one column and the page scrolls. On a tablet or a wide window it fills the window height:
    * the player stays in place and the markers and queue panels scroll by themselves. The markers list stays the one PlaybackTimeline instance:
    * this frame only places it with the grid, so drafts, scrolling and focus survive a change of window size.
+   * The recording details tabs (owner choice of 2026-12-27) sit under the player on a phone and at the top of the right panel in a wide window.
    */
-  let { russian, enabled, withCover, video, mode = $bindable("phone"), short = $bindable(false), queue, children }: {
+  let { russian, enabled, withCover, video, mode = $bindable("phone"), short = $bindable(false), queue, children, options = [], tab, ontab, details, detailsTop = 0, barHeight = $bindable(0) }: {
     russian: boolean;
     /** A recording or its timeline is shown; the empty player keeps the phone layout. */
     enabled: boolean;
@@ -22,13 +22,23 @@
     /** The queue as a docked panel; absent when the player has no queue. */
     queue?: Snippet;
     children: Snippet;
+    /** The details tabs that this Player shows; Chapters and Bookmarks are the marker list of the timeline. */
+    options?: DetailsOption[];
+    tab?: DetailsTab;
+    ontab?: (tab: DetailsTab) => void;
+    /** Description, Comments, Subtitles and Notes. */
+    details?: Snippet;
+    /** On a phone the tabs stick under the player block: the height of the page navigation and that block. */
+    detailsTop?: number;
+    barHeight?: number;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let width = $state(0), height = $state(0), top = $state(0);
-  let tab = $state<"marks" | "queue">("marks");
   let layout: HTMLDivElement;
   const wide = $derived(mode !== "phone");
-  const shownTab = $derived(queue && mode !== "triple" ? tab : "marks");
+  const shown = $derived(enabled && options.length > 0);
+  const bodyTab = $derived(tab === "description" || tab === "comments" || tab === "subtitles" || tab === "notes");
+  const emptyMarks = $derived((tab === "chapters" || tab === "bookmarks") && !!options.find(option => option.value === tab)?.empty);
 
   $effect(() => {
     const zoom = $uiScale / 100, viewport = window.visualViewport;
@@ -45,22 +55,16 @@
   $effect(() => { if (wide && width && height) top = layout.offsetTop; });
 </script>
 
-<div bind:this={layout} class="player-layout {mode}" class:wide class:low={wide && height < 600} class:short class:with-cover={withCover} class:with-video={video} data-tab={shownTab}
-  style:--stage-top={`${top}px`} style:--stage-panel={`${playerPanelWidth(mode, width, height)}px`}>
+<div bind:this={layout} class="player-layout {mode}" class:wide class:low={wide && height < 600} class:short class:with-cover={withCover} class:with-video={video} class:details={shown} data-tab={shown ? tab : undefined}
+  style:--stage-top={`${top}px`} style:--stage-panel={`${playerPanelWidth(mode, width, height)}px`} style:--details-top={`${detailsTop}px`} style:--details-bar={`${barHeight}px`}>
   {#if wide}<div class="side-surface" aria-hidden="true"></div>{/if}
   {@render children()}
-  {#if wide}
-    <div class="side-head">
-      {#if queue && mode !== "triple"}
-        <UiSegmentedGroup class="side-tabs" label={text("Beside the player", "Рядом с плеером")} hover="color">
-          <UiSegmentedButton fillWidth label={text("Markers", "Метки")} text={text("Markers", "Метки")} path={iconPaths.bookmark} active={tab === "marks"} onclick={() => tab = "marks"} />
-          <UiSegmentedButton fillWidth label={text("Queue", "Очередь")} text={text("Queue", "Очередь")} path={iconPaths.playlist} active={tab === "queue"} onclick={() => tab = "queue"} />
-        </UiSegmentedGroup>
-      {:else}<h2>{text("Markers", "Метки")}</h2>{/if}
-    </div>
-    <p class="side-empty">{text("Chapters, bookmarks and other markers of this recording appear here.", "Здесь появятся главы, закладки и другие метки этой записи.")}</p>
-    {#if queue}<div class="side-queue">{@render queue()}</div>{/if}
+  {#if shown}
+    <div class="details-head" bind:offsetHeight={barHeight}><DetailsTabs {russian} {options} value={tab} onchange={value => ontab?.(value)} /></div>
+    {#if emptyMarks}<p class="details-empty">{tab === "chapters" ? text("No chapters yet. Press + to add a chapter at the current time.", "Глав пока нет. Нажмите +, чтобы добавить главу на текущей позиции.") : text("No bookmarks yet. Press + to add one at the current time.", "Закладок пока нет. Нажмите +, чтобы добавить закладку на текущей позиции.")}</p>{/if}
+    {#if details}<div class="details-body" class:off={!bodyTab}>{@render details()}</div>{/if}
   {/if}
+  {#if queue && (wide || shown && tab === "queue")}<div class="side-queue" class:off={mode !== "triple" && tab !== "queue"}>{@render queue()}</div>{/if}
 </div>
 
 <style>
@@ -69,7 +73,7 @@
     .player-layout.with-cover:not(.wide) { grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); column-gap: 20px; }
     .with-cover:not(.wide) :global(.listening) { display: contents; }
     .with-cover:not(.wide) :global(.listening .player-dock) { grid-column: 2; grid-row: 1; }
-    .with-cover:not(.wide) :global(.listening .marker-list), .with-cover:not(.wide) :global(.player-status) { grid-column: 1 / -1; }
+    .with-cover:not(.wide) :global(.listening .marker-list), .with-cover:not(.wide) :global(.player-status), .with-cover:not(.wide) > .details-head, .with-cover:not(.wide) > .details-body, .with-cover:not(.wide) > .details-empty, .with-cover:not(.wide) > .side-queue { grid-column: 1 / -1; }
   }
 
   /* Wide layouts: the frame is as high as the rest of the window. Rows 2 and 6 take the free height, so the player stays in the middle of its column. */
@@ -96,19 +100,28 @@
   .wide :global(.listening .marker-tools) { min-height: calc(44px * var(--m)); }
   .wide :global(.listening .marker-filter .ui-button) { height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; }
 
-  /* The panel surface lies under the panel heading and the markers list; the tab that is not chosen keeps its place and scrolling but is not shown. */
+  /* Phone: the player block, the status line, the details tabs and the content of the chosen tab, one under the other; the tabs stick under the player block. */
+  .details:not(.wide) :global(.listening) { display: contents; }
+  .details:not(.wide) :global(.listening .player-status) { order: 1; }
+  .details:not(.wide) > .details-head { order: 2; position: sticky; top: calc(var(--app-safe-top) + var(--details-top)); z-index: 19; padding: 2px 0; background: var(--karatala-color-background); }
+  .details:not(.wide) :global(.listening .marker-list), .details:not(.wide) > .details-body, .details:not(.wide) > .details-empty, .details:not(.wide) > .side-queue { order: 3; min-width: 0; }
+  .details:not(.wide) > .side-queue { display: flex; flex-direction: column; height: max(320px, calc(var(--app-viewport-height, 100dvh) - var(--details-top) - var(--details-bar) - var(--app-safe-bottom, 0px) - 16px)); }
+  .details:not(.wide) > .off { display: none; }
+  .details:not(.wide):not([data-tab="chapters"]):not([data-tab="bookmarks"]) :global(.listening .marker-list) { display: none; }
+  .details-empty { margin: 8px 6px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+
+  /* The panel surface lies under the details tabs and the content; a tab that is not chosen keeps its place and scrolling but is not shown. */
   .side-surface { grid-column: -2 / -1; grid-row: 1 / -1; border-radius: 10px; background: var(--stage-surface); }
   .stacked .side-surface { grid-row: 4 / -1; }
-  .side-head { grid-area: head; position: relative; z-index: 1; min-width: 0; padding: 6px 6px 2px; }
-  .side-head :global(.side-tabs) { display: flex; width: 100%; }
-  .side-head :global(.side-tabs .ui-button) { height: calc(44px * var(--app-mockup-scale)) !important; min-height: calc(44px * var(--app-mockup-scale)) !important; }
-  .side-head h2 { margin: 0; padding: 6px 6px 2px; font-size: var(--ui-font-normal); font-weight: 600; }
-  .side-empty { display: none; grid-area: panel; margin: 8px 12px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  .wide:has(:global(.marker-list[hidden]))[data-tab="marks"] .side-empty { display: block; }
-  .side-queue { grid-area: panel; position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .wide > .details-head { grid-area: head; position: relative; z-index: 1; min-width: 0; padding: 6px 6px 2px; }
+  .wide > .details-head :global(.details-tabs .ui-button) { height: calc(44px * var(--app-mockup-scale)) !important; min-height: calc(44px * var(--app-mockup-scale)) !important; }
+  .wide > .details-empty { grid-area: panel; position: relative; z-index: 1; margin: 8px 12px; }
+  .wide > .details-body { grid-area: panel; position: relative; z-index: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 8px 8px; }
+  .wide > .details-body { --karatala-color-background: var(--stage-surface); }
+  .wide > .off { visibility: hidden; }
+  .wide.details:not([data-tab="chapters"]):not([data-tab="bookmarks"]) :global(.listening .marker-list) { visibility: hidden; }
+  .wide > .side-queue { grid-area: panel; position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .triple .side-queue { grid-area: queue; border-radius: 10px; background: var(--stage-surface); }
-  .wide[data-tab="queue"] :global(.listening .marker-list) { visibility: hidden; }
-  .wide:not(.triple)[data-tab="marks"] .side-queue { visibility: hidden; }
   /* A low landscape window, such as a tablet at 150 percent: smaller gaps and title. */
   .low { gap: 0 8px; }
   .low :global(.player-header h2) { font-size: var(--ui-font-normal); }

@@ -4,7 +4,7 @@
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
-  import { onDestroy, type Snippet } from "svelte";
+  import { onDestroy, untrack, type Snippet } from "svelte";
   import { iconPaths } from "./icon-paths";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
@@ -28,7 +28,7 @@
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, onseek, onresume, onname, ondelete, onpaste, onloop }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
@@ -36,6 +36,12 @@
     footer?: Snippet;
     /** The wide Player shows both times under the track with the title of the current chapter between them. */
     chapterLine?: boolean;
+    /** The kinds that the list shows first, for the Chapters and Bookmarks tabs of the Player details; the filter can still change them. */
+    kinds?: (SleepTimelineMarker["kind"] | "chapter")[];
+    /** The height of the sticky player block, for the sticky details tabs under it. */
+    dockHeight?: number;
+    /** Room for the sticky details tabs between the player block and the list tools. */
+    listOffset?: number;
     timeline?: SleepTimelineMarker[]; bookmarks?: SleepTimelineMarker[]; sleepMarker?: SleepMarker | null;
     onseek: (time: number) => void; onresume: (time: number) => void;
     /** A press on a saved A-B segment: go to its start and repeat it. */
@@ -51,6 +57,7 @@
   /** The chosen kinds; an empty choice shows every kind. */
   let chosen = $state<MarkerFilter[]>([]);
   const filters = $derived(chosen.length ? chosen : filterOrder);
+  $effect(() => { const preset = kinds; untrack(() => { chosen = preset && preset.length < filterOrder.length ? [...preset] : []; }); });
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
   const chapterStartTolerance = 1;
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
@@ -68,8 +75,7 @@
   export async function flushNames() { await autosave.finish(); if (autosaveState.error) throw autosaveState.error; }
   onDestroy(registerApplicationWriter(async () => { await flushNames(); if (busy) throw new Error(text("Wait for the marker action before continuing.", "Дождитесь завершения действия с маркерами перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
-  let dockHeight = $state(0);
-  const allMarks = $derived(combineTimeline(timeline, bookmarks));
+ const allMarks = $derived(combineTimeline(timeline, bookmarks));
   const marks = $derived(allMarks.filter(mark => filters.includes(mark.kind)));
   const groups = $derived(groupTimelinePositions(marks, $activityMergeSeconds));
   /** Bookmark pins under the timeline. Without bookmarks the lane takes no space. */
@@ -228,7 +234,7 @@
   {@render footer?.()}
 </div>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
-  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight + listOffset}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
     <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
