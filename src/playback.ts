@@ -103,6 +103,11 @@ export function playbackAudioRate(speed: number, correction: number, independent
   return { speed: coupled ? pitch : speed * pitch, pitch, preservePitch: !coupled };
 }
 
+/** The speed in the steps of the application (0.01). Android keeps a float, so its 0.8 comes as 0.800000011920929; every host value passes here before it is shown, compared or saved. */
+export function playbackSpeed(value: number) {
+  return Number.isFinite(value) ? Math.round(value * 100) / 100 : 1;
+}
+
 export function initialPlaybackState(): PlaybackState {
   return { items: [], recent: [], currentId: null, time: 0, duration: 0, paused: true, loading: false, speed: 1, backward: 15, forward: 30, error: null };
 }

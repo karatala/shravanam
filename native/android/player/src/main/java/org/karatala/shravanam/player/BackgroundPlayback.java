@@ -45,7 +45,7 @@ final class BackgroundPlayback {
             if (timeline != null) for (int idx = 0; idx < timeline.length(); idx++) { if (bookmarks.length() >= 20000) throw new IllegalStateException("Too many bookmarks"); JSONObject marker = timeline.getJSONObject(idx); if ("bookmark".equals(marker.optString("kind"))) bookmarks.put(new JSONObject().put("file", descriptor).put("marker", marker)); }
         }
         for (Object value : ProfilePreferences.get(context, "shravanam.listening").getAll().values()) if (value instanceof String) { if (history.length() >= 20000) throw new IllegalStateException("Too many listening spans"); history.put(new JSONObject((String) value)); }
-        return new JSObject().put("revision", "r" + settings.getLong("activityRevision", 0)).put("currentId", JSONObject.NULL).put("files", items).put("history", history).put("bookmarks", bookmarks).put("settings", new JSONObject().put("speed", settings.getFloat("speed", 1)).put("backward", settings.getInt("backward", 15)).put("forward", settings.getInt("forward", 30)));
+        return new JSObject().put("revision", "r" + settings.getLong("activityRevision", 0)).put("currentId", JSONObject.NULL).put("files", items).put("history", history).put("bookmarks", bookmarks).put("settings", new JSONObject().put("speed", PlaybackService.steppedSpeed(settings.getFloat("speed", 1))).put("backward", settings.getInt("backward", 15)).put("forward", settings.getInt("forward", 30)));
     }
     static void acknowledge(Context context, JSONObject records) throws Exception { main(() -> {
         if (PlaybackService.instance != null) { PlaybackService.instance.acknowledgeHistory(records); return null; }

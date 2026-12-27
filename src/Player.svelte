@@ -68,7 +68,7 @@
   import { Capacitor } from "@capacitor/core";
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
-  import { initialPlaybackState, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
+  import { initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
@@ -383,7 +383,9 @@
   const readerTitle = $derived(savedLibrary?.records.find(record => record.kind === "media" && record.id === readerTargetId));
   const sourcesVisible = $derived((nativeDesktop && !androidDownloadsPreview && panel === "saved" && savedView === "downloads") || ((nativeDesktop || android && playback.sourceScriptsSupported) && panel === "settings" && settingsPage === "scripts"));
   /** Fixed speeds, the current own speed when it is not one of them, and "Custom" at the end, which opens a number field. */
-  const speedOptions = $derived([...new Set([...speedSteps, playback.speed])].sort((first, second) => first - second).map(speed => ({ value: String(speed), label: `${speed}×` })).concat({ value: "custom", label: "…" }));
+  /** The host speed in the steps of the application, so an Android float 0.8 is the 0.8 entry of the list. */
+  const speed = $derived(playbackSpeed(playback.speed));
+  const speedOptions = $derived([...new Set([...speedSteps, speed])].sort((first, second) => first - second).map(speed => ({ value: String(speed), label: `${speed}×` })).concat({ value: "custom", label: "…" }));
   const playerCard = $derived(currentLibraryId ? libraryCards.get(currentLibraryId) : undefined);
   const queuePlaylist = $derived(playlistQueue ? savedLibrary?.records.find(record => record.kind === "playlist" && record.id === playlistQueue.id) : undefined);
   const queueMembership = $derived(queuePlaylist?.kind === "playlist" ? new Set(queuePlaylist.value.mediaIds) : undefined);
@@ -425,7 +427,7 @@
   const currentChapters = $derived((savedLibrary?.records ?? []).flatMap(record => record.kind === "chapter" && record.value.mediaId === currentLibraryId ? [{id: record.id, time: record.value.start, end: record.value.end, title: record.value.title}] : []).sort((left, right) => left.time - right.time));
   $effect(() => {
     const id = currentLibraryId ?? playback.currentId;
-    returnTracker.sample(id && !playback.loading ? {id, time: playback.time, paused: playback.paused, speed: playback.effectiveSpeed ?? playback.speed, now: performance.now()} : undefined, $returnPointMinutes);
+    returnTracker.sample(id && !playback.loading ? {id, time: playback.time, paused: playback.paused, speed: playback.effectiveSpeed ?? speed, now: performance.now()} : undefined, $returnPointMinutes);
     returnPoints = id ? returnTracker.recent(id) : [];
   });
   const bookmarkMarkers = $derived((nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === currentLibraryId).map(record => ({ id: `library-${record.id}`, kind: "bookmark", time: record.kind === "bookmark" ? record.value.time : 0, label: record.kind === "bookmark" ? record.value.label : "", createdAt: record.updatedAt }) as SleepTimelineMarker));
@@ -1313,9 +1315,9 @@
     <UiButton tone="primary" shape="circle" size={narrowTransport ? 48 : 56} iconSize={32} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening && !openingCard} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
     <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled={!stageWide} size={narrowTransport ? 34 : 38} width={narrowTransport ? 40 : 44} iconSize={28} disabled={!canSeek || !!openingCard} onclick={() => seekBy(playback.forward)}><SeekIcon seconds={playback.forward} forward size={stageWide ? 34 : 28} /></UiButton>
   </div>
-  <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
+  <div class="transport-side end"><span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
     <UiMiniPopup bind:open={customSpeedOpen} anchorElement={customSpeedAnchor} label={text("Custom speed", "Своя скорость")} width={200} align="end" initialFocus="input">
-      <UiNumberStepper label={text("Speed", "Скорость")} value={playback.speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
+      <UiNumberStepper label={text("Speed", "Скорость")} value={speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
     </UiMiniPopup> {#if stageWide}<PlaybackModes only={shuffleInRow ? ["repeat", "shuffle"] : ["repeat"]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />{:else if queueSupported || playlistQueue}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled size={32} iconSize={20} aria-expanded={queueOpen} onclick={openQueue} />{/if}</div>
 </div>{/snippet}
 {#snippet playerTitle(withAlbum: boolean)}<h2 class:empty={!playerShown} title={currentTitle}>
@@ -1333,7 +1335,7 @@
 {#snippet playModeSwitch(inPopup: boolean)}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class={inPopup ? "more-mode-group" : "is-compact"} hover="color"><UiSegmentedButton label={text("Listen", "Слушать")} text={text("Listen", "Слушать")} fillWidth={inPopup} path={iconPaths.volume} labelMode={inPopup ? "all" : "icons"} active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => { moreOpen = false; command({ type: "audio-only", value: true }); }} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} text={text("Watch", "Смотреть")} fillWidth={inPopup} path={iconPaths.watch} labelMode={inPopup ? "all" : "icons"} active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => { moreOpen = false; command({ type: "audio-only", value: false }); }} /></UiSegmentedGroup>{/snippet}
 {#snippet miniTools()}<UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" size={32} iconSize={20} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark || !(nativeDesktop || (android && playback.librarySupported))} onclick={addBookmark} />
   <PlaybackModes only={["ab"]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />
-  <span class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(playback.speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>
+  <span class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>
   <PlaybackModes only={["repeat", "shuffle"]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
 {#snippet shuffleAction()}<PlaybackModes only={["shuffle"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
 {#if queueOpen && !(panel === "player" && stageWide)}{@render queueSheet(false)}{/if}

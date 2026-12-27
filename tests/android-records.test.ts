@@ -55,3 +55,10 @@ test("a position equal at the precision of the tables keeps its time, so it does
   await collectPlayback(store, { ...facts, files: [{ ...file, position: 7774, duration: 11200 }] }, 300);
   expect(store.library.records.find(record => record.kind === "progress")).toMatchObject({ updatedAt: 300, value: { position: 7774 } });
 });
+
+test("a float speed of the service becomes the 0.01 step of the application in the library", async () => {
+  const store = newAndroidRecords();
+  await collectPlayback(store, { ...facts, settings: { ...defaultSettings, speed: Math.fround(0.8) } }, 10);
+  const saved = store.library.records.find(record => record.kind === "settings");
+  expect(saved?.kind === "settings" && saved.value.speed).toBe(0.8);
+});

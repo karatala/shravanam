@@ -120,6 +120,8 @@ public final class PlaybackService extends MediaSessionService {
     int backward;
     int forward;
     private float listeningSpeed = 1;
+    /** A float speed widens to a double with a tail (0.8f is 0.800000011920929); the interface and the library use 0.01 steps. */
+    static double steppedSpeed(float value) { return Math.round(value * 100) / 100.0; }
     boolean destroyed;
     boolean changingMedia;
     boolean openingFile;
@@ -1369,7 +1371,7 @@ public final class PlaybackService extends MediaSessionService {
             .put("videoLoading", this.videoLoading).put("videoError", this.videoError == null ? JSONObject.NULL : this.videoError).put("insecureSource", this.current != null && this.current.id.equals(this.insecureSourceId))
             .put("time", this.seekBasePosition() / 1000.0).put("duration", duration > 0 ? duration / 1000.0 : 0)
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
-            .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", this.listeningSpeed).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
+            .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", PlaybackService.steppedSpeed(this.listeningSpeed)).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
             .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preload.preloadNext)
             .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("notificationButtons", this.buttons.notificationButtons())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
@@ -1414,7 +1416,7 @@ public final class PlaybackService extends MediaSessionService {
         JSArray history = new JSArray();
         for (Object span : this.listeningLog.getAll().values()) if (span instanceof String) history.put(new JSONObject((String) span));
         return new JSObject().put("revision", "r" + this.settings.getLong("activityRevision", 0)).put("currentId", this.resuming != null ? this.resuming.id : this.current == null ? JSONObject.NULL : this.current.id).put("files", items).put("history", history).put("bookmarks", bookmarks)
-            .put("settings", new JSObject().put("speed", this.listeningSpeed).put("backward", this.backward).put("forward", this.forward));
+            .put("settings", new JSObject().put("speed", PlaybackService.steppedSpeed(this.listeningSpeed)).put("backward", this.backward).put("forward", this.forward));
     }
 
     void acknowledgeHistory(JSONObject records) throws Exception {

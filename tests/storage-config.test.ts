@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { changeConfig, configProblemText, readConfig } from "../src/data/db/config";
 import { IniDocument } from "../src/data/db/ini";
+import { playbackSpeed } from "../src/playback";
 
 const file = "config.ini";
 
@@ -52,4 +53,15 @@ test("a damaged file is refused with the wrong line in the message", () => {
   expect(() => new IniDocument(file, "[A]\n[a]\n")).toThrow('"[a]"');
   expect(() => new IniDocument(file, "[A]\nword\n")).toThrow('"word"');
   expect(() => new IniDocument(file, "").set("A", "b", "one\ntwo=1")).toThrow();
+});
+
+test("an Android float speed is read, written and shown in the 0.01 steps of the application", () => {
+  for (const speed of [0.8, 1.1, 1.25, 0.95]) {
+    const float = Math.fround(speed);
+    expect(playbackSpeed(float)).toBe(speed);
+    const document = new IniDocument(file, `[Shared]\nSpeed=${float}\n`);
+    expect(readConfig(document).config.Shared.Speed).toBe(speed);
+    changeConfig(document, { Shared: { Speed: float } });
+    expect(document.render()).toBe(`[Shared]\nSpeed=${speed}\n`);
+  }
 });

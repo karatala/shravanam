@@ -3,7 +3,7 @@ import { feedRecordingIds } from "../source-feeds";
 import { validSyncState, type SyncState } from "./causal";
 import { ContentHash } from "./content-identity";
 import { utf8Bytes } from "./utf8";
-import { canonical, DataError, validFile, validSettings, validateLibrary, type Library, type LibraryRecord, type Values } from "./model";
+import { canonical, DataError, validFile, validSettings, validateLibrary, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
 import type { NativeFile, PlaybackFacts } from "../android-data";
 import { tombstonedRecordings } from "../recording-trash";
 
@@ -127,9 +127,10 @@ export function collectPlaybackSync(store: AndroidRecords, facts: PlaybackFacts,
     putPrimary(store.library, { id: binding.progressId, kind: "progress", updatedAt: now, value: { mediaId: binding.mediaId, position: file.position, duration: file.duration, completed: file.completed } });
   }
   if (!validSettings(facts.settings)) throw new DataError("format");
-  if (store.omitted.settings !== canonical(facts.settings)) {
+  const settings = steppedSettings(facts.settings);
+  if (store.omitted.settings !== canonical(settings)) {
     delete store.omitted.settings;
-    putPrimary(store.library, { id: "playback-settings", kind: "settings", updatedAt: now, value: facts.settings });
+    putPrimary(store.library, { id: "playback-settings", kind: "settings", updatedAt: now, value: settings });
   }
   validateLibrary(store.library);
   return ack;
@@ -180,6 +181,11 @@ export function rememberOmitted(store: AndroidRecords, next: Library, facts: Pla
     if (binding && !ids.has(binding.progressId)) store.omitted[file.id] = canonical(file);
     else delete store.omitted[file.id];
   }
-  if (!ids.has("playback-settings")) store.omitted.settings = canonical(facts.settings);
+  if (!ids.has("playback-settings")) store.omitted.settings = canonical(steppedSettings(facts.settings));
   else delete store.omitted.settings;
+}
+
+/** The service keeps the speed as a float (0.8 comes as 0.800000011920929); the library keeps the 0.01 steps of the application, as playbackSpeed in playback.ts. */
+function steppedSettings(settings: PlaybackSettings): PlaybackSettings {
+  return { ...settings, speed: Math.round(settings.speed * 100) / 100 };
 }

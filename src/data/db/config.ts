@@ -1,19 +1,21 @@
 import { IniDocument } from "./ini";
 
-type NumberField = { type: "number"; min: number; max: number; default: number };
+type NumberField = { type: "number"; min: number; max: number; default: number; places?: number };
 type FlagField = { type: "flag"; default: boolean };
 type TextField = { type: "text"; default: string };
 type ListField = { type: "list"; default: string[] };
 type Field = NumberField | FlagField | TextField | ListField;
 
-const number = (value: number, min: number, max: number): NumberField => ({ type: "number", min, max, default: value });
+const number = (value: number, min: number, max: number, places?: number): NumberField => ({ type: "number", min, max, default: value, places });
+/** Rounds a value to the decimal places of its field, so a float of Android (0.800000011920929) is read and written as 0.8. */
+const rounded = (field: NumberField, value: number) => field.places === undefined ? value : Math.round(value * 10 ** field.places) / 10 ** field.places;
 const flag = (value: boolean): FlagField => ({ type: "flag", default: value });
 const text = (value = ""): TextField => ({ type: "text", default: value });
 const list = (...value: string[]): ListField => ({ type: "list", default: value });
 
 /** Every setting of config.ini. Only [Shared] travels to other devices. STORAGE_PLAN.md section 4 owns the names. */
 export const configFields = {
-  Shared: { Speed: number(1, 0.25, 3), SeekBack: number(15, 1, 600), SeekForward: number(30, 1, 600) },
+  Shared: { Speed: number(1, 0.25, 3, 2), SeekBack: number(15, 1, 600), SeekForward: number(30, 1, 600) },
   Player: { Mode: text("listen"), Repeat: text("off"), Shuffle: flag(false), PreloadNext: flag(true), MpvPath: text(), VideoCaptionSize: number(18, 8, 96) },
   Window: { X: number(0, -1e6, 1e6), Y: number(0, -1e6, 1e6), Width: number(0, 0, 1e6), Height: number(0, 0, 1e6), Maximized: flag(false) },
   Sleep: { Enabled: flag(false), FirstDelayMin: number(15, 1, 240), Voice: text() },
@@ -39,7 +41,7 @@ function readField(field: Field, value: string): number | boolean | string | str
   if (field.type === "list") return value.split(",").map(item => item.trim()).filter(Boolean);
   if (field.type === "flag") return value === "1" ? true : value === "0" ? false : undefined;
   const parsed = value === "" ? NaN : Number(value);
-  return parsed >= field.min && parsed <= field.max ? parsed : undefined;
+  return parsed >= field.min && parsed <= field.max ? rounded(field, parsed) : undefined;
 }
 const writeField = (value: number | boolean | string | string[]) => typeof value === "boolean" ? value ? "1" : "0" : Array.isArray(value) ? value.join(",") : String(value);
 const sectionsOf = (): [string, Record<string, Field>][] => Object.entries(configFields);
@@ -60,7 +62,7 @@ export function readConfig(document: IniDocument): { config: Config; problems: C
 
 /** Writes the given values into the document. All other text of the file stays. */
 export function changeConfig(document: IniDocument, changes: ConfigChanges) {
-  for (const [section, values] of Object.entries(changes)) for (const [key, value] of Object.entries(values)) document.set(section, key, writeField(value));
+  for (const [section, values] of Object.entries(changes)) for (const [key, value] of Object.entries(values)) { const field = (configFields as Record<string, Record<string, Field>>)[section]?.[key]; document.set(section, key, writeField(field?.type === "number" && typeof value === "number" ? rounded(field, value) : value)); }
 }
 
 /** The section [Shared] as the text that goes to other devices. Equal settings always give the same text. */
