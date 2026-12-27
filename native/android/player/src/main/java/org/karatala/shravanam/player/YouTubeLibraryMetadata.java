@@ -75,10 +75,8 @@ final class YouTubeLibraryMetadata {
     static boolean validQuality(String quality) { return "normal".equals(quality) || "720".equals(quality) || "max".equals(quality); }
     /** `[Covers] Quality` of config.ini, 720 by default (src/youtube-library.ts). */
     static String coverQuality() { Object saved = ProfileData.values("covers").get("Quality"); return saved != null && validQuality(saved.toString()) ? saved.toString() : "720"; }
-    /** `[Covers] CardQuality` of config.ini, 720 by default: the cover that a new recording saves in the library for its card. */
-    static String cardCoverQuality() { Object saved = ProfileData.values("covers").get("CardQuality"); return saved != null && validQuality(saved.toString()) ? saved.toString() : "720"; }
 
-    /** Tries the sizes of the quality from the largest; a missing (404 placeholder), wrong or too large reply goes to the next size, within one deadline. The library gets the cover of `[Covers] CardQuality`. */
+    /** Tries the sizes of the quality from the largest; a missing (404 placeholder), wrong or too large reply goes to the next size, within one deadline. The library always gets the normal 320 px cover. */
     private static Object cover(String videoId, JSONObject policy, String quality) {
         try {
             org.json.JSONArray templates = policy.getJSONObject("urlTemplates").getJSONArray(quality);
@@ -178,7 +176,7 @@ final class YouTubeLibraryMetadata {
             try { if (track.isFile()) subtitles = boundedText(new FileInputStream(track), 1000000); } catch (IOException failure) { captionFailed = true; PlaybackDiagnostics.record("metadata.subtitles.partial", "Optional subtitle file could not be read", failure); }
             result.put("subtitles", subtitles);
             result.put("subtitleLanguage", subtitleLanguage);
-            Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"), cardCoverQuality());
+            Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"), "normal");
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             result.put("thumbnail", thumbnail);
             result.put("acquisition", new JSONObject().put("subtitles", subtitles != JSONObject.NULL ? "ready" : captionFailed ? "failed" : "missing").put("cover", thumbnail != JSONObject.NULL ? "ready" : "missing"));

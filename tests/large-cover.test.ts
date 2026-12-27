@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { coverNeedsUpgrade, largeCover } from "../src/large-cover";
 import { coverCacheEviction, coverCacheName } from "../src/cover-cache";
 import { createCoverCache } from "../desktop/cover-cache.js";
 import { validLibraryRequest } from "../src/library-client";
-import { importYouTubeRecords } from "../src/youtube-library";
+import { importYouTubeRecords, metadataOptions } from "../src/youtube-library";
+import { extractLibraryMetadata, fetchYouTubeCover } from "../desktop/youtube.js";
 import { validateLibrary, type LibraryRecord } from "../src/data/model";
 
 const sizes: Record<string, { width: number; height: number }> = { small: { width: 320, height: 180 }, large: { width: 1280, height: 720 }, same: { width: 320, height: 180 }, own: { width: 600, height: 600 } };
@@ -72,4 +73,26 @@ test("700 YouTube recordings with 320 px covers pass the library check, and mate
   const added = importYouTubeRecords(library, "media-700", { videoId: "v0000000700", chapters: [{ start_time: 0, title: "One" }], subtitles: null, description: "Text", thumbnail: cover }, "en");
   expect(added.some(record => record.kind === "image")).toBe(true);
   expect(added.some(record => record.kind === "chapter")).toBe(true);
+});
+
+// The library keeps only the 320 px cover: 720 or max covers in it fill the 16 MiB library limit after about 70 to 100 recordings. The large cover is a cache file of the device.
+test("no library import path asks for a cover larger than 320 px", async () => {
+  expect(metadataOptions.artwork.urlTemplates.normal).toEqual(["https://i.ytimg.com/vi/{id}/mqdefault.jpg"]);
+  const asked: string[] = [];
+  const fakeFetch = (async (address: string) => { asked.push(address); return new Response(null, { status: 404 }); }) as unknown as typeof fetch;
+  const videoId = "jNQXAC9IVRw";
+  await mkdir(resolve("tmp"), { recursive: true });
+  const temporaryRoot = await mkdtemp(join(resolve("tmp"), "library-cover-"));
+  // A request that tries to pass a larger quality must still take the normal cover.
+  await extractLibraryMetadata(`https://www.youtube.com/watch?v=${videoId}`, "en", undefined, { coverQuality: "max" } as Record<string, unknown>, {
+    temporaryRoot, findDownloader: async () => "yt-dlp",
+    fetchCover: (id: string, signal: AbortSignal | undefined, ...rest: unknown[]) => fetchYouTubeCover(id, signal, fakeFetch, ...(rest.slice(1) as [string?])),
+    execFile: (_executable: string, args: string[], _options: unknown, done: (problem: Error | null, output?: string) => void) => { done(null, args.includes("--write-subs") ? "" : JSON.stringify({ id: videoId, description: "", chapters: [], duration: 10 })); },
+  });
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every(address => address.endsWith("/mqdefault.jpg"))).toBe(true);
+  // Android: the library import of YouTubeLibraryMetadata.extract takes the normal templates only.
+  const android = await readFile("native/android/player/src/main/java/org/karatala/shravanam/player/YouTubeLibraryMetadata.java", "utf8");
+  const libraryCovers = [...android.matchAll(/Object thumbnail = cover\(([^;]+)\);/g)].map(match => match[1]);
+  expect(libraryCovers).toEqual(['source.videoId, options.getJSONObject("artwork"), "normal"']);
 });

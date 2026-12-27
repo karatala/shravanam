@@ -27,7 +27,7 @@ export const configFields = {
   Downloads: { AudioCache: flag(true) },
   Cache: { MaxMb: number(4096, 0, 262144), KeepDays: number(14, 0, 3650) },
   Trash: { KeepDays: number(0, 0, 3650) },
-  Covers: { Quality: text("720"), CardQuality: text("720") },
+  Covers: { Quality: text("720") },
 } satisfies Record<string, Record<string, Field>>;
 
 type Fields = typeof configFields;
