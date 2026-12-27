@@ -172,6 +172,21 @@
     </div>
   </header>
 
+  <section class="size-scale">
+    <h2>{text("Sizes", "Размеры")}</h2>
+    <p class="hint">{text("The one size scale of src/theme.css. Shared controls take size=\"small\", \"medium\" or \"large\"; the icon follows the control. tests/size-scale.test.ts refuses other raw sizes.", "Одна шкала размеров из src/theme.css. Общие элементы берут size=\"small\", \"medium\" или \"large\"; значок следует за размером. tests/size-scale.test.ts не пропускает другие «сырые» размеры.")}</p>
+    <div class="scale-rows">
+      <div class="scale-row"><span class="scale-name">{text("Text", "Текст")}</span><span class="text-caption">11 {text("caption", "подпись")}</span><span class="text-main">12 {text("main", "основной")}</span><span class="text-heading">14 {text("section", "раздел")}</span><span class="text-title">18 {text("title", "название")}</span><span class="text-strong">600 {text("strong", "жирный")}</span></div>
+      <div class="scale-row"><span class="scale-name">{text("Buttons", "Кнопки")}</span>
+        {#each ["small", "medium", "large"] as const as size}<UiButton {size} text={size} path={iconPaths.playlist} /><UiButton {size} variant="icon" label={size} path={iconPaths.more} />{/each}
+      </div>
+      <div class="scale-row"><span class="scale-name">Play</span><UiButton size={42} iconSize={26} shape="circle" tone="primary" variant="icon" label="Play 42" path={iconPaths.play} /><UiButton size="large" shape="circle" tone="primary" variant="icon" label="Play 32" path={iconPaths.play} /><span class="text-caption">{text("42 in the player, 32 in the mini player and cards", "42 в плеере, 32 в мини-плеере и карточках")}</span></div>
+      <div class="scale-row"><span class="scale-name">{text("Rows", "Строки")}</span><UiButton variant="row" size="medium" class="scale-list-row">{text("One line · 28", "Одна строка · 28")}</UiButton><UiButton variant="row" size="large" class="scale-list-row"><span>{text("Two lines · 44", "Две строки · 44")}<small>{text("second line", "вторая строка")}</small></span></UiButton></div>
+      <div class="scale-row"><span class="scale-name">{text("Spacing", "Отступы")}</span>{#each [["half", 2], ["1", 4], ["2", 8], ["3", 12], ["4", 16]] as [step, value]}<span class="space-sample"><i style:width={`var(--app-space-${step})`}></i>{value}</span>{/each}</div>
+      <div class="scale-row"><span class="scale-name">{text("Corners", "Углы")}</span><span class="corner-sample control">6</span><span class="corner-sample panel">12</span><span class="corner-sample round">50%</span></div>
+    </div>
+  </section>
+
   <section>
     <h2>{text("File icon (cards, Player, mini player, Downloads)", "Значок файла (карточки, плеер, мини-плеер, загрузки)")}</h2>
     <p class="hint">{text("One shared icon for each file state; each state has its own shape, so color is not the only sign. A check means only \"listened\".", "Один общий значок для каждого состояния файла; у каждого своя форма, поэтому цвет не единственный признак. Галочка значит только «прослушано».")}</p>
@@ -207,8 +222,8 @@
     <h2>{text("Selection", "Выделение")}</h2>
     <p class="hint">{text("Selection dims the cards that are not selected on the whole page.", "Выбор затемняет невыбранные карточки на всей странице.")}</p>
     <div class="row">
-      {#if $recordingSelection.active}<UiButton label={text("End selection", "Завершить выбор")} text={text("End selection", "Завершить выбор")} path={iconPaths.close} onclick={clearRecordingSelection} />
-      {:else}<UiButton label={text("Show selection", "Показать выбор")} text={text("Show selection", "Показать выбор")} path={iconPaths.select} onclick={() => selectRecordings([selectIds[0], selectIds[2]])} />{/if}
+      {#if $recordingSelection.active}<UiButton size="medium" label={text("End selection", "Завершить выбор")} text={text("End selection", "Завершить выбор")} path={iconPaths.close} onclick={clearRecordingSelection} />
+      {:else}<UiButton size="medium" label={text("Show selection", "Показать выбор")} text={text("Show selection", "Показать выбор")} path={iconPaths.select} onclick={() => selectRecordings([selectIds[0], selectIds[2]])} />{/if}
     </div>
     <div class="cells">{#each selectCards as data, idx}{@render cell({ caption: idx === 1 ? ["Not selected", "Не выбрана"] : ["Selected", "Выбрана"], data })}{/each}</div>
   </section>
@@ -257,7 +272,7 @@
     </div>
     <div class="icons">
       <div class="icon-cell"><span class="status-line"><InlineSpinner label={text("Loading materials…", "Загрузка материалов…")} /><span>{text("Loading materials…", "Загрузка материалов…")}</span></span><span><b>{text("In progress: status line", "Идёт: строка статуса")}</b><small>{text("Player, Editor, queue, exchange", "Плеер, редактор, очередь, обмен")}</small></span></div>
-      <div class="icon-cell"><BusyButton busy={busyDemo} label={text("Finding comments…", "Поиск комментариев…")}><UiButton label={text("Find comments", "Найти комментарии")} text={text("Find comments", "Найти комментарии")} path={iconPaths.search} disabled={busyDemo} onclick={() => busyDemo = true} /></BusyButton><span><b>{text("In progress: button", "Идёт: кнопка")}</b><small>{text("Keeps its size; the label is hidden", "Размер тот же, подпись скрыта")}</small></span></div>
+      <div class="icon-cell"><BusyButton busy={busyDemo} label={text("Finding comments…", "Поиск комментариев…")}><UiButton size="medium" label={text("Find comments", "Найти комментарии")} text={text("Find comments", "Найти комментарии")} path={iconPaths.search} disabled={busyDemo} onclick={() => busyDemo = true} /></BusyButton><span><b>{text("In progress: button", "Идёт: кнопка")}</b><small>{text("Keeps its size; the label is hidden", "Размер тот же, подпись скрыта")}</small></span></div>
       <div class="icon-cell"><span class="loading-area"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></span><span><b>{text("In progress: empty area", "Идёт: пустое место")}</b><small>{text("Cover, player start, lists", "Обложка, запуск плеера, списки")}</small></span></div>
       <div class="icon-cell"><TransferIcon transfer={{ state: "downloading", percent: 37 }} {russian} size={28} /><span><b>{text("With a percent", "С процентом")}</b><small>{transferLabel({ state: "downloading", percent: 37 }, russian)}</small></span></div>
       <div class="icon-cell"><TransferIcon transfer={{ state: "downloading" }} {russian} size={28} /><span><b>{text("Percent not known", "Процент неизвестен")}</b><small>{transferLabel({ state: "downloading" }, russian)}</small></span></div>
@@ -272,7 +287,7 @@
     <p class="hint">{text("Queue rows: a history icon for earlier entries (not a check), \"Now\" and the position. The mini player is at the bottom of the page; its tools show only when the panel is 560 px or wider.", "Строки очереди: значок истории у прошлых (не галочка), «Сейчас» и номер. Мини-плеер внизу страницы; его инструменты видны, только когда панель шире 560 px.")}</p>
     <div class="row">
       <SegmentedControl label={text("Current queue entry", "Текущая запись очереди")} value={queuePaused ? "paused" : "playing"} onchange={value => queuePaused = value === "paused"} options={[{ value: "playing", label: text("Plays", "Играет") }, { value: "paused", label: text("Paused", "Пауза") }]} />
-      <UiButton label={text("Next recording", "Следующая запись")} text={text("Next recording", "Следующая запись")} path={iconPaths.next} onclick={() => queueCurrent = queueCurrent % queueIds.length + 1} />
+      <UiButton size="medium" label={text("Next recording", "Следующая запись")} text={text("Next recording", "Следующая запись")} path={iconPaths.next} onclick={() => queueCurrent = queueCurrent % queueIds.length + 1} />
       <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Saved", "Скачано") }, { value: "pending", label: text("Downloads", "Качается") }, { value: "none", label: text("Online", "Онлайн") }, { value: "unknown", label: text("Not checked", "Не проверено") }, { value: "loading", label: text("Loading", "Загрузка") }]} />
     </div>
     <div class="queue-box">
@@ -286,27 +301,43 @@
   onseek={seconds => note(`seek ${seconds}`)()} ontoggle={note("mini toggle")} onopen={note("mini open")} />
 
 <style>
-  .gallery { box-sizing: border-box; max-width: 1400px; margin: 0 auto; padding: 12px 12px 40px; color: var(--karatala-color-text); font-size: 13px; }
-  .gallery-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: end; margin-bottom: 12px; }
-  .gallery-head h1 { margin: 0 0 4px; font-size: 18px; }
-  .tools { display: grid; justify-items: end; gap: 6px; }
-  .hint { margin: 0 0 8px; color: var(--karatala-color-muted); max-width: 80ch; }
-  section { margin-block: 24px; }
-  h2 { margin: 0 0 6px; font-size: 15px; }
-  .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px 12px; align-items: start; }
+  .gallery { box-sizing: border-box; max-width: 1400px; margin: 0 auto; padding: var(--app-space-3) var(--app-space-3) var(--app-space-4); color: var(--karatala-color-text); font-size: var(--ui-font-normal); }
+  .gallery-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--app-space-2) var(--app-space-4); align-items: end; margin-bottom: var(--app-space-3); }
+  .gallery-head h1 { margin: 0 0 var(--app-space-1); font-size: var(--ui-font-title); }
+  .tools { display: grid; justify-items: end; gap: var(--app-space-2); }
+  .hint { margin: 0 0 var(--app-space-2); color: var(--karatala-color-muted); max-width: 80ch; }
+  section { margin-block: var(--app-space-4); }
+  h2 { margin: 0 0 var(--app-space-2); font-size: var(--ui-font-heading); }
+  .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--app-space-4) var(--app-space-3); align-items: start; }
   .cell { min-width: 0; }
   .cell.wide { grid-column: 1 / -1; max-width: 640px; }
-  .caption { margin: 0 0 6px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
-  .icon-cell { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--karatala-color-surface); }
-  .icon-cell span { display: grid; gap: 2px; min-width: 0; }
+  .caption { margin: 0 0 var(--app-space-2); color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--app-space-2); }
+  .icon-cell { display: flex; align-items: center; gap: var(--app-space-2); padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
+  .icon-cell span { display: grid; gap: var(--app-space-half); min-width: 0; }
   .icon-cell small { color: var(--karatala-color-muted); }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .open-group.open { padding: 8px; border-radius: 14px; background: color-mix(in srgb, var(--karatala-color-background) 60%, var(--karatala-color-surface)); }
-  .members { display: grid; gap: 8px; margin-top: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--app-space-2); margin-bottom: var(--app-space-2); }
+  .open-group.open { padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-background) 60%, var(--karatala-color-surface)); }
+  .members { display: grid; gap: var(--app-space-2); margin-top: var(--app-space-2); }
   .queue-box { display: flex; height: 380px; max-width: 480px; }
-  .icon-cell .status-line { display: inline-flex; align-items: center; gap: 4px; min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  .loading-area { display: block; width: 64px; height: 36px; border-radius: 6px; background: var(--karatala-color-background); }
+  .icon-cell .status-line { display: inline-flex; align-items: center; gap: var(--app-space-1); min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .scale-rows { display: grid; gap: var(--app-space-3); }
+  .scale-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2); }
+  .scale-name { min-width: 80px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .text-caption { font-size: var(--ui-font-small); }
+  .text-main { font-size: var(--ui-font-normal); }
+  .text-heading { font-size: var(--ui-font-heading); }
+  .text-title { font-size: var(--ui-font-title); }
+  .text-strong { font-size: var(--ui-font-normal); font-weight: 600; }
+  .scale-row :global(.scale-list-row) { min-width: 200px; padding-inline: var(--app-space-2); background: var(--karatala-color-surface); }
+  .scale-row :global(.scale-list-row small) { display: block; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .space-sample { display: inline-flex; align-items: center; gap: var(--app-space-1); font-size: var(--ui-font-small); }
+  .space-sample i { display: block; height: var(--karatala-icon-medium); background: var(--karatala-color-accent); }
+  .corner-sample { display: grid; place-items: center; width: var(--karatala-row-double); height: var(--karatala-row-double); font-size: var(--ui-font-small); background: var(--karatala-color-surface); }
+  .corner-sample.control { border-radius: var(--app-radius-control); }
+  .corner-sample.panel { border-radius: var(--app-radius-panel); }
+  .corner-sample.round { border-radius: 50%; }
+  .loading-area { display: block; width: 64px; height: var(--karatala-control-large); border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
   .loading-area :global(.ui-loading) { min-height: 0; }
   .empty-line { min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .queue-box > :global(*) { flex: 1; }
