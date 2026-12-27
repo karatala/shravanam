@@ -42,6 +42,30 @@
   --ui-font-normal: 12px;
   --ui-font-small: 11px;
   --ui-font-heading: 14px;
+  /* Size scale (2026-12-27). All sizes of the interface come from these steps; tests/size-scale.test.ts refuses other raw values outside its short list of exceptions. Text: 11 caption, 12 main, 14 section heading, 18 recording title, 9 only for count badges on icons; weights 400 and 600 (--karatala-font-weight-normal and -strong). */
+  --ui-font-title: 18px;
+  --app-font-badge: 9px;
+  /* Controls: small 22 only in dense rows and statuses, medium 26, large 32 (size="small" | "medium" | "large" of the shared controls); icons 14, 16, 20 follow the control. Rows: 28 with one line, 44 with two. Play is 42 in the player and 32 in the mini player and cards. A touch zone is at least 40, without a visible surface. */
+  --karatala-control-small: 22px;
+  --karatala-control-medium: 26px;
+  --karatala-control-large: 32px;
+  --karatala-icon-small: 14px;
+  --karatala-icon-medium: 16px;
+  --karatala-icon-large: 20px;
+  --karatala-row-single: 28px;
+  --karatala-row-double: 44px;
+  --app-play-player: 42px;
+  --app-play-mini: 32px;
+  --app-touch-min: 40px;
+  /* Spacing: 4, 8, 12, 16, and 2 only inside tight text stacks and icon groups. */
+  --app-space-half: 2px;
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 16px;
+  /* Corners: 6 for buttons, fields and rows, 12 for cards, panels and popups, 50% or 999px for circles and pills. */
+  --app-radius-control: 6px;
+  --app-radius-panel: 12px;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   color: var(--karatala-color-text);
   background: var(--karatala-color-background);
@@ -94,3 +118,7 @@ button:focus-visible { outline: 2px solid var(--karatala-color-focus); outline-o
 .page-logo { width: 22px; height: 22px; object-fit: contain; }
 
 .window-controls { display: flex; gap: 2px; }
+/* The shared controls take their corners from the size scale: 6 for buttons, fields and menus, 12 for popups. The Rachana size file sets smaller corners, so this rule has a higher weight. */
+:root:root[data-karatala-theme] { --karatala-radius-control: var(--app-radius-control); --karatala-radius-field: var(--app-radius-control); --karatala-radius-menu: var(--app-radius-control); --karatala-radius-popup: var(--app-radius-panel); }
+/* Headings and bold text use the strong weight of the scale (600), not the browser bold (700). */
+:where(h1, h2, h3, h4, h5, h6, b, strong) { font-weight: var(--karatala-font-weight-strong, 600); }
