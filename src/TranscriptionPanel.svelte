@@ -42,6 +42,8 @@
     if (!dirty) draft = { ...next.config };
     if (next.job?.phase === "complete" && next.job.recordId && completed !== `${next.job.id}:${next.job.recordId}`) { completed = `${next.job.id}:${next.job.recordId}`; void Promise.resolve(oncomplete?.()).catch(() => { failure = text("Transcript saved. Refresh the library to see it.", "Расшифровка сохранена. Обновите библиотеку, чтобы увидеть её."); }); }
   }
+  /** Opens the popup, for the main action of an empty Subtitles tab. */
+  export function show() { popupOpen = true; }
   async function poll() {
     if (polling || !active || document.hidden || stopped) return;
     polling = true;

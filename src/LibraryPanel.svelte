@@ -6,6 +6,13 @@
   import { timestampChapters } from "./timestamp-import";
   import AudioEffects from "./AudioEffects.svelte";
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
+  import MarkerRow from "./MarkerRow.svelte";
+  import FloatingAction from "./FloatingAction.svelte";
+  import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
+  import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
+  import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
+  import { timelineMarkerColors } from "./timeline-colors";
+  import { markerClipboardText, parseMarkerClipboard } from "./marker-clipboard";
   import RelinkFile from "./RelinkFile.svelte";
   import { dismissNoticeOwner, dismissUndo, noticeOwner, notifyError, notifyUndo, updateUndoOffset } from "./notices";
   import { cachedComments, commentAutoload, createCommentLoader, meteredConnection, storeComments } from "./comment-cache";
@@ -254,7 +261,7 @@
   // Chapters from timestamps (src/auto-chapters.ts): without chapters they are added with Undo, with chapters the Chapters tab only offers them.
   const chapterNotice = noticeOwner();
   onDestroy(() => dismissUndo(chapterNotice));
-  $effect(() => updateUndoOffset(chapterNotice, bottomOffset + timelineHeight));
+  $effect(() => updateUndoOffset(chapterNotice, noticeOffset));
   let chapterSuggestion = $state<{ mediaId: string; candidate: ChapterCandidate; count: number } | null>(null);
   let addingChapters = false;
   const chapterAttempts = new Set<string>();
@@ -289,7 +296,7 @@
       if (!automatic || !ids.length) return;
       notifyUndo({ ownerId: chapterNotice, message: text(`${ids.length} chapters from the ${chapterOriginLabel(candidate)}`, `Добавлено глав из ${chapterOriginLabel(candidate)}: ${ids.length}`), label: text("Undo", "Отменить"),
         run: async () => { dismissChapters(mediaId); for (let offset = 0; offset < ids.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: ids.slice(offset, offset + 500) }); },
-        dismiss: () => dismissUndo(chapterNotice), bottomOffset: bottomOffset + timelineHeight });
+        dismiss: () => dismissUndo(chapterNotice), bottomOffset: noticeOffset });
     } finally { addingChapters = false; }
   }
   $effect(() => {
@@ -620,6 +627,140 @@
       autosave.schedule(key, () => oncommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } }));
     });
   }
+  // Chapter and bookmark rows use MarkerRow, the row of the Player marker list, so both lists look and work the same.
+  type MarkRecord = Extract<LibraryRecord, { kind: "chapter" | "bookmark" }>;
+  let rowEditing = $state<string | null>(null);
+  let rowSelecting = $state(false);
+  let rowChecked = $state<string[]>([]);
+  let rowConfirm = $state<Record<string, boolean>>({});
+  /** A text field has focus: the floating action hides, so it does not cover the field or the keyboard. */
+  let typing = $state(false);
+  let rowMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
+  let moreMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
+  let transcriptionPanel: ReturnType<typeof TranscriptionPanel> | undefined = $state();
+  const chapterNameDrafts: Record<string, string> = $state({});
+  const deleteNotice = noticeOwner();
+  $effect(() => { void view; void currentMediaId; untrack(() => { rowSelecting = false; rowChecked = []; rowEditing = null; }); });
+  const markRecords = $derived<MarkRecord[]>(view === "chapters" ? chapters : view === "bookmarks" ? bookmarks : []);
+  const markTime = (record: MarkRecord) => record.kind === "chapter" ? record.value.start : record.value.time;
+  const markName = (record: MarkRecord) => record.kind === "chapter" ? chapterNameDrafts[record.id] ?? record.value.title : bookmarkDrafts[record.id] ?? record.value.label;
+  function renameChapter(record: Extract<LibraryRecord, { kind: "chapter" }>, value: string) {
+    const key = record.value.mediaId + ":chapter:" + record.id;
+    recordEdit(key, chapterNameDrafts[record.id] ?? record.value.title, value, title => {
+      chapterNameDrafts[record.id] = title;
+      autosave.schedule(key, async () => {
+        if (!title.trim()) throw new Error(text("Enter a chapter title.", "Введите название главы."));
+        // The latest record keeps a time that the chapter form changed after this edit began.
+        const latest = records.find((item): item is Extract<LibraryRecord, { kind: "chapter" }> => item.id === record.id && item.kind === "chapter") ?? record;
+        await oncommand({ type: "save", kind: "chapter", id: record.id, value: { ...latest.value, title: title.trim() } });
+      });
+    });
+  }
+  function startRowEdit(id: string) { if (!busy && !rowSelecting) rowEditing = id; }
+  function finishRowEdit() { void autosave.finish(); rowEditing = null; }
+  function setRowChecked(id: string, value: boolean) { rowChecked = value ? [...new Set([...rowChecked, id])] : rowChecked.filter(item => item !== id); }
+  /** Removes chapters or bookmarks; Undo saves them again. */
+  async function removeMarks(targets: MarkRecord[]) {
+    if (!targets.length) return;
+    await autosave.finish();
+    const saved = targets.map(record => ({ kind: record.kind, value: { ...record.value } }));
+    for (let offset = 0; offset < targets.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: targets.slice(offset, offset + 500).map(record => record.id) });
+    rowChecked = []; rowSelecting = false; rowConfirm = {}; rowEditing = null;
+    notifyUndo({ ownerId: deleteNotice, message: text(`Deleted: ${targets.length}`, `Удалено: ${targets.length}`), label: text("Undo", "Отменить"),
+      run: async () => { for (const record of saved) await oncommand({ type: "save", kind: record.kind, value: record.value } as LibraryCommand); },
+      dismiss: () => dismissUndo(deleteNotice), bottomOffset: noticeOffset });
+  }
+  /** An unnamed bookmark goes at once; a named row asks in a small popup first, as in the Player. */
+  function requestRemove(record: MarkRecord) {
+    if (markName(record).trim()) rowConfirm[record.id] = true;
+    else void action(() => removeMarks([record]));
+  }
+  async function pasteMarks() {
+    if (view === "chapters") { await importTimestamps("clipboard"); return; }
+    const mediaId = currentMediaId;
+    if (!mediaId) return;
+    for (const entry of parseMarkerClipboard(await navigator.clipboard.readText(), duration)) await oncommand({ type: "save", kind: "bookmark", value: { mediaId, time: entry.time, label: entry.label } });
+  }
+  function rowActions(target: Element) {
+    if (target.closest("input, textarea")) return [];
+    const id = target.closest<HTMLElement>("[data-record-id]")?.dataset.recordId;
+    const record = markRecords.find(item => item.id === id);
+    if (record) { rowSelecting = true; setRowChecked(record.id, true); }
+    const selected = markRecords.filter(item => rowChecked.includes(item.id));
+    const leave = () => { rowSelecting = false; rowChecked = []; };
+    return [
+      ...(record?.kind === "chapter" ? [{ label: text("Edit time", "Изменить время"), path: iconPaths.clock, disabled: busy, run: () => { leave(); editChapter(record); } }] : []),
+      ...(record?.kind === "bookmark" ? [{ label: text("Move to the current time", "Перенести на текущее время"), path: iconPaths.clock, disabled: busy || !currentTarget, run: () => { leave(); void action(() => oncommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, time } })); } }] : []),
+      { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void action(() => copyText(markerClipboardText(selected.map(item => ({ time: markTime(item), label: markName(item) }))))); } },
+      { label: view === "chapters" ? text("Paste chapters", "Вставить главы") : text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !currentMediaId, run: () => { void action(pasteMarks); } },
+      { label: text("Delete", "Удалить"), path: iconPaths.delete, disabled: busy || !selected.length, run: () => { void action(() => removeMarks(selected)); } },
+    ];
+  }
+  async function addChapterHere() {
+    const mediaId = currentMediaId;
+    if (!mediaId) return;
+    // A chapter that already starts here is opened for its name instead of a second one at the same time.
+    const here = chapters.find(chapter => Math.abs(chapter.value.start - time) < 1);
+    if (here) { mode = "edit"; rowEditing = here.id; return; }
+    const before = new Set(chapters.map(chapter => chapter.id)), next = chapters.find(chapter => chapter.value.start > time);
+    await oncommand({ type: "save", kind: "chapter", value: { mediaId, title: text("Chapter", "Глава") + " " + (chapters.length + 1), start: time, end: next?.value.start ?? Math.max(duration, time) } });
+    await tick();
+    const added = chapters.find(chapter => !before.has(chapter.id));
+    if (added) { mode = "edit"; rowEditing = added.id; }
+  }
+  async function addBookmarkHere() {
+    const here = bookmarks.find(mark => Math.abs(mark.value.time - time) < 1);
+    if (here) { mode = "edit"; rowEditing = here.id; return; }
+    const before = new Set(bookmarks.map(mark => mark.id));
+    await bookmarkHere();
+    await tick();
+    const added = bookmarks.find(mark => !before.has(mark.id));
+    if (added) { mode = "edit"; rowEditing = added.id; }
+  }
+  /** The main action of the tab, shown as the round button at the lower right. Plus only where it adds something. */
+  const floating = $derived.by((): { label: string; path: string; run: () => unknown } | null => {
+    if (!active || !currentMediaId || rowSelecting || typing) return null;
+    if (view === "chapters") return { label: text("Add a chapter here", "Добавить главу здесь"), path: iconPaths.plus, run: () => action(addChapterHere) };
+    if (view === "bookmarks") return { label: text("Bookmark here", "Закладка здесь"), path: iconPaths.bookmarkAdd, run: () => action(addBookmarkHere) };
+    if (view === "notes") return editing && noteEditorOpen ? null : { label: text("New note here", "Новая заметка здесь"), path: iconPaths.plus, run: newNote };
+    if (view === "subtitles") {
+      if (!subtitles.length && transcriptionSupported) return { label: text("Transcribe", "Распознать"), path: iconPaths.microphone, run: () => transcriptionPanel?.show() };
+      return subtitle && !editing ? { label: text("Edit subtitles", "Править субтитры"), path: iconPaths.edit, run: () => setEditing(true) } : null;
+    }
+    if (view === "description") return editing ? null : { label: text("Edit description", "Править описание"), path: iconPaths.edit, run: () => setEditing(true) };
+    if (view === "comments" && youtube) {
+      const more = previewVisible && commentLimit < 200;
+      return { label: more ? text("More comments", "Ещё комментарии") : text("Refresh comments", "Обновить комментарии"), path: iconPaths.refresh, run: () => more ? action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments") : action(() => loadComments(50), "find-comments") };
+    }
+    return null;
+  });
+  /** Notices rise above the round action, so it never covers their text or actions. */
+  const noticeOffset = $derived(bottomOffset + timelineHeight + (floating ? 48 : 0));
+  $effect(() => updateUndoOffset(deleteNotice, noticeOffset));
+  $effect(() => { document.documentElement.style.setProperty("--app-action-space", floating ? "48px" : "0px"); return () => document.documentElement.style.setProperty("--app-action-space", "0px"); });
+  /** The other actions of the tab, in one "More" popup without submenus. */
+  const moreItems = $derived.by(() => {
+    const refresh = youtube ? [{ label: text("Refresh materials", "Обновить материалы"), path: iconPaths.refresh, disabled: busy || loading, run: () => { void action(importYouTube, "materials"); } }] : [];
+    const select = markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, disabled: busy, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
+    if (view === "chapters") return [
+      { label: text("Previous chapter", "Предыдущая глава"), path: iconPaths.back, disabled: navigationDisabled || !previousChapter, run: () => navigateTo(previousChapter!.value.start) },
+      { label: text("Next chapter", "Следующая глава"), path: iconPaths.browserForward, disabled: navigationDisabled || !nextChapter, run: () => navigateTo(nextChapter!.value.start) },
+      { label: text("Import timestamps from description", "Импорт таймстампов из описания"), path: iconPaths.description, disabled: busy || !description, run: () => { void action(() => importTimestamps("description")); } },
+      { label: text("Import timestamps from clipboard", "Импорт таймстампов из буфера"), path: iconPaths.paste, disabled: busy, run: () => { void action(() => importTimestamps("clipboard")); } },
+      ...(localChapterSupported && currentMedia && !currentMedia.value.sourceId ? [chapterImport ? { label: text("Cancel chapter import", "Отменить импорт глав"), path: iconPaths.close, disabled: false, run: () => { void cancelChapterImport(); } } : { label: text("Read chapters from file", "Прочитать главы файла"), path: iconPaths.upload, disabled: busy || loading, run: () => { void importLocalChapters(); } }] : []),
+      ...select, ...refresh,
+    ];
+    if (view === "bookmarks") return [{ label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy, run: () => { void action(pasteMarks); } }, ...select];
+    if (view === "subtitles") return [
+      ...(subtitles.length > subtitleTracks.length || allSubtitleLanguages ? [{ label: allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки"), path: iconPaths.globe, disabled: false, run: () => { allSubtitleLanguages = !allSubtitleLanguages; } }] : []),
+      { label: text("Import SRT / VTT", "Импорт SRT / VTT"), path: iconPaths.upload, disabled: busy, run: () => subtitleInput?.click() },
+      ...refresh,
+    ];
+    if (view === "comments" && youtube) return [{ label: previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Show loaded comments", "Показать загруженные"), path: iconPaths[previewVisible ? "close" : "search"], disabled: busy || loading, run: () => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50), "find-comments"); } }];
+    if (view === "description") return refresh;
+    return [];
+  });
+
   function updateComment(record: Extract<LibraryRecord, { kind: "text" }>, value: string) {
     const key = currentMediaId + ":comment:" + record.id;
     recordEdit(key, commentDrafts[record.id] ?? record.value.edited ?? record.value.original, value, edited => {
@@ -787,7 +928,28 @@
   <img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
 {/snippet}
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
+{#snippet markRow(record: MarkRecord)}
+  {@const chapter = record.kind === "chapter"}{@const start = markTime(record)}{@const name = markName(record)}
+  <!-- A chapter ends at its end or where the next chapter starts, so two chapters are never current together. -->
+  {@const current = record.kind === "chapter" && displayTime >= record.value.start && displayTime < Math.min(record.value.end, chapters.find(item => item.value.start > record.value.start)?.value.start ?? Infinity)}
+  {@const timeLabel = formatTime(start) + " · " + (name.trim() || text("Bookmark", "Закладка"))}
+  <UiSwipeAction label={timeLabel} disabled={rowSelecting || busy || rowEditing === record.id} leftActions={[{ label: chapter ? text("Delete chapter", "Удалить главу") : text("Delete bookmark", "Удалить закладку"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(record) }]}>
+    <MarkerRow data-record-id={record.id} tabindex={-1} color={timelineMarkerColors[record.kind]} icon={chapter ? "chapter" : "bookmark"} strong={chapter} {current} aria-current={current ? "true" : undefined} {name} placeholder={chapter ? "" : text("Bookmark", "Закладка")} timeText={formatTime(start)} {timeLabel} seekDisabled={navigationDisabled} onseek={() => navigateTo(start)}
+      editing={rowEditing === record.id} inputLabel={(chapter ? text("Chapter title", "Название главы") : text("Bookmark name", "Название закладки")) + " · " + formatTime(start)} maxlength={4096} disabled={busy}
+      onrename={editing ? () => startRowEdit(record.id) : undefined} onnameinput={value => record.kind === "chapter" ? renameChapter(record, value) : updateBookmark(record, value)} oncommit={finishRowEdit} oncancel={() => { rowEditing = null; }}
+      selecting={rowSelecting} checked={rowChecked.includes(record.id)} checkLabel={text("Select", "Выбрать") + " · " + timeLabel} oncheck={value => setRowChecked(record.id, value)}>
+      {#snippet actions()}{#if name.trim()}
+        <UiMiniPopup bind:open={() => rowConfirm[record.id] ?? false, value => { rowConfirm[record.id] = value; }} label={chapter ? text("Delete chapter", "Удалить главу") : text("Delete bookmark", "Удалить закладку")} width={220} align="end">
+          {#snippet trigger(props)}<span {...props} class="confirm-anchor" aria-hidden="true"></span>{/snippet}
+          <p class="confirm-text">{text(`Delete “${name.trim()}”?`, `Удалить «${name.trim()}»?`)}</p>
+          <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => { rowConfirm[record.id] = false; }} /><UiButton label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} tone="danger" disabled={busy} onclick={() => action(() => removeMarks([record]))} /></div>
+        </UiMiniPopup>
+      {/if}{/snippet}
+    </MarkerRow>
+  </UiSwipeAction>
+{/snippet}
+
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} onfocusin={event => { typing = event.target instanceof HTMLElement && !!event.target.closest("input, textarea, [contenteditable='true']"); }} onfocusout={() => { typing = false; }} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs"><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
       {#each views as option (option.value)}{@const tab = viewTab(option)}<UiSegmentedButton label={tab.label} title={tab.label} text={tab.text} path={iconPaths[option.icon]} labelMode={tab.text ? "all" : "icons"} class={tab.empty ? "is-empty-view" : ""} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
@@ -796,31 +958,16 @@
       <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
       <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
       <div class="section-actions">
-        {#if view === "bookmarks"}
-          <UiButton size={toolbarButtonSize} label={text("Bookmark here", "Закладка здесь")} path={iconPaths.bookmarkAdd} variant="icon" disabled={busy || loading || !currentMediaId} onclick={() => action(bookmarkHere)} />
-        {:else if view === "notes"}
-          <UiButton size={toolbarButtonSize} label={(text("New note here", "Новая заметка здесь"))} data-icon-action title={text("New note here", "Новая заметка здесь")} disabled={busy || !currentMediaId} onclick={newNote} variant="icon" path={iconPaths["plus"]} />
-        {:else if view === "chapters"}
-          <UiButton size={toolbarButtonSize} label={(text("Previous chapter", "Предыдущая глава"))} data-icon-action title={text("Previous chapter", "Предыдущая глава")} disabled={navigationDisabled || !previousChapter} onclick={() => navigateTo(previousChapter!.value.start)} variant="icon" path={iconPaths["back"]} />
-          <UiButton size={toolbarButtonSize} label={(text("Next chapter", "Следующая глава"))} data-icon-action title={text("Next chapter", "Следующая глава")} disabled={navigationDisabled || !nextChapter} onclick={() => navigateTo(nextChapter!.value.start)} variant="icon" path={iconPaths.browserForward} />
-          <UiButton size={toolbarButtonSize} label={(text("New chapter here", "Новая глава здесь"))} data-icon-action title={text("New chapter here", "Новая глава здесь")} disabled={busy || !currentMediaId} onclick={newChapter} variant="icon" path={iconPaths["plus"]} />
-          <UiButton size={toolbarButtonSize} label={text("Import timestamps from description", "Импорт таймстампов из описания")} variant="icon" path={iconPaths.description} disabled={busy || !currentMediaId || !description} onclick={() => action(() => importTimestamps("description"))} />
-          <UiButton size={toolbarButtonSize} label={text("Import timestamps from clipboard", "Импорт таймстампов из буфера")} variant="icon" path={iconPaths.paste} disabled={busy || !currentMediaId} onclick={() => action(() => importTimestamps("clipboard"))} />
-          {#if localChapterSupported && currentMedia && !currentMedia.value.sourceId}<BusyButton busy={!!chapterImport} label={text("Reading chapters…", "Чтение глав…")}><UiButton size={toolbarButtonSize} label={text("Read chapters from file", "Прочитать главы файла")} title={text("Read MP3 or MP4 chapters without replacing your edits", "Прочитать главы MP3 или MP4, сохранив ваши правки")} variant="icon" path={iconPaths.upload} disabled={busy || loading || !!chapterImport} onclick={importLocalChapters} /></BusyButton><UiButton size={toolbarButtonSize} label={text("Cancel chapter import", "Отменить импорт глав")} variant="icon" path={iconPaths.close} disabled={!chapterImport} onclick={cancelChapterImport} />{/if}
-          {#if youtube}<BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>{/if}
-        {:else if view === "subtitles"}
-          {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiButton size={toolbarButtonSize} label={allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки")} path={iconPaths.globe} variant="icon" active={allSubtitleLanguages} onclick={() => { allSubtitleLanguages = !allSubtitleLanguages; }} />{/if}
-          <UiButton size={toolbarButtonSize} label={text("Import SRT / VTT", "Импорт SRT / VTT")} title={text("Import subtitles in the selected material language", "Импорт субтитров на выбранном языке материалов")} disabled={busy || !currentMediaId} onclick={() => subtitleInput?.click()} variant="icon" path={iconPaths.upload} />
-          {#if youtube}<BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>{/if}
-          <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
-        {:else if youtube && view === "comments"}
-          <BusyButton busy={busyAction === "find-comments"} label={text("Loading comments…", "Загрузка комментариев…")}><UiButton size={toolbarButtonSize} label={previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Find comments", "Найти комментарии")} aria-expanded={previewVisible} disabled={busy || loading} path={iconPaths[previewVisible ? "close" : "search"]} variant="icon" onclick={() => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50), "find-comments"); }} /></BusyButton>
-          {#if previewVisible && commentLimit < 200}<BusyButton busy={busyAction === "more-comments"} label={text("Loading comments…", "Загрузка комментариев…")}><UiButton size={toolbarButtonSize} label={text("More comments", "Ещё комментарии")} disabled={busy} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments")} path={iconPaths.plus} variant="icon" /></BusyButton>{/if}
-          {#if previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
-        {:else if youtube && view === "description"}
-          <BusyButton busy={busyAction === "materials"} label={text("Loading materials…", "Загрузка материалов…")}><UiButton size={toolbarButtonSize} label={text("Refresh materials", "Обновить материалы")} title={text("Load description, chapters, subtitles and cover again. Local text edits stay saved.", "Повторно загрузить описание, главы, субтитры и обложку. Ваши правки текстов сохранятся.")} path={iconPaths.refresh} variant="icon" disabled={busy || loading} onclick={() => action(importYouTube, "materials")} /></BusyButton>
+        {#if rowSelecting}
+          <span class="selection-count" role="status">{rowChecked.length}</span>
+          <UiButton size={toolbarButtonSize} label={text("Delete selected", "Удалить выбранные")} path={iconPaths.delete} variant="icon" disabled={busy || !rowChecked.length} onclick={() => action(() => removeMarks(markRecords.filter(item => rowChecked.includes(item.id))))} />
+          <UiButton size={toolbarButtonSize} label={text("Finish selecting", "Завершить выбор")} path={iconPaths.check} variant="icon" active onclick={() => { rowSelecting = false; rowChecked = []; }} />
+        {:else}
+          {#if youtube && view === "comments" && previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
+          {#if moreItems.length}<UiContextMenu bind:this={moreMenu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => moreItems}><BusyButton busy={!!busyAction || !!chapterImport} label={text("Working…", "Выполняется…")}><UiButton size={toolbarButtonSize} label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => moreMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></BusyButton></UiContextMenu>{/if}
         {/if}
-        {#if transcriptionSupported}<div hidden={view !== "subtitles"}><TranscriptionPanel mediaId={currentMediaId} active={active && view === "subtitles"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} /></div>{/if}
+        <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
+        {#if transcriptionSupported}<div hidden={view !== "subtitles"}><TranscriptionPanel bind:this={transcriptionPanel} mediaId={currentMediaId} active={active && view === "subtitles"} {russian} oncomplete={() => onrefresh?.()} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} /></div>{/if}
       </div>
     </div>
     {#if view === "subtitles" && (subtitle || editing && subtitleEditId)}
@@ -923,9 +1070,7 @@
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks"}>
-    <ul class="cards bookmark-cards">{#each bookmarks as mark (mark.id)}<li class="bookmark-row" data-record-id={mark.id} tabindex="-1"><UiButton label={formatTime(mark.value.time)} disabled={navigationDisabled} onclick={() => navigateTo(mark.value.time)} path={iconPaths.bookmark} text={formatTime(mark.value.time)} />
-      <form data-draft-editor class="bookmark-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}><TextEditor readOnly={!editing} label={text("Bookmark description", "Описание закладки")} placeholder={text("Bookmark", "Закладка")} rows={1} maxLength={4096} value={bookmarkDrafts[mark.id] ?? mark.value.label} onfocus={() => focusHistory(mark.value.mediaId + ":bookmark:" + mark.id)} oninput={value => updateBookmark(mark, value)} /></form>
-    </li>{/each}</ul>
+    {#if view === "bookmarks"}<UiContextMenu bind:this={rowMenu} label={text("Bookmark actions", "Действия с закладками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each bookmarks as mark (mark.id)}{@render markRow(mark)}{/each}</div></UiContextMenu>{/if}
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
@@ -934,10 +1079,8 @@
       <UiButton label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
       <UiButton label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
     </div>{/if}
-    <ol>{#each chapters as chapter (chapter.id)}<li data-record-id={chapter.id} tabindex="-1" class:current={displayTime >= chapter.value.start && displayTime < chapter.value.end}>
-      <UiButton active={displayTime >= chapter.value.start && displayTime < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={navigationDisabled} onclick={() => navigateTo(chapter.value.start)} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
-      <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} variant="icon" path={iconPaths["edit"]} />
-    </li>{/each}</ol>
+    {#if view === "chapters"}<UiContextMenu bind:this={rowMenu} label={text("Chapter actions", "Действия с главами")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each chapters as chapter (chapter.id)}{@render markRow(chapter)}{/each}</div></UiContextMenu>{/if}
+    {#if !chapters.length && currentMediaId}<p class="empty">{text("No chapters yet.", "Глав пока нет.")}</p>{/if}
   </div>
 
   <div class="library-view" hidden={view !== "notes"}>
@@ -1003,7 +1146,9 @@
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No saved comments", "Нет сохранённых комментариев")}</p>{/if}
   </div>
   {#if currentMediaId}
-    <div aria-hidden="true" style:height={`${timelineHeight + 6}px`}></div>
+    <!-- Room under the last row, so the round action does not cover it. -->
+  <div aria-hidden="true" style:height={`${timelineHeight + 6 + (floating ? 48 : 0)}px`}></div>
+  {#if floating}{@const main = floating}<FloatingAction label={main.label} path={main.path} bottomOffset={bottomOffset + timelineHeight} disabled={busy} onclick={main.run} />{/if}
     <div class="timeline-dock" bind:this={timelineDock} bind:clientHeight={timelineHeight} style:bottom={`calc(max(6px, var(--app-safe-bottom)) + ${bottomOffset ? bottomOffset + 6 : 0}px)`}><EditorTimeline time={displayTime} previewing={seekPending} duration={timelineDuration} {points} activity={playbackState?.libraryMediaId === currentMediaId ? playbackState.sleep?.timeline ?? [] : []} disabled={navigationDisabled} {russian} onseek={navigateTo} /></div>
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
@@ -1026,6 +1171,14 @@
   .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); text-transform: uppercase; letter-spacing: .04em; color: var(--karatala-color-focus); }
   .save-status { color: var(--karatala-color-muted); display: flex; align-items: center; }
+  .cards.mark-rows { gap: 2px; }
+  /* A row is lower than the 44px swipe button; center the track of the shared slot too. */
+  .mark-rows :global(.swipe-slot) { place-content: center; }
+  .selection-count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
+  /* Swipe or the context menu deletes a row. This empty anchor only places the confirmation popup of a named row. */
+  .confirm-anchor { display: block; width: 0; height: 28px; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
   .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
   .view-tools > form { width: 100%; margin-top: 0; }
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
@@ -1043,7 +1196,7 @@
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
   p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
   p { margin: 8px 0; }
-  ul, ol { padding: 0; margin: 8px 0 0; list-style: none; }
+  ul { padding: 0; margin: 8px 0 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: 6px; margin-top: 0; }
@@ -1072,8 +1225,7 @@
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .recording-text { font-size: var(--ui-font-normal); line-height: 1.55; }
   .cards { display: grid; gap: 4px; }
-  .cards li, .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--karatala-color-surface); }
-  .bookmark-cards > li.bookmark-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 4px; padding: 4px; }
+  .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--karatala-color-surface); }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
   [data-record-id]:focus { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
   .note-group-title { margin: 8px 0 2px; font-size: inherit; overflow-wrap: anywhere; }

@@ -1,0 +1,76 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { HTMLAttributes } from "svelte/elements";
+  import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
+  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
+  import Icon from "./Icon.svelte";
+  import type { IconName } from "./icon-paths";
+
+  /**
+   * One row of a marker list: the name at the left, then optional actions, then the colored icon of the kind and the time in one even right column.
+   * The Player marker list and the Editor chapter and bookmark lists use this row, so the two lists look and work the same.
+   * A press on the time goes to the place. A press on the name opens the name field when `onrename` is given, otherwise it also goes to the place.
+   */
+  let { color, icon, timeText, timeLabel, name, placeholder = "", current = false, strong = false, seekDisabled = false, onseek, editing = false, inputLabel = "", maxlength = 160, disabled = false, onrename, onnameinput, oncommit, oncancel, selecting = false, checked = false, checkLabel = "", checkDisabled = false, oncheck, extra, actions, input = $bindable(), ...rest }: {
+    color: string; icon: IconName; timeText: string; timeLabel: string;
+    /** The name of the person; empty shows the quiet placeholder. */
+    name: string; placeholder?: string;
+    current?: boolean; strong?: boolean; seekDisabled?: boolean; onseek: () => unknown;
+    editing?: boolean; inputLabel?: string; maxlength?: number; disabled?: boolean;
+    onrename?: () => unknown; onnameinput?: (value: string) => unknown; oncommit?: () => unknown; oncancel?: () => unknown;
+    selecting?: boolean; checked?: boolean; checkLabel?: string; checkDisabled?: boolean; oncheck?: (value: boolean) => unknown;
+    extra?: Snippet; actions?: Snippet; input?: HTMLInputElement;
+  } & Omit<HTMLAttributes<HTMLElement>, "color"> = $props();
+  // A row that starts editing takes the focus itself and comes into view, so the keyboard of a phone does not cover the field.
+  let ownInput = $state<HTMLInputElement>();
+  // It waits two frames: the button that started the edit releases its pointer focus one frame after the press.
+  $effect(() => { const field = ownInput; if (!editing || !field) return; let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { field.focus(); field.select(); field.scrollIntoView({ block: "nearest" }); }); }); return () => cancelAnimationFrame(frame); });
+  $effect(() => { input = ownInput; });
+  function pressName() {
+    if (disabled) return;
+    if (selecting) { if (!checkDisabled) oncheck?.(!checked); return; }
+    if (onrename) onrename(); else if (!seekDisabled) onseek();
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<article {...rest} class={["marker-row", rest.class]} class:current class:strong class:selecting style:--marker-color={color}>
+  <form class="marker-row-heading" onsubmit={event => { event.preventDefault(); oncommit?.(); }}>
+    {#if selecting && oncheck}<span class="marker-select"><UiCheckboxButton compact label={checkLabel} {checked} disabled={checkDisabled} onchange={value => oncheck(value)} text="" /></span>{/if}
+    {#if editing && onnameinput}
+      <div class="name-field"><UiTextInput bind:input={ownInput} type="text" aria-label={inputLabel} {maxlength} {placeholder} value={name} oninput={event => onnameinput(event.currentTarget.value)} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); oncancel?.(); } }} onblur={() => oncommit?.()} {disabled} /></div>
+    {:else}
+      <!-- The name is plain text, so a swipe over it works; it is not a button, because the shared swipe does not start on buttons. -->
+      <span class="marker-name-zone" class:placeholder={!name.trim()} role="button" tabindex="0" aria-label={onrename ? inputLabel : timeLabel} onclick={pressName} onkeydown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pressName(); } }}>{name.trim() || placeholder}</span>
+    {/if}
+    {@render extra?.()}
+    <div class="marker-actions">{@render actions?.()}</div>
+    <button type="button" class="row-time marker-time" aria-label={timeLabel} title={timeLabel} disabled={seekDisabled} onclick={() => onseek()}><Icon name={icon} size={16} /><span class="time-text">{timeText}</span></button>
+  </form>
+</article>
+
+<style>
+  .marker-row { width: 100%; box-sizing: border-box; max-width: 100%; min-height: 32px; padding: 2px 3px; border-radius: 4px; background: var(--karatala-color-background); touch-action: pan-y; transition: transform .15s, opacity .15s; }
+  .marker-row.strong .marker-name-zone { font-weight: 600; }
+  .marker-row.current { color: var(--karatala-color-on-accent); background: var(--karatala-color-accent); }
+  .marker-row.current .marker-name-zone.placeholder, .marker-row.current .row-time { color: inherit; }
+  .marker-row.current .row-time :global(svg) { fill: currentColor; }
+  /* In selection mode a held stroke selects rows; the page does not take the gesture. */
+  .marker-row.selecting { user-select: none; -webkit-user-select: none; }
+  .marker-row-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
+  .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: 6px; overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
+  .marker-name-zone.placeholder { color: var(--karatala-color-muted); }
+  .marker-name-zone:has(+ :global(.segment-end)) { flex: 0 1 auto; }
+  .name-field { flex: 1; min-width: 0; }
+  .marker-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  .marker-actions:empty { display: none; }
+  .marker-select { display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
+  /* The right column of every row: the colored icon of the kind, then the time in one even column (it fits h:mm:ss in a long recording). No badge around the time. */
+  .row-time { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--karatala-color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .row-time :global(svg) { fill: var(--marker-color); }
+  .time-text { min-width: var(--time-width, 5ch); text-align: end; }
+  .marker-time { padding: 4px 2px; border: none; border-radius: 4px; background: transparent; font: inherit; cursor: pointer; }
+  .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-text) 12%, transparent); }
+  .marker-row.current .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: inherit; }
+  .marker-time:disabled { color: var(--karatala-color-on-disabled); cursor: not-allowed; }
+</style>
