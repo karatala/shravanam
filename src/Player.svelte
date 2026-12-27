@@ -62,6 +62,8 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
+  import MiniPlayerCompact from "./MiniPlayerCompact.svelte";
+  import { miniPlayerLook } from "./mini-player-look";
   import { longWaitMs, waitNote } from "./long-wait";
   import MiniPlayer from "./MiniPlayer.svelte";
   import BusyButton from "./BusyButton.svelte";
@@ -1364,8 +1366,12 @@
 
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
 {#if panel !== "player" && playerShown}
+  {#if $miniPlayerLook === "compact"}<MiniPlayerCompact bind:height={miniHeight} {bannerSpace} {russian} {playback} cover={playerCover} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} video={openingCard ? openingCard.video : current?.kind === "video"} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
+    queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} availability={miniSaved.url ? miniSaved.state : "unknown"} tools={miniTools} />
+  {:else}
   <MiniPlayer bind:height={miniHeight} {bannerSpace} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
     queue={queueSupported || playlistQueue ? { active: queuedCount > 0, open: queueOpen } : null} onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} onqueue={openQueue} availability={miniSaved.url ? miniSaved.state : "unknown"} transfer={currentDownloadUrl ? transfers?.get(currentDownloadUrl) : undefined} tools={miniTools} marks={openingCard ? [] : bookmarkMarkers.map(marker => ({ time: marker.time, label: marker.label ?? "" }))} chapters={openingCard ? [] : currentChapters.map(chapter => chapter.time)} onseekto={time => seekTo(time)} />
+  {/if}
 {/if}
 <style>
   .player, .workspace { padding: 0; }

@@ -13,6 +13,7 @@
   import { localization, setAppLanguage } from "./localization";
   import { uiScale, setUiScale } from "./ui-scale";
   import { tooltipDelay, setTooltipDelay } from "./tooltip-delay";
+  import { miniPlayerLook, setMiniPlayerLook } from "./mini-player-look";
 
   /** Settings, Appearance: theme, scale, language, date format, tooltip delay and the library layout memory. */
   let { russian, separateViews, onseparateviews }: { russian: boolean; separateViews: boolean; onseparateviews: (enabled: boolean) => void } = $props();
@@ -23,6 +24,7 @@
 <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiThemeSelect label={text("Theme", "Тема")} selection={$appTheme} modes={themeModes(russian)} modeFor={palette => palette} list={themeList} {russian} onChange={setAppTheme} /></div>
 <div class="setting-row"><span>{text("Theme colors", "Цвета темы")}</span><UiButton label={text("Theme editor…", "Редактор тем…")} text={text("Theme editor…", "Редактор тем…")} onclick={() => themeEditorOpen.set(true)} /></div>
 <div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
+<div class="setting-row"><span>{text("Mini player", "Мини-плеер")}</span><UiSelect label={text("Mini player", "Мини-плеер")} value={$miniPlayerLook} onchange={event => setMiniPlayerLook(event.currentTarget.value === "compact" ? "compact" : "detailed")}><option value="detailed">{text("Detailed", "Подробный")}</option><option value="compact">{text("Compact", "Компактный")}</option></UiSelect></div>
 </SettingsGroup>
 <SettingsGroup title={text("Language and texts", "Язык и тексты")}>
 <div class="setting-row language-setting"><span>{text("App language", "Язык приложения")}</span><UiSelect label={text("App language", "Язык приложения")} value={$localization.preference} onchange={event => { languageSaveFailed = !setAppLanguage(event.currentTarget.value); if (languageSaveFailed) event.currentTarget.value = $localization.preference; }}><option value="auto">{text("Automatic", "Автоматически")}</option><option value="en" lang="en">English</option><option value="ru" lang="ru">Русский</option></UiSelect></div>
