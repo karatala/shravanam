@@ -329,7 +329,7 @@
     {#if !docked}<div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
       onpointerupcapture={releaseSheetResize} onpointercancelcapture={cancelSheetResize} onlostpointercapture={cancelSheetResize}>
       <UiResizeHandle label={`${title} · ${text("height", "высота")}`} value={handleHeight} minimum={minHeight} maximum={maxHeight}
-        orientation="vertical" increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
+        orientation="vertical" grip increaseDirection={-1} unitsPerPixel={1 / scale} onchange={next => height = next} oncommit={commitSheetHeight} />
     </div>{/if}
     <div class="queue-heading">
       {#if actions}{@render actions()}{/if}<h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
@@ -407,9 +407,9 @@
   /* The resize grabber shares the heading row: it sits in the middle, between the title and the buttons. */
   header { flex-shrink: 0; display: grid; grid-template-areas: "row"; }
   header > * { grid-area: row; }
-  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: 32px; }
-  .queue-resize > :global(.ui-resize-handle) { position: relative; width: 100%; height: 100%; border-radius: 6px; }
-  .queue-resize > :global(.ui-resize-handle)::after { content: ""; position: absolute; top: 14px; inset-inline-start: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 4px; background: var(--karatala-color-muted); pointer-events: none; }
+  /* A thin grip (the shared grip mode: only the line changes color on hover). The row is 12 px high; the handle reaches 10 px above and below, so a finger still has a 32 px zone. */
+  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: 12px; }
+  .queue-resize > :global(.ui-resize-handle) { position: absolute; inset: -10px 0; height: auto; border-radius: 6px; }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
   .queue-heading { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-inline-start: 4px; }
   h2 { flex: 1; min-width: 0; margin: 0; font: inherit; font-weight: 600; }
