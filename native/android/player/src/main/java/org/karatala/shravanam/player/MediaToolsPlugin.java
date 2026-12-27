@@ -67,6 +67,17 @@ public final class MediaToolsPlugin extends Plugin {
             this.worker.execute(() -> { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.start(mediaId, selected); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } });
         });
     }
+    @PluginMethod public void transcriptionDownloadModel(PluginCall call) {
+        String file = call.getString("file", ""), sha256 = call.getString("sha256", "");
+        Double bytes = call.getDouble("bytes");
+        try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.downloads().start(file, bytes == null ? -1 : bytes.longValue(), sha256); call.resolve(transcriber.state()); }
+        catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
+    }
+    @PluginMethod public void transcriptionCancelModelDownload(PluginCall call) { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.downloads().cancel(); call.resolve(transcriber.state()); }
+    @PluginMethod public void transcriptionDeleteModel(PluginCall call) {
+        String file = call.getString("file", "");
+        this.worker.execute(() -> { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.removeModel(file); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } });
+    }
     @PluginMethod public void transcriptionChooseModel(PluginCall call) {
         if (this.choosingModel) { call.reject("Finish the open file selection first / Сначала завершите выбор файла"); return; }
         this.choosingModel = true;

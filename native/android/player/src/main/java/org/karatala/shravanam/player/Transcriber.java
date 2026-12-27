@@ -71,6 +71,8 @@ final class Transcriber {
         JSObject result = new JSObject().put("config", config);
         File model = this.model();
         result.put("model", model.isFile() ? new JSObject().put("name", this.preferences.getString("modelName", "model.bin")).put("bytes", model.length()) : JSONObject.NULL);
+        JSObject download = this.downloads().state();
+        result.put("download", download == null ? JSONObject.NULL : download);
         if (this.job == null) return result.put("job", JSONObject.NULL);
         JSObject job = new JSObject().put("id", this.job.id).put("mediaId", this.job.mediaId).put("phase", this.job.phase).put("percent", this.job.percent).put("error", this.job.error);
         if (!this.job.recordId.isEmpty()) job.put("recordId", this.job.recordId);
@@ -123,6 +125,24 @@ final class Transcriber {
             String label = name == null ? "" : name.replaceAll("[\\p{Cntrl}/\\\\]", "").trim();
             this.preferences.edit().putString("modelName", label.isEmpty() ? "model.bin" : label.substring(0, Math.min(120, label.length()))).apply();
         }
+    }
+
+    ModelDownloader downloads() { return ModelDownloader.get(this, this.model().getParentFile()); }
+
+    /** A downloaded model with a checked SHA-256 replaces the current model. */
+    synchronized void adoptModel(File verified, String name) throws IOException {
+        if (this.busy()) throw new IOException("Wait for transcription to finish or cancel it before changing the model. / Дождитесь завершения распознавания либо отмените его перед сменой модели.");
+        File target = this.model();
+        if (target.exists() && !target.delete()) throw new IOException("Cannot save the model. Check free space and retry. / Не удалось сохранить модель. Проверьте свободное место и повторите.");
+        if (!verified.renameTo(target)) throw new IOException("Cannot save the model. Check free space and retry. / Не удалось сохранить модель. Проверьте свободное место и повторите.");
+        this.preferences.edit().putString("modelName", name).apply();
+    }
+    /** Removes the model when it has this name, and the unfinished download of this name. */
+    synchronized void removeModel(String name) throws IOException {
+        if (this.busy()) throw new IOException("Wait for transcription to finish or cancel it before changing the model. / Дождитесь завершения распознавания либо отмените его перед сменой модели.");
+        this.downloads().removePart(name);
+        File target = this.model();
+        if (target.isFile() && name.equals(this.preferences.getString("modelName", "")) && !target.delete()) throw new IOException("Cannot delete the model. Retry. / Не удалось удалить модель. Повторите.");
     }
 
     synchronized void start(String mediaId, Uri source) throws IOException {

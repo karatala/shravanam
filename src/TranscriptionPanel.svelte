@@ -9,6 +9,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import { iconPaths } from "./icon-paths";
   import { requestLibrary } from "./library-client";
+  import { searchSpeechModels, speechModelName, type SpeechModel } from "./model-catalog";
   import { transcriptionDefaults, validTranscriptionConfig, type TranscriptionConfig, type TranscriptionState, type TranscriptionCommand } from "./transcription";
   let { mediaId, active, russian, oncomplete, onopen }: { mediaId: string | null; active: boolean; russian: boolean; oncomplete?: () => unknown; onopen?: (recordId: string) => unknown } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -20,6 +21,12 @@
   let busy = $state(false);
   let failure = $state("");
   let popupOpen = $state(false);
+  let modelQuery = $state("");
+  const shownModels = $derived(searchSpeechModels(modelQuery).slice(0, 8));
+  const downloading = $derived(jobState?.download && ["downloading", "verifying"].includes(jobState.download.phase) ? jobState.download : null);
+  const megabytes = (bytes: number) => `${Math.round(bytes / 1048576)} ${text("MB", "МБ")}`;
+  // The selected model: on Android the one private model, on the computer the path in the settings.
+  const selectedModel = (model: SpeechModel) => android ? jobState?.model?.name === model.file : !!draft.model && draft.model.replace(/\\/g, "/").endsWith(`/models/${model.file}`);
   let polling = false, stopped = false, completed = "";
   onDestroy(registerApplicationWriter(async () => {
     if (busy) throw new Error(text("Wait for the transcription action before continuing.", "Дождитесь завершения действия с распознаванием перед продолжением."));
@@ -63,7 +70,19 @@
     <div class="tools"><UiTextInput aria-label={text("Speech language", "Язык речи")} placeholder="auto / ru / en" value={draft.language} maxlength={4} disabled={!!running || busy} oninput={event => { draft.language = event.currentTarget.value; dirty = true; }} /><span class="spacer"></span><UiButton label={text("Start local transcription", "Начать локальное распознавание")} text={text("Transcribe", "Распознать")} path={iconPaths.microphone} type="submit" disabled={!mediaId || !!running || busy || (android ? !jobState?.model : !draft.model) || !validTranscriptionConfig(draft)} />{#if running}<UiButton label={text("Cancel transcription", "Отменить распознавание")} text={text("Cancel", "Отменить")} path={iconPaths.close} disabled={busy || jobState?.job?.phase === "saving"} onclick={() => command({ type: "cancel" })} />{/if}</div>
     {#if !android}<details><summary>{text("Local programs", "Локальные программы")}</summary><div class="paths"><UiTextInput aria-label={text("Path to whisper-cli", "Путь к whisper-cli")} placeholder={text("whisper-cli · empty: PATH", "whisper-cli · пусто: PATH")} value={draft.executable} disabled={!!running || busy} oninput={event => { draft.executable = event.currentTarget.value; dirty = true; }} /><UiTextInput aria-label={text("Path to ffmpeg", "Путь к ffmpeg")} placeholder={text("ffmpeg · empty: PATH", "ffmpeg · пусто: PATH")} value={draft.ffmpeg} disabled={!!running || busy} oninput={event => { draft.ffmpeg = event.currentTarget.value; dirty = true; }} /></div></details>{/if}
   </form>
-  <p class="hint">{android ? text("On this device only. Use a local file or downloaded copy. Download a whisper.cpp ggml model (tiny or base) yourself and choose it with Model. Keep Shravanam open while it works.", "Только на этом устройстве. Нужен локальный файл или скачанная копия. Скачайте модель ggml для whisper.cpp (tiny или base) сами и выберите её кнопкой «Модель». Не закрывайте Shravanam во время работы.") : text("On this computer only. Use a local file or downloaded copy. No model download or audio upload.", "На этом компьютере. Нужен локальный файл или скачанная копия. Модель и аудио никуда не отправляются.")}</p>
+  <div class="models" aria-label={text("Speech models", "Модели распознавания")}>
+    <UiTextInput aria-label={text("Search models", "Поиск моделей")} placeholder={text("Search: tiny, medium, large…", "Поиск: tiny, medium, large…")} value={modelQuery} oninput={event => { modelQuery = event.currentTarget.value; }} />
+    {#each shownModels as model (model.file)}
+      {@const current = jobState?.download?.file === model.file ? jobState.download : null}
+      {@const present = jobState?.downloaded?.includes(model.file) ?? false}
+      <div class="model-row"><span class="model">{speechModelName(model.file)}{selectedModel(model) ? text(" · selected", " · выбрана") : ""}</span><span class="size">{current && downloading === current ? `${Math.floor(current.received * 100 / current.total)}% · ${megabytes(model.bytes)}` : megabytes(model.bytes)}</span>
+        {#if downloading === current && current}<UiButton label={text("Cancel model download", "Отменить загрузку модели")} path={iconPaths.close} variant="icon" disabled={busy || current.phase === "verifying"} onclick={() => command({ type: "cancel-model-download" })} />
+        {:else if present}{#if !android && !selectedModel(model)}<UiButton label={text("Use this model", "Использовать эту модель")} path={iconPaths.check} variant="icon" disabled={!!running || busy} onclick={() => command({ type: "download-model", file: model.file })} />{/if}<UiButton label={text(`Delete ${speechModelName(model.file)} from this device`, `Удалить ${speechModelName(model.file)} с этого устройства`)} path={iconPaths.delete} variant="icon" disabled={!!running || busy || !!downloading} onclick={() => command({ type: "delete-model", file: model.file })} />
+        {:else}<UiButton label={text(`Download ${speechModelName(model.file)}, ${megabytes(model.bytes)}`, `Скачать ${speechModelName(model.file)}, ${megabytes(model.bytes)}`)} path={iconPaths.download} variant="icon" disabled={!!running || busy || !!downloading} onclick={() => command({ type: "download-model", file: model.file })} />{/if}
+      </div>
+    {:else}<p class="hint">{text("No model with this name.", "Нет модели с таким названием.")}</p>{/each}
+  </div>
+  <p class="hint">{android ? text("On this device only. Download a model with a press, or choose your own ggml file with Model. Use a local file or downloaded copy. Keep Shravanam open while it works.", "Только на этом устройстве. Скачайте модель кнопкой или выберите свой файл ggml кнопкой «Модель». Нужен локальный файл или скачанная копия. Не закрывайте Shravanam во время работы.") : text("On this computer only. Models come from Hugging Face (whisper.cpp, MIT) only on a press. Audio is not sent anywhere.", "На этом компьютере. Модели скачиваются с Hugging Face (whisper.cpp, MIT) только по нажатию. Аудио никуда не отправляется.")}</p>
   {#if jobState?.job}<div class="job" role="status"><span>{#if running}<InlineSpinner label={phases[jobState.job.phase]} /> {/if}{phases[jobState.job.phase]}{jobState.job.phase === "transcribing" ? ` · ${jobState.job.percent}%` : ""}{jobState.job.mediaId && jobState.job.mediaId !== mediaId ? text(" · another recording", " · другая запись") : ""}</span>{#if jobState.job.phase === "complete" && jobState.job.recordId && jobState.job.mediaId === mediaId}<UiButton label={text("Open transcript", "Открыть расшифровку")} text={text("Open", "Открыть")} path={iconPaths.subtitles} onclick={() => { onopen?.(jobState!.job!.recordId!); popupOpen = false; }} />{/if}</div>{/if}
   <ErrorNotice message={failure || jobState?.job?.error?.split(" / ")[russian ? 1 : 0] || ""} />
   </section>
@@ -75,6 +94,10 @@
   .tools > :global(.ui-text-input) { max-width: 100px; }
   .spacer { flex: 1; }
   .model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); }
+  .models { display: grid; gap: 2px; }
+  .model-row { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+  .model-row .model { flex: 1; }
+  .size { color: var(--karatala-color-muted); font-size: var(--ui-font-small); white-space: nowrap; }
   .hint, summary { color: var(--karatala-color-muted); font-size: var(--ui-font-small); margin: 0; }
   summary { cursor: pointer; padding: 4px 0; }
   .job { font-size: var(--ui-font-normal); justify-content: space-between; }

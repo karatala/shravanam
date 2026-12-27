@@ -329,6 +329,8 @@ Verification: find a video through the embedded browser, download the selected f
 - ✅ Apply the original/edited policy to description/comment imports and metadata refreshes.
 - ✅ Add desktop local transcription with an explicitly configured whisper.cpp executable, model and language, a cancelable process, bounded output and checked timed-text import linked to the recording. Do not bundle/download models or send media to a remote service.
 - ✅ Add Android local transcription: whisper.cpp v1.9.6 as the submodule `vendor/whisper.cpp`, an NDK/CMake build for arm64-v8a and armeabi-v7a, a JNI bridge, a Model button that keeps a private copy of a chosen ggml file, decoding with the Android codecs into 16 kHz mono parts of five minutes and the same transcript records as the desktop.
+- ✅ Download whisper.cpp models of `src/model-catalog.ts` on an explicit press on desktop and Android: three models on view, other multilingual models through search, size before the start, progress, cancel, resume, free-space and SHA-256 checks, delete.
+- [ ] Download a real model on a phone and in the desktop window (resume after a lost connection, cancel, delete).
 - [ ] Verify real transcription and timing with an installed executable/model on desktop, and with tiny/base models on an Android phone (speed, memory, part boundaries, cancel, background work). Additional engines remain pending.
 - ✅ Search desktop personal notes on saved media, including opened online YouTube videos. Timed results open the correct logical item before seeking.
 - ✅ Add full subtitle/transcript search and the local desktop transcription adapter separately from source text imports.

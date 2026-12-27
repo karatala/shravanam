@@ -11,6 +11,9 @@ interface MediaTools {
   transcriptionState(): Promise<AndroidTranscriptionState>;
   transcriptionConfigure(options: { language: string }): Promise<AndroidTranscriptionState>;
   transcriptionChooseModel(): Promise<AndroidTranscriptionState>;
+  transcriptionDownloadModel(options: { file: string; bytes: number; sha256: string }): Promise<AndroidTranscriptionState>;
+  transcriptionCancelModelDownload(): Promise<AndroidTranscriptionState>;
+  transcriptionDeleteModel(options: { file: string }): Promise<AndroidTranscriptionState>;
   transcriptionStart(options: { mediaId: string; key?: string; url?: string }): Promise<AndroidTranscriptionState>;
   transcriptionCancel(): Promise<AndroidTranscriptionState>;
   transcriptionFinish(options: { id: number; recordId?: string; error?: string }): Promise<AndroidTranscriptionState>;

@@ -15,6 +15,7 @@ import { transcriptionText, type TranscriptionCommand, type TranscriptionJob, ty
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeBookmarksById, validLibrarySave } from "./library";
 import { androidMediaTools, type AndroidTranscriptionState } from "./android-media-tools";
+import { speechModel } from "./model-catalog";
 import { importLocalChapterRecords } from "./local-chapters";
 import { readSourceIdRules } from "./source-file-id";
 import { browserDownloadUrl } from "./download-choice";
@@ -355,6 +356,9 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   if (command.type === "state") next = await androidMediaTools.transcriptionState();
   else if (command.type === "cancel") next = await androidMediaTools.transcriptionCancel();
   else if (command.type === "choose-model") next = await androidMediaTools.transcriptionChooseModel();
+  else if (command.type === "download-model") { const model = speechModel(command.file); if (!model) throw new DataError("format"); next = await androidMediaTools.transcriptionDownloadModel(model); }
+  else if (command.type === "cancel-model-download") next = await androidMediaTools.transcriptionCancelModelDownload();
+  else if (command.type === "delete-model") next = await androidMediaTools.transcriptionDeleteModel({ file: command.file });
   else if (command.type === "configure") next = await androidMediaTools.transcriptionConfigure({ language: command.config.language });
   else if (command.type !== "start") throw new DataError("format");
   else {
@@ -390,5 +394,7 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
     } finally { savingTranscript = null; }
   }
   const { transcript, language, ...visible } = next.job ?? {};
-  return { config: next.config, model: next.model ?? null, job: next.job ? visible as TranscriptionJob : null };
+  // Android keeps one model: it counts as downloaded when its name and size are those of a catalog model.
+  const model = next.model ?? null, known = model ? speechModel(model.name) : null;
+  return { config: next.config, model, job: next.job ? visible as TranscriptionJob : null, download: next.download ?? null, downloaded: known && model && known.bytes === model.bytes ? [known.file] : [] };
 }

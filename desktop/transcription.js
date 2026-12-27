@@ -4,6 +4,8 @@ import { constants } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { createConfigFile } from "./config-file.js";
+import { createModelDownloads } from "./model-download.js";
+import { modelErrors } from "../src/model-catalog.ts";
 import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
 const activePhases = ["preparing", "transcribing", "saving"];
@@ -47,6 +49,9 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   let closed = false;
   let writes = Promise.resolve();
   const run = dependencies.run ?? runTranscriptionProcess;
+  // Models of the shared catalog that the person downloads with a press. A finished download becomes the selected model.
+  const models = createModelDownloads(join(profile, "models"), dependencies.models);
+  await models.refresh();
   try {
     const { Whisper, Model, Ffmpeg, Language } = settings.read().Transcription, selected = { executable: Whisper, model: Model, ffmpeg: Ffmpeg, language: Language };
     if (!validTranscriptionConfig(selected)) throw new Error("invalid-config");
@@ -58,7 +63,11 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       if (job.phase === "interrupted") job.error = "Transcription was interrupted. Start it again when ready. / Расшифровка была прервана. Запустите её снова, когда будете готовы.";
     }
   } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
-  const snapshot = () => structuredClone({ config, job });
+  const snapshot = () => structuredClone({ config, job, download: models.state(), downloaded: models.downloaded() });
+  async function saveConfig(next) {
+    const previous = config; config = next;
+    try { await settings.save({ Transcription: { Whisper: config.executable, Model: config.model, Ffmpeg: config.ffmpeg, Language: config.language } }); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
+  }
   function persist() {
     const data = JSON.stringify({ job });
     const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFileAtomic(filename, data); });
@@ -81,7 +90,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.");
       const ffmpeg = await executable(config.ffmpeg, "ffmpeg", "ffmpeg was not found. Install it and enter its path or add it to PATH. / ffmpeg не найден. Установите его и укажите путь либо добавьте в PATH.");
       try { if (!config.model || !(await stat(config.model)).isFile()) throw new Error(); await access(config.model, constants.R_OK); }
-      catch { throw new Error("Choose a readable local whisper.cpp model (.bin). No model is downloaded automatically. / Выберите доступную локальную модель whisper.cpp (.bin). Модели автоматически не скачиваются."); }
+      catch { throw new Error("Download a model from the list or enter the path of a local whisper.cpp model (.bin). / Скачайте модель из списка или укажите путь к локальной модели whisper.cpp (.bin)."); }
       const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true }); directory = await mkdtemp(join(root, "job-"));
       const wave = join(directory, "audio.wav"), output = join(directory, "transcript");
       if (current.cancelled || closed) throw new Error("cancelled");
@@ -116,8 +125,16 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       if (closed) throw new Error("Reopen Shravanam before transcribing. / Откройте Shravanam заново перед распознаванием.");
       if (command.type === "configure") {
         if (active) throw new Error("Wait for transcription to finish or cancel it before changing settings. / Дождитесь завершения распознавания либо отмените его перед изменением настроек.");
-        const previous = config; config = structuredClone(command.config);
-        try { await settings.save({ Transcription: { Whisper: config.executable, Model: config.model, Ffmpeg: config.ffmpeg, Language: config.language } }); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
+        await saveConfig(structuredClone(command.config));
+      } else if (command.type === "download-model") {
+        if (active) throw new Error(modelErrors.busy);
+        void models.start(command.file, async path => { if (!active && !closed) await saveConfig({ ...config, model: path }); });
+      } else if (command.type === "cancel-model-download") models.cancel();
+      else if (command.type === "delete-model") {
+        const path = models.path(command.file);
+        if (active && config.model === path) throw new Error(modelErrors.busy);
+        await models.remove(command.file);
+        if (config.model === path) await saveConfig({ ...config, model: "" });
       } else if (command.type === "start") {
         if (active) throw new Error("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените.");
         const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: /** @type {Promise<void> | null} */ (null) };
@@ -126,7 +143,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       } else if (command.type === "cancel" && active && job.phase !== "saving") { active.cancelled = true; active.abort.abort(); }
       return snapshot();
     },
-    async close() { closed = true; if (active) { active.cancelled = true; active.abort.abort(); await active.done; } await writes; },
-    terminate() { closed = true; if (active) { active.cancelled = true; active.abort.abort(); } },
+    async close() { closed = true; models.close(); if (active) { active.cancelled = true; active.abort.abort(); await active.done; } await writes; },
+    terminate() { closed = true; models.close(); if (active) { active.cancelled = true; active.abort.abort(); } },
   };
 }
