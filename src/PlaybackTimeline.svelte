@@ -26,6 +26,7 @@
   import { timelineMarkerIcons as markerIcons, timelineSeekMarkers } from "./timeline-marker-presentation";
   import UiFilterSegments from "@karatala/ui/UiFilterSegments.svelte";
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
+  import { expand } from "./expand-motion";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
   let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, onkinds, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
@@ -296,7 +297,7 @@
           <span class="run-icons">{#each entry.rows.slice(0, runIconLimit) as row (row.key)}{#if row.kind === "marker"}<span style:--marker-color={timelineMarkerColors[row.group.marker.kind]}><Icon name={markerIcons[row.group.marker.kind]} size={16} /></span>{/if}{/each}</span>
           <span class="row-time"><span class="time-text">{formatTime(first.time)}</span></span>
         </UiButton></div>
-        {#if open}{#each entry.rows as row (row.key)}{@render listRow(row)}{/each}{/if}
+        {#if open}<div class="run-rows" transition:expand>{#each entry.rows as row (row.key)}{@render listRow(row)}{/each}</div>{/if}
       {/if}
     {/each}
   </div>

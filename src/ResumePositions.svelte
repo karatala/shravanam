@@ -25,6 +25,7 @@
   import { iconPaths } from "./icon-paths";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import { hiddenVisits, hideVisit, visitKey } from "./hidden-visits";
+  import { expand } from "./expand-motion";
   import type { Library, LibraryRecord } from "./data/model";
 
   let { library, currentMediaId = null, loading = false, currentSeekEnabled = false, russian = false, onopen, ontrash, query = "", searching = false, sort = "default", cardView = "compact", playback, onplay, onread, onedit, onshare, onqueue, onopenplaylist, onplayplaylist, files, fileCard, visits, onvisit, onvisitplay, onvisitedit, historyLoading }: {
@@ -183,7 +184,7 @@
         {#if historyCount}
           {@const historyOpen = openHistory.includes(group.mediaId)}
           {#if historyOpen}
-            <div class="history-columns">
+            <div class="history-columns" transition:expand>
               {#if saved.length}
                 <div>
                   <h4>{text("Saved positions", "Сохранённые позиции")} · {saved.length}</h4>

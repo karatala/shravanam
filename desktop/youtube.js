@@ -134,7 +134,7 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
       } catch (problem) { if (problem.code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(problem.message)); } }
     }
-    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal);
+    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal, fetch, request.coverQuality);
     return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail, acquisition: {subtitles: subtitles !== null ? "ready" : captionFailed ? "failed" : "missing", cover: thumbnail ? "ready" : "missing"}, diagnostics };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

@@ -1511,6 +1511,8 @@
   /* A white pencil in the corner opens the Editor of this recording. A soft shade under it and a shadow on the icon keep it readable on light and dark covers. Only the button takes pointer input; the rest of the cover stays free. */
   .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 88px; height: 64px; padding: 4px; box-sizing: border-box; background: radial-gradient(circle at bottom right, var(--app-cover-shade), transparent 70%); pointer-events: none; }
   .cover-editor :global(.cover-editor-button) { pointer-events: auto; --karatala-color-text: var(--app-on-cover); color: var(--app-on-cover); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%)); }
+  /* The pencil is pure white on the picture: a flat icon button dims its icon, which is too weak over a light cover. */
+  .cover-editor :global(.cover-editor-button.cover-editor-button.cover-editor-button.cover-editor-button svg) { opacity: 1; }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--karatala-color-background); }
   .player-loading { display: flex; align-items: center; justify-content: center; gap: var(--app-space-2); min-height: 160px; color: var(--karatala-color-muted); }
   .listening { min-width: 0; }
