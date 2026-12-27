@@ -19,7 +19,6 @@
   import { transferLabel, type RecordingTransfer } from "./recording-transfer";
   import type { LibraryView, RecordingCardAction, RecordingCardData } from "./recording-card";
   import type { PlaybackState } from "./playback";
-  import type { DownloadAvailability } from "./offline-downloads";
   import { appTheme, appThemePreview } from "./app-theme";
   import { expand } from "./expand-motion";
   import { get } from "svelte/store";
@@ -39,7 +38,7 @@
   const transfers = new Map<string, RecordingTransfer>([
     ["https://example.org/downloading", { state: "downloading", percent: 37 }], ["https://example.org/downloading-unknown", { state: "downloading" }], ["https://example.org/queued", { state: "queued" }], ["https://example.org/paused", { state: "paused", percent: 45 }],
     ["https://example.org/caching", { state: "caching", percent: 45 }], ["https://example.org/failed", { state: "failed" }], ["https://example.org/saved", { state: "saved" }],
-    ["https://example.org/cached", { state: "cached", percent: 100 }], ["https://example.org/cached-part", { state: "cached", percent: 60 }], ["https://example.org/stopped", { state: "stopped" }], ["https://example.org/online", { state: "online" }],
+    ["https://example.org/cached", { state: "cached", percent: 100 }], ["https://example.org/cached-part", { state: "cached", percent: 60 }], ["https://example.org/stopped", { state: "stopped", percent: 40 }], ["https://example.org/online", { state: "online" }],
   ]);
   const openingId = "gallery-opening", playingId = "gallery-playing", pausedId = "gallery-paused";
   setRecordingCardContext({ trash: id => note(`trash ${id}`)(), browse: url => note(`browser ${url}`)(), download: url => note(`download ${url}`)(), edit: id => note(`edit ${id}`)(),
@@ -75,12 +74,13 @@
     { transfer: { state: "caching", percent: 45 }, caption: ["Saving to the cache while it plays, 45%", "Сохраняется в кеш во время игры, 45%"] },
     { transfer: { state: "queued" }, caption: ["Waiting in the download queue: clock", "Ждёт в очереди загрузок: часы"] },
     { transfer: { state: "downloading", percent: 0 }, caption: ["Downloading, 0%", "Качается, 0%"] },
-    { transfer: { state: "downloading", percent: 37 }, caption: ["Downloading, 37%: ring with an arrow", "Качается, 37%: кольцо со стрелкой"] },
+    { transfer: { state: "downloading", percent: 37 }, caption: ["Downloading, 37%: ring with a still arrow", "Качается, 37%: кольцо с неподвижной стрелкой"] },
     { transfer: { state: "downloading" }, caption: ["Downloading, percent not known (turning ring)", "Качается, процент неизвестен (кольцо крутится)"] },
     { transfer: { state: "paused", percent: 45 }, caption: ["Download paused: ring with a pause", "Загрузка на паузе: кольцо с паузой"] },
     { transfer: { state: "failed" }, caption: ["Download failed: red triangle (on a card it downloads again)", "Ошибка: красный треугольник (на карточке качает снова)"] },
-    { transfer: { state: "stopped" }, caption: ["Download stopped (interrupted)", "Загрузка остановлена (прервана)"] },
-    { transfer: { state: "saved" }, caption: ["Downloaded: arrow into a tray", "Скачано: стрелка в лоток"] },
+    { transfer: { state: "stopped", percent: 40 }, caption: ["Download stopped, 40%: ring with a square", "Загрузка остановлена, 40%: кольцо с квадратом"] },
+      { transfer: { state: "stopped" }, caption: ["Download stopped, share not known: empty ring with a square", "Загрузка остановлена, доля неизвестна: пустое кольцо с квадратом"] },
+    { transfer: { state: "saved" }, caption: ["Downloaded, size not known: arrow into a tray (cards with a known size show only the size)", "Скачано, размер неизвестен: стрелка в лоток (карточки с известным размером показывают только размер)"] },
   ];
   const transferCells: Cell[] = [
     { caption: ["Online only", "Только онлайн"], data: card("Лекция о дружбе", { sourceUrl: "https://example.org/online" }) },
@@ -92,8 +92,8 @@
     { caption: ["Downloading, percent not known", "Скачивается, процент неизвестен"], data: card("Лекция о смирении", { sourceUrl: "https://example.org/downloading-unknown" }) },
     { caption: ["Download paused, 45%", "Загрузка на паузе, 45%"], data: card("Лекция о мире", { sourceUrl: "https://example.org/paused" }) },
     { caption: ["Download failed: the triangle downloads again", "Ошибка загрузки: треугольник качает снова"], data: card("Лекция о долге", { sourceUrl: "https://example.org/failed" }) },
-    { caption: ["Download stopped", "Загрузка остановлена"], data: card("Лекция о тишине", { sourceUrl: "https://example.org/stopped" }) },
-    { caption: ["Downloaded", "Скачано"], data: card("Лекция о знании", { sourceUrl: "https://example.org/saved", size: 41_200_000 }) },
+    { caption: ["Download stopped, 40%", "Загрузка остановлена, 40%"], data: card("Лекция о тишине", { sourceUrl: "https://example.org/stopped" }) },
+    { caption: ["Downloaded: the size in place of an icon", "Скачано: размер вместо значка"], data: card("Лекция о знании", { sourceUrl: "https://example.org/saved", size: 41_200_000 }) },
     { caption: ["File of this device: size, no file icon", "Файл этого устройства: размер, значка нет"], data: card("Глава 1.m4a", { size: 300_000 }) },
     { caption: ["Opens now: spinner on Play", "Открывается: крутилка на Play"], data: { ...card("Лекция о пути"), mediaId: openingId } },
   ];
@@ -144,7 +144,7 @@
   const galleryQueue = $derived({ id: "gallery", mediaIds: queueIds, idx: queueCurrent - 1 + queueClock * 0 });
   const queueData = new Map(queueIds.map((id, idx) => [id, card(`Очередь, глава ${idx + 1}`, { mediaId: id, cover: idx === 3 ? undefined : art[idx % art.length] })]));
   let queuePaused = $state(false);
-  let miniState = $state<DownloadAvailability | "loading">("ready");
+  let miniState = $state<"ready" | "loading">("ready");
   let miniHeight = $state(0);
   const miniPlayback = $derived({ paused: true, loading: miniState === "loading", opening: false, duration: 1800, backward: 15, forward: 30 } as unknown as PlaybackState);
   const views: { value: LibraryView; label: [string, string] }[] = [{ value: "compact", label: ["Cards", "Карточки"] }, { value: "covers", label: ["Large covers", "Обложки"] }, { value: "text", label: ["Compact rows", "Строки"] }];
@@ -302,7 +302,7 @@
     <div class="row">
       <SegmentedControl label={text("Current queue entry", "Текущая запись очереди")} value={queuePaused ? "paused" : "playing"} onchange={value => queuePaused = value === "paused"} options={[{ value: "playing", label: text("Plays", "Играет") }, { value: "paused", label: text("Paused", "Пауза") }]} />
       <UiButton size="medium" label={text("Next recording", "Следующая запись")} text={text("Next recording", "Следующая запись")} path={iconPaths.next} onclick={() => queueCurrent = queueCurrent % queueIds.length + 1} />
-      <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Saved", "Скачано") }, { value: "pending", label: text("Downloads", "Качается") }, { value: "none", label: text("Online", "Онлайн") }, { value: "unknown", label: text("Not checked", "Не проверено") }, { value: "loading", label: text("Loading", "Загрузка") }]} />
+      <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Ready", "Готов") }, { value: "loading", label: text("Loading", "Загрузка") }]} />
     </div>
     <div class="queue-box">
       <PlaybackQueueSheet docked queue={galleryQueue} current={queueData.get(`q-${queueCurrent}`)} paused={queuePaused} {russian} editing={false} disabled={false}
@@ -311,7 +311,7 @@
   </section>
 </main>
 <MiniPlayer bind:height={miniHeight} bannerSpace={0} {russian} playback={miniPlayback} title="Очередь, глава 2" trackTitle="Очередь, глава 2" hasRecording opening={false}
-  status={text("Loading…", "Загрузка…")} canSeek time={125} seekPending={false} availability={miniState === "loading" ? "unknown" : miniState}
+  status={text("Loading…", "Загрузка…")} canSeek time={125} seekPending={false}
   onseek={seconds => note(`seek ${seconds}`)()} ontoggle={note("mini toggle")} onopen={note("mini open")} />
 
 <style>

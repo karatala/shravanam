@@ -311,10 +311,12 @@
   event.preventDefault();
 }} />
 
-{#snippet artwork(data: Pick<RecordingCardData, "title" | "cover" | "video">, playing: boolean, action: () => void)}
+<!-- Only the current row shows Play or Pause on its cover (owner, 2026-12-27). Another row has no icon: a plain button over the whole row starts it. -->
+{#snippet artwork(data: Pick<RecordingCardData, "title" | "cover" | "video">, playing: boolean, action: () => void, icon = false)}
   <div class="artwork">
     <RecordingCover src={data.cover} video={data.video} />
-    {#if onplay}<UiButton size="medium" label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
+    {#if onplay && !icon}<UiButton class="row-play is-fill-width" size="medium" label={text("Play", "Воспроизвести") + " · " + data.title} variant="icon" filled={false} {disabled} onclick={action} />
+    {:else if onplay}<UiButton size="medium" label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
       filled={false} path={iconPaths[playing ? "pause" : "play"]} {disabled} onclick={action} />{/if}
   </div>
 {/snippet}
@@ -361,7 +363,7 @@
     {#if current}
       {@const name = recordingTrackTitle(current)}
       <div class="queue-row now" bind:this={currentRow} bind:offsetHeight={currentHeight} aria-current="true">
-        {@render artwork({ ...current, title: name }, !paused, () => onplay?.())}
+        {@render artwork({ ...current, title: name }, !paused, () => onplay?.(), true)}
         <span class="title track-title" title={name === current.title ? undefined : current.title}>{name}</span>
         <span class="row-position">{text("Now", "Сейчас")}</span>
       </div>
@@ -427,6 +429,10 @@
   .now .row-position { color: var(--karatala-color-text); font-weight: 600; }
   .artwork { position: relative; flex: none; --recording-cover-width: 56px; }
   .artwork :global(button.ui-button) { position: absolute; inset: 0; width: 100%; height: 100%; background: linear-gradient(transparent, var(--app-cover-shade)); color: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
+  .queue-row:has(:global(.row-play)) { position: relative; }
+  .artwork:has(:global(.row-play)) { position: static; }
+  .artwork :global(button.ui-button.ui-button.row-play) { height: 100%; min-height: 0; max-height: none; aspect-ratio: auto; background: none; filter: none; border-radius: var(--app-radius-panel); }
+  .queue-row :global(.queue-handle) { position: relative; z-index: 1; }
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); line-height: 1.3; }
   .track-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   p { color: var(--karatala-color-muted); }

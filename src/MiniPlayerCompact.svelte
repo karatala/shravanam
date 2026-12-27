@@ -1,24 +1,20 @@
 <script lang="ts">
-  // The compact mini player (Settings, View, "Mini player"; owner choice of 2026-12-27): Play, the title with the time, up to two buttons of the mini set at the right and a thin progress bar at the bottom. A saved file shows the tray icon, because a check means only "listened".
+  // The compact mini player (Settings, View, "Mini player"; owner choice of 2026-12-27): Play, the title with the time, up to two buttons of the mini set at the right and a thin progress bar at the bottom. No file state icon stands beside the time (owner, 2026-12-27).
   import InlineSpinner from "./InlineSpinner.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
   import { formatTime, type PlaybackState } from "./playback";
-  import type { DownloadAvailability } from "./offline-downloads";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, time, seekPending, availability = "unknown", buttons, ontoggle, onopen }: {
+  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, time, seekPending, buttons, ontoggle, onopen }: {
     height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; time: number; seekPending: boolean;
-    /** The saved state of the recording, shown before the time. */
-    availability?: DownloadAvailability;
     /** At most two buttons of the mini set (the last two). */
     buttons?: Snippet;
     ontoggle: () => void; onopen: () => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  const saved = $derived(availability === "ready" ? { path: iconPaths.downloaded, label: text("Available offline", "Скачано") } : availability === "pending" ? { path: iconPaths.download, label: text("Download in progress", "Загрузка файла") } : undefined);
   const percent = $derived(opening || !(playback.duration > 0) ? 0 : Math.max(0, Math.min(100, time / playback.duration * 100)));
 </script>
 
@@ -29,7 +25,7 @@
   <UiButton class="mini-open" label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={onopen}>
     <span class="mini-text">
       <span class="mini-line" {title}>{trackTitle}</span>
-      <span class="mini-meta">{#if opening || playback.loading}<InlineSpinner label={status} />{:else if saved}<span class="mini-state" role="img" aria-label={saved.label} title={saved.label}><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14"><path d={saved.path} fill="currentColor" /></svg></span>{/if}
+      <span class="mini-meta">{#if opening || playback.loading}<InlineSpinner label={status} />{/if}
         {#if opening}{text("Opening…", "Открывается…")}{:else}<span class:seek-preview={seekPending}>{formatTime(time)}</span>{#if playback.duration > 0} / {formatTime(playback.duration)}{/if}{/if}</span>
     </span>
   </UiButton>
@@ -46,7 +42,6 @@
   .mini-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--karatala-color-text); }
   .mini-meta { display: flex; align-items: center; gap: var(--app-space-1); color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mini-meta .seek-preview { color: var(--karatala-color-focus); }
-  .mini-state { display: inline-grid; color: var(--karatala-color-accent); }
   .mini-buttons { display: flex; align-items: center; gap: var(--app-space-half); }
   .mini-buttons :global(.play-modes) { gap: var(--app-space-half); }
   .mini-buttons :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }

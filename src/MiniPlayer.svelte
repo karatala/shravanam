@@ -1,22 +1,15 @@
 <script lang="ts">
-  import TransferIcon from "./TransferIcon.svelte";
-  import type { RecordingTransfer } from "./recording-transfer";
   import SeekIcon from "./SeekIcon.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
   import { formatTime, type PlaybackState } from "./playback";
-  import type { DownloadAvailability } from "./offline-downloads";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, availability = "unknown", transfer, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
+  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
     height?: number; width?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
-    /** The saved state of the recording, shown before the time. */
-    availability?: DownloadAvailability;
-    /** Download or cache state of the web address of the recording, when known. It wins over availability, so the mini player shows the same file icon as the cards. */
-    transfer?: RecordingTransfer;
     /** The buttons of the mini set (Settings, View, "Player buttons"): the first half at the left of Back, Play and Forward, the rest at the right. */
     left?: Snippet; right?: Snippet;
     /** Bookmark times and chapter starts (seconds) of the scale. */
@@ -31,8 +24,6 @@
   const percent = (seconds: number) => `${Math.max(0, Math.min(100, seconds / Math.max(playback.duration, 1) * 100))}%`;
   const scaleReady = $derived(!opening && playback.duration > 0);
   const shownTime = $derived(scaleReady ? Math.max(0, Math.min(time, playback.duration)) : 0);
-  /** The shared file icon: downloaded is an arrow into a tray, never a check (a check means only "listened"). */
-  const saved = $derived<RecordingTransfer | undefined>(transfer && transfer.state !== "online" ? transfer : availability === "ready" ? { state: "saved" } : availability === "pending" ? { state: "downloading" } : availability === "none" ? { state: "online" } : undefined);
 </script>
 
 <div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
@@ -47,7 +38,8 @@
   <div class="mini-body">
     <div class="mini-head">
       <UiButton class="mini-open" label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={onopen}><span class="mini-line" {title}>{trackTitle}</span></UiButton>
-      <span class="mini-state">{#if opening || playback.loading}<InlineSpinner label={status} />{:else if saved}<TransferIcon transfer={saved} {russian} />{/if}</span>
+      <!-- No file state icon beside the time (owner, 2026-12-27): only the loading spinner while a recording opens. -->
+      {#if opening || playback.loading}<span class="mini-state"><InlineSpinner label={status} /></span>{/if}
       {#if opening}<small class="mini-position">{text("Opening…", "Открывается…")}</small>
       {:else}<small class="mini-position" class:seek-preview={seekPending} style:min-width={`${Math.max(4, formatTime(playback.duration).length)}ch`}>{formatTime(time)}</small>{/if}
     </div>

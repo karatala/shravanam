@@ -17,7 +17,7 @@ const wholePercent = (value: number) => Math.max(0, Math.min(100, Math.floor(val
 
 export function downloadTransfer(item: Pick<TransferItem, "status" | "percent" | "cached">): RecordingTransfer | undefined {
   const state = item.cached && item.status === "ready" ? "cached" : downloadStates[item.status];
-  return state && { state, ...((state === "downloading" || state === "paused") && item.percent !== undefined && Number.isFinite(item.percent) ? { percent: wholePercent(item.percent) } : {}) };
+  return state && { state, ...((state === "downloading" || state === "paused" || state === "stopped") && item.percent !== undefined && Number.isFinite(item.percent) ? { percent: wholePercent(item.percent) } : {}) };
 }
 
 /** The state to show for each canonical web address. An address without an entry is available online only. */

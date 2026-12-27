@@ -119,8 +119,10 @@
   {/if}
 {/snippet}
 <!-- A failed download is a retry button with the red triangle: a bare red mark did not say what to do. -->
-{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size="small" path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
-{#snippet factsLine()}{#if facts.length || shownTransfer}<span class="file-line">{@render transferIcon()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}</span>{/if}{/snippet}
+{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size="small" path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer && !(shownTransfer.state === "saved" && sizeText)}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
+<!-- The duration stands first, at the same place on every card; then the file state icon, or for a downloaded file only its size (owner, 2026-12-27). -->
+{#snippet factsLine()}{#if facts.length || shownTransfer}<span class="file-line">{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}{@render transferIcon()}</span>{/if}{/snippet}
+{#snippet sizeLine()}{#if sizeText}<small class="size" data-ui-tooltip={shownTransfer?.state === "saved" ? `${text("Downloaded", "Скачано")} · ${sizeText}` : undefined}>{sizeText}</small>{/if}{/snippet}
 <!-- The listening ring: a share of the recording, full when listened. It is drawn around Play, or small beside the text when the card has no Play button. -->
 {#snippet ring(small = false)}{#if progress.state !== "none"}<svg class="listening-ring" class:small class:done={progress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${progress.share * 100} 100`} /></svg>{/if}{/snippet}
 {#snippet playButton(circle: boolean)}
@@ -145,20 +147,20 @@
       {@render playButton(false)}
       <div class="title-copy text-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
       <!-- A compact row has no room for the minutes left: the ring around Play shows the share and its tooltip gives the text. -->
-      {#if !playPrimary}{@render listeningLine()}{/if}
       {@render factsLine()}
-      {#if sizeText}<small class="size">{sizeText}</small>{/if}
+      {@render sizeLine()}
+      {#if !playPrimary}{@render listeningLine()}{/if}
       {@render badge?.()}
       {@render selection?.()}
       {@render more()}
     </div>
     {@render details?.()}
   {:else if view === "compact"}
-    <!-- Small covers (the reference card): the cover at the left, the title beside it, one line under the title with the file icon, the duration, the time left, the size and the materials; Play with its ring and the menu at the right. -->
+    <!-- Small covers (the reference card): the cover at the left, the title beside it, one line under the title with the duration, the file icon or the size, the time left and the materials; Play with its ring and the menu at the right. -->
     <div class="card-overview small-cover">
       <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{@render coverState()}</div>
       <div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
-      {#if hasSummary || badge}<div class="info-line">{@render factsLine()}{@render listeningLine()}{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if data.resources.length}<span class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></span>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
+      {#if hasSummary || badge}<div class="info-line">{@render factsLine()}{@render sizeLine()}{@render listeningLine()}{#if data.resources.length}<span class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></span>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
       {#if details}<div class="card-details">{@render details()}</div>{/if}
       <div class="recording-actions">
         {@render playButton(true)}
@@ -167,10 +169,10 @@
       </div>
     </div>
   {:else}
-  <!-- Large covers: the cover fills the left part; at its right Play with its ring and the menu, then the same status as the small cover card in the same order: file icon and duration, time left, size, materials. The title is under the cover. -->
+  <!-- Large covers: the cover fills the left part; at its right Play with its ring and the menu, then the same status as the small cover card in the same order: duration, file icon or size, time left, materials. The title is under the cover. -->
   <div class="card-overview">
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{@render coverState()}</div>
-    {#if hasSummary || badge}<div class="recording-info">{@render factsLine()}{@render listeningLine()}{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></div>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}{@render details?.()}</div>{/if}
+    {#if hasSummary || badge}<div class="recording-info">{@render factsLine()}{@render sizeLine()}{@render listeningLine()}{#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></div>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}{@render details?.()}</div>{/if}
     <div class="recording-actions">
       {@render playButton(true)}
       {@render selection?.()}
