@@ -1,7 +1,7 @@
 import { spawn, execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
 import { constants } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { createConfigFile } from "./config-file.js";
 import { createModelDownloads } from "./model-download.js";
@@ -49,6 +49,8 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   let closed = false;
   let writes = Promise.resolve();
   const run = dependencies.run ?? runTranscriptionProcess;
+  // The Windows package has whisper-cli in whisper/ beside the program (scripts/desktop-whisper.js). The path of the person comes first, PATH last.
+  const bundledWhisper = dependencies.bundledWhisper ?? join(dirname(process.execPath), "whisper", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli");
   // Models of the shared catalog that the person downloads with a press. A finished download becomes the selected model.
   const models = createModelDownloads(join(profile, "models"), dependencies.models);
   await models.refresh();
@@ -73,8 +75,8 @@ export async function createTranscription(profile, owner, dependencies = {}) {
     const next = writes.then(async () => { await mkdir(profile, { recursive: true }); await writeFileAtomic(filename, data); });
     writes = next.catch(() => {}); return next;
   }
-  async function executable(value, binary, message) {
-    const candidate = value || Bun.which(process.platform === "win32" ? `${binary}.exe` : binary);
+  async function executable(value, binary, message, bundled = "") {
+    const candidate = value || (bundled && await stat(bundled).then(found => found.isFile(), () => false) ? bundled : Bun.which(process.platform === "win32" ? `${binary}.exe` : binary));
     try { if (!candidate || !isAbsolute(candidate) || !(await stat(candidate)).isFile()) throw new Error(); await access(candidate, constants.X_OK); return await realpath(candidate); }
     catch { throw new Error(message); }
   }
@@ -87,7 +89,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       const path = await realpath(source.path);
       const original = await stat(path);
       if (!original.isFile() || !original.size || original.size > transcriptionLimits.sourceBytes) throw new Error("Choose a readable recording below 20 GB. / Выберите доступную запись размером до 20 ГБ.");
-      const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.");
+      const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.", bundledWhisper);
       const ffmpeg = await executable(config.ffmpeg, "ffmpeg", "ffmpeg was not found. Install it and enter its path or add it to PATH. / ffmpeg не найден. Установите его и укажите путь либо добавьте в PATH.");
       try { if (!config.model || !(await stat(config.model)).isFile()) throw new Error(); await access(config.model, constants.R_OK); }
       catch { throw new Error("Download a model from the list or enter the path of a local whisper.cpp model (.bin). / Скачайте модель из списка или укажите путь к локальной модели whisper.cpp (.bin)."); }

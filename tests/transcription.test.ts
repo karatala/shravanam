@@ -93,3 +93,24 @@ test("owned transcription processes use argument arrays, bounded output and canc
   const pending = runTranscriptionProcess(process.execPath, ["-e", "setInterval(()=>{},1000);"], { signal: abort.signal, timeout: 3000 });
   abort.abort(); await expect(pending).rejects.toThrow("cancelled");
 });
+
+test("whisper-cli of the package is used when the person entered no path, and a path of the person wins", async () => {
+  await mkdir(resolve("tmp"), { recursive: true });
+  const profile = await mkdtemp(join(resolve("tmp"), "transcription-bundled-"));
+  const model = join(profile, "model.bin"), source = join(profile, "audio.wav"), bundled = join(profile, "whisper-cli.exe"), own = join(profile, "own-whisper.exe");
+  for (const file of [model, source, bundled, own]) await writeFile(file, "fixture");
+  const calls: string[] = [];
+  const owner = { generation: () => 1, resolveMedia: () => ({ path: source }), saveResult: async (mediaId: string) => ({ id: "transcript", mediaId }) };
+  const run = async (executable: string, args: string[]) => { calls.push(executable); if (args.includes("-i")) { await writeFile(args.at(-1)!, "prepared PCM"); return; } await writeFile(args[args.indexOf("-of") + 1] + ".vtt", vtt); };
+  const transcriber = await createTranscription(profile, owner, { run, bundledWhisper: bundled });
+  try {
+    for (const [executable, expected] of [["", bundled], [own, own]]) {
+      calls.length = 0;
+      // The job of the previous round may still save its state; settings change only after it ends.
+      for (let attempt = 0; ; attempt++) { try { await transcriber.command({ type: "configure", config: { ...transcriptionDefaults, model, executable, ffmpeg: process.execPath, language: "ru" } }); break; } catch (error) { if (attempt > 100) throw error; await Bun.sleep(5); } }
+      await transcriber.command({ type: "start", mediaId: "media" });
+      await waitFor(() => transcriber.snapshot().job.phase === "complete");
+      expect(calls.at(-1)?.toLowerCase()).toBe(expected.toLowerCase());
+    }
+  } finally { await transcriber.close(); }
+});

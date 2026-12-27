@@ -1,5 +1,6 @@
-This APK includes libshravanam_whisper.so, built from whisper.cpp v1.9.6 and its ggml library.
-Source: https://github.com/ggml-org/whisper.cpp/tree/v1.9.6
+Shravanam includes whisper.cpp and its ggml library.
+Android: libshravanam_whisper.so, built from https://github.com/ggml-org/whisper.cpp/tree/v1.9.6
+Windows desktop: whisper-cli and its libraries from the official build b5907 (https://github.com/ggml-org/whisper.cpp/releases/tag/b5907).
 
 MIT License
 
