@@ -3,7 +3,7 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import { iconPaths, type IconName } from "./icon-paths";
-  let { label, value, options, allLabel, iconOnly = false, size, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName; color?: string; fill?: string }[]; allLabel: string; iconOnly?: boolean; size?: number; onchange: (value: Value[]) => void } = $props();
+  let { label, value, options, allLabel, iconOnly = false, size, onchange }: { label: string; value: readonly Value[]; options: readonly { value: Value; label: string; icon?: IconName; color?: string; fill?: string }[]; allLabel: string; iconOnly?: boolean; size?: number | "small" | "medium" | "large"; onchange: (value: Value[]) => void } = $props();
   /** color: the icon of a button that is not chosen. fill: the named theme color of a chosen button, with a white icon. */
   function optionColors(color?: string, fill?: string) {
     if (!color || !fill) return undefined;

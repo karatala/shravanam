@@ -25,7 +25,7 @@
 <div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
 <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${height + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
 <div data-ui-owner="MiniPlayer" class="mini-player" bind:clientHeight={height}>
-  <UiButton class="mini-play" tone="primary" shape="circle" size={40} iconSize={24} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+  <UiButton class="mini-play" tone="primary" shape="circle" size={32} iconSize={20} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
   <UiButton class="mini-open" label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={onopen}>
     <span class="mini-text">
       <span class="mini-line" {title}>{trackTitle}</span>
@@ -40,19 +40,19 @@
 <style>
   /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
   .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--karatala-color-background); pointer-events: none; }
-  .mini-player { --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); position: fixed; z-index: 24; bottom: max(8px, var(--app-safe-bottom)); inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset))); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 8px 9px; overflow: hidden; border-radius: 12px; background: var(--mini-panel); }
+  .mini-player { --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); position: fixed; z-index: 24; bottom: max(8px, var(--app-safe-bottom)); inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset))); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--app-space-2); padding: var(--app-space-2) var(--app-space-2) var(--app-space-2); overflow: hidden; border-radius: var(--app-radius-panel); background: var(--mini-panel); }
   .mini-player > :global(.mini-open) { display: block; min-width: 0; height: auto; padding: 0; text-align: start; }
   .mini-text { display: flex; flex-direction: column; min-width: 0; }
   .mini-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--karatala-color-text); }
-  .mini-meta { display: flex; align-items: center; gap: 4px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mini-meta { display: flex; align-items: center; gap: var(--app-space-1); color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mini-meta .seek-preview { color: var(--karatala-color-focus); }
   .mini-state { display: inline-grid; color: var(--karatala-color-accent); }
-  .mini-buttons { display: flex; align-items: center; gap: 2px; }
-  .mini-buttons :global(.play-modes) { gap: 2px; }
-  .mini-buttons :global(.ui-button.is-icon) { width: 40px !important; min-width: 40px !important; height: 40px !important; min-height: 40px !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  .mini-buttons { display: flex; align-items: center; gap: var(--app-space-half); }
+  .mini-buttons :global(.play-modes) { gap: var(--app-space-half); }
+  .mini-buttons :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-buttons :global(.ui-button.is-icon svg) { opacity: 1; }
   .mini-buttons :global(.ui-button.is-icon.is-active) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
-  .mini-buttons :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; height: 40px !important; min-height: 40px !important; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
+  .mini-buttons :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
   /* The thin progress bar along the bottom edge of the panel. */
   .mini-progress { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
   .mini-progress > span { display: block; height: 100%; background: var(--karatala-color-accent); }

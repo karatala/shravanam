@@ -9,8 +9,8 @@
   import type { DownloadAvailability } from "./offline-downloads";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, availability = "unknown", transfer, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
-    height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
+  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, availability = "unknown", transfer, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
+    height?: number; width?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
     /** The saved state of the recording, shown before the time. */
@@ -26,7 +26,6 @@
     onseek: (seconds: number) => void; ontoggle: () => void; onopen: () => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  let width = $state(0);
   /** A wide panel keeps one row: left buttons, transport, title and scale, right buttons. A narrower one puts the title and scale above the row of the Player (owner choice of 2026-12-27). */
   const oneRow = $derived(width >= 720);
   const percent = (seconds: number) => `${Math.max(0, Math.min(100, seconds / Math.max(playback.duration, 1) * 100))}%`;
@@ -41,9 +40,9 @@
 <div data-ui-owner="MiniPlayer" class="mini-player is-wide" class:in-rows={!oneRow} bind:clientHeight={height} bind:clientWidth={width}>
   <div class="mini-side start">{@render left?.()}</div>
   <div class="mini-transport">
-    <UiButton class="mini-step" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(-playback.backward)} variant="icon" filled={false} size={56} width={48}><SeekIcon seconds={playback.backward} size={34} /></UiButton>
-    <UiButton tone="primary" shape="circle" size={52} iconSize={26} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-    <UiButton class="mini-step" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(playback.forward)} variant="icon" filled={false} size={56} width={48}><SeekIcon seconds={playback.forward} forward size={34} /></UiButton>
+    <UiButton class="mini-step" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(-playback.backward)} variant="icon" filled={false} size="large"><SeekIcon seconds={playback.backward} size={28} /></UiButton>
+    <UiButton tone="primary" shape="circle" size={32} iconSize={20} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
+    <UiButton class="mini-step" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(playback.forward)} variant="icon" filled={false} size="large"><SeekIcon seconds={playback.forward} forward size={28} /></UiButton>
   </div>
   <div class="mini-body">
     <div class="mini-head">
@@ -67,30 +66,28 @@
   /* Page content scrolls under the floating mini player; this canvas strip keeps it from showing beside the player. */
   .mini-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; background: var(--karatala-color-background); pointer-events: none; }
   /* The mini player is a dock: full width, down to the bottom edge (its padding covers the safe area), with a shadow only above it. */
-  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px max(var(--app-page-inset), var(--app-safe-right)) max(6px, var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
+  .mini-player { position: fixed; z-index: 24; bottom: 0; inset-inline: 0; display: grid; grid-template-columns: clamp(52px, 20%, 72px) minmax(0, 1fr) auto; align-items: center; gap: var(--app-space-1) var(--app-space-2); padding: var(--app-space-2) max(var(--app-page-inset), var(--app-safe-right)) max(var(--app-space-2), var(--app-safe-bottom)) max(var(--app-page-inset), var(--app-safe-left)); background: var(--karatala-color-background); box-shadow: 0 -2px 12px var(--app-shadow-soft); }
   .mini-position.seek-preview { color: var(--karatala-color-focus); }
   .mini-position { flex: none; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* Wide mini player (mockup Zh, 2026-12-26): a rounded panel with a calm surface on the page margins (the same left and right edges as the page content); transport, title with pins and scale, and tools on one horizontal axis. Mockup sizes are multiplied by --app-mockup-scale, so the panel matches the 12 px scale of the application. */
   .mini-player.is-wide { --m: var(--app-mockup-scale); --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --mini-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background));
     inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset)));
-    bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "start transport body end"; gap: calc(16px * var(--m)); padding: calc(8px * var(--m)) calc(16px * var(--m)); border-radius: 12px; background: var(--mini-panel); }
-  .mini-side { grid-area: start; display: flex; align-items: center; gap: 2px; min-width: 0; }
+    bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "start transport body end"; gap: var(--app-space-3); padding: var(--app-space-2) var(--app-space-3); border-radius: var(--app-radius-panel); background: var(--mini-panel); }
+  .mini-side { grid-area: start; display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .mini-side.end { grid-area: end; justify-content: flex-end; }
-  .mini-side :global(.play-modes) { gap: 2px; }
-  .mini-transport { grid-area: transport; display: flex; align-items: center; gap: 2px; }
-  .mini-transport :global(.mini-step) { width: 44px !important; min-width: 44px !important; max-width: none !important; height: 44px !important; min-height: 44px !important; color: var(--karatala-color-text); }
-  .mini-transport :global(.mini-step svg) { width: 30px; height: 30px; opacity: 1 !important; }
-  .mini-transport :global(.ui-button.is-primary) { width: 42px !important; min-width: 42px !important; height: 42px !important; min-height: 42px !important; }
-  .mini-transport :global(.ui-button.is-primary svg) { width: 26px; height: 26px; }
+  .mini-side :global(.play-modes) { gap: var(--app-space-half); }
+  .mini-transport { grid-area: transport; display: flex; align-items: center; gap: var(--app-space-half); }
+  .mini-transport :global(.mini-step) { padding: 0; color: var(--karatala-color-text); }
+  .mini-transport :global(.mini-step svg) { opacity: 1 !important; }
   .mini-body { grid-area: body; display: flex; flex-direction: column; min-width: 0; }
-  .mini-head { display: flex; align-items: center; gap: calc(8px * var(--m)); min-width: 0; }
+  .mini-head { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
   .mini-head > :global(.mini-open) { flex: 1 1 auto; min-width: 0; height: auto; padding: 0; justify-content: flex-start; }
   .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
-  .mini-state { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--karatala-color-focus); }
+  .mini-state { display: grid; place-items: center; flex: none; width: var(--karatala-icon-medium); height: var(--karatala-icon-medium); color: var(--karatala-color-focus); }
   .mini-head .mini-position { flex: none; min-width: calc(44px * var(--m)); text-align: end; font-size: var(--ui-font-normal); color: var(--karatala-color-text); }
-  .mini-pins { position: relative; height: calc(20px * var(--m)); }
-  .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: 18px; height: 18px; margin-inline-start: -9px; padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }
-  .mini-pin svg { width: 12px; height: 12px; }
+  .mini-pins { position: relative; height: var(--karatala-icon-medium); }
+  .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: var(--karatala-icon-medium); height: var(--karatala-icon-medium); margin-inline-start: calc(var(--karatala-icon-medium) / -2); padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }
+  .mini-pin svg { width: var(--karatala-icon-small); height: var(--karatala-icon-small); }
   .mini-scale { --track: calc(8px * var(--m)); --knob: calc(20px * var(--m)); position: relative; height: calc(28px * var(--m)); }
   .mini-track, .mini-fill { position: absolute; inset-inline-start: 0; top: calc(50% - var(--track) / 2); height: var(--track); border-radius: calc(var(--track) / 2); pointer-events: none; }
   .mini-track { inset-inline-end: 0; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
@@ -101,13 +98,13 @@
   .mini-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .mini-range:disabled { cursor: default; }
   /* Flat buttons as in the Player: no surface at rest, the accent surface when on, icons at full brightness. */
-  .mini-side :global(.ui-button.is-icon) { width: 40px !important; min-width: 40px !important; max-width: none !important; height: 40px !important; min-height: 40px !important; border-radius: 8px; background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  .mini-side :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-side :global(.ui-button.is-icon svg) { opacity: 1; }
   .mini-side :global(.ui-button.is-icon.is-active), .mini-side :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
-  .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: 40px !important; min-height: 40px !important; padding: 0; border-radius: 8px; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
+  .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; padding: 0; border-radius: var(--app-radius-control); background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
   .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
   /* A phone or a narrow window: the title, time and scale on top, then the row of the Player with Back, Play and Forward exactly in the middle. */
-  .mini-player.is-wide.in-rows { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" "start transport end"; gap: 0 4px; padding: 6px 8px; }
+  .mini-player.is-wide.in-rows { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" "start transport end"; gap: 0 var(--app-space-1); padding: var(--app-space-2); }
   /* A phone on its side: no pin row, so the panel stays low; the pins are also on the Player timeline. */
   @media (orientation: landscape) and (max-height: 480px) { .mini-pins { display: none; } }
 </style>

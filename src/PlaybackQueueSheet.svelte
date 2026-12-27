@@ -417,7 +417,7 @@
   .confirm-text { margin: 0 0 var(--app-space-2); overflow-wrap: anywhere; }
   .confirm-actions { display: flex; justify-content: flex-end; gap: var(--app-space-1); }
   .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: var(--app-space-1); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .queue-row { display: flex; align-items: center; gap: var(--app-space-2); min-height: 40px; padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); }
+  .queue-row { display: flex; align-items: center; gap: var(--app-space-2); min-height: var(--karatala-row-double); padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); }
   .now { background: color-mix(in srgb, var(--karatala-color-focus) 35%, var(--karatala-color-surface)); box-shadow: 0 4px 14px var(--app-shadow-strong); }
   .artwork :global(.recording-cover) { border-radius: 6px; overflow: hidden; }
   .previous .title { color: var(--karatala-color-muted); }

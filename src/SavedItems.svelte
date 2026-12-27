@@ -45,7 +45,8 @@
   let failure = $state("");
   let failedTrashId = $state("");
   let selecting = $state(false), toolbarWidth = $state(0);
-  const filterSize = $derived(toolbarWidth > 0 ? Math.max(20, Math.min(26, Math.floor((toolbarWidth - 66) / 9))) : 26);
+  // Filter tabs are medium (26 px) and small (22 px) only when the row has no room for medium tabs.
+  const filterSize = $derived(toolbarWidth > 0 && Math.floor((toolbarWidth - 66) / 9) < 26 ? "small" : "medium");
   let selectedIds = $state<string[]>([]);
   let exportDraft = $state.raw<{ library: Library; ids: string[]; format: SelectionFormat; file: SelectedExport } | null>(null);
   const exportIds = $derived(selectedIds.filter(id => library.records.some(record => record.id === id)));

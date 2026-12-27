@@ -16,7 +16,7 @@
 {#if progress}
   <div class="download-banner" bind:offsetHeight={height} style:bottom={`calc(${bottomOffset + 6}px + max(0px, var(--app-safe-bottom)))`} role="status">
     <UiButton variant="row" class="download-banner-button" label={text("Open downloads", "Открыть загрузки")} onclick={onopen}>
-      <span class="download-banner-icon"><TransferIcon transfer={progress.state === "downloading" ? { state: "downloading", ...(progress.percent === undefined ? {} : { percent: progress.percent }) } : { state: "queued" }} {russian} size={26} /></span>
+      <span class="download-banner-icon"><TransferIcon transfer={progress.state === "downloading" ? { state: "downloading", ...(progress.percent === undefined ? {} : { percent: progress.percent }) } : { state: "queued" }} {russian} size={20} /></span>
       <span class="download-banner-copy">
         <span class="download-banner-title">{progress.title}</span>
         <span class="download-banner-facts">{facts}</span>

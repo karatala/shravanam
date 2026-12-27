@@ -192,7 +192,7 @@
   .recording-card-shell > :global(.swipe-action > .swipe-content) { border-radius: var(--app-radius-panel); background: transparent; }
   /* At rest the colored action shelves stay hidden, so their edges cannot show around the rounded card corners. */
   .recording-card-shell > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
-  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px; border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
+  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: var(--app-space-1); min-width: 0; padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
   .artwork :global(.recording-cover) { border-radius: 8px; overflow: hidden; }
   .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: var(--app-space-1) var(--app-space-2); align-items: start; }
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
@@ -201,23 +201,23 @@
   .title-beside-cover { align-items: center; }
   .title-beside-cover .artwork { align-self: center; }
   .compact-title { grid-area: 1 / 2; }
-  .text-only { gap: 2px; padding: 4px; }
+  .text-only { gap: var(--app-space-half); padding: var(--app-space-1); }
   .text-row { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
-  .title-copy { min-width: 0; display: grid; gap: 2px; }
+  .title-copy { min-width: 0; display: grid; gap: var(--app-space-half); }
   .text-title { flex: 1; }
   .text-title h3 { font-weight: 400; }
-  .recording-info { grid-area: 1 / 2; display: grid; align-content: start; gap: 2px; min-width: 0; }
-  .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
-  .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
+  .recording-info { grid-area: 1 / 2; display: grid; align-content: start; gap: var(--app-space-half); min-width: 0; }
+  .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--app-space-half); min-width: 0; }
+  .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: var(--app-space-half); justify-self: end; }
   .recording-info:empty, .card-footer:empty, .card-content:empty { display: none; }
   h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-heading); line-height: 1.35; font-weight: 600; }
   small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   mark { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-focus) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: var(--app-space-half) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { display: inline-flex; align-items: center; gap: var(--app-space-half); justify-self: start; padding: var(--app-space-half) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   /* Card variant 2 (2026-12-26). The file icon stands before the duration; the listening ring goes around Play. */
-  .file-line { display: inline-flex; align-items: center; gap: 4px; justify-self: start; min-width: 0; }
+  .file-line { display: inline-flex; align-items: center; gap: var(--app-space-1); justify-self: start; min-width: 0; }
   .covers .file-line { justify-self: end; }
   .file-line :global(.file-retry.ui-button) { margin: -2px; color: var(--app-danger); }
   .play-ring { position: relative; display: inline-grid; place-items: center; }
@@ -244,13 +244,13 @@
   .bars rect:nth-child(2) { animation-delay: -.4s; }
   .bars rect:nth-child(3) { animation-delay: -.8s; }
   @keyframes card-bars { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
-  @media (prefers-reduced-motion: reduce) { .bars rect { animation: none; } .bars rect:nth-child(1) { transform: scaleY(.6); } .bars rect:nth-child(3) { transform: scaleY(.8); } }  .listened { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .bars rect { animation: none; } .bars rect:nth-child(1) { transform: scaleY(.6); } .bars rect:nth-child(3) { transform: scaleY(.8); } }  .listened { display: inline-flex; align-items: center; gap: var(--app-space-1); margin-inline-start: auto; white-space: nowrap; }
   /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
   .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: calc(var(--karatala-row-single) + var(--app-space-half)); }
   .beside-menu .listened:has(+ .meta-badge) { margin-inline-end: 0; }
   .meta-badge { display: flex; margin-inline-start: auto; }
   .listened + .meta-badge { margin-inline-start: 0; }
-  .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+  .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--app-space-2); min-width: 0; }
   .has-meta .artwork { grid-row: 1 / span 2; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }

@@ -88,7 +88,7 @@
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
   {#if opening}<InlineSpinner label={text("Opening…", "Открытие…")} />{:else if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
   {:else if size && (local || playback.offline || shown === "ready")}<span class="file-size" data-ui-tooltip={storage.label} aria-label={storage.label + " · " + formatMegabytes(size, russian)}>{formatMegabytes(size, russian)}</span>
-  {:else if local || transfer.state !== "online" || download !== "unknown" || cached}<TransferIcon {transfer} {russian} size={22} />{:else}<span data-ui-tooltip={storage.label}><Icon name="cloud" label={storage.label} size={18} /></span>{/if}
+  {:else if local || transfer.state !== "online" || download !== "unknown" || cached}<TransferIcon {transfer} {russian} size={20} />{:else}<span data-ui-tooltip={storage.label}><Icon name="cloud" label={storage.label} size={18} /></span>{/if}
   <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
 </div>
 

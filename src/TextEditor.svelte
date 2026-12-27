@@ -73,7 +73,7 @@
         <!-- The formatting row is a toolbar, so its buttons follow the tool kind and do not rise. -->
         <div class="leading-tools ui-tool-grid">
           <UiSegmentedGroup label={russian ? "Форматирование текста" : "Text formatting"} hover="color">
-            {#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} size={actions ? 22 : undefined} {disabled} onpointerdown={event => event.preventDefault()} onclick={() => format(tool.action)} />{/each}
+            {#each tools as tool}<UiButton label={russian ? tool.russian : tool.english} variant="icon" path={tool.path} size={actions ? "small" : undefined} {disabled} onpointerdown={event => event.preventDefault()} onclick={() => format(tool.action)} />{/each}
           </UiSegmentedGroup>
         </div>
       {/if}

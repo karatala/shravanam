@@ -154,11 +154,13 @@
 <style>
   /* Rows use the shared settings row layout from Player.svelte: label left, control in the right column. */
   section { min-width: 0; }
-  .toolbar, .voice-control-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .toolbar, .voice-control-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1) var(--app-space-2); }
   .toolbar { margin-bottom: var(--app-space-2); justify-content: flex-end; }
   form { display: grid; gap: var(--app-space-2); }
   .setting-rows { display: grid; gap: var(--app-space-1); }
-  .voice-control-row { flex-wrap: nowrap; gap: 4px; }
+  .voice-control-row { flex-wrap: nowrap; gap: var(--app-space-1); }
+  /* The short Voice label leaves the rest of the row to the voice list, so its value is not cut on a narrow screen. */
+  .setting-row:has(> .voice-control-row) { grid-template-columns: auto minmax(0, 1fr); }
   .voice-select { flex: 1; min-width: 0; }
   .voice-select :global(.ui-select), .setting-row :global(.ui-select) { width: 100%; min-width: 0; }
   .voice-test { justify-self: end; }

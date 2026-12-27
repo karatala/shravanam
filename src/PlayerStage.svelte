@@ -92,13 +92,12 @@
   /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
   .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: var(--app-space-2); }
-  /* Panel proportions of mockup E (sizes times --app-mockup-scale): rows from 33 px (27 px inside a group), a 33 px filter and tabs; the text keeps the application sizes. Set here, so the phone list keeps its sizes. */
-  .wide { --m: var(--app-mockup-scale); }
-  .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: calc(44px * var(--m)); }
-  .wide :global(.listening .marker-list .marker-cards article) { min-height: calc(44px * var(--m)); }
-  .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: calc(36px * var(--m)); }
-  .wide :global(.listening .marker-tools) { min-height: calc(44px * var(--m)); }
-  .wide :global(.listening .marker-filter .ui-button) { height: calc(44px * var(--m)) !important; min-height: calc(44px * var(--m)) !important; }
+  /* Panel proportions of mockup E on the size scale: rows from 32 px (28 px inside a group), a 32 px filter and tabs; the text keeps the application sizes. Set here, so the phone list keeps its sizes. */
+  .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: var(--karatala-control-large); }
+  .wide :global(.listening .marker-list .marker-cards article) { min-height: var(--karatala-control-large); }
+  .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: var(--karatala-row-single); }
+  .wide :global(.listening .marker-tools) { min-height: var(--karatala-control-large); }
+  .wide :global(.listening .marker-filter .ui-button) { height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; }
 
   /* Phone: the player block, the status line, the details tabs and the content of the chosen tab, one under the other; the tabs stick under the player block. */
   .details:not(.wide) :global(.listening) { display: contents; }
@@ -114,7 +113,7 @@
   .side-surface { grid-column: -2 / -1; grid-row: 1 / -1; border-radius: var(--app-radius-panel); background: var(--stage-surface); }
   .stacked .side-surface { grid-row: 4 / -1; }
   .wide > .details-head { grid-area: head; position: relative; z-index: 1; min-width: 0; padding: var(--app-space-2) var(--app-space-2) var(--app-space-half); }
-  .wide > .details-head :global(.details-tabs .ui-button) { height: calc(44px * var(--app-mockup-scale)) !important; min-height: calc(44px * var(--app-mockup-scale)) !important; }
+  .wide > .details-head :global(.details-tabs .ui-button) { height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; }
   .wide > .details-empty { grid-area: panel; position: relative; z-index: 1; margin: var(--app-space-2) var(--app-space-3); }
   .wide > .details-body { grid-area: panel; position: relative; z-index: 1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 var(--app-space-2) var(--app-space-2); }
   .wide > .details-body { --karatala-color-background: var(--stage-surface); }

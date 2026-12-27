@@ -82,8 +82,8 @@
   .preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--app-space-1); }
   .preview-grid.mini { padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .preview-button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--karatala-color-text); }
-  .preview-play { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--karatala-color-accent); color: var(--app-on-cover); }
-  .preview-play.small { width: 30px; height: 30px; }
+  .preview-play { display: grid; place-items: center; width: var(--karatala-control-large); height: var(--karatala-control-large); border-radius: 50%; background: var(--karatala-color-accent); color: var(--app-on-cover); }
+  .preview-play.small { width: var(--karatala-control-medium); height: var(--karatala-control-medium); }
   .speed-mark { font-weight: 600; font-size: var(--ui-font-small); }
   #player-buttons-setting :global(.place-group) { display: flex; width: 100%; margin-block: var(--app-space-2) var(--app-space-half); }
   #player-buttons-setting :global(.place-group .ui-button) { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; white-space: nowrap; }
@@ -91,7 +91,7 @@
   .caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 600; }
   .count { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .on-view { display: grid; gap: var(--app-space-half); margin: 0; padding: 0; list-style: none; }
-  .on-view li { display: flex; align-items: center; gap: var(--app-space-1); min-height: 40px; border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
+  .on-view li { display: flex; align-items: center; gap: var(--app-space-1); min-height: var(--karatala-row-double); border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
   .on-view :global(.row-handle) { flex: none; touch-action: none; cursor: grab; }
   .on-view li.dragged { opacity: .5; }
   .on-view li.empty { color: var(--karatala-color-muted); cursor: default; padding-block: var(--app-space-2); }

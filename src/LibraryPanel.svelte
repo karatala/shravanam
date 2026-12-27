@@ -126,7 +126,7 @@
     return () => clearTimeout(timer);
   });
   let panelWidth = $state(0);
-  const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? 22 : undefined);
+  const toolbarButtonSize = $derived(panelWidth > 0 && panelWidth < 320 ? "small" : "medium");
   let panelElement: HTMLElement;
   let dockBox = $state({ left: 0, width: 0 });
   $effect(() => {

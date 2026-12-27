@@ -12,7 +12,7 @@
 <UiSegmentedGroup class="details-tabs" label={russian ? "Подробности записи" : "Recording details"} hover="color">
   {#each options as option (option.value)}
     {@const label = option.count === undefined ? name(option.value) : `${name(option.value)}: ${option.count}`}
-    <UiSegmentedButton fillWidth {label} title={label} text={detailsCountText(option.count) || undefined} path={iconPaths[detailsTabIcons[option.value]]} class={option.empty ? "is-empty-tab" : ""} active={value === option.value} onclick={() => onchange(option.value)} />
+    <UiSegmentedButton size="medium" fillWidth {label} title={label} text={detailsCountText(option.count) || undefined} path={iconPaths[detailsTabIcons[option.value]]} class={option.empty ? "is-empty-tab" : ""} active={value === option.value} onclick={() => onchange(option.value)} />
   {/each}
 </UiSegmentedGroup>
 

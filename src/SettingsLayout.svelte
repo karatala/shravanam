@@ -28,7 +28,7 @@
   .settings-content :global(.settings-section) { display: flex; flex-direction: column; gap: var(--app-space-3); min-width: 0; padding-bottom: var(--app-space-3); }
   .settings-content :global(.settings-section[hidden]) { display: none; }
   .settings-content :global(.settings-section > div:empty) { display: none; }
-  .settings-head { display: flex; align-items: center; gap: var(--app-space-2); min-height: 40px; margin-bottom: var(--app-space-2); position: sticky; top: var(--settings-sticky-top); z-index: 23; background: var(--karatala-color-background); box-shadow: 0 -8px 0 var(--karatala-color-background); }
+  .settings-head { display: flex; align-items: center; gap: var(--app-space-2); min-height: var(--karatala-control-large); margin-bottom: var(--app-space-2); position: sticky; top: var(--settings-sticky-top); z-index: 23; background: var(--karatala-color-background); box-shadow: 0 -8px 0 var(--karatala-color-background); }
   .settings-head.plain { position: static; }
   .settings-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--ui-font-large, 1.15em); font-weight: 600; overflow-wrap: anywhere; }
   .workspace-panel.settings :global(.setting-row > span:first-child) { min-width: 0; overflow-wrap: anywhere; }
