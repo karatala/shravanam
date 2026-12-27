@@ -190,6 +190,15 @@ public final class ProfileDataTest {
         assertEquals("Joined", firstTitle(this.library()).getString("title"));
     }
 
+    @Test public void settingsWithoutTheCoversSectionGiveTheDefaultAndACoverChangeIsSaved() throws Exception {
+        ProfileData.open(this.context, earlier(), "profile-1"); this.restart();
+        assertFalse(this.privateText("config.ini").contains("[Covers]"));
+        assertEquals("720", YouTubeLibraryMetadata.coverQuality()); assertTrue(ProfileData.values("unknown-store").isEmpty()); assertFalse(ProfileData.edit("unknown-store", false, java.util.Collections.singletonMap("Name", "value")));
+        assertTrue(ProfileData.edit("covers", false, java.util.Collections.singletonMap("Quality", "max"))); ProfileData.save(); this.restart();
+        assertTrue(this.privateText("config.ini").contains("[Covers]\nQuality=max\n")); assertEquals("max", YouTubeLibraryMetadata.coverQuality());
+        assertTrue(this.library().getJSONObject("library").getJSONArray("records").length() > 0);
+    }
+
     @Test public void theSettingsCopyHasNoSecretsAndReturnsTheSettings() throws Exception {
         ProfileData.open(this.context, earlier(), "profile-1");
         Map<String, Object> interfaceValues = new HashMap<>(ProfileData.values(SettingsFile.INTERFACE)); interfaceValues.put("shravanam-access-token", "abc"); interfaceValues.put("shravanam-place", "content://tree/1"); interfaceValues.put("shravanam-form", "{\"password\":\"four words\"}");

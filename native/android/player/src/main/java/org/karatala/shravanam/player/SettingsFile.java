@@ -18,15 +18,15 @@ import org.json.JSONTokener;
  * The copy is plain text, so `copy` leaves out everything that looks like a secret, a path or a file permission.
  */
 final class SettingsFile {
-    static final String SHARED = "Shared", SYNC = "Sync", CACHE = "Cache", TRASH = "Trash", COPY = "Copy", INTERFACE = "interface";
+    static final String SHARED = "Shared", SYNC = "Sync", CACHE = "Cache", TRASH = "Trash", COVERS = "Covers", COPY = "Copy", INTERFACE = "interface";
     /** Player stores with settings and their sections. */
     private static final Map<String, String> SECTIONS = new LinkedHashMap<>();
     static {
         SECTIONS.put("shravanam.playback", "Android player"); SECTIONS.put("shravanam.sleep", "Android sleep"); SECTIONS.put("shravanam-interface", "Android language");
-        SECTIONS.put("video-captions", "Android captions"); SECTIONS.put("site-configs", "Android site rules"); SECTIONS.put(INTERFACE, "Android interface"); SECTIONS.put("sync", SYNC); SECTIONS.put("cache", CACHE); SECTIONS.put("trash", TRASH);
+        SECTIONS.put("video-captions", "Android captions"); SECTIONS.put("site-configs", "Android site rules"); SECTIONS.put(INTERFACE, "Android interface"); SECTIONS.put("sync", SYNC); SECTIONS.put("cache", CACHE); SECTIONS.put("trash", TRASH); SECTIONS.put("covers", COVERS);
     }
     /** Sections with the names and the plain values of the desktop application. */
-    private static final List<String> PLAIN = Arrays.asList("sync", "cache", "trash");
+    private static final List<String> PLAIN = Arrays.asList("sync", "cache", "trash", "covers");
     private static final String[][] SHARED_KEYS = { { "Speed", "speed" }, { "SeekBack", "backward" }, { "SeekForward", "forward" } };
     private static final List<String> PLAYER = Arrays.asList("speed", "backward", "forward", "repeat", "shuffle", "preload-next", "notification-buttons"), SLEEP = Arrays.asList("defaultsVersion", "settings", "speech");
     private static final Pattern SECRET_NAME = Pattern.compile("(?i).*(password|passwd|secret|token|cookie|credential|authorization|api-?key|private-?key).*");
@@ -38,7 +38,7 @@ final class SettingsFile {
         switch (store) {
             case "shravanam.playback": return PLAYER.contains(key);
             case "video-captions": return key.equals("languages");
-            case "shravanam-interface": case "site-configs": case INTERFACE: case "sync": case "cache": case "trash": return true;
+            case "shravanam-interface": case "site-configs": case INTERFACE: case "sync": case "cache": case "trash": case "covers": return true;
             default: return false;
         }
     }

@@ -47,8 +47,8 @@ final class ProfileData {
     }
     static final List<String> documents = Arrays.asList("library", "webdav", "backup", "schedule");
     static final List<String> stores = Arrays.asList("shravanam.playback", "shravanam.listening", "shravanam.queue", "shravanam.sleep", "shravanam-interface", "video-captions", "site-configs");
-    /** Settings of the interface, and of the exchange, the cache and Trash with the names of their sections. */
-    private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash");
+    /** Settings of the interface, and of the exchange, the cache, Trash and covers with the names of their sections. */
+    private static final List<String> settingStores = Arrays.asList(SettingsFile.INTERFACE, "sync", "cache", "trash", "covers");
     private static final int retrySeconds = 60, idleSeconds = 60;
     private static final String releasedPath = "state/library.text", notMovedPath = "state/not-moved", movedTimesPath = "state/moved-times-restored";
     private static final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(), writer = Executors.newSingleThreadScheduledExecutor(), libraryWorker = Executors.newSingleThreadScheduledExecutor();
@@ -349,11 +349,12 @@ final class ProfileData {
 
     // Player stores. ProfilePreferences gives them the usual Android preferences interface.
     /** A change replaces the map and never edits it, so a reader needs no copy. */
-    static Map<String, Object> values(String store) { synchronized (lock) { return entries == null ? Collections.emptyMap() : Collections.unmodifiableMap(entries.get(store).values); } }
+    /** A store that this version does not know has no values, so a missing setting gives its default value. */
+    static Map<String, Object> values(String store) { synchronized (lock) { Entry entry = entries == null ? null : entries.get(store); return entry == null || entry.values == null ? Collections.emptyMap() : Collections.unmodifiableMap(entry.values); } }
     static boolean edit(String store, boolean clear, Map<String, Object> changes) {
         synchronized (lock) {
-            if (entries == null) return false;
-            Entry entry = entries.get(store);
+            Entry entry = entries == null ? null : entries.get(store);
+            if (entry == null || entry.values == null) return false;
             Map<String, Object> next = clear ? new HashMap<>() : new HashMap<>(entry.values);
             for (Map.Entry<String, Object> change : changes.entrySet()) if (change.getValue() == null) next.remove(change.getKey()); else next.put(change.getKey(), change.getValue());
             if (next.equals(entry.values)) return true;

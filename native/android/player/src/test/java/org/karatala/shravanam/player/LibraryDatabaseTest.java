@@ -62,7 +62,7 @@ public final class LibraryDatabaseTest {
     @Test public void eachKindOfRecordMovesInThisEngine() throws Exception {
         JSONObject library = new JSONObject(everyKind()); java.util.Set<String> kinds = new java.util.TreeSet<>(); JSONArray records = library.getJSONArray("records");
         for (int idx = 0; idx < records.length(); idx++) kinds.add(records.getJSONObject(idx).getString("kind"));
-        assertEquals("[audio-effects, bookmark, chapter, history, image, media, note, playlist, progress, recording-state, settings, source, text, youtube-materials]", kinds.toString());
+        assertEquals("[audio-effects, bookmark, chapter, history, image, media, note, playlist, progress, recording-state, segment, settings, source, text, youtube-materials]", kinds.toString());
         File folder = this.folders.newFolder(); JSONObject converted = this.convert(folder, store(library)); String store = converted.getString("store");
         assertEquals(0, converted.getInt("skipped")); assertEquals("{\"text:no-comment-id\":1}", converted.getJSONObject("reasons").toString());
         for (String kind : kinds) if (!kind.equals("settings")) assertTrue(kind, count(store, kind) > 0);
