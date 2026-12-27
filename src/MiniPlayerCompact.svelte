@@ -54,6 +54,6 @@
   .mini-buttons :global(.ui-button.is-icon.is-active) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
   .mini-buttons :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
   /* The thin progress bar along the bottom edge of the panel. */
-  .mini-progress { position: absolute; inset-inline: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
-  .mini-progress > span { display: block; height: 100%; background: var(--karatala-color-accent); }
+  .mini-progress { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
+  .mini-progress > span { display: block; height: 100%; background: var(--karatala-color-focus); }
 </style>

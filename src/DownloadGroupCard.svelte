@@ -48,5 +48,5 @@
   .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: var(--app-space-2); margin-block-start: var(--app-space-2); }
   /* The count badge covers the end of this line too. CollectionStack keeps only the last row of a card clear of it. */
   .above-progress { margin-inline-end: 34px; }
-  progress { display: block; width: 100%; height: 5px; margin: var(--app-space-2) 0 var(--app-space-half); accent-color: var(--karatala-color-focus); }
+  progress { width: 100%; margin: var(--app-space-2) 0 var(--app-space-half); }
 </style>

@@ -192,7 +192,7 @@
     <p class="hint">{text("One shared icon for each file state; each state has its own shape, so color is not the only sign. A check means only \"listened\".", "Один общий значок для каждого состояния файла; у каждого своя форма, поэтому цвет не единственный признак. Галочка значит только «прослушано».")}</p>
     <div class="icons">
       {#each iconStates as item}
-        <div class="icon-cell"><TransferIcon transfer={item.transfer} {russian} size={28} /><span><b>{text(...item.caption)}</b><small>{transferLabel(item.transfer, russian)}</small></span></div>
+        <div class="icon-cell"><TransferIcon transfer={item.transfer} {russian} size={20} /><span><b>{text(...item.caption)}</b><small>{transferLabel(item.transfer, russian)}</small></span></div>
       {/each}
     </div>
   </section>
@@ -274,10 +274,11 @@
       <div class="icon-cell"><span class="status-line"><InlineSpinner label={text("Loading materials…", "Загрузка материалов…")} /><span>{text("Loading materials…", "Загрузка материалов…")}</span></span><span><b>{text("In progress: status line", "Идёт: строка статуса")}</b><small>{text("Player, Editor, queue, exchange", "Плеер, редактор, очередь, обмен")}</small></span></div>
       <div class="icon-cell"><BusyButton busy={busyDemo} label={text("Finding comments…", "Поиск комментариев…")}><UiButton size="medium" label={text("Find comments", "Найти комментарии")} text={text("Find comments", "Найти комментарии")} path={iconPaths.search} disabled={busyDemo} onclick={() => busyDemo = true} /></BusyButton><span><b>{text("In progress: button", "Идёт: кнопка")}</b><small>{text("Keeps its size; the label is hidden", "Размер тот же, подпись скрыта")}</small></span></div>
       <div class="icon-cell"><span class="loading-area"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></span><span><b>{text("In progress: empty area", "Идёт: пустое место")}</b><small>{text("Cover, player start, lists", "Обложка, запуск плеера, списки")}</small></span></div>
-      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading", percent: 37 }} {russian} size={28} /><span><b>{text("With a percent", "С процентом")}</b><small>{transferLabel({ state: "downloading", percent: 37 }, russian)}</small></span></div>
-      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading" }} {russian} size={28} /><span><b>{text("Percent not known", "Процент неизвестен")}</b><small>{transferLabel({ state: "downloading" }, russian)}</small></span></div>
-      <div class="icon-cell"><span class="empty-line">{text("No saved comments", "Нет сохранённых комментариев")}</span><span><b>{text("Empty", "Пусто")}</b><small>{text("Plain muted text inside the tab", "Простой приглушённый текст во вкладке")}</small></span></div>
-      <div class="icon-cell"><TransferIcon transfer={{ state: "failed" }} {russian} size={28} /><span><b>{text("Stopped, with Retry", "Сбой, с повтором")}</b><small>{text("Floating notice with Retry; on a card the red triangle downloads again", "Всплывающее уведомление с «Повторить»; на карточке красный треугольник качает снова")}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading", percent: 37 }} {russian} size={20} /><span><b>{text("With a percent", "С процентом")}</b><small>{transferLabel({ state: "downloading", percent: 37 }, russian)}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "downloading" }} {russian} size={20} /><span><b>{text("Percent not known", "Процент неизвестен")}</b><small>{transferLabel({ state: "downloading" }, russian)}</small></span></div>
+      <div class="icon-cell"><span class="progress-sample"><progress max="100" value="37"></progress><progress></progress></span><span><b>{text("Progress bar", "Полоса прогресса")}</b><small>{text("Downloads and playlists: 4 px; an unknown share moves", "Загрузки и плейлисты: 4 px; неизвестная доля движется")}</small></span></div>
+<div class="icon-cell"><span class="empty-line">{text("No saved comments", "Нет сохранённых комментариев")}</span><span><b>{text("Empty", "Пусто")}</b><small>{text("Plain muted text inside the tab", "Простой приглушённый текст во вкладке")}</small></span></div>
+      <div class="icon-cell"><TransferIcon transfer={{ state: "failed" }} {russian} size={20} /><span><b>{text("Stopped, with Retry", "Сбой, с повтором")}</b><small>{text("Floating notice with Retry; on a card the red triangle downloads again", "Всплывающее уведомление с «Повторить»; на карточке красный треугольник качает снова")}</small></span></div>
     </div>
     <p class="hint">{text("After 8 seconds the Player status line adds \"Taking longer than usual\" and, where possible, Retry or Cancel; without a network it says \"No network\" and repeats the action when the network returns. While a recording opens, the cover place shows a calm placeholder and only the status line spins.", "Через 8 секунд строка статуса плеера добавляет «Дольше обычного» и, где можно, «Повторить» или «Отмена»; без сети пишет «Нет сети» и повторяет действие, когда сеть появится. Пока запись открывается, на месте обложки спокойная заглушка, крутится только строка статуса.")}</p>
   </section>
@@ -337,6 +338,8 @@
   .corner-sample.control { border-radius: var(--app-radius-control); }
   .corner-sample.panel { border-radius: var(--app-radius-panel); }
   .corner-sample.round { border-radius: 50%; }
+  .icon-cell .progress-sample { display: flex; flex-direction: column; gap: var(--app-space-2); width: 64px; flex: none; }
+  .progress-sample progress { width: 100%; }
   .loading-area { display: block; width: 64px; height: var(--karatala-control-large); border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
   .loading-area :global(.ui-loading) { min-height: 0; }
   .empty-line { min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }

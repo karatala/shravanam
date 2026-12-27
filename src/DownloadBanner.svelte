@@ -33,5 +33,5 @@
   .download-banner-copy { display: grid; min-width: 0; }
   .download-banner-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); }
   .download-banner-facts { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
-  progress { grid-column: 1 / -1; width: 100%; height: 3px; accent-color: var(--karatala-color-focus); }
+  progress { grid-column: 1 / -1; width: 100%; }
 </style>

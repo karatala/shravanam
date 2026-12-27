@@ -328,5 +328,5 @@
 
   p { margin: var(--app-space-2) 0; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  progress { display: block; width: 100%; height: 5px; margin: var(--app-space-2) 0 var(--app-space-1); accent-color: var(--karatala-color-focus); }
+  progress { width: 100%; margin: var(--app-space-2) 0 var(--app-space-1); }
 </style>

@@ -146,3 +146,13 @@ button:focus-visible { outline: 2px solid var(--karatala-color-focus); outline-o
 :root:root[data-karatala-theme] { --karatala-radius-control: var(--app-radius-control); --karatala-radius-field: var(--app-radius-control); --karatala-radius-menu: var(--app-radius-control); --karatala-radius-popup: var(--app-radius-panel); --karatala-radius-option: var(--app-radius-control); --karatala-radius-mark: var(--app-radius-control); }
 /* Headings and bold text use the strong weight of the scale (600), not the browser bold (700). */
 :where(h1, h2, h3, h4, h5, h6, b, strong) { font-weight: var(--karatala-font-weight-strong, 600); }
+/* One look for every progress bar: a 4 px rounded track of the neutral color with the focus color as fill, the same as the thin bar of the compact mini player. An unknown share shows only the track. */
+progress { appearance: none; -webkit-appearance: none; display: block; box-sizing: border-box; height: 4px; border: none; border-radius: 999px; overflow: hidden; color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
+progress::-webkit-progress-bar { border-radius: 999px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
+progress::-webkit-progress-value { border-radius: 999px; background: var(--karatala-color-focus); }
+progress::-moz-progress-bar { border-radius: 999px; background: var(--karatala-color-focus); }
+/* An unknown share: a short fill segment moves along the track, so running work never looks like 0 %. It stands still with reduced motion. */
+progress:indeterminate, progress:indeterminate::-webkit-progress-bar { background: linear-gradient(90deg, transparent 0 40%, var(--karatala-color-focus) 40% 60%, transparent 60% 100%) 0 0 / 250% 100% no-repeat, color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); animation: progress-unknown 1.4s linear infinite; }
+progress:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes progress-unknown { from { background-position: 100% 0, 0 0; } to { background-position: 0 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { progress:indeterminate, progress:indeterminate::-webkit-progress-bar { animation: none; background-position: 50% 0, 0 0; } }
