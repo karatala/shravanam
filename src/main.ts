@@ -7,12 +7,14 @@ import "./theme.css";
 import { openAppDataFolder } from "./app-data-folder";
 import { startAppTheme } from "./app-theme";
 import { openLibraryEncryption } from "./library-encryption-client";
+import { watchTouchTargets } from "./touch-targets";
 
 document.documentElement.dataset.appearance = "rachana-dark";
 document.documentElement.dataset.karatalaTheme = "rachana";
 startAppTheme();
 installHoverInput(window);
 suppressNativeContextMenu(document);
+watchTouchTargets(document.documentElement);
 // Development demo of card looks: /?demo=cards. It uses fake data and is loaded only on request.
 // The gallery of all card states (/?demo=gallery) exists only in a development build: the production build replaces NODE_ENV, so the condition is false and the import is left out.
 declare const process: { env: { NODE_ENV?: string } };
