@@ -27,13 +27,13 @@
   const downloading = $derived(jobState?.download && ["downloading", "verifying"].includes(jobState.download.phase) ? jobState.download : null);
   const megabytes = (bytes: number) => `${Math.round(bytes / 1048576)} ${text("MB", "МБ")}`;
   // A link in the search field shows its model files in place of the catalog; the computer downloads one only on a press (src/model-url.ts).
-  const linkMode = $derived(!android && looksLikeModelUrl(modelQuery));
+  const linkMode = $derived(looksLikeModelUrl(modelQuery));
   let linkFiles = $state.raw<ModelUrlFile[]>([]);
   let linkChecking = $state(false);
   let linkTimer: ReturnType<typeof setTimeout> | undefined, linkRequest = 0;
   function checkLink(value: string) {
     clearTimeout(linkTimer); linkFiles = []; const request = ++linkRequest;
-    if (android || !looksLikeModelUrl(value)) { linkChecking = false; return; }
+    if (!looksLikeModelUrl(value)) { linkChecking = false; return; }
     linkChecking = true; failure = "";
     linkTimer = setTimeout(async () => {
       try { const next = await requestLibrary({ type: "transcription", command: { type: "probe-model-url", url: value.trim() } }); if (request === linkRequest) { linkFiles = next.probe?.files ?? []; apply(next); } }
@@ -91,8 +91,9 @@
     {#if !android}<details><summary>{text("Local programs", "Локальные программы")}</summary><div class="paths"><UiTextInput aria-label={text("Path to whisper-cli", "Путь к whisper-cli")} placeholder={text("whisper-cli · empty: PATH", "whisper-cli · пусто: PATH")} value={draft.executable} disabled={!!running || busy} oninput={event => { draft.executable = event.currentTarget.value; dirty = true; }} /><UiTextInput aria-label={text("Path to ffmpeg", "Путь к ffmpeg")} placeholder={text("ffmpeg · empty: mpv or PATH", "ffmpeg · пусто: mpv или PATH")} value={draft.ffmpeg} disabled={!!running || busy} oninput={event => { draft.ffmpeg = event.currentTarget.value; dirty = true; }} /></div></details>{/if}
   </form>
   <div class="models" aria-label={text("Speech models", "Модели распознавания")}>
-    <UiTextInput aria-label={text("Search models or paste a link", "Поиск моделей или ссылка")} placeholder={android ? text("Search: tiny, medium, large…", "Поиск: tiny, medium, large…") : text("Search: tiny, large… or paste a link", "Поиск: tiny, large… или ссылка")} value={modelQuery} oninput={event => { modelQuery = event.currentTarget.value; checkLink(modelQuery); }} />
+    <UiTextInput aria-label={text("Search models or paste a link", "Поиск моделей или ссылка")} placeholder={text("Search: tiny, large… or paste a link", "Поиск: tiny, large… или ссылка")} value={modelQuery} oninput={event => { modelQuery = event.currentTarget.value; checkLink(modelQuery); }} />
     {#if linkMode}
+      {#if android && jobState?.model && linkFiles.length}<p class="hint">{text(`The phone keeps one model: a download replaces ${jobState.model.name} after all checks.`, `На телефоне одна модель: загрузка заменит ${jobState.model.name} после всех проверок.`)}</p>{/if}
       {#if linkChecking}<p class="hint"><InlineSpinner label={text("Checking the link", "Проверка ссылки")} /> {text("Checking the link…", "Проверка ссылки…")}</p>{/if}
       {#each linkFiles as file (file.url)}
         <div class="model-row"><span class="model" title={file.file}>{file.file}</span><span class="size">{linkProgress(file.file) || (file.bytes ? megabytes(file.bytes) : text("size unknown", "размер неизвестен"))}{file.sha256 ? "" : text(" · checksum unknown", " · контрольная сумма неизвестна")}</span>

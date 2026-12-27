@@ -73,6 +73,24 @@ public final class MediaToolsPlugin extends Plugin {
         try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.downloads().start(file, bytes == null ? -1 : bytes.longValue(), sha256); call.resolve(transcriber.state()); }
         catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
     }
+    /** Reads a pasted link without downloading the model: `list` gives the text of a public file list, else the size and SHA-256 of one file after its first-bytes check. */
+    @PluginMethod public void transcriptionProbeModelUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        boolean list = Boolean.TRUE.equals(call.getBoolean("list", false));
+        this.worker.execute(() -> {
+            try {
+                if (list) { call.resolve(new JSObject().put("text", ModelLink.list(url))); return; }
+                ModelLink.Facts facts = ModelLink.probe(url);
+                JSObject result = new JSObject().put("sha256", facts.sha256);
+                result.put("bytes", facts.bytes > 0 ? facts.bytes : org.json.JSONObject.NULL);
+                call.resolve(result);
+            } catch (java.io.IOException failure) { String message = failure.getMessage(); call.reject(message != null && message.contains(" / ") ? message : ModelDownloader.NETWORK); }
+        });
+    }
+    @PluginMethod public void transcriptionDownloadModelUrl(PluginCall call) {
+        try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.downloads().startUrl(call.getString("url", ""), call.getString("file", "")); call.resolve(transcriber.state()); }
+        catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
+    }
     @PluginMethod public void transcriptionCancelModelDownload(PluginCall call) { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.downloads().cancel(); call.resolve(transcriber.state()); }
     @PluginMethod public void transcriptionDeleteModel(PluginCall call) {
         String file = call.getString("file", "");

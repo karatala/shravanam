@@ -16,6 +16,7 @@ import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecor
 import { removeBookmarksById, validLibrarySave } from "./library";
 import { androidMediaTools, type AndroidTranscriptionState } from "./android-media-tools";
 import { speechModel } from "./model-catalog";
+import { folderModelFiles, modelUrlErrors, modelUrlLimits, parseModelLink } from "./model-url";
 import { importLocalChapterRecords } from "./local-chapters";
 import { readSourceIdRules } from "./source-file-id";
 import { browserDownloadUrl } from "./download-choice";
@@ -357,6 +358,20 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   else if (command.type === "cancel") next = await androidMediaTools.transcriptionCancel();
   else if (command.type === "choose-model") next = await androidMediaTools.transcriptionChooseModel();
   else if (command.type === "download-model") { const model = speechModel(command.file); if (!model) throw new DataError("format"); next = await androidMediaTools.transcriptionDownloadModel(model); }
+  else if (command.type === "probe-model-url") {
+    // The shared rules turn the pasted link into a direct file address or a Hugging Face file list; native code reads it with the same network rules as the desktop.
+    const link = parseModelLink(command.url);
+    if (link.kind === "folder") {
+      let listing: unknown;
+      try { listing = JSON.parse((await androidMediaTools.transcriptionProbeModelUrl({ url: link.api, list: true })).text ?? ""); } catch (error) { if (error instanceof Error && error.message.includes(" / ")) throw error; throw new Error(modelUrlErrors.none); }
+      const files = folderModelFiles(listing, link.base).filter(item => !item.bytes || item.bytes <= modelUrlLimits.maxBytes);
+      if (!files.length) throw new Error(modelUrlErrors.none);
+      return { ...(await androidMediaTools.transcriptionState()), probe: { files } };
+    }
+    const facts = await androidMediaTools.transcriptionProbeModelUrl({ url: link.url });
+    return { ...(await androidMediaTools.transcriptionState()), probe: { files: [{ file: link.file, url: link.url, bytes: typeof facts.bytes === "number" && facts.bytes > 0 ? facts.bytes : null, sha256: facts.sha256 && /^[a-f0-9]{64}$/.test(facts.sha256) ? facts.sha256 : null }] } };
+  }
+  else if (command.type === "download-model-url") { const link = parseModelLink(command.url); if (link.kind !== "file") throw new Error(modelUrlErrors.address); next = await androidMediaTools.transcriptionDownloadModelUrl({ url: link.url, file: link.file }); }
   else if (command.type === "cancel-model-download") next = await androidMediaTools.transcriptionCancelModelDownload();
   else if (command.type === "delete-model") next = await androidMediaTools.transcriptionDeleteModel({ file: command.file });
   else if (command.type === "configure") next = await androidMediaTools.transcriptionConfigure({ language: command.config.language });

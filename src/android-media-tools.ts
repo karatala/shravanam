@@ -12,6 +12,9 @@ interface MediaTools {
   transcriptionConfigure(options: { language: string }): Promise<AndroidTranscriptionState>;
   transcriptionChooseModel(): Promise<AndroidTranscriptionState>;
   transcriptionDownloadModel(options: { file: string; bytes: number; sha256: string }): Promise<AndroidTranscriptionState>;
+  /** list: the text of a public file list; else the size (null when unknown) and SHA-256 ("" when unknown) of one model file after its first-bytes check. */
+  transcriptionProbeModelUrl(options: { url: string; list?: boolean }): Promise<{ text?: string; bytes?: number | null; sha256?: string }>;
+  transcriptionDownloadModelUrl(options: { url: string; file: string }): Promise<AndroidTranscriptionState>;
   transcriptionCancelModelDownload(): Promise<AndroidTranscriptionState>;
   transcriptionDeleteModel(options: { file: string }): Promise<AndroidTranscriptionState>;
   transcriptionStart(options: { mediaId: string; key?: string; url?: string }): Promise<AndroidTranscriptionState>;

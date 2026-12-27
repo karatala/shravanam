@@ -141,6 +141,7 @@ final class Transcriber {
     synchronized void removeModel(String name) throws IOException {
         if (this.busy()) throw new IOException("Wait for transcription to finish or cancel it before changing the model. / Дождитесь завершения распознавания либо отмените его перед сменой модели.");
         this.downloads().removePart(name);
+        this.downloads().removeUrlPart(name);
         File target = this.model();
         if (target.isFile() && name.equals(this.preferences.getString("modelName", "")) && !target.delete()) throw new IOException("Cannot delete the model. Retry. / Не удалось удалить модель. Повторите.");
     }
