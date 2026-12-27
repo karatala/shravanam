@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick, type Snippet } from "svelte";
+  import { onMount, onDestroy, tick, untrack, type Snippet } from "svelte";
   import { flip } from "svelte/animate";
   import { fade, fly } from "svelte/transition";
   import UiButton from "@karatala/ui/UiButton.svelte";
@@ -11,6 +11,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
+  import { queueFollow } from "./queue-follow";
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
@@ -82,16 +83,30 @@
   onDestroy(() => cancelAnimationFrame(frame));
   $effect(() => { if (drag && (!dragMatches || disabled && drag.pointer !== null)) stopDrag(); });
 
+  // The list scrolls to the current row once when it opens. A playback update, a new queue object, a cover that loads or a queue change never moves the list.
+  // When the current recording changes, the list follows it only if the earlier current row was visible and no finger or pointer holds the list.
+  let followedKey = "";
+  let currentVisible = $state(true), touching = false;
+  const followKey = $derived(current ? `${queue?.id ?? ""}:${cursor}` : "");
+  function rowVisible(row: HTMLElement) { return row.offsetTop + row.offsetHeight > list.scrollTop && row.offsetTop < list.scrollTop + list.clientHeight; }
+  function showCurrent() {
+    if (!currentRow?.isConnected) return;
+    list.scrollTop = Math.max(0, currentRow.offsetTop - Math.max(0, (list.clientHeight - currentRow.offsetHeight) / 3));
+    currentVisible = true;
+  }
+  function watchScroll() {
+    updateDragPosition();
+    if (currentRow?.isConnected) currentVisible = rowVisible(currentRow);
+  }
   $effect(() => {
-    const active = currentRow;
-    const queueId = queue?.id;
-    const activeIndex = cursor;
-    if (!active) return;
+    const key = followKey;
+    const decision = queueFollow(followedKey, key, untrack(() => currentVisible), touching);
+    if (decision === "none") return;
+    followedKey = key;
     void tick().then(() => {
-      if (currentRow !== active || queue?.id !== queueId || cursor !== activeIndex || !active.isConnected) return;
-      if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight || active.offsetTop < list.scrollTop) {
-        list.scrollTop = Math.max(0, active.offsetTop - Math.max(0, (list.clientHeight - active.offsetHeight) / 3));
-      }
+      if (followedKey !== key || !currentRow?.isConnected) return;
+      if (decision === "scroll") showCurrent();
+      else currentVisible = rowVisible(currentRow);
     });
   });
 
@@ -318,6 +333,7 @@
     </div>{/if}
     <div class="queue-heading">
       {#if actions}{@render actions()}{/if}<h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
+      {#if current && !currentVisible}<UiButton class="queue-locate" label={text("Show the current recording", "К текущей записи")} variant="icon" path={iconPaths.locate} onclick={showCurrent} />{/if}
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
           {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
@@ -329,7 +345,9 @@
       {#if !docked}<UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />{/if}
     </div>
   </header>
-  <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} onscroll={updateDragPosition}>
+  <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} role="presentation" onscroll={watchScroll}
+    onpointerdown={() => touching = true} onpointerup={() => touching = false} onpointerleave={event => { if (event.pointerType === "mouse") touching = false; }}
+    ontouchstart={() => touching = true} ontouchend={() => touching = false} ontouchcancel={() => touching = false}>
     {#if earlier.length > earlierLimit}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
     {#each previous as { index, mediaId, key } (key)}
       {@const data = describe(mediaId)}
