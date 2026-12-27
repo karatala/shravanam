@@ -58,8 +58,8 @@ public final class LibraryExchangeTest {
     private static final class MemoryVault implements KeyVault { byte[] key; @Override public byte[] read() { return this.key; } @Override public void store(byte[] key) { this.key = key; } @Override public void remove() { this.key = null; } }
     /** The real player needs the main thread, which waits for the test. */
     private final class FakePlayer implements LibraryExchange.Player {
-        boolean paused = true; int projected; JSONArray files = new JSONArray(); final List<String> attached = new ArrayList<>();
-        @Override public void collect() { }
+        boolean paused = true, busy; int projected; JSONArray files = new JSONArray(); final List<String> attached = new ArrayList<>();
+        @Override public void collect() { if (this.busy) throw new LibraryChanged("Playback changed during background collection"); }
         @Override public BackgroundPlayback.Sample capture() { return new BackgroundPlayback.Sample(new JSObject().put("currentId", JSONObject.NULL).put("revision", "r1"), this.paused); }
         @Override public void project(BackgroundPlayback.Sample playback) { this.projected++; }
         @Override public boolean apply(JSONObject settings) throws Exception { return this.paused && ProfilePreferences.get(LibraryExchangeTest.this.context, "shravanam.playback").edit().putFloat("speed", (float) settings.getDouble("speed")).putInt("backward", settings.getInt("backward")).putInt("forward", settings.getInt("forward")).commit(); }
@@ -276,6 +276,19 @@ public final class LibraryExchangeTest {
     }
     private void replacedLibraryWins(LibraryExchange next) throws Exception {
         next.setFolder(this.folder); for (int round = 0; round < 2; round++) { assertEquals("phone", synced(next).getString("device")); assertEquals(1, this.media()); assertEquals(1.5f, ProfilePreferences.get(this.context, "shravanam.playback").getFloat("speed", 0), 0); }
+    }
+
+    private static BackgroundPlayback.Sample sample(String revision, String current, boolean paused) throws Exception { return new BackgroundPlayback.Sample(new JSObject().put("revision", revision).put("currentId", current == null ? JSONObject.NULL : current), paused); }
+    /** While a recording plays, a touch, the screen or the volume gives a new revision; the collection still finishes. In a pause a new revision can be a seek, so it starts again. */
+    @Test public void playbackThatOnlyGetsANewRevisionWhilePlayingStaysTheSame() throws Exception {
+        assertTrue(BackgroundLibrary.unchanged(sample("r1", "a", false), sample("r2", "a", false)));
+        assertFalse(BackgroundLibrary.unchanged(sample("r1", "a", true), sample("r2", "a", true))); assertTrue(BackgroundLibrary.unchanged(sample("r1", "a", true), sample("r1", "a", true)));
+        assertFalse(BackgroundLibrary.unchanged(sample("r1", "a", false), sample("r1", "b", false))); assertFalse(BackgroundLibrary.unchanged(sample("r1", "a", false), sample("r1", "a", true)));
+    }
+    @Test public void aLibraryThatKeepsChangingGivesItsOwnMessageAndNotTheFolderOne() throws Exception {
+        LibraryExchange exchange = this.opened("phone"); this.player.busy = true;
+        JSONArray problems = exchange.request(command("sync")).getJSONArray("problems"); assertEquals(1, problems.length()); assertEquals(LibraryExchange.CHANGED, problems.getString(0));
+        this.player.busy = false; synced(exchange);
     }
 
     @Test public void theExchangeDoesNotBringTheReplacedLibraryBack() throws Exception {

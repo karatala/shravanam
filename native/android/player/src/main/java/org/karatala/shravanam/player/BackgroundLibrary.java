@@ -11,7 +11,12 @@ final class BackgroundLibrary {
     private final BackgroundRuntime runtime;
     BackgroundLibrary(Context context, BackgroundRuntime runtime) { this.context = context; this.runtime = runtime; }
     private void check() throws InterruptedException { if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Library work stopped"); }
-    private static boolean unchanged(BackgroundPlayback.Sample before, BackgroundPlayback.Sample after) { return before.paused == after.paused && before.facts.optString("revision").equals(after.facts.optString("revision")) && Objects.equals(before.facts.opt("currentId"), after.facts.opt("currentId")); }
+    /**
+     * The facts of the first sample are written when the player stayed on the same recording and in the same play state.
+     * While a recording plays, its position changes all the time without a new revision, and a touch in the interface, the screen or the volume gives a new revision; so then the revision is not compared.
+     * In a pause the revision is compared too, because a seek changes it.
+     */
+    static boolean unchanged(BackgroundPlayback.Sample before, BackgroundPlayback.Sample after) { return before.paused == after.paused && Objects.equals(before.facts.opt("currentId"), after.facts.opt("currentId")) && (!after.paused || before.facts.optString("revision").equals(after.facts.optString("revision"))); }
     private String deviceId() { byte[] bytes = new byte[16]; new SecureRandom().nextBytes(bytes); StringBuilder text = new StringBuilder("d"); for (byte value : bytes) text.append(Character.forDigit((value >>> 4) & 15, 16)).append(Character.forDigit(value & 15, 16)); return text.toString(); }
     private static String data(JSONObject document) throws Exception { return document.isNull("data") ? null : document.getString("data"); }
     private void save(JSONObject document, String store) throws Exception {

@@ -168,6 +168,8 @@ final class LibraryExchange {
     private static final String PASSWORD_FIRST = "Type the folder password first: press Type… in Settings, Library and sync. Then the library of this device can be encrypted. / Сначала введите пароль папки: кнопка «Ввести…» в Настройках, раздел «Библиотека и обмен». После этого библиотеку этого устройства можно шифровать.";
     private static final String SERVER_FAILED = "The exchange with the WebDAV server did not finish. Check the internet connection and the free space on the server, then press Sync now. / Обмен с сервером WebDAV не завершён. Проверьте интернет и свободное место на сервере, затем нажмите «Обменяться сейчас».";
     private String failed() { return this.folder instanceof DavFolder ? SERVER_FAILED : FAILED; }
+    /** The library or the player changed again and again while the exchange read them. The folder and the space are not the problem. */
+    static final String CHANGED = "The exchange did not finish because the library or the player changed while it read them. It runs again with the next exchange, or press Sync now. / Обмен не завершён: библиотека или плеер менялись, пока он их читал. Он повторится при следующем обмене, или нажмите «Обменяться сейчас».";
     static final String FAILED = "The exchange with the library folder did not finish. Check that the folder is available, that you can write to it and that the device has free space, then press Sync now. / Обмен с папкой библиотеки не завершён. Проверьте, что папка доступна, в неё можно записывать и на устройстве есть место, затем нажмите «Обменяться сейчас».";
 
     // State of the exchange.
@@ -455,7 +457,7 @@ final class LibraryExchange {
             this.exchangeSettings(device);
             this.copies.refresh(); if (!this.paidNetwork()) this.copies.copyMissing(this.automatic());
             this.save(); if (!this.waiting) this.finishedAt = System.currentTimeMillis();
-        } catch (Exception failure) { complete = false; PlaybackDiagnostics.record("exchange.failed", "The exchange with the library folder failed", failure); this.found.add(this.failed()); }
+        } catch (Exception failure) { complete = false; PlaybackDiagnostics.record("exchange.failed", "The exchange with the library folder failed", failure); this.found.add(LibraryChanged.in(failure) ? CHANGED : this.failed()); }
         finally { this.running = false; this.problems = this.found; }
         return complete;
     }
