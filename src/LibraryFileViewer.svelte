@@ -212,9 +212,9 @@
 </script>
 
 <div class="file-actions" role="group" aria-label={text("Library file", "Файл библиотеки")}>
-    {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
-    <BusyButton busy={busyAction === "open" && !restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Open a library file to look at it or merge it", "Открыть файл библиотеки, чтобы посмотреть или объединить")} text={text("Open", "Открыть")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => { restoreAfterOpen = false; input.click(); }} /></BusyButton>
-    {#if join}<BusyButton busy={busyAction === "open" && restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton label={text("Restore from file: choose a library file and make the library the same, with a copy of the current one first", "Восстановить из файла: выбрать файл библиотеки и сделать библиотеку такой же, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoreAfterOpen = true; input.click(); }} /></BusyButton>{/if}
+    {#if copy}<BusyButton busy={busyAction === "copy"} label={text("Saving copy…", "Сохранение копии…")}><UiButton size="medium" label={text("Save a checked copy of the library as a file", "Сохранить проверенную копию библиотеки в файл")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={disabled || busy} onclick={saveCopy} /></BusyButton>{/if}
+    <BusyButton busy={busyAction === "open" && !restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton size="medium" label={text("Open a library file to look at it or merge it", "Открыть файл библиотеки, чтобы посмотреть или объединить")} text={text("Open", "Открыть")} path={iconPaths.folderOpen} disabled={disabled || busy} onclick={() => { restoreAfterOpen = false; input.click(); }} /></BusyButton>
+    {#if join}<BusyButton busy={busyAction === "open" && restoreAfterOpen} label={text("Reading file…", "Чтение файла…")}><UiButton size="medium" label={text("Restore from file: choose a library file and make the library the same, with a copy of the current one first", "Восстановить из файла: выбрать файл библиотеки и сделать библиотеку такой же, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoreAfterOpen = true; input.click(); }} /></BusyButton>{/if}
 </div>
 <input bind:this={input} type="file" hidden onchange={() => void open(input.files?.[0])} />
 {#if failure && !opened}<ErrorNotice message={failure} />{/if}
@@ -241,7 +241,7 @@
       {:else}<p>{text("Your library already has everything from this file. Nothing changes.", "В библиотеке уже есть всё из этого файла. Ничего не изменится.")}</p>{/if}
       {#if plan.counts.tally.removedHere || plan.revive}<UiCheckboxButton compact label={text(`Bring back what was removed here (${plan.counts.tally.removedHere})`, `Вернуть удалённое здесь (${plan.counts.tally.removedHere})`)} checked={plan.revive} disabled={busy} onchange={checked => void prepareJoin(checked)} />{/if}
       {#if plan.changed}<p class="muted">{text("Before the merge the current library is saved as a copy, so you can undo the merge.", "Перед объединением текущая библиотека сохранится как копия, и объединение можно будет отменить.")}</p>{/if}
-      <div class="toggle"><UiButton label={detailsLabel} text={text("Details", "Подробнее")} path={details ? iconPaths.collapse : iconPaths.expand} onclick={() => { details = !details; }} /></div>
+      <div class="toggle"><UiButton size="medium" label={detailsLabel} text={text("Details", "Подробнее")} path={details ? iconPaths.collapse : iconPaths.expand} onclick={() => { details = !details; }} /></div>
       {#if details}
         <div class="table" role="table" aria-label={text("Numbers before and after the merge", "Числа до и после объединения")}>
           <div class="row head" role="row"><span role="columnheader"></span><span role="columnheader">{text("Now", "Сейчас")}</span><span role="columnheader">{text("After", "После")}</span></div>
@@ -254,7 +254,7 @@
       {/if}
     {:else}
       <p class="muted file">{opened.latest !== null ? `${text("Changed", "Изменён")} ${date(opened.latest)} · ` : ""}{name}</p>
-      {#if rows.length}<div class="numbers">{#each mainKinds as key (key)}<span>{counted(prepared.counts[key], words(key))}</span>{/each}<UiButton label={detailsLabel} path={details ? iconPaths.collapse : iconPaths.expand} active={details} onclick={() => { details = !details; }} /></div>{/if}
+      {#if rows.length}<div class="numbers">{#each mainKinds as key (key)}<span>{counted(prepared.counts[key], words(key))}</span>{/each}<UiButton size="medium" label={detailsLabel} path={details ? iconPaths.collapse : iconPaths.expand} active={details} onclick={() => { details = !details; }} /></div>{/if}
       {#if details && rows.length}
         <dl>
           {#each tableWords.filter(([key]) => !mainKinds.includes(key)) as [key, forms] (key)}<div><dt>{caption(forms)}</dt><dd>{prepared.counts[key]}</dd></div>{/each}
@@ -284,43 +284,43 @@
   {#snippet actions()}
     {#if done}
       <!-- One button returns to the copy made before the change. -->
-      {#if undo}<UiButton label={text("Return the library from before this change", "Вернуть библиотеку, какой она была до этого изменения")} text={done.replace ? text("Undo restore", "Отменить восстановление") : text("Undo merge", "Отменить объединение")} path={iconPaths.undo} disabled={busy} onclick={() => { const restore = undo; close(); restore?.(); }} />{/if}
+      {#if undo}<UiButton size="medium" label={text("Return the library from before this change", "Вернуть библиотеку, какой она была до этого изменения")} text={done.replace ? text("Undo restore", "Отменить восстановление") : text("Undo merge", "Отменить объединение")} path={iconPaths.undo} disabled={busy} onclick={() => { const restore = undo; close(); restore?.(); }} />{/if}
     {:else if plan}
-      <UiButton label={text("Back to the file", "Назад к файлу")} text={text("Back", "Назад")} disabled={busy} onclick={() => { plan = null; details = false; }} />
-      {#if plan.replace}<BusyButton busy={busyAction === "join"} label={text("Restoring…", "Восстановление…")}><UiButton label={text("Make the library the same as the file", "Сделать библиотеку такой же, как файл")} text={text("Restore", "Восстановить")} tone="primary" path={iconPaths.restore} disabled={disabled || busy} onclick={applyJoin} /></BusyButton>
-      {:else}<BusyButton busy={busyAction === "join"} label={text("Merging…", "Объединение…")}><UiButton label={text("Merge the file into the library", "Объединить файл с библиотекой")} text={text("Merge", "Объединить")} tone="primary" path={iconPaths.merge} disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>{/if}
+      <UiButton size="medium" label={text("Back to the file", "Назад к файлу")} text={text("Back", "Назад")} disabled={busy} onclick={() => { plan = null; details = false; }} />
+      {#if plan.replace}<BusyButton busy={busyAction === "join"} label={text("Restoring…", "Восстановление…")}><UiButton size="medium" label={text("Make the library the same as the file", "Сделать библиотеку такой же, как файл")} text={text("Restore", "Восстановить")} tone="primary" path={iconPaths.restore} disabled={disabled || busy} onclick={applyJoin} /></BusyButton>
+      {:else}<BusyButton busy={busyAction === "join"} label={text("Merging…", "Объединение…")}><UiButton size="medium" label={text("Merge the file into the library", "Объединить файл с библиотекой")} text={text("Merge", "Объединить")} tone="primary" path={iconPaths.merge} disabled={disabled || busy || !plan.changed} onclick={applyJoin} /></BusyButton>{/if}
     {:else if join && rows.length}
-      <BusyButton busy={busyAction === "check" && restoring} label={text("Counting…", "Подсчёт…")}><UiButton label={text("Make the library the same as this file, with a copy of the current one first", "Сделать библиотеку такой же, как этот файл, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoring = true; void prepareRestore(); }} /></BusyButton>
-      <BusyButton busy={busyAction === "check" && !restoring} label={text("Counting…", "Подсчёт…")}><UiButton label={text("See what a merge of this file into the library changes", "Посмотреть, что изменит объединение этого файла с библиотекой")} text={text("Merge…", "Объединить…")} tone="primary" path={iconPaths.merge} disabled={disabled || busy} onclick={() => { restoring = false; void prepareJoin(); }} /></BusyButton>
+      <BusyButton busy={busyAction === "check" && restoring} label={text("Counting…", "Подсчёт…")}><UiButton size="medium" label={text("Make the library the same as this file, with a copy of the current one first", "Сделать библиотеку такой же, как этот файл, сначала сохранив копию текущей")} text={text("Restore…", "Восстановить…")} path={iconPaths.restore} disabled={disabled || busy} onclick={() => { restoring = true; void prepareRestore(); }} /></BusyButton>
+      <BusyButton busy={busyAction === "check" && !restoring} label={text("Counting…", "Подсчёт…")}><UiButton size="medium" label={text("See what a merge of this file into the library changes", "Посмотреть, что изменит объединение этого файла с библиотекой")} text={text("Merge…", "Объединить…")} tone="primary" path={iconPaths.merge} disabled={disabled || busy} onclick={() => { restoring = false; void prepareJoin(); }} /></BusyButton>
     {/if}
   {/snippet}
 </UiModalDialog>
 {/if}
 
 <style>
-  .file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding-block: 4px; }
+  .file-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-1) var(--app-space-2); padding-block: var(--app-space-1); }
   .file-actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  .viewer { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-height: 100%; min-height: 0; font-size: var(--ui-font-normal); }
+  .viewer { display: flex; flex-direction: column; gap: var(--app-space-2); min-width: 0; max-height: 100%; min-height: 0; font-size: var(--ui-font-normal); }
   p { margin: 0; line-height: 1.45; }
   .muted { color: var(--karatala-color-muted); }
   .file { font-size: var(--ui-font-small); overflow-wrap: anywhere; }
-  .numbers { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-weight: 600; line-height: 1.35; }
-  .numbers :global(.ui-button) { height: auto; min-height: 24px; font-weight: normal; }
-  .lines { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; line-height: 1.45; }
+  .numbers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-3); font-weight: 600; line-height: 1.35; }
+  .numbers :global(.ui-button) { height: auto; min-height: var(--karatala-control-small); font-weight: normal; }
+  .lines { display: grid; gap: var(--app-space-1); margin: 0; padding: 0; list-style: none; line-height: 1.45; }
   .toggle { display: flex; }
-  .toggle :global(.ui-button) { height: auto; min-height: 24px; }
-  dl { display: grid; gap: 2px; margin: 0; }
-  dl div { display: flex; justify-content: space-between; gap: 12px; }
+  .toggle :global(.ui-button) { height: auto; min-height: var(--karatala-control-small); }
+  dl { display: grid; gap: var(--app-space-half); margin: 0; }
+  dl div { display: flex; justify-content: space-between; gap: var(--app-space-3); }
   dt { min-width: 0; color: var(--karatala-color-muted); }
   dd { margin: 0; flex: none; }
-  .table { display: grid; gap: 2px; }
-  .table .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5em 4.5em; gap: 8px; }
+  .table { display: grid; gap: var(--app-space-half); }
+  .table .row { display: grid; grid-template-columns: minmax(0, 1fr) 4.5em 4.5em; gap: var(--app-space-2); }
   .table .row span:not(:first-child) { text-align: right; }
   .table .head { color: var(--karatala-color-muted); }
   /* The search stays at the top while the window content scrolls. */
-  .search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7em, max-content); gap: 6px; align-items: center; }
-  .rows { display: grid; align-content: start; gap: 4px; min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
-  .rows li { display: grid; gap: 1px; min-width: 0; padding: 5px 8px; border-radius: 8px; background: var(--karatala-color-surface); }
+  .search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7em, max-content); gap: var(--app-space-2); align-items: center; }
+  .rows { display: grid; align-content: start; gap: var(--app-space-1); min-height: 0; margin: 0; padding: 0; overflow: auto; list-style: none; }
+  .rows li { display: grid; gap: 1px; min-width: 0; padding: var(--app-space-1) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .rows li span { min-width: 0; overflow-wrap: anywhere; }
   .rows .empty { background: none; }
   .rows .muted { font-size: var(--ui-font-small); }

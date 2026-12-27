@@ -254,7 +254,7 @@
 <section class="feeds" bind:this={feedPanel} aria-label={text("Playlists", "Плейлисты")}>
   {#if supported && importing}<div class="toolbar feed-tools">
     <span class="status" role="status"><InlineSpinner label={status} /> {status}</span>
-    {#if importing}<UiButton label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy} onclick={() => action({ type: "cancel" })} />{/if}
+    {#if importing}<UiButton size="medium" label={text("Cancel import", "Отменить импорт")} variant="icon" path={iconPaths.close} disabled={busy} onclick={() => action({ type: "cancel" })} />{/if}
   </div>{/if}
   <UiContextMenu bind:this={playlistMenu} label={text("Playlist actions", "Действия с плейлистом")} actionsFor={playlistActions} holdOnControls={false}>
   <div class="feed-list">
@@ -276,7 +276,7 @@
           <div class="playlist-heading">
             <RecordingCover src={recordingCover(library, { mediaId: visibleIds[0] })} />
             <h3>{playlist.value.title}</h3>
-            {#if targetId}<BusyButton busy={!!cardContext.opening?.(targetId)} label={text("Opening…", "Открывается…")}><UiButton label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" iconSize={18} path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || cardContext.opening?.(targetId)} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} /></BusyButton>{/if}
+            {#if targetId}<BusyButton busy={!!cardContext.opening?.(targetId)} label={text("Opening…", "Открывается…")}><UiButton size="medium" label={playlistPlaying ? text("Pause playlist", "Пауза плейлиста") : text("Play all", "Воспроизвести всё")} text={text("All", "Все")} class="play-all" tone="primary" path={iconPaths[playlistPlaying ? "pause" : "play"]} disabled={busy || cardContext.opening?.(targetId)} onclick={() => play(targetId, playlistPlayback ? playlist.id : undefined, true)} /></BusyButton>{/if}
           </div>
           <div class="feed-meta">
             <!-- Total known duration of the playlist, the same chip as on cards; a check when every recording is listened. -->
@@ -285,16 +285,16 @@
             {#if playlistTransfer}<TransferIcon transfer={playlistTransfer} {russian} />{/if}
             {#if source && subscription}
               {@const interval = subscription.enabled ? `${subscription.intervalHours} ${text("h", "ч")}` : text("Off", "Выкл")}
-              <UiButton variant="text" filled={false} label={`${text("Subscription settings", "Настройки подписки")} · ${interval}`} text={interval}
+              <UiButton size="medium" variant="text" filled={false} label={`${text("Subscription settings", "Настройки подписки")} · ${interval}`} text={interval}
                 path={subscription.enabled ? mdiBellOutline : mdiBellOffOutline} aria-haspopup="dialog" disabled={busy || !supported} onclick={() => openSubscription(source.id, playlist.value.title, subscription)} />
             {/if}
-            {#if oncommand || canDownload || source?.value.feed || onqueue && visibleIds.length}<UiButton label={text("Playlist actions", "Действия с плейлистом")} path={iconPaths.more} variant="icon" aria-haspopup="menu" data-playlist-actions={playlist.id} onclick={event => playlistMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />{/if}
+            {#if oncommand || canDownload || source?.value.feed || onqueue && visibleIds.length}<UiButton size="medium" label={text("Playlist actions", "Действия с плейлистом")} path={iconPaths.more} variant="icon" aria-haspopup="menu" data-playlist-actions={playlist.id} onclick={event => playlistMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />{/if}
           </div>
         </header>
         </CollectionStack>
         {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
-          {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
+          {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton size="medium" label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul class="playlist-entries" use:openGroupList transition:expand class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
             {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
@@ -311,7 +311,7 @@
               share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} /></li>
           {/each}</ul>
           {#if displayIds.length > (limits[playlist.id] ?? 20)}{#key limits[playlist.id]}<div aria-hidden="true" use:loadMoreOnView={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20}></div>{/key}{/if}
-          {#if feed && feed.nextOffset !== null}<div class="toolbar"><BusyButton busy={importing} label={text("Importing…", "Импорт…")}><UiButton label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></BusyButton></div>{/if}
+          {#if feed && feed.nextOffset !== null}<div class="toolbar"><BusyButton busy={importing} label={text("Importing…", "Импорт…")}><UiButton size="medium" label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></BusyButton></div>{/if}
         {/if}
       </article>
     {/each}
@@ -326,9 +326,9 @@
     oncancel={event => { event.preventDefault(); if (!busy) closeCreate(); }}>
     <form bind:this={createForm} class="create-form" onsubmit={createPlaylist}>
       <header class="create-header">
-        <UiButton label={text("Back to playlists", "Назад к плейлистам")} variant="icon" path={iconPaths.back} disabled={busy} onclick={closeCreate} />
+        <UiButton size="medium" label={text("Back to playlists", "Назад к плейлистам")} variant="icon" path={iconPaths.back} disabled={busy} onclick={closeCreate} />
         <h2 id="playlist-create-title">{text("New playlist", "Новый плейлист")}</h2>
-        <UiButton type="submit" tone="primary" path={iconPaths.plus} text={text("Create", "Создать")} label={text("Create playlist", "Создать плейлист")} disabled={busy || !playlistTitle.trim()} />
+        <UiButton size="medium" type="submit" tone="primary" path={iconPaths.plus} text={text("Create", "Создать")} label={text("Create playlist", "Создать плейлист")} disabled={busy || !playlistTitle.trim()} />
       </header>
       <div class="create-fields">
         <UiTextInput aria-label={text("Playlist name", "Название плейлиста")} placeholder={text("Playlist name", "Название плейлиста")} bind:value={playlistTitle} maxlength={4096} required disabled={busy} />
@@ -362,7 +362,7 @@
     </div>
   </div>
   {#snippet actions()}
-    <UiButton label={text("Remove source", "Удалить источник")} path={iconPaths.delete} variant="icon" disabled={busy} onclick={() => removing = settings!.sourceId} /><span class="spacer"></span><UiButton label={text("Save subscription", "Сохранить подписку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={async () => { const draft = settings!; await action({ type: "configure", sourceId: draft.sourceId, subscription: { ...draft.subscription, intervalHours: Number(draft.subscription.intervalHours) } }); if (!failure) settings = null; }} />
+    <UiButton size="medium" label={text("Remove source", "Удалить источник")} path={iconPaths.delete} variant="icon" disabled={busy} onclick={() => removing = settings!.sourceId} /><span class="spacer"></span><UiButton size="medium" label={text("Save subscription", "Сохранить подписку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={async () => { const draft = settings!; await action({ type: "configure", sourceId: draft.sourceId, subscription: { ...draft.subscription, intervalHours: Number(draft.subscription.intervalHours) } }); if (!failure) settings = null; }} />
   {/snippet}
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </UiModalDialog>
@@ -372,7 +372,7 @@
   <p class="subscription-source">{noteDraft.title}</p>
   <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note about this playlist or channel", "Заметка о плейлисте или канале")} maxLength={1000000} rows={8} bind:value={noteDraft.text} />
   {#snippet actions()}
-    <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => noteDraft = null} /><span class="spacer"></span><BusyButton busy={busy} label={text("Saving note…", "Сохранение заметки…")}><UiButton label={text("Save note", "Сохранить заметку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={saveNote} /></BusyButton>
+    <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => noteDraft = null} /><span class="spacer"></span><BusyButton busy={busy} label={text("Saving note…", "Сохранение заметки…")}><UiButton size="medium" label={text("Save note", "Сохранить заметку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={saveNote} /></BusyButton>
   {/snippet}
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </UiModalDialog>
@@ -380,7 +380,7 @@
 {#if removing}
 <UiModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
   <p>{text("Recordings, playlists and notes will stay in the library.", "Записи, плейлисты и заметки останутся в библиотеке.")}</p>
-  <div class="toolbar"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => removing = null} /><span class="spacer"></span><UiButton label={text("Remove source", "Удалить источник")} text={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} onclick={async () => { await action({ type: "remove", sourceId: removing! }); if (!failure) { removing = null; settings = null; } }} /></div>
+  <div class="toolbar"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => removing = null} /><span class="spacer"></span><UiButton size="medium" label={text("Remove source", "Удалить источник")} text={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} onclick={async () => { await action({ type: "remove", sourceId: removing! }); if (!failure) { removing = null; settings = null; } }} /></div>
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </UiModalDialog>
 {/if}
@@ -388,43 +388,43 @@
 <style>
   .feeds, .playlist { min-width: 0; }
   /* An open playlist keeps its header and its recordings on one darker panel, so they read as one block. */
-  .playlist.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
+  .playlist.open { padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
   .playlist.open .playlist-entries { margin-block-end: 0; }
-  .playlist.open > .toolbar { margin-block-start: 6px; }
-  .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 12px; margin-block-end: 8px; }
+  .playlist.open > .toolbar { margin-block-start: var(--app-space-2); }
+  .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--app-space-3); margin-block-end: var(--app-space-2); }
   /* The playlist note: a short muted preview under the header that opens the note editor. */
-  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 8px 0; padding: 0; border: none; background: none; color: var(--karatala-color-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: var(--app-space-1) var(--app-space-2) 0; padding: 0; border: none; background: none; color: var(--karatala-color-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
   .collection-note:disabled { cursor: default; }
-  .playlist-header { display: grid; gap: 6px; padding: 8px; background: var(--karatala-color-surface); border-radius: 12px; scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
-  .playlist-heading { display: flex; align-items: center; gap: 8px; --recording-cover-width: 56px; }
+  .playlist-header { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
+  .playlist-heading { display: flex; align-items: center; gap: var(--app-space-2); --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }
-  .playlist-heading :global(.play-all) { flex-shrink: 0; gap: 3px; padding-inline: 8px; border-radius: 100px; }
+  .playlist-heading :global(.play-all) { flex-shrink: 0; gap: var(--app-space-1); padding-inline: var(--app-space-2); border-radius: 999px; }
   h3 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; overflow-wrap: anywhere; }
   .empty { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); }
-  .toolbar, .feed-meta { display: flex; align-items: center; gap: 4px; }
+  .toolbar, .feed-meta { display: flex; align-items: center; gap: var(--app-space-1); }
   .feed-tools { min-height: var(--ui-tab-button-height); }
   .toolbar { flex-wrap: wrap; }
   .feed-meta { flex-wrap: wrap; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .status { flex: 1; min-width: 0; height: 16px; line-height: 16px; font-size: var(--ui-font-small); color: var(--karatala-color-muted); overflow: hidden; }
   .spacer { flex: 1; }
-  .total { display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px; border-radius: 10px; background: color-mix(in srgb, var(--karatala-color-focus) 22%, transparent); color: var(--karatala-color-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .total svg { width: 14px; height: 14px; margin-inline-start: -3px; fill: currentColor; }
+  .total { display: inline-flex; align-items: center; gap: var(--app-space-half); padding: 1px var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-focus) 22%, transparent); color: var(--karatala-color-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .total svg { width: 14px; height: 14px; margin-inline-start: -4px; fill: currentColor; }
   /* An open playlist is flat, so the count badge sits inside the header corner; keep the menu clear of it. */
-  .playlist.open .feed-meta { padding-inline-end: 34px; }
-  ul { display: grid; list-style: none; padding: 0; margin: 0 0 8px; }
-  .playlist-entries { gap: 4px; margin-block-start: 6px; }
-  .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
-  .playlist-choices { gap: 4px; }
+  .playlist.open .feed-meta { padding-inline-end: calc(var(--karatala-control-small) + var(--app-space-3)); }
+  ul { display: grid; list-style: none; padding: 0; margin: 0 0 var(--app-space-2); }
+  .playlist-entries { gap: var(--app-space-1); margin-block-start: var(--app-space-2); }
+  .playlist-entries.card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: var(--app-space-2); }
+  .playlist-choices { gap: var(--app-space-1); }
   .create-page { position: fixed; inset: 0; width: 100%; max-width: none; height: var(--app-viewport-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: var(--karatala-color-text); background: var(--karatala-color-background); }
   .create-page::backdrop { background: var(--karatala-color-background); }
-  .create-form { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; height: 100%; width: min(100%, 720px); margin-inline: auto; padding: max(6px, var(--app-safe-top)) max(8px, var(--app-safe-right)) max(8px, var(--app-safe-bottom)) max(8px, var(--app-safe-left)); box-sizing: border-box; }
-  .create-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+  .create-form { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--app-space-2); height: 100%; width: min(100%, 720px); margin-inline: auto; padding: max(var(--app-space-2), var(--app-safe-top)) max(var(--app-space-2), var(--app-safe-right)) max(var(--app-space-2), var(--app-safe-bottom)) max(var(--app-space-2), var(--app-safe-left)); box-sizing: border-box; }
+  .create-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--app-space-2); }
   .create-header h2 { margin: 0; font-size: var(--ui-font-normal); font-weight: 600; }
-  .create-fields { display: grid; gap: 6px; min-width: 0; }
+  .create-fields { display: grid; gap: var(--app-space-2); min-width: 0; }
   .create-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
   li { min-width: 0; }
-  .settings, .download-setting { display: grid; gap: 8px; }
-  .settings .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .settings, .download-setting { display: grid; gap: var(--app-space-2); }
+  .settings .setting-row { display: flex; justify-content: space-between; align-items: center; gap: var(--app-space-2); }
   .subscription-source { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
   .download-setting small { color: var(--karatala-color-muted); }
 </style>

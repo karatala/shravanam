@@ -127,8 +127,8 @@
   <UiModalDialog title={text("Remove from History", "Убрать из истории")} layoutKey="hide-visit" onclose={() => hidingVisit = null}>
     <p>{text(`Remove “${hidingVisit.title}” from History? The page stays in the browser.`, `Убрать «${hidingVisit.title}» из истории? Страница останется в браузере.`)}</p>
     {#snippet actions()}
-      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => hidingVisit = null} />
-      <UiButton label={text("Remove", "Убрать")} text={text("Remove", "Убрать")} tone="danger" path={iconPaths.delete} onclick={() => { if (hidingVisit) hideVisit(hidingVisit.url, hidingVisit.playedAt); hidingVisit = null; }} />
+      <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => hidingVisit = null} />
+      <UiButton size="medium" label={text("Remove", "Убрать")} text={text("Remove", "Убрать")} tone="danger" path={iconPaths.delete} onclick={() => { if (hidingVisit) hideVisit(hidingVisit.url, hidingVisit.playedAt); hidingVisit = null; }} />
     {/snippet}
   </UiModalDialog>
 {/if}
@@ -192,7 +192,7 @@
                       {@const time = formatTime(position.value.position)}
                       {@const stamp = date.format(position.updatedAt)}
                       {@const completed = position.value.completed ? text(" · completed", " · завершено") : ""}
-                      <li><UiButton label={`${time} · ${stamp}${completed}`} disabled={seekDisabled(group.mediaId)} onclick={() => open(group.mediaId, position.value.position)}>
+                      <li><UiButton size="medium" label={`${time} · ${stamp}${completed}`} disabled={seekDisabled(group.mediaId)} onclick={() => open(group.mediaId, position.value.position)}>
                         <span>{time}{completed}</span><small>{stamp}</small>
                       </UiButton></li>
                     {/each}
@@ -206,13 +206,13 @@
                     {#each group.sessions.slice(0, sessionLimits[group.mediaId] ?? 20) as item (item.id)}
                       {@const range = `${formatTime(item.from)}–${formatTime(item.to)}`}
                       {@const stamp = date.format(item.startedAt)}
-                      <li><UiButton label={`${range} · ${stamp}`} disabled={seekDisabled(item.mediaId)} onclick={() => open(item.mediaId, item.from)}>
+                      <li><UiButton size="medium" label={`${range} · ${stamp}`} disabled={seekDisabled(item.mediaId)} onclick={() => open(item.mediaId, item.from)}>
                         <span>{range}</span><small>{stamp}</small>
                       </UiButton></li>
                     {/each}
                   </ul>
                   {#if group.sessions.length > (sessionLimits[group.mediaId] ?? 20)}
-                    <UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} />
+                    <UiButton size="medium" label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => sessionLimits[group.mediaId] = (sessionLimits[group.mediaId] ?? 20) + 20} />
                   {/if}
                 </div>
               {/if}
@@ -229,20 +229,20 @@
 </section>
 
 <style>
-  section { min-width: 0; display: grid; gap: 6px; }
+  section { min-width: 0; display: grid; gap: var(--app-space-2); }
   /* Day captions take the whole row of the card grid. */
-  .history-day { grid-column: 1 / -1; margin: 6px 0 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
+  .history-day { grid-column: 1 / -1; margin: var(--app-space-2) 0 0; font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
   .history-day:first-child { margin-block-start: 0; }
   /* The listening history toggle is a small icon and count at the right end of the card. */
   /* Same look as the playlist count badge. */
-  :global(.ui-button.history-count) { min-width: 28px; height: 24px; padding: 0 6px; border-radius: 12px; font-size: var(--ui-font-small); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .history-columns { margin-block-start: 4px; }
-  .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
+  :global(.ui-button.history-count) { min-width: 28px; height: var(--karatala-control-small); padding: 0 var(--app-space-2); border-radius: var(--app-radius-panel); font-size: var(--ui-font-small); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .history-columns { margin-block-start: var(--app-space-1); }
+  .history-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--app-space-2); align-items: start; }
   small, p { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  .history-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px 8px; }
-  h4 { margin: 2px 0; font: inherit; color: var(--karatala-color-muted); }
-  ul { padding: 0; margin: 2px 0; list-style: none; display: grid; gap: 2px; }
+  .history-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: var(--app-space-1) var(--app-space-2); }
+  h4 { margin: var(--app-space-half) 0; font: inherit; color: var(--karatala-color-muted); }
+  ul { padding: 0; margin: var(--app-space-half) 0; list-style: none; display: grid; gap: var(--app-space-half); }
   li { min-width: 0; }
-  li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 4px; white-space: normal; }
-  .visit-source { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ui-font-small); color: var(--karatala-color-muted); font-variant-numeric: tabular-nums; }
+  li :global(.ui-button) { width: 100%; height: auto; min-height: var(--ui-control-height, 26px); flex-wrap: wrap; justify-content: space-between; gap: 0 var(--app-space-1); white-space: normal; }
+  .visit-source { display: inline-flex; align-items: center; gap: var(--app-space-1); font-size: var(--ui-font-small); color: var(--karatala-color-muted); font-variant-numeric: tabular-nums; }
 </style>

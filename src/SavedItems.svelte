@@ -191,7 +191,7 @@
                 <div class="material-copy">{#if item.language}<span class="kind">{item.language}</span>{/if}
                   {#each item.matches?.length ? item.matches : [{preview:item.preview,time:item.time}] as match}
                     <div class="match">
-                      {#if match.time !== undefined}<UiButton class="preview-time" variant="text" filled={false} label={text(`Play from ${formatTime(match.time)}`, `Слушать с ${formatTime(match.time)}`)} text={formatTime(match.time)} path={iconPaths.play} iconSize={12} disabled={!!busy} onclick={() => action(item.id, () => onopen(group.mediaId, match.time))} />{/if}
+                      {#if match.time !== undefined}<UiButton size="small" class="preview-time" variant="text" filled={false} label={text(`Play from ${formatTime(match.time)}`, `Слушать с ${formatTime(match.time)}`)} text={formatTime(match.time)} path={iconPaths.play} disabled={!!busy} onclick={() => action(item.id, () => onopen(group.mediaId, match.time))} />{/if}
                       <UiButton class="preview-action" variant="text" filled={false} label={match.preview || labels[item.kind]} title={text("Read material", "Читать материал")} disabled={!!busy} onclick={() => action(item.id, () => read(group.mediaId, item.id))}>
                         <span class="preview">{#each highlightedExcerpt(match.preview || text("Untitled", "Без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
                       </UiButton>
@@ -201,7 +201,7 @@
               </div>
             {/each}
           </div>
-          {#if matches.length > visibleItems(group.mediaId)}<UiButton label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
+          {#if matches.length > visibleItems(group.mediaId)}<UiButton size="medium" label={text("Show more materials", "Показать ещё материалы")} text={text(`More · ${matches.length - visibleItems(group.mediaId)}`, `Ещё · ${matches.length - visibleItems(group.mediaId)}`)} class="more" onclick={() => { itemLimits = { ...itemLimits, [group.mediaId]: visibleItems(group.mediaId) + 20 }; }} />{/if}
           {/if}
         </RecordingCard>
 {/snippet}
@@ -211,40 +211,40 @@
     <ErrorNotice message={shareFailure} />
     <TextEditor label={text("Texts and links", "Тексты и ссылки")} value={shareDraft.text} readOnly rows={16} />
     {#snippet actions()}
-      {#if shareDraft?.videoUrl}<UiButton label={text("Copy video link", "Копировать ссылку на видео")} text={text("Link", "Ссылка")} path={iconPaths.link} disabled={sharing} onclick={() => copyShare(true)} />{/if}
-      <UiButton label={text("Copy all text", "Копировать весь текст")} text={text("Text", "Текст")} path={iconPaths.copy} disabled={sharing} onclick={() => copyShare(false)} />
-      {#if canSystemShare}<UiButton label={text("System share", "Системное меню «Поделиться»")} path={iconPaths.share} variant="icon" disabled={sharing} onclick={systemShare} />{/if}
+      {#if shareDraft?.videoUrl}<UiButton size="medium" label={text("Copy video link", "Копировать ссылку на видео")} text={text("Link", "Ссылка")} path={iconPaths.link} disabled={sharing} onclick={() => copyShare(true)} />{/if}
+      <UiButton size="medium" label={text("Copy all text", "Копировать весь текст")} text={text("Text", "Текст")} path={iconPaths.copy} disabled={sharing} onclick={() => copyShare(false)} />
+      {#if canSystemShare}<UiButton size="medium" label={text("System share", "Системное меню «Поделиться»")} path={iconPaths.share} variant="icon" disabled={sharing} onclick={systemShare} />{/if}
     {/snippet}
   </UiModalDialog>
 {/if}
-{#if exportDraft}<UiModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</UiModalDialog>{/if}
+{#if exportDraft}<UiModalDialog title={text("Export selected materials", "Экспорт выбранных материалов")} layoutKey="export-materials" onclose={() => exportDraft = null}><ErrorNotice message={failure} /><UiSelect label={text("Export format", "Формат экспорта")} value={exportDraft.format} onchange={event => action("export", () => exportFormat(event.currentTarget.value as SelectionFormat))}>{#each selectionFormats(exportDraft.library, exportDraft.ids) as format}<option value={format}>{format === "json" ? text("Portable archive · no media", "Архив данных · без медиа") : format.toUpperCase()}</option>{/each}</UiSelect><TextEditor label={text("Export preview", "Предпросмотр экспорта")} value={exportDraft.file.text} readOnly rows={12} />{#snippet actions()}<UiButton size="medium" label={text("Copy export", "Копировать экспорт")} text={text("Copy", "Копировать")} path={iconPaths.copy} onclick={() => action("export", () => navigator.clipboard.writeText(exportDraft!.file.text))} /><UiButton size="medium" label={text("Save export", "Сохранить экспорт")} text={text("Save", "Сохранить")} path={iconPaths.download} disabled={!!busy} onclick={() => action("export", saveExport)} />{/snippet}</UiModalDialog>{/if}
 
 <style>
-  .saved-items { display: grid; gap: 8px; container-type: inline-size; }
-  .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 4px; padding-block-end: 4px; background: var(--karatala-color-background); }
+  .saved-items { display: grid; gap: var(--app-space-2); container-type: inline-size; }
+  .saved-toolbar { position: sticky; top: calc(var(--library-sticky-top, 0px) + var(--library-controls-height, 0px)); z-index: 22; display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: var(--app-space-1); padding-block-end: var(--app-space-1); background: var(--karatala-color-background); }
   .count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
   .selection-actions { display: flex; align-items: center; }
-  .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
-  .material-list { display: grid; gap: 6px; }
-  .material-row { display: flex; align-items: start; gap: 5px; min-width: 0; color: var(--karatala-color-muted); }
+  .saved-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--app-space-2); align-items: start; }
+  .material-list { display: grid; gap: var(--app-space-2); }
+  .material-row { display: flex; align-items: start; gap: var(--app-space-1); min-width: 0; color: var(--karatala-color-muted); }
   .material-copy { flex: 1; min-width: 0; text-align: left; }
-  .match { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-  .match > :global(.preview-time) { flex: none; width: auto; height: auto; min-height: 0; padding: 0; gap: 3px; white-space: nowrap; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+  .match { display: flex; align-items: baseline; gap: var(--app-space-2); min-width: 0; }
+  .match > :global(.preview-time) { flex: none; width: auto; height: auto; min-height: 0; padding: 0; gap: var(--app-space-1); white-space: nowrap; font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
   .match > :global(.preview-action) { display: block; flex: 1; min-width: 0; height: auto; min-height: 0; padding: 0; text-align: start; white-space: normal; }
-  .match + .match { margin-top: 4px; }
+  .match + .match { margin-top: var(--app-space-1); }
   .kind { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .preview { overflow-wrap: anywhere; font-size: var(--ui-font-small); line-height: 1.45; }
   .browsing .preview { display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   mark { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-focus) 32%, transparent); }
-  :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: 4px; }
-  .empty { padding: 16px 4px; color: var(--karatala-color-muted); }
+  :global([data-ui-owner="SavedItems"]) :global(.more) { margin-top: var(--app-space-1); }
+  .empty { padding: var(--app-space-4) var(--app-space-1); color: var(--karatala-color-muted); }
   @container (max-width: 300px) { .count span { display: none; } }
   @container (max-width: 216px) {
-    .saved-toolbar.selecting { column-gap: 2px; }
+    .saved-toolbar.selecting { column-gap: var(--app-space-half); }
     .selecting .count { opacity: 0; }
   }
   @media (max-width: 540px) {
-    .saved-items { gap: 5px; }
-    .material-list { gap: 4px; }
+    .saved-items { gap: var(--app-space-1); }
+    .material-list { gap: var(--app-space-1); }
   }
 </style>

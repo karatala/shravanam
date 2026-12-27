@@ -113,17 +113,17 @@
 {#snippet more()}
   {#if items.length}
     <UiContextMenu bind:this={menu} label={menuLabel} actionsFor={() => items} holdOnControls={false}>
-      <UiButton label={menuLabel} path={iconPaths.more} variant="icon" size={28} aria-haspopup="menu" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
+      <UiButton label={menuLabel} path={iconPaths.more} variant="icon" size="medium" aria-haspopup="menu" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
     </UiContextMenu>
   {/if}
 {/snippet}
 <!-- A failed download is a retry button with the red triangle: a bare red mark did not say what to do. -->
-{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size={20} iconSize={16} path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
+{#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size="small" path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
 {#snippet factsLine()}{#if facts.length || shownTransfer}<span class="file-line">{@render transferIcon()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}</span>{/if}{/snippet}
 <!-- The listening ring: a share of the recording, full and green when listened. It is drawn around Play, or small beside the text when the card has no Play button. -->
 {#snippet ring(small = false)}{#if progress.state !== "none"}<svg class="listening-ring" class:small class:done={progress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${progress.share * 100} 100`} /></svg>{/if}{/snippet}
 {#snippet playButton(circle: boolean)}
-  {#if primary}<span class="play-ring" class:is-circle={circle}>{#if playPrimary}{@render ring()}{/if}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}>{#if circle}<UiButton label={playLabel} variant="icon" shape="circle" tone="primary" size={36} iconSize={24} path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{:else}<UiButton label={playLabel} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{/if}</BusyButton></span>{/if}
+  {#if primary}<span class="play-ring" class:is-circle={circle}>{#if playPrimary}{@render ring()}{/if}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}>{#if circle}<UiButton label={playLabel} variant="icon" shape="circle" tone="primary" size="large" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{:else}<UiButton size="medium" label={playLabel} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{/if}</BusyButton></span>{/if}
 {/snippet}
 {#snippet listeningLine()}{#if listeningText}<small class="listened" class:done={progress.state === "listened"} title={progress.state === "started" && data.listenedSeconds >= 60 ? `${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}` : undefined}>{#if !playPrimary}{@render ring(true)}{/if}{listeningText}</small>{/if}{/snippet}
 {#snippet title()}
@@ -180,21 +180,21 @@
   <UiModalDialog title={text("Move to Trash", "В корзину")} layoutKey="trash-recording" onclose={() => confirmTrash = false}>
     <p>{text(`Move “${displayTitle || data.title}” to Trash? You can restore it from Trash.`, `Переместить «${displayTitle || data.title}» в корзину? Её можно восстановить из корзины.`)}</p>
     {#snippet actions()}
-      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => confirmTrash = false} />
-      <UiButton label={text("Move to Trash", "В корзину")} text={text("Move to Trash", "В корзину")} path={iconPaths.delete} tone="danger" disabled={trashDisabled} onclick={() => { confirmTrash = false; void trashRun?.(); }} />
+      <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => confirmTrash = false} />
+      <UiButton size="medium" label={text("Move to Trash", "В корзину")} text={text("Move to Trash", "В корзину")} path={iconPaths.delete} tone="danger" disabled={trashDisabled} onclick={() => { confirmTrash = false; void trashRun?.(); }} />
     {/snippet}
   </UiModalDialog>
 {/if}
 
 <style>
   .recording-card-shell { display: contents; }
-  .recording-card-shell > :global(.swipe-action) { border-radius: 12px; }
-  .recording-card-shell > :global(.swipe-action > .swipe-content) { border-radius: 12px; background: transparent; }
+  .recording-card-shell > :global(.swipe-action) { border-radius: var(--app-radius-panel); }
+  .recording-card-shell > :global(.swipe-action > .swipe-content) { border-radius: var(--app-radius-panel); background: transparent; }
   /* At rest the colored action shelves stay hidden, so their edges cannot show around the rounded card corners. */
   .recording-card-shell > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
-  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px; border-radius: 12px; background: var(--karatala-color-surface); }
+  .recording-card { position: relative; user-select: none; -webkit-touch-callout: none; container-type: inline-size; display: grid; align-content: start; gap: 4px; min-width: 0; padding: 8px; border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
   .artwork :global(.recording-cover) { border-radius: 8px; overflow: hidden; }
-  .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: 3px 6px; align-items: start; }
+  .card-overview { display: grid; grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; gap: var(--app-space-1) var(--app-space-2); align-items: start; }
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
   .artwork :global(.recording-cover) { position: absolute; inset: 0; height: 100%; }
@@ -202,10 +202,10 @@
   .title-beside-cover .artwork { align-self: center; }
   .compact-title { grid-area: 1 / 2; }
   .text-only { gap: 2px; padding: 4px; }
-  .text-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .text-row { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
   .title-copy { min-width: 0; display: grid; gap: 2px; }
   .text-title { flex: 1; }
-  .text-title h3 { font-weight: 500; }
+  .text-title h3 { font-weight: 400; }
   .recording-info { grid-area: 1 / 2; display: grid; align-content: start; gap: 2px; min-width: 0; }
   .resources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
   .recording-actions { grid-area: 1 / 3; display: flex; align-items: center; gap: 2px; justify-self: end; }
@@ -214,7 +214,7 @@
   small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   mark { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-focus) 32%, transparent); }
   .card-content, .card-footer { min-width: 0; }
-  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: 1px 7px; border-radius: 10px; background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .facts { display: inline-flex; align-items: center; gap: 2px; justify-self: start; padding: var(--app-space-half) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-neutral); color: var(--karatala-color-on-neutral); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .covers .facts { justify-self: end; }
   /* Card variant 2 (2026-12-26). The file icon stands before the duration; the listening ring goes around Play. */
   .file-line { display: inline-flex; align-items: center; gap: 4px; justify-self: start; min-width: 0; }
@@ -246,7 +246,7 @@
   @keyframes card-bars { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
   @media (prefers-reduced-motion: reduce) { .bars rect { animation: none; } .bars rect:nth-child(1) { transform: scaleY(.6); } .bars rect:nth-child(3) { transform: scaleY(.8); } }  .listened { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; white-space: nowrap; }
   /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
-  .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: 30px; }
+  .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: calc(var(--karatala-row-single) + var(--app-space-half)); }
   .beside-menu .listened:has(+ .meta-badge) { margin-inline-end: 0; }
   .meta-badge { display: flex; margin-inline-start: auto; }
   .listened + .meta-badge { margin-inline-start: 0; }
@@ -275,6 +275,6 @@
     .many-resources .artwork { grid-area: 1 / 1; }
     .many-resources .recording-actions { grid-area: 1 / 2; }
     .many-resources .meta-row { grid-area: 3 / 1 / auto / -1; }
-    .many-resources .recording-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; grid-area: 2 / 1 / auto / -1; justify-self: stretch; text-align: start; }
+    .many-resources .recording-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-2); grid-area: 2 / 1 / auto / -1; justify-self: stretch; text-align: start; }
   }
 </style>

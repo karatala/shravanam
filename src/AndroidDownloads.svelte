@@ -280,7 +280,7 @@
   {#if downloads.managementSupported}
     <div class="management" bind:clientWidth={managementWidth}>
       <UiCheckboxButton compact label={String(text("Save opened audio", "Сохранять аудио"))} checked={downloads.autoAudio ?? false} disabled={pending} onchange={checked => action({ type: "auto-audio", value: checked })} title={text("Save audio from opened YouTube links for fast seeking", "Сохранять аудио открываемых ссылок YouTube для быстрой перемотки")} />
-      {#if sourceUrl}<UiButton label={text("Download current audio", "Скачать аудио текущей записи")} variant={compactManagement ? "icon" : "control"} type="button" disabled={pending || !background && downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths.download} text={compactManagement ? undefined : text("Current audio", "Текущее аудио")} />{/if}
+      {#if sourceUrl}<UiButton size="medium" label={text("Download current audio", "Скачать аудио текущей записи")} variant={compactManagement ? "icon" : "control"} type="button" disabled={pending || !background && downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths.download} text={compactManagement ? undefined : text("Current audio", "Текущее аудио")} />{/if}
     </div>
   {/if}
 
@@ -322,11 +322,11 @@
 {/snippet}
 
 <style>
-  .management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; }
+  .management { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--app-space-1); margin-bottom: var(--app-space-2); }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: var(--app-space-2); }
   p, small { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
 
-  p { margin: 8px 0; }
+  p { margin: var(--app-space-2) 0; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  progress { display: block; width: 100%; height: 5px; margin: 8px 0 4px; accent-color: var(--karatala-color-focus); }
+  progress { display: block; width: 100%; height: 5px; margin: var(--app-space-2) 0 var(--app-space-1); accent-color: var(--karatala-color-focus); }
 </style>

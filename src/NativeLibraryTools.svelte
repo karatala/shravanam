@@ -125,7 +125,7 @@
 <div class="library-tools">
 <SettingsGroup title={text("Library file", "Файл библиотеки")}>
   <LibraryFileViewer disabled={unavailable} limit={Capacitor.getPlatform() === "android" ? androidLibraryFileBytes : maxLibraryFileBytes} copy={copyLibrary} save={Capacitor.getPlatform() === "android" ? saveCopy : undefined} copyFailure={copyFailure} join={joinFile} undo={restoreRecovery} onsaved={value => { message = value; }} />
-  {#if libraryState.recovery}<div class="setting-row wide"><span>{text("Before the last change", "До последнего изменения")}<small>{date(libraryState.recovery.createdAt)}</small></span><UiButton label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore", "Восстановить")} path={iconPaths.history} disabled={unavailable} onclick={restoreRecovery} /></div>{/if}
+  {#if libraryState.recovery}<div class="setting-row wide"><span>{text("Before the last change", "До последнего изменения")}<small>{date(libraryState.recovery.createdAt)}</small></span><UiButton size="medium" label={text("Restore pre-change copy", "Восстановить копию до изменений")} text={text("Restore", "Восстановить")} path={iconPaths.history} disabled={unavailable} onclick={restoreRecovery} /></div>{/if}
 </SettingsGroup>
   <LibrarySchedule onsummary={onsummary} blocked={busy || dialogOpen} onbusy={value => { scheduleBusy = value; }} onrestore={inspectVersion} />
 <SettingsGroup title={text("Portable archive (JSON)", "Переносимый архив (JSON)")}>
@@ -134,8 +134,8 @@
       {title:text("Local backups", "Локальные копии"), text:text("Schedule copies on this device or create one now. Automatic backups run with the app open and use up to 48 MiB. A separate recovery copy is saved before importing or replacing the library.", "Настройте создание копий на этом устройстве или создайте копию сейчас. Автокопии создаются при открытом приложении и занимают до 48 МиБ. Перед импортом или заменой библиотеки сохраняется отдельная копия для восстановления.")},
     ]} />{/snippet}
   <div class="archive-actions"><div class="actions" role="group" aria-label={text("Archive file", "Файл архива")}>
-      <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
-      <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
+      <BusyButton busy={busyAction === "export"} label={text("Exporting archive…", "Экспорт архива…")}><UiButton size="medium" label={text("Export archive", "Экспорт архива")} text={text("Export", "Экспорт")} disabled={unavailable} onclick={prepareBackup} tone="primary" path={iconPaths.download} /></BusyButton>
+      <BusyButton busy={busyAction === "import"} label={text("Reading archive…", "Чтение архива…")}><UiButton size="medium" label={text("Import archive", "Импорт архива")} text={text("Import", "Импорт")} disabled={unavailable} onclick={() => archiveInput.click()} path={iconPaths.upload} /></BusyButton>
     </div>
   </div>
 </SettingsGroup>
@@ -158,16 +158,16 @@
     {/if}
     <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
-  {#snippet actions()}<UiButton label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton label={confirmation} disabled={unavailable} onclick={() => action(applyPreview, "apply")} text={confirmation} tone="primary" /></BusyButton>{/snippet}
+  {#snippet actions()}<UiButton size="medium" label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton size="medium" label={confirmation} disabled={unavailable} onclick={() => action(applyPreview, "apply")} text={confirmation} tone="primary" /></BusyButton>{/snippet}
 </UiModalDialog>
 {/if}
 
 <style>
-  .library-tools { display: grid; gap: 12px; min-width: 0; }
-  .archive-actions { padding-block: 4px; }
+  .library-tools { display: grid; gap: var(--app-space-3); min-width: 0; }
+  .archive-actions { padding-block: var(--app-space-1); }
   p { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
-  p { margin: 5px 0; }
-  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+  p { margin: var(--app-space-1) 0; }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-1) var(--app-space-2); }
   .actions :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
   .feedback { min-height: 16px; font-size: var(--ui-font-small); line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

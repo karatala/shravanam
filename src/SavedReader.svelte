@@ -56,29 +56,29 @@
     {#if selected.kind === "text"}
       {#if selected.value.edited !== null}<SegmentedControl label={text("Text version", "Версия текста")} value={variant} options={[{ value: "edited", label: text("Edited", "Изменённое") }, { value: "original", label: text("Original", "Исходное") }]} onchange={value => { variant = value; cueLimit = 100; }} />{/if}
       {#if selected.value.cues.length && (selected.value.edited === null || variant === "edited")}
-        <div class="cues">{#each selected.value.cues.slice(0, cueLimit) as cue, idx (`${selected.id}-${idx}`)}<div class="cue"><UiButton label={String(formatTime(cue.start))} type="button" class="position" onclick={() => seek(cue.start)} text={String(formatTime(cue.start))} /><p>{cue.text}</p></div>{/each}</div>
-        {#if selected.value.cues.length > cueLimit}<UiButton label={String(text("Show more", "Показать ещё"))} type="button" onclick={() => { cueLimit += 100; }} text={String(text("Show more", "Показать ещё"))} />{/if}
+        <div class="cues">{#each selected.value.cues.slice(0, cueLimit) as cue, idx (`${selected.id}-${idx}`)}<div class="cue"><UiButton size="medium" label={String(formatTime(cue.start))} type="button" class="position" onclick={() => seek(cue.start)} text={String(formatTime(cue.start))} /><p>{cue.text}</p></div>{/each}</div>
+        {#if selected.value.cues.length > cueLimit}<UiButton size="medium" label={String(text("Show more", "Показать ещё"))} type="button" onclick={() => { cueLimit += 100; }} text={String(text("Show more", "Показать ещё"))} />{/if}
       {:else}<TextEditor class="text-content" fill readOnly language={["description", "comment"].includes(selected.value.role) ? "markdown" : "plaintext"} label={title(selected)} value={variant === "edited" ? selected.value.edited ?? selected.value.original : selected.value.original} />{/if}
     {:else if selected.kind === "note"}
-      {#if selected.value.time !== null}<UiButton label={String(formatTime(selected.value.time))} type="button" class="position" onclick={() => seek(selected.value.time!)} text={String(formatTime(selected.value.time))} />{/if}
+      {#if selected.value.time !== null}<UiButton size="medium" label={String(formatTime(selected.value.time))} type="button" class="position" onclick={() => seek(selected.value.time!)} text={String(formatTime(selected.value.time))} />{/if}
       {#if selected.value.fragment}<blockquote>{selected.value.fragment.quote}</blockquote>{/if}
       <TextEditor class="text-content" fill readOnly language="markdown" label={text("Note", "Заметка")} value={selected.value.text} />
     {:else if selected.kind === "bookmark" || selected.kind === "chapter"}
-      <UiButton label={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} path={iconPaths["play"]} text={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} />
+      <UiButton size="medium" label={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} type="button" class="position" onclick={() => seek(selected.kind === "bookmark" ? selected.value.time : selected.kind === "chapter" ? selected.value.start : 0)} path={iconPaths["play"]} text={String(formatTime(selected.kind === "bookmark" ? selected.value.time : selected.value.start))} />
     {/if}
   {:else}<p class="hint">{text("No saved materials for this recording", "У этой записи пока нет сохранённых материалов")}</p>{/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
 </section>
 
 <style>
-  .saved-reader { display: grid; gap: 8px; min-width: 0; }
+  .saved-reader { display: grid; gap: var(--app-space-2); min-width: 0; }
 
-  .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2); }
   .material-choice { flex: 1; min-width: 140px; max-width: 440px; }
-  .cues { display: grid; gap: 4px; max-height: calc(var(--app-viewport-height, 100dvh) - 250px); min-height: 160px; overflow: auto; }
-  .cue { display: flex; align-items: start; gap: 8px; }
-  .cue p { flex: 1; min-width: 0; margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cues { display: grid; gap: var(--app-space-1); max-height: calc(var(--app-viewport-height, 100dvh) - 250px); min-height: 160px; overflow: auto; }
+  .cue { display: flex; align-items: start; gap: var(--app-space-2); }
+  .cue p { flex: 1; min-width: 0; margin: var(--app-space-1) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   :global([data-ui-owner="SavedReader"]) :global(.text-content) { --ui-text-editor-height: max(160px, calc(var(--app-viewport-height, 100dvh) - 250px)); }
-  blockquote { margin: 0; padding: 8px; background: var(--karatala-color-surface); color: var(--karatala-color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .hint { margin: 0; padding: 12px 0; color: var(--karatala-color-muted); }
+  blockquote { margin: 0; padding: var(--app-space-2); background: var(--karatala-color-surface); color: var(--karatala-color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hint { margin: 0; padding: var(--app-space-3) 0; color: var(--karatala-color-muted); }
 </style>

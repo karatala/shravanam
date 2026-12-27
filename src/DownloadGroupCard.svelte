@@ -39,14 +39,14 @@
       {#if facts.ready < facts.total}<progress aria-label={text("Playlist progress", "Прогресс плейлиста")} max="100" value={facts.percent}></progress>{/if}
     </RecordingCard>
   </CollectionStack>
-  {#if open}<div class="members" transition:expand>{@render members(limit)}</div>{#if facts.total > limit}<UiButton text={text("More", "Ещё")} label={text("More recordings", "Ещё записи")} onclick={() => limit += 40} />{/if}{/if}
+  {#if open}<div class="members" transition:expand>{@render members(limit)}</div>{#if facts.total > limit}<UiButton size="medium" text={text("More", "Ещё")} label={text("More recordings", "Ещё записи")} onclick={() => limit += 40} />{/if}{/if}
 </div>
 
 <style>
   .download-group { min-width: 0; }
-  .download-group.open { grid-column: 1 / -1; padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
-  .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; margin-block-start: 6px; }
+  .download-group.open { grid-column: 1 / -1; padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
+  .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: var(--app-space-2); margin-block-start: var(--app-space-2); }
   /* The count badge covers the end of this line too. CollectionStack keeps only the last row of a card clear of it. */
   .above-progress { margin-inline-end: 34px; }
-  progress { display: block; width: 100%; height: 5px; margin: 6px 0 2px; accent-color: var(--karatala-color-focus); }
+  progress { display: block; width: 100%; height: 5px; margin: var(--app-space-2) 0 var(--app-space-half); accent-color: var(--karatala-color-focus); }
 </style>

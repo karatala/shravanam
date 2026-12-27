@@ -6,7 +6,7 @@
 </script>
 
 <div class="floating-action" style:--action-offset={`${bottomOffset}px`}>
-  <UiButton {label} title={label} variant="icon" tone="primary" shape="circle" size={36} iconSize={22} {path} {disabled} onclick={() => onclick()} />
+  <UiButton {label} title={label} variant="icon" tone="primary" shape="circle" size="large" {path} {disabled} onclick={() => onclick()} />
 </div>
 
 <style>

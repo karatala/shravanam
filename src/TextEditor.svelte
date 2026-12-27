@@ -93,17 +93,17 @@
 </div>
 
 <style>
-  .text-editor { display: flex; flex-direction: column; gap: 4px; min-width: 0; --theme-editor-background: transparent; }
+  .text-editor { display: flex; flex-direction: column; gap: var(--app-space-1); min-width: 0; --theme-editor-background: transparent; }
   .text-editor.fill { height: var(--ui-text-editor-height, 100%); min-height: 0; }
-  .format-tools, .trailing-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .format-tools, .trailing-tools { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .format-tools { flex: 0 0 auto; }
-  .caption { flex: 0 1 auto; max-width: 32%; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-inline-end: 4px; color: var(--karatala-color-muted); }
+  .caption { flex: 0 1 auto; max-width: 32%; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-inline-end: var(--app-space-1); color: var(--karatala-color-muted); }
   .leading-tools { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .trailing-tools { flex-shrink: 0; margin-inline-start: auto; }
   .editor-surface { min-width: 0; min-height: 0; --karatala-color-field: transparent; }
   .reader, .editor-surface :global(.ui-text-area) { user-select: text; -webkit-user-select: text; scrollbar-width: thin; }
   .editor-surface :global(.ui-text-area) { resize: none; }
-  .reader { box-sizing: border-box; overflow: auto; padding-block: 4px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reader { box-sizing: border-box; overflow: auto; padding-block: var(--app-space-1); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
   .markdown-reader { white-space: normal; }
   .markdown-reader :global(:first-child) { margin-block-start: 0; }
   .markdown-reader :global(:last-child) { margin-block-end: 0; }

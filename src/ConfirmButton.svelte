@@ -14,12 +14,12 @@
 </script>
 
 <UiMiniPopup bind:open {label} {pending} width={260} align="end">
-  {#snippet trigger(props)}<UiButton {...props} {label} text={caption} {path} {variant} {disabled} />{/snippet}
+  {#snippet trigger(props)}<UiButton size="medium" {...props} {label} text={caption} {path} {variant} {disabled} />{/snippet}
   <p class="confirm-text">{message}</p>
-  <div class="confirm-actions"><UiButton label={russian ? "Отмена" : "Cancel"} text={russian ? "Отмена" : "Cancel"} disabled={pending} onclick={() => { open = false; }} /><UiButton label={confirm} text={confirm} tone="danger" disabled={pending || disabled} onclick={accept} /></div>
+  <div class="confirm-actions"><UiButton size="medium" label={russian ? "Отмена" : "Cancel"} text={russian ? "Отмена" : "Cancel"} disabled={pending} onclick={() => { open = false; }} /><UiButton size="medium" label={confirm} text={confirm} tone="danger" disabled={pending || disabled} onclick={accept} /></div>
 </UiMiniPopup>
 
 <style>
-  .confirm-text { margin: 0 0 8px; line-height: 1.4; overflow-wrap: anywhere; }
-  .confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+  .confirm-text { margin: 0 0 var(--app-space-2); line-height: 1.4; overflow-wrap: anywhere; }
+  .confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--app-space-1); }
 </style>

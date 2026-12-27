@@ -188,8 +188,8 @@
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
   <div hidden={view !== "downloads"}>
   {#if ordered.length}<div class="queue-toolbar"><strong>{allPaused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {ordered.length}</strong><span></span>
-    {#if ordered.length > 1}<UiButton path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={busy} onclick={() => { orderOpen = true; }} />{/if}
-    <UiButton variant="icon" path={iconPaths[allPaused ? "play" : "pause"]} label={allPaused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={busy} onclick={() => control(allPaused ? "resume" : "pause", ordered)} /></div>{/if}
+    {#if ordered.length > 1}<UiButton size="medium" path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={busy} onclick={() => { orderOpen = true; }} />{/if}
+    <UiButton size="medium" variant="icon" path={iconPaths[allPaused ? "play" : "pause"]} label={allPaused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={busy} onclick={() => control(allPaused ? "resume" : "pause", ordered)} /></div>{/if}
   {#if entries.length}<div class="download-cards">{#each entries as entry (isDownloadGroup(entry) ? entry.key : entry.id)}
     {#if isDownloadGroup(entry)}
       <DownloadGroupCard playlist={entry.playlist} parts={entry.rows.map(item => ({ work: downloadWork(item.status), percent: item.percent }))} {cards} {russian} view={cardView} disabled={busy}
@@ -217,25 +217,25 @@
   </div>
   <div hidden={view !== "scripts"}>
     <p class="capabilities">@match · @exclude-match · @run-at · @grant none</p>
-    <div class="actions"><UiButton label={(text("Import .user.js", "Импорт .user.js"))} data-icon-action title={text("Import .user.js", "Импорт .user.js")} type="button" disabled={busy} onclick={() => scriptInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton label={(text("New script", "Новый скрипт"))} data-icon-action title={text("New script", "Новый скрипт")} type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptBaseline = template; scriptName = "cleanup.user.js"; scriptFilenameBaseline = scriptName; }} variant="icon" path={iconPaths["plus"]} /></div>
+    <div class="actions"><UiButton size="medium" label={(text("Import .user.js", "Импорт .user.js"))} data-icon-action title={text("Import .user.js", "Импорт .user.js")} type="button" disabled={busy} onclick={() => scriptInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton size="medium" label={(text("New script", "Новый скрипт"))} data-icon-action title={text("New script", "Новый скрипт")} type="button" disabled={busy} onclick={() => { scriptId = undefined; scriptSource = template; scriptBaseline = template; scriptName = "cleanup.user.js"; scriptFilenameBaseline = scriptName; }} variant="icon" path={iconPaths["plus"]} /></div>
     <input type="file" hidden accept=".js,text/javascript,application/javascript" bind:this={scriptInput} onchange={() => void loadScript(scriptInput.files?.[0])} />
     <form class="editor" onsubmit={event => { event.preventDefault(); void action({ type: "import-script", id: scriptId, name: scriptName, source: scriptSource }); }}>
       <label>{text("Filename", "Имя файла")}<UiTextInput required maxlength={256} pattern=".+\.js" bind:value={scriptName} disabled={busy} /></label>
       <TextEditor language="javascript" label={text("Site JavaScript", "JavaScript для сайтов")} rows={12} maxLength={128 * 1024} bind:value={scriptSource} disabled={busy} />
-      <UiButton label={(text("Save and enable", "Сохранить и включить"))} data-icon-action title={text("Save and enable", "Сохранить и включить")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
+      <UiButton size="medium" label={(text("Save and enable", "Сохранить и включить"))} data-icon-action title={text("Save and enable", "Сохранить и включить")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
     </form>
-    <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>
+    <ul>{#each sources.scripts as script (script.id)}<li><UiCheckboxButton compact label={String(script.name)} checked={(script.enabled)} disabled={busy} onchange={checked => action({ type: "toggle-script", id: script.id, enabled: checked })} /><span class="matches">{script.matches.join(", ")}</span><UiButton size="medium" label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => action({ type: "read-script", id: script.id })} variant="icon" path={iconPaths["edit"]} /></li>{/each}</ul>
     <h3>{text("Site parsers", "Парсеры сайтов")}</h3>
     <p class="capabilities">{text("JSON rules that read titles, media and transcripts from site pages. A config with a built-in id replaces the built-in one.", "Правила JSON, которые читают названия, медиа и расшифровки со страниц сайтов. Конфиг с id встроенного заменяет встроенный.")}</p>
-    <div class="actions"><UiButton label={text("Import .json", "Импорт .json")} data-icon-action title={text("Import .json", "Импорт .json")} type="button" disabled={busy} onclick={() => configInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton label={text("New site parser", "Новый парсер сайта")} data-icon-action title={text("New site parser", "Новый парсер сайта")} type="button" disabled={busy} onclick={() => editConfig(configTemplate)} variant="icon" path={iconPaths["plus"]} /></div>
+    <div class="actions"><UiButton size="medium" label={text("Import .json", "Импорт .json")} data-icon-action title={text("Import .json", "Импорт .json")} type="button" disabled={busy} onclick={() => configInput.click()} variant="icon" path={iconPaths["upload"]} /><UiButton size="medium" label={text("New site parser", "Новый парсер сайта")} data-icon-action title={text("New site parser", "Новый парсер сайта")} type="button" disabled={busy} onclick={() => editConfig(configTemplate)} variant="icon" path={iconPaths["plus"]} /></div>
     <input type="file" hidden accept=".json,application/json" bind:this={configInput} onchange={() => void loadConfig(configInput.files?.[0])} />
     <form class="editor" onsubmit={event => { event.preventDefault(); void saveConfig(); }}>
       <TextEditor language="json" label={text("Site parser JSON", "JSON парсера сайта")} rows={12} maxLength={64 * 1024} bind:value={configSource} disabled={busy} />
-      <UiButton label={text("Save site parser", "Сохранить парсер сайта")} data-icon-action title={text("Save site parser", "Сохранить парсер сайта")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
+      <UiButton size="medium" label={text("Save site parser", "Сохранить парсер сайта")} data-icon-action title={text("Save site parser", "Сохранить парсер сайта")} disabled={!ready || busy} type="submit" variant="icon" path={iconPaths["save"]} />
     </form>
     <ul>
-      {#each sources.siteConfigs ?? [] as config (config.id)}<li><span>{config.name}</span><span class="matches">{config.hosts.join(", ")}</span><UiButton label={text("Edit", "Изменить")} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editConfig(config.source)} variant="icon" path={iconPaths["edit"]} /><ConfirmButton variant="icon" label={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} message={text(`Delete the site parser “${config.name}”? A built-in parser with the same id works again.`, `Удалить парсер сайта «${config.name}»? Встроенный парсер с тем же id снова будет работать.`)} confirm={text("Delete", "Удалить")} run={() => action({ type: "remove-site-config", id: config.id })} /></li>{/each}
-      {#each builtinConfigs.filter(config => !(sources.siteConfigs ?? []).some(user => user.id === config.id)) as config (config.id)}<li><span>{config.name}</span><span class="matches">{text("Built-in", "Встроенный")} · {config.hosts.join(", ")}</span><UiButton label={text("Copy to editor", "Скопировать в редактор")} data-icon-action title={text("Copy to editor", "Скопировать в редактор")} disabled={busy} onclick={() => { configSource = JSON.stringify(config, null, 2); }} variant="icon" path={iconPaths["copy"]} /></li>{/each}
+      {#each sources.siteConfigs ?? [] as config (config.id)}<li><span>{config.name}</span><span class="matches">{config.hosts.join(", ")}</span><UiButton size="medium" label={text("Edit", "Изменить")} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editConfig(config.source)} variant="icon" path={iconPaths["edit"]} /><ConfirmButton variant="icon" label={text("Remove", "Удалить")} path={iconPaths.delete} disabled={busy} message={text(`Delete the site parser “${config.name}”? A built-in parser with the same id works again.`, `Удалить парсер сайта «${config.name}»? Встроенный парсер с тем же id снова будет работать.`)} confirm={text("Delete", "Удалить")} run={() => action({ type: "remove-site-config", id: config.id })} /></li>{/each}
+      {#each builtinConfigs.filter(config => !(sources.siteConfigs ?? []).some(user => user.id === config.id)) as config (config.id)}<li><span>{config.name}</span><span class="matches">{text("Built-in", "Встроенный")} · {config.hosts.join(", ")}</span><UiButton size="medium" label={text("Copy to editor", "Скопировать в редактор")} data-icon-action title={text("Copy to editor", "Скопировать в редактор")} disabled={busy} onclick={() => { configSource = JSON.stringify(config, null, 2); }} variant="icon" path={iconPaths["copy"]} /></li>{/each}
     </ul>
   </div>
 </section>
@@ -246,20 +246,20 @@
 {/if}
 <style>
   section { min-width: 0; }
-  form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  form, .actions { margin-top: 4px; }
+  form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2); }
+  form, .actions { margin-top: var(--app-space-1); }
 
-  label { display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); min-width: 0; }
+  label { display: flex; align-items: center; gap: var(--app-space-2); font-size: var(--ui-font-normal); color: var(--karatala-color-muted); min-width: 0; }
   p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
-  p { margin: 8px 0; }
-  ul { list-style: none; padding: 0; margin: 10px 0 0; }
-  li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; background: var(--karatala-color-surface); border-radius: 5px; margin-bottom: 6px; overflow-wrap: anywhere; }
-  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 8px; margin: 0; }
-  .queue-toolbar { display: flex; align-items: center; gap: 4px; margin: 8px 0; }
+  p { margin: var(--app-space-2) 0; }
+  ul { list-style: none; padding: 0; margin: var(--app-space-2) 0 0; }
+  li { display: flex; flex-wrap: wrap; gap: var(--app-space-2) var(--app-space-2); align-items: center; padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-control); margin-bottom: var(--app-space-2); overflow-wrap: anywhere; }
+  .download-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: var(--app-space-2); margin: 0; }
+  .queue-toolbar { display: flex; align-items: center; gap: var(--app-space-1); margin: var(--app-space-2) 0; }
   .queue-toolbar span { flex: 1; }
-  .queue-toolbar strong { font-size: var(--ui-font-normal); font-weight: 500; }
-  h3 { margin: 16px 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--karatala-color-muted); }
+  .queue-toolbar strong { font-size: var(--ui-font-normal); font-weight: 400; }
+  h3 { margin: var(--app-space-4) 0 0; font-size: var(--ui-font-normal); text-transform: uppercase; color: var(--karatala-color-muted); }
   .matches { color: var(--karatala-color-muted); overflow-wrap: anywhere; }
-  .editor { align-items: stretch; flex-direction: column; gap: 6px; }
+  .editor { align-items: stretch; flex-direction: column; gap: var(--app-space-2); }
   .empty, .capabilities { color: var(--karatala-color-muted); }
 </style>

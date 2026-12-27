@@ -104,13 +104,13 @@
     <p>{deletion.recording && !deletion.targets.length ? text(`Permanently delete the downloaded file of “${deletion.recording}”? The recording stays in the library.`, `Навсегда удалить скачанный файл «${deletion.recording}»? Сама запись останется в библиотеке.`) : deletion.recording ? text(`Permanently remove “${deletion.recording}” and its saved materials from the library?`, `Навсегда удалить «${deletion.recording}» и её сохранённые материалы из библиотеки?`) : text(`Permanently delete everything in Trash? Recordings with their saved materials: ${deletion.targets.length}. Downloaded files: ${deletion.files.length}.`, `Навсегда удалить всё из корзины? Записей с их сохранёнными материалами: ${deletion.targets.length}. Скачанных файлов: ${deletion.files.length}.`)}</p>
     {#if deletion.targets.length}<p>{text("Downloaded files of these recordings and their copies in the library folder are deleted too. Your own files, which you opened from a folder, stay.", "Скачанные файлы этих записей и их копии в папке библиотеки тоже удалятся. Ваши собственные файлы, открытые из папки, останутся.")}</p>{/if}
     {#snippet actions()}
-      <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={deleting} onclick={() => deletion = null} />
-      <UiButton label={deleteLabel} text={deleteLabel} path={iconPaths.delete} tone="danger" disabled={deleting} onclick={() => purge()} />
+      <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={deleting} onclick={() => deletion = null} />
+      <UiButton size="medium" label={deleteLabel} text={deleteLabel} path={iconPaths.delete} tone="danger" disabled={deleting} onclick={() => purge()} />
     {/snippet}
   </UiModalDialog>
 {/if}
 
 <style>
-  .trash-recordings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 8px; align-items: start; }
+  .trash-recordings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--app-space-2); align-items: start; }
   .empty { color: var(--karatala-color-muted); }
 </style>

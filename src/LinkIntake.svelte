@@ -44,14 +44,14 @@
   <UiButton class="link-paste" label={text("Take the link from the clipboard", "Взять ссылку из буфера обмена") + ": " + pasteText} text={pasteText} path={iconPaths.paste} tone="primary" disabled={blocked} onclick={pasteLink} />
   <div class="link-row">
     <UiTextInput bind:input type="url" required maxlength={2048} aria-label={placeholder} {placeholder} bind:value={url} />
-    <BusyButton {busy} label={busyLabel}><UiButton type="submit" variant="icon" label={submitLabel} path={submitPath} disabled={blocked || !url.trim()} /></BusyButton>
+    <BusyButton {busy} label={busyLabel}><UiButton size="medium" type="submit" variant="icon" label={submitLabel} path={submitPath} disabled={blocked || !url.trim()} /></BusyButton>
   </div>
 </form>
 <ErrorNotice message={failure} action={{ label: text("Retry", "Повторить"), run: pasteLink }} />
 
 <style>
-  .link-intake { display: grid; gap: 8px; min-width: 0; }
-  .link-intake :global(.link-paste) { width: 100%; min-height: 36px; }
-  .link-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .link-intake { display: grid; gap: var(--app-space-2); min-width: 0; }
+  .link-intake :global(.link-paste) { width: 100%; min-height: var(--karatala-control-large); }
+  .link-row { display: flex; align-items: center; gap: var(--app-space-1); min-width: 0; }
   .link-row :global(input) { flex: 1; min-width: 0; }
 </style>

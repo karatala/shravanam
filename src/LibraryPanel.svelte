@@ -1003,7 +1003,7 @@
         <UiMiniPopup bind:open={() => rowConfirm[record.id] ?? false, value => { rowConfirm[record.id] = value; }} label={chapter ? text("Delete chapter", "Удалить главу") : text("Delete bookmark", "Удалить закладку")} width={220} align="end">
           {#snippet trigger(props)}<span {...props} class="confirm-anchor" aria-hidden="true"></span>{/snippet}
           <p class="confirm-text">{text(`Delete “${name.trim()}”?`, `Удалить «${name.trim()}»?`)}</p>
-          <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => { rowConfirm[record.id] = false; }} /><UiButton label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} tone="danger" disabled={busy} onclick={() => action(() => removeMarks([record]))} /></div>
+          <div class="confirm-actions"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => { rowConfirm[record.id] = false; }} /><UiButton size="medium" label={text("Delete", "Удалить")} text={text("Delete", "Удалить")} tone="danger" disabled={busy} onclick={() => action(() => removeMarks([record]))} /></div>
         </UiMiniPopup>
       {/if}{/snippet}
     </MarkerRow>
@@ -1040,8 +1040,8 @@
         {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
         </UiSelect></div>{/if}
         {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
-        <UiButton label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
-        <UiButton label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
+        <UiButton size="medium" label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
+        <UiButton size="medium" label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
         {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}
       {/if}
       </div>
@@ -1054,8 +1054,8 @@
       <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} onformat={breakEditGroup} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
       <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => updateNote("timed", checked)} />
         {#if noteTimed}<UiTextInput class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} value={noteTime} oninput={event => updateNote("time", event.currentTarget.value)} />{/if}
-        {#if !noteId}<UiButton label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
-        <UiButton label={noteId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
+        {#if !noteId}<UiButton size="medium" label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
+        <UiButton size="medium" label={noteId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
       </div>
       {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
     </form>{/if}
@@ -1066,8 +1066,8 @@
         <div class="wide"><UiTextInput aria-label={text("Chapter title", "Название главы")} placeholder={text("Title", "Название")} required maxlength={4096} value={chapterTitle} oninput={event => { chapterTargetId ??= currentMediaId; updateChapter("title", event.currentTarget.value); }} /></div>
         <UiTextInput aria-label={text("Chapter start", "Начало главы")} class="clock" required placeholder={text("Start", "Начало")} value={chapterStart} oninput={event => updateChapter("start", event.currentTarget.value)} />
         <UiTextInput aria-label={text("Chapter end", "Конец главы")} class="clock" required placeholder={text("End", "Конец")} value={chapterEnd} oninput={event => updateChapter("end", event.currentTarget.value)} />
-        {#if !chapterId}<UiButton label={(chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу"))} disabled={busy || !chapterTitle.trim()} data-icon-action title={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
-        <UiButton label={chapterId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
+        {#if !chapterId}<UiButton size="medium" label={(chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу"))} disabled={busy || !chapterTitle.trim()} data-icon-action title={chapterId ? text("Save chapter", "Сохранить главу") : text("Add chapter", "Добавить главу")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
+        <UiButton size="medium" label={chapterId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { chapterEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
       </form>
       {#if chapterTargetId && chapterTargetId !== currentMediaId}<p>{text("Editing a chapter for", "Глава для")} {mediaName(chapterTargetId)}</p>{/if}
     {/if}
@@ -1100,7 +1100,7 @@
         {@const addressCopied = copiedAddress === currentSourceUrl}
         <div class="source-address">
           <p class="source-url" title={currentSourceUrl}>{currentSourceUrl}</p>
-          <UiButton label={text("Copy source address", "Копировать адрес источника")} variant="icon" path={addressCopied ? iconPaths.check : iconPaths.copy} aria-busy={copyingAddress || undefined} onclick={() => requestAddressCopy(currentSourceUrl)} />
+          <UiButton size="medium" label={text("Copy source address", "Копировать адрес источника")} variant="icon" path={addressCopied ? iconPaths.check : iconPaths.copy} aria-busy={copyingAddress || undefined} onclick={() => requestAddressCopy(currentSourceUrl)} />
           <span class="copy-announcement" role="status">{addressCopied ? text("Address copied", "Адрес скопирован") : ""}</span>
         </div>
       {:else}<p class="source-url">{currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>{/if}
@@ -1117,7 +1117,7 @@
           <UiTextInput bind:input={authorInput} aria-label={authorLabel} placeholder={text("Author name", "Имя автора")} maxlength={maxAuthorLength}
             value={authorDrafts[currentMedia.id] ?? currentMedia.value.author ?? ""} onfocus={() => focusHistory(currentMedia!.id + ":author")}
             oninput={event => updateAuthor(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAuthor(currentMedia.id); }} />
-          {#if authorChoices.length}<div class="author-choices" role="group" aria-label={text("Suggested authors", "Предложенные авторы")}>{#each authorChoices as name}<UiButton label={text("Use author", "Выбрать автора") + " · " + name} text={name} filled={false} onclick={() => updateAuthor(name, true)} />{/each}</div>{/if}
+          {#if authorChoices.length}<div class="author-choices" role="group" aria-label={text("Suggested authors", "Предложенные авторы")}>{#each authorChoices as name}<UiButton size="medium" label={text("Use author", "Выбрать автора") + " · " + name} text={name} filled={false} onclick={() => updateAuthor(name, true)} />{/each}</div>{/if}
         </div>
       </form>
       {#if !currentMedia.value.sourceId}<div class="metadata-access"><RelinkFile media={currentMedia} {russian} {onrefresh} /></div>{/if}
@@ -1139,8 +1139,8 @@
   <div class="library-view" hidden={view !== "chapters"}>
     {#if chapterSuggestion && chapterSuggestion.mediaId === currentMediaId}{@const suggestion = chapterSuggestion}<div class="chapter-suggestion">
       <span>{text(`Chapters found in the ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`, `Найдены главы в тексте ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`)}</span>
-      <UiButton label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
-      <UiButton label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
+      <UiButton size="medium" label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
+      <UiButton size="medium" label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
     </div>{/if}
     {#if view === "chapters" && !embedded}<UiContextMenu bind:this={rowMenu} label={text("Chapter actions", "Действия с главами")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each chapters as chapter (chapter.id)}{@render markRow(chapter)}{/each}</div></UiContextMenu>{/if}
     {#if !chapters.length && currentMediaId && !embedded}<p class="empty">{text("No chapters yet.", "Глав пока нет.")}</p>{/if}
@@ -1151,19 +1151,19 @@
       {#if noteQuery}<h3 class="note-group-title">{mediaName(target)}</h3>{/if}
       <ul class="note-list">{#each group as note (note.id)}<li class="note-row" data-record-id={note.id} tabindex="-1">
         {#if note.value.time !== null}
-          <UiButton label={text("Go to", "Перейти к") + " " + formatTime(note.value.time)} class="note-position" text={formatTime(note.value.time)} disabled={navigationDisabled} onclick={() => openNote(note)} />
+          <UiButton size="medium" label={text("Go to", "Перейти к") + " " + formatTime(note.value.time)} class="note-position" text={formatTime(note.value.time)} disabled={navigationDisabled} onclick={() => openNote(note)} />
         {:else if noteQuery && target !== currentMediaId}
-          <UiButton label={text("Open recording", "Открыть запись")} class="note-position" variant="icon" path={iconPaths.play} disabled={navigationDisabled} onclick={() => openNote(note)} />
+          <UiButton size="medium" label={text("Open recording", "Открыть запись")} class="note-position" variant="icon" path={iconPaths.play} disabled={navigationDisabled} onclick={() => openNote(note)} />
         {/if}
         <div class="note-copy"><TextEditor language="markdown" readOnly label={text("Note", "Заметка")} value={note.value.text} />{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</div>
-        <UiButton label={text("Edit note", "Изменить заметку")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths.edit} />
+        <UiButton size="medium" label={text("Edit note", "Изменить заметку")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths.edit} />
       </li>{/each}</ul>
     {:else}
       {#if !editing || !noteEditorOpen}<p class="empty">{noteQuery ? text("No matching notes", "Заметок по запросу нет") : text("No notes for this recording", "У этой записи пока нет заметок")}</p>{/if}
     {/each}{/if}
-    {#if alternativeNotes.length}<UiButton label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
+    {#if alternativeNotes.length}<UiButton size="medium" label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
       <p>{text("All versions stay in the data archive. Edit and save a version to make it current.", "Все версии сохраняются в архиве данных. Измените и сохраните нужную версию, чтобы сделать её текущей.")}</p>
-      <ul>{#each alternativeNotes as note}<li><span class="note">{formatDateTime(note.updatedAt, $dateFormat, russian ? "ru" : "en")} · {note.value.text}</span><UiButton label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
+      <ul>{#each alternativeNotes as note}<li><span class="note">{formatDateTime(note.updatedAt, $dateFormat, russian ? "ru" : "en")} · {note.value.text}</span><UiButton size="medium" label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
     </div>{/if}
   </div>
 
@@ -1174,8 +1174,8 @@
     {:else if subtitle}
       {#if subtitleView === "cues"}<div class="reader-scroll"><ul class="cues" bind:this={cueList}>{#each subtitle.value.cues.slice(0, cueLimit) as cue, idx}<li data-cue={idx} class:current={displayTime >= cue.start && displayTime < cue.end}>
         <UiCheckboxButton compact label={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} checked={selectedCues.includes(idx)} onchange={checked => selectedCues = checked ? [...selectedCues, idx] : selectedCues.filter(value => value !== idx)} text="" />
-        <UiButton label={formatTime(cue.start)} class="cue-time" disabled={navigationDisabled} onclick={() => navigateTo(cue.start)} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
-      </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
+        <UiButton size="medium" label={formatTime(cue.start)} class="cue-time" disabled={navigationDisabled} onclick={() => navigateTo(cue.start)} text={formatTime(cue.start)} /><span class="cue-text">{cue.text}</span>
+      </li>{/each}</ul>{#if cueLimit < subtitle.value.cues.length}<UiButton size="medium" label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
       {:else}<TextEditor class="document-editor" fill readOnly label={text("Original subtitles", "Исходные субтитры")} value={subtitle.value.original} />{/if}
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
@@ -1184,9 +1184,9 @@
       <div class="comment-card-toolbar">
         <UiCheckboxButton compact label={comment.author || text("Comment", "Комментарий")} checked={selectedComments.includes(comment.id)} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
         <div class="comment-card-actions">
-          <UiButton label={text("Copy comment", "Копировать комментарий")} size={22} variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(comment.text))} />
-          <UiButton label={text("Copy comment link", "Копировать ссылку комментария")} size={22} variant="icon" path={iconPaths.link} onclick={() => action(() => copyText(comment.url))} />
-          <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size={22} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", comment.text))} />
+          <UiButton label={text("Copy comment", "Копировать комментарий")} size="small" variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(comment.text))} />
+          <UiButton label={text("Copy comment link", "Копировать ссылку комментария")} size="small" variant="icon" path={iconPaths.link} onclick={() => action(() => copyText(comment.url))} />
+          <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size="small" variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", comment.text))} />
         </div>
       </div>
       <p class="recording-text">{#if embedded}{@render linked(comment.text)}{:else}{comment.text}{/if}</p>
@@ -1199,14 +1199,14 @@
         <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
           <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
             {#snippet actions()}
-              <UiButton label={text("Copy saved comment", "Копировать сохранённый комментарий")} size={22} variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(commentText))} />
-              <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size={22} variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", commentText))} />
+              <UiButton label={text("Copy saved comment", "Копировать сохранённый комментарий")} size="small" variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(commentText))} />
+              <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size="small" variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", commentText))} />
             {/snippet}
           </TextEditor>
         </form>{/if}
       </article>
     {/each}</div>
-    {#if hiddenComments.length}<UiButton filled={false} label={showHiddenComments ? text("Hide emoji comments", "Скрыть комментарии из эмодзи") : text("Show hidden comments", "Показать скрытые комментарии")} text={showHiddenComments ? text("Hide again", "Скрыть снова") : text(`Hidden: ${hiddenComments.length}`, `Скрыто: ${hiddenComments.length}`)} onclick={() => { showHiddenComments = !showHiddenComments; }} />{/if}
+    {#if hiddenComments.length}<UiButton size="medium" filled={false} label={showHiddenComments ? text("Hide emoji comments", "Скрыть комментарии из эмодзи") : text("Show hidden comments", "Показать скрытые комментарии")} text={showHiddenComments ? text("Hide again", "Скрыть снова") : text(`Hidden: ${hiddenComments.length}`, `Скрыто: ${hiddenComments.length}`)} onclick={() => { showHiddenComments = !showHiddenComments; }} />{/if}
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No saved comments", "Нет сохранённых комментариев")}</p>{/if}
   </div>
   {#if currentMediaId}
@@ -1220,10 +1220,10 @@
 
 <style>
   section { min-width: 0; }
-  .draft-actions, .editor-actions { display: flex; align-items: center; gap: 3px; }
-  .editor-actions { width: 100%; min-height: 26px; gap: 4px; }
+  .draft-actions, .editor-actions { display: flex; align-items: center; gap: var(--app-space-1); }
+  .editor-actions { width: 100%; min-height: 26px; gap: var(--app-space-1); }
   .editor-actions[hidden] { display: none; }
-  .section-actions { display: flex; align-items: center; justify-content: safe flex-end; gap: 2px; min-width: 0; margin-inline-start: auto; overflow-x: auto; scrollbar-width: none; }
+  .section-actions { display: flex; align-items: center; justify-content: safe flex-end; gap: var(--app-space-half); min-width: 0; margin-inline-start: auto; overflow-x: auto; scrollbar-width: none; }
   .section-actions > :global(.ui-button) { flex-shrink: 0; }
   .timeline-dock { position: fixed; z-index: 23; box-sizing: border-box; padding: 2px 0; background: var(--karatala-color-background); }
   .inactive { visibility: hidden; }
@@ -1232,42 +1232,42 @@
   .section-icons :global(.ui-segmented-button) { font-variant-numeric: tabular-nums; }
   .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
   /* The strip scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a tab that rises on hover. */
-  .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
+  .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: var(--app-space-half); margin-top: -2px; }
   .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); text-transform: uppercase; letter-spacing: .04em; color: var(--karatala-color-focus); }
   .save-status { color: var(--karatala-color-muted); display: flex; align-items: center; }
-  .cards.mark-rows { gap: 2px; }
+  .cards.mark-rows { gap: var(--app-space-half); }
   /* A row is lower than the 44px swipe button; center the track of the shared slot too. */
   .mark-rows :global(.swipe-slot) { place-content: center; }
   .selection-count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-  .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .confirm-text { margin: 0 0 var(--app-space-2); overflow-wrap: anywhere; }
   /* Swipe or the context menu deletes a row. This empty anchor only places the confirmation popup of a named row. */
   .confirm-anchor { display: block; width: 0; height: 28px; }
-  .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
-  .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: var(--app-space-1); }
+  .view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1); margin: var(--app-space-1) 0; }
   .view-tools > form { width: 100%; margin-top: 0; }
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
-  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + var(--app-safe-top)); z-index: 5; background: var(--karatala-color-background); padding: 3px 0; margin-bottom: 4px; }
-  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-  .section-tabs { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
-  .compact .section-tabs { flex-direction: column; align-items: stretch; gap: 3px; }
+  .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + var(--app-safe-top)); z-index: 5; background: var(--karatala-color-background); padding: var(--app-space-1) 0; margin-bottom: var(--app-space-1); }
+  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1); }
+  .section-tabs { display: flex; align-items: center; gap: var(--app-space-2); width: 100%; min-width: 0; }
+  .compact .section-tabs { flex-direction: column; align-items: stretch; gap: var(--app-space-1); }
   .compact .view-caption { flex: none; width: 100%; min-height: 16px; line-height: 16px; }
   .compact .tab-strip { flex: none; align-self: flex-end; max-width: 100%; }
   .track-choice { min-width: 70px; max-width: 260px; flex: 1 1 96px; margin-inline-end: auto; }
-  .material-status { font-size: var(--ui-font-small); color: var(--karatala-color-muted); margin: 2px 0 6px; }
-  form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+  .material-status { font-size: var(--ui-font-small); color: var(--karatala-color-muted); margin: var(--app-space-half) 0 var(--app-space-2); }
+  form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2) var(--app-space-2); margin-top: var(--app-space-2); }
 
   .wide { flex: 1; min-width: 180px; }
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
   p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
-  p { margin: 8px 0; }
-  ul { padding: 0; margin: 8px 0 0; list-style: none; }
-  li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; overflow-wrap: anywhere; }
+  p { margin: var(--app-space-2) 0; }
+  ul { padding: 0; margin: var(--app-space-2) 0 0; list-style: none; }
+  li { display: flex; flex-wrap: wrap; gap: var(--app-space-2); align-items: center; margin-top: var(--app-space-1); overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
-  .editor { display: grid; gap: 6px; margin-top: 0; }
+  .editor { display: grid; gap: var(--app-space-2); margin-top: 0; }
   :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(96px, calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
   .editor .actions { margin: 0; }
   .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
-  .metadata-layout { margin-bottom: 8px; display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 6px 8px; }
+  .metadata-layout { margin-bottom: var(--app-space-2); display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--app-space-2) var(--app-space-2); }
   .metadata-layout.without-cover { grid-template-columns: minmax(0, 1fr); }
   .cover-editor { min-width: 0; }
   .cover-preview, .cover-editor :global(.cover-button) { position: relative; width: 100%; height: auto; aspect-ratio: 16 / 10; padding: 0; overflow: hidden; border-radius: 4px; }
@@ -1275,41 +1275,41 @@
   .replace-cover-icon { position: absolute; inset: 0; display: grid; place-items: center; color: var(--app-on-cover); filter: drop-shadow(0 1px 2px var(--app-cover-shadow)); }
   .cover-placeholder { width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; gap: 1px; border: 1px dashed var(--karatala-color-muted); border-radius: 4px; background: var(--karatala-color-surface); color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .title-editor, .metadata-access { grid-column: 1 / -1; min-width: 0; }
-  .title-editor { display: grid; gap: 6px; margin: 0; }
-  .album-editor { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; margin: 0; color: var(--karatala-color-muted); overflow-wrap: anywhere; }
+  .title-editor { display: grid; gap: var(--app-space-2); margin: 0; }
+  .album-editor { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--app-space-2); margin: 0; color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   .album-editor :global(.ui-text-input) { width: 100%; }
-  .author-choices { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
-  .author-choices :global(.ui-button) { max-width: 100%; height: auto; min-height: 24px; white-space: normal; text-align: start; font-size: var(--ui-font-normal); }
+  .author-choices { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--app-space-1); }
+  .author-choices :global(.ui-button) { max-width: 100%; height: auto; min-height: var(--karatala-control-small); white-space: normal; text-align: start; font-size: var(--ui-font-normal); }
   .title-editor :global(.ui-text-area) { field-sizing: content; min-block-size: calc(3em + 18px); max-block-size: calc(4.5em + 18px); resize: none; overflow-wrap: anywhere; }
   .source-url { min-width: 0; margin: 0; color: var(--karatala-color-muted); overflow-wrap: anywhere; }
-  .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: 4px; }
+  .source-address { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: var(--app-space-1); }
   .source-address .source-url { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .copy-announcement { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 
   :global([data-ui-owner="LibraryPanel"]) :global(.note), :global([data-ui-owner="LibraryPanel"]) :global(.recording-text), :global([data-ui-owner="LibraryPanel"]) :global(blockquote), :global([data-ui-owner="LibraryPanel"]) :global(pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .recording-text { font-size: var(--ui-font-normal); line-height: 1.55; }
-  .cards { display: grid; gap: 4px; }
-  .comment-cards article { padding: 6px 8px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .cards { display: grid; gap: var(--app-space-1); }
+  .comment-cards article { padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
   [data-record-id]:focus { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
-  .note-group-title { margin: 8px 0 2px; font-size: inherit; overflow-wrap: anywhere; }
-  .note-list { display: grid; gap: 4px; margin: 4px 0 0; }
-  .note-list .note-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 4px; margin: 0; padding: 4px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .note-group-title { margin: var(--app-space-2) 0 var(--app-space-half); font-size: inherit; overflow-wrap: anywhere; }
+  .note-list { display: grid; gap: var(--app-space-1); margin: var(--app-space-1) 0 0; }
+  .note-list .note-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--app-space-1); margin: 0; padding: var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .note-row :global(.note-position) { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-  .note-copy { flex: 1; min-width: 0; padding-inline: 4px; --reader-max-height: none; }
+  .note-copy { flex: 1; min-width: 0; padding-inline: var(--app-space-1); --reader-max-height: none; }
   .note-copy blockquote { margin-bottom: 0; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: normal; }
-  .comment-cards { display: grid; gap: 6px; margin-top: 6px; }
-  .chapter-suggestion { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 6px 6px 12px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .comment-cards { display: grid; gap: var(--app-space-2); margin-top: var(--app-space-2); }
+  .chapter-suggestion { display: flex; align-items: center; gap: var(--app-space-2); margin: var(--app-space-2) 0; padding: var(--app-space-2) var(--app-space-2) var(--app-space-2) var(--app-space-3); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .chapter-suggestion span { flex: 1; min-width: 0; }
-  .comment-cards article { min-width: 0; padding: 4px; }
-  .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .comment-cards article { min-width: 0; padding: var(--app-space-1); }
+  .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .comment-card-toolbar { justify-content: space-between; }
   .comment-card-toolbar :global(.ui-check-button) { min-width: 0; }
   .comment-card-toolbar :global(.ui-check-button > span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .comment-card-actions { justify-content: flex-end; flex-shrink: 0; }
-  .comment-cards .recording-text { margin: 4px 0 0; font-size: inherit; line-height: 1.5; }
-  blockquote { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: var(--karatala-color-neutral); font-size: var(--ui-font-normal); }
+  .comment-cards .recording-text { margin: var(--app-space-1) 0 0; font-size: inherit; line-height: 1.5; }
+  blockquote { margin: var(--app-space-2) 0; padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-neutral); font-size: var(--ui-font-normal); }
   .cues { margin-top: 0; }
   .cues .current { background: var(--karatala-color-selection); color: var(--karatala-color-on-selection); }
   :global([data-ui-owner="LibraryPanel"]) :global(.cue-time) { flex: 0 0 auto; }
@@ -1324,6 +1324,6 @@
   .embedded .section-tabs { display: none; }
   /* In the details the description and subtitle editors change in place; they take most of the window and leave the tabs in view. */
   .embedded :global(.document-editor) { --ui-text-editor-height: max(200px, calc(var(--app-viewport-height, 100dvh) * .55)); }
-  :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
+  :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: var(--app-space-2); }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

@@ -75,10 +75,10 @@
 <section class="authors" aria-label={text("Authors", "Авторы")}>
   {#if shown}
     <header class="author-heading">
-      <UiButton label={text("All authors", "Все авторы")} variant="icon" path={iconPaths.back} onclick={() => openAuthor = null} />
+      <UiButton size="medium" label={text("All authors", "Все авторы")} variant="icon" path={iconPaths.back} onclick={() => openAuthor = null} />
       <div class="author-title"><h2>{authorName(shown.author)}</h2><small>{summary(shown.mediaIds.length, shown.duration)}</small></div>
-      {#if onqueue}<UiButton label={text("Add all to queue", "Все в очередь")} variant="icon" path={iconPaths.playlist} onclick={() => onqueue?.(shown.mediaIds, false)} />{/if}
-      <UiButton label={text("Select all", "Выбрать все")} variant="icon" path={iconPaths.select} onclick={() => selectRecordings(shown.mediaIds)} />
+      {#if onqueue}<UiButton size="medium" label={text("Add all to queue", "Все в очередь")} variant="icon" path={iconPaths.playlist} onclick={() => onqueue?.(shown.mediaIds, false)} />{/if}
+      <UiButton size="medium" label={text("Select all", "Выбрать все")} variant="icon" path={iconPaths.select} onclick={() => selectRecordings(shown.mediaIds)} />
     </header>
     <div class="recordings">
       {#each items as item (item.kind === "card" ? item.data.mediaId : item.key)}
@@ -120,24 +120,24 @@
 </section>
 
 <style>
-  .authors { display: grid; gap: 6px; min-width: 0; }
-  .author-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-  .author-list :global(.author-row) { gap: 8px; width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 12px; background: var(--karatala-color-surface); text-align: start; }
+  .authors { display: grid; gap: var(--app-space-2); min-width: 0; }
+  .author-list { display: grid; gap: var(--app-space-1); margin: 0; padding: 0; list-style: none; }
+  .author-list :global(.author-row) { gap: var(--app-space-2); width: 100%; min-height: 54px; padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); text-align: start; }
   .author-list :global(.author-row:hover:where([data-ui-hover="true"] *)) { background: color-mix(in srgb, var(--karatala-color-focus) 10%, var(--karatala-color-surface)); }
   :global(.author-row.unknown) .name { color: var(--karatala-color-muted); font-style: italic; }
-  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--karatala-color-background); background: var(--karatala-color-focus); font-size: var(--ui-font-normal); font-weight: 700; }
+  .avatar { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 50%; color: var(--karatala-color-background); background: var(--karatala-color-focus); font-size: var(--ui-font-normal); font-weight: 600; }
   :global(.unknown) .avatar { color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-focus) 14%, transparent); }
-  .author-copy { flex: 1; display: grid; gap: 2px; min-width: 0; }
-  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; background: color-mix(in srgb, var(--karatala-color-focus) 24%, transparent); font-size: var(--ui-font-normal); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .author-copy { flex: 1; display: grid; gap: var(--app-space-half); min-width: 0; }
+  .author-count { flex: none; display: grid; place-items: center; min-width: 28px; height: 22px; padding: 0 var(--app-space-2); box-sizing: border-box; border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-focus) 24%, transparent); font-size: var(--ui-font-normal); font-weight: 600; font-variant-numeric: tabular-nums; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
   small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); font-variant-numeric: tabular-nums; }
-  .author-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .author-title { flex: 1; display: grid; gap: 2px; min-width: 0; }
+  .author-heading { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
+  .author-title { flex: 1; display: grid; gap: var(--app-space-half); min-width: 0; }
   h2 { margin: 0; font-size: var(--ui-font-heading); overflow-wrap: anywhere; }
-  .recordings { display: grid; gap: 6px; }
+  .recordings { display: grid; gap: var(--app-space-2); }
   .group { min-width: 0; }
   /* An open group keeps its card and its recordings on one darker panel. */
-  .group.open { padding: 6px; border-radius: 16px; background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
-  .group-items { display: grid; gap: 6px; margin-block-start: 6px; }
-  .empty, .hint { margin: 8px 0; color: var(--karatala-color-muted); }
+  .group.open { padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); }
+  .group-items { display: grid; gap: var(--app-space-2); margin-block-start: var(--app-space-2); }
+  .empty, .hint { margin: var(--app-space-2) 0; color: var(--karatala-color-muted); }
 </style>

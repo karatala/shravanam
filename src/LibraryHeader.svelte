@@ -21,7 +21,7 @@
   let input: HTMLInputElement | undefined = $state();
   let toolbar: HTMLDivElement;
   let sortMenu = $state<UiContextMenu>();
-  const size = $derived(width > 0 && width < 220 ? 22 : 26);
+  const size = $derived(width > 0 && width < 220 ? "small" : "medium");
   const caption = $derived(captions[savedView] ?? text("Library", "Библиотека"));
   const searchLabel = $derived(text("Search the library", "Поиск по библиотеке"));
   const sortLabel = $derived(text("Sort library", "Сортировка библиотеки"));
@@ -73,7 +73,7 @@
         <div class="search-slot"><span class="caption" title={caption}>{caption}</span><UiButton data-library-search label={searchLabel} variant="icon" path={iconPaths.search} {size} onclick={openSearch} /></div>
       {/if}
       {#if middleAction}
-        <UiButton label={middleAction.label} title={middleAction.title} path={middleAction.path} disabled={middleAction.disabled}
+        <UiButton size="medium" label={middleAction.label} title={middleAction.title} path={middleAction.path} disabled={middleAction.disabled}
           text={width >= 340 ? middleAction.label : undefined} variant={width >= 340 ? "control" : "icon"} onclick={middleAction.run} />
       {/if}
       <div class="display-actions">
@@ -81,14 +81,14 @@
         <UiContextMenu bind:this={sortMenu} label={sortLabel} holdOnControls={false} actionsFor={() => librarySortOptions(savedView).map(mode => ({label: sortLabels[mode], path: mode === sort ? iconPaths.check : undefined, run: () => onsort(mode)}))}>
           <UiButton data-library-sort label={sortLabel} title={sortLabel + " · " + sortLabels[sort]} variant="icon" path={mdiSort} active={sort !== "default"} aria-haspopup="menu" {size} onclick={event => sortMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} />
         </UiContextMenu>
-        <UiWheelButton cycleOnClick {size} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
+        <UiWheelButton cycleOnClick size={size === "small" ? 22 : 26} label={viewLabel} value={view} options={viewOptions} onchange={value => onview(value as LibraryView)} />
       </div>
   </div>
 </div>
 
 <style>
-  .library-header { display: grid; gap: 4px; min-width: 0; margin-bottom: 6px; }
-  .search-slot, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: 4px; }
+  .library-header { display: grid; gap: var(--app-space-1); min-width: 0; margin-bottom: var(--app-space-2); }
+  .search-slot, form, .tools, .display-actions { display: flex; align-items: center; min-width: 0; gap: var(--app-space-1); }
   .tools.with-middle { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .display-actions { justify-self: end; flex: none; }
   /* The covers switch is not a sort or layout choice, so it stands a little apart at the left of them. */

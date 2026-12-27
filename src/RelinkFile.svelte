@@ -48,14 +48,14 @@
 </script>
 {#if !media.value.sourceId}
 <section class="relink" aria-label={text("File access","Доступ к файлу")}>
-  <BusyButton busy={busy&&!preview} label={text("Checking file…","Проверка файла…")}><UiButton label={text("Choose or verify local file","Выбрать или проверить локальный файл")} text={busy?text("Checking file…","Проверка файла…"):text("Link file","Привязать файл")} path={iconPaths.folderOpen} disabled={busy} onclick={choose} /></BusyButton>
+  <BusyButton busy={busy&&!preview} label={text("Checking file…","Проверка файла…")}><UiButton size="medium" label={text("Choose or verify local file","Выбрать или проверить локальный файл")} text={busy?text("Checking file…","Проверка файла…"):text("Link file","Привязать файл")} path={iconPaths.folderOpen} disabled={busy} onclick={choose} /></BusyButton>
   {#if preview && target===media.id}<div class="preview"><p>{preview.file.name} · {(preview.file.size/1000000).toFixed(1)} MB</p><p>{preview.comparison==="same"?text("Same content","Содержимое совпадает"):preview.comparison==="changed"?text("File content differs","Содержимое файла отличается"):text("No previous content hash","Нет прежней проверки содержимого")}</p>
     {#if preview.comparison!=="same"}<UiCheckboxButton compact label={text("Keep positions and notes for this file","Сохранить позиции и заметки для этого файла")} checked={confirmed} onchange={checked=>{confirmed=checked;}} />{/if}
-    <BusyButton busy={busy} label={text("Linking file…","Привязка файла…")}><UiButton label={text("Use this file","Использовать этот файл")} text={text("Link","Привязать")} path={iconPaths.check} disabled={busy||preview.comparison!=="same"&&!confirmed} onclick={apply} /></BusyButton>
+    <BusyButton busy={busy} label={text("Linking file…","Привязка файла…")}><UiButton size="medium" label={text("Use this file","Использовать этот файл")} text={text("Link","Привязать")} path={iconPaths.check} disabled={busy||preview.comparison!=="same"&&!confirmed} onclick={apply} /></BusyButton>
   </div>{/if}
   {#if message}<p role="status">{message}</p>{/if}<ErrorNotice message={failure}/>
 </section>
 {/if}
 <style>
-section{min-width:0;margin-top:6px;}p{margin:4px 0;font-size:var(--ui-font-normal);overflow-wrap:anywhere;}.preview{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}.preview p{flex-basis:100%;}
+section{min-width:0;margin-top:var(--app-space-2);}p{margin:var(--app-space-1) 0;font-size:var(--ui-font-normal);overflow-wrap:anywhere;}.preview{display:flex;flex-wrap:wrap;gap:var(--app-space-1);align-items:center;}.preview p{flex-basis:100%;}
 </style>

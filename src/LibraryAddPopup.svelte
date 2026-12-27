@@ -10,7 +10,7 @@
 <div class="library-add" style:--add-offset={`${bottomOffset}px`}>
   <UiMiniPopup bind:open {label} width={330} side="top" viewportPadding={8}>
     {#snippet trigger(props)}
-      <UiButton {...props} {label} variant="icon" tone="primary" shape="circle" size={36} iconSize={22} path={iconPaths.plus} />
+      <UiButton {...props} {label} variant="icon" tone="primary" shape="circle" size="large" path={iconPaths.plus} />
     {/snippet}
     {@render children()}
   </UiMiniPopup>
