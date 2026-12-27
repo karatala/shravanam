@@ -152,6 +152,16 @@ public final class ShravanamPlayerPlugin extends Plugin {
 
     private final java.util.concurrent.atomic.AtomicBoolean readingMetadata = new java.util.concurrent.atomic.AtomicBoolean(false);
 
+    /** Only the cover, on its own thread; the cover I/O has its own 8-second deadline. */
+    @PluginMethod
+    public void youtubeCover(PluginCall call) {
+        android.content.Context context = this.getContext().getApplicationContext();
+        new Thread(() -> {
+            try { call.resolve(YouTubeLibraryMetadata.coverOnly(context, call.getString("videoId"))); }
+            catch (Exception | LinkageError failure) { call.reject("Cannot read the YouTube cover. / Не удалось получить обложку YouTube."); }
+        }, "shravanam-youtube-cover").start();
+    }
+
     @PluginMethod
     public void youtubeLibraryMetadata(PluginCall call) {
         if (!this.readingMetadata.compareAndSet(false, true)) { call.reject("Finish the current YouTube import first. / Дождитесь завершения текущего импорта YouTube."); return; }

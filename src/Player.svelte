@@ -73,6 +73,7 @@
   import { createBrowserPlayer } from "./browser-player";
   import { initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
+  import { upgradeCover } from "./cover-upgrade";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
   import LibraryTools from "./LibraryTools.svelte";
@@ -491,6 +492,17 @@
     return undefined;
   });
   const statusNote = $derived(playbackBusy ? waitNote(longWait, online, russian) : "");
+  // A saved automatic YouTube cover below the chosen quality gets one quiet try for a better copy per recording and run (src/cover-upgrade.ts).
+  const coverTried = new Set<string>();
+  $effect(() => {
+    const mediaId = currentLibraryId, quality = playback.coverQuality, url = currentSourceUrl;
+    if (!nativePlayer || !online || !mediaId || !quality || !url || !/^https:\/\/www\.youtube\.com\/watch\?v=/.test(url) || coverTried.has(mediaId)) return;
+    const cover = untrack(() => savedLibrary)?.records.find((record): record is Extract<LibraryRecord, { kind: "image" }> => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover");
+    if (!cover) return;
+    coverTried.add(mediaId);
+    void upgradeCover(cover.value.dataUrl, quality, async () => (await requestLibrary({ type: "youtube-cover", mediaId }) as { thumbnail: string | null }).thumbnail,
+      async dataUrl => { nativeLibrary = await requestLibrary({ type: "command", command: { type: "save", kind: "image", id: cover.id, value: { ...cover.value, dataUrl } } }); });
+  });
   $effect(() => {
     const returned = online && !wasOnline;
     wasOnline = online;

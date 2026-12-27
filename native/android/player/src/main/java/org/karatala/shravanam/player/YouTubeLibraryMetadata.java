@@ -34,6 +34,15 @@ final class YouTubeLibraryMetadata {
 
     static JSObject read(Context context, String url, String language, String processId) throws Exception { return read(context, url, language, processId, false, 50); }
 
+    /** Only the cover in the chosen quality, for a better copy of a saved automatic cover (src/cover-upgrade.ts). */
+    static JSObject coverOnly(Context context, String videoId) throws Exception {
+        if (videoId == null || !videoId.matches("[\\w-]{11}")) throw new IllegalArgumentException("Invalid video ID");
+        JSONObject options = new JSONObject(boundedText(context.getResources().openRawResource(R.raw.shravanam_youtube_metadata), 4096));
+        JSObject result = new JSObject();
+        result.put("thumbnail", cover(videoId, options.getJSONObject("artwork")));
+        return result;
+    }
+
     static boolean validQuality(String quality) { return "normal".equals(quality) || "720".equals(quality) || "max".equals(quality); }
     /** `[Covers] Quality` of config.ini, 720 by default (src/youtube-library.ts). */
     static String coverQuality() { Object saved = ProfileData.values("covers").get("Quality"); return saved != null && validQuality(saved.toString()) ? saved.toString() : "720"; }

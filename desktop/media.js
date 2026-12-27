@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
-import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
+import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback, fetchYouTubeCover } from "./youtube.js";
 import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "../src/youtube-library.ts";
 import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
@@ -742,6 +742,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           if (closing || youtubeLibraryUrl(library.snapshot(), request.mediaId) !== url) throw new DataError("changed");
           return youtubeCommentPreview(payload, request.limit);
         });
+      }
+      // Only the cover in the chosen quality, for a better copy of a saved automatic cover (src/cover-upgrade.ts). The page saves it.
+      if (request.type === "youtube-cover") {
+        const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
+        return (dependencies.fetchCover ?? fetchYouTubeCover)(new URL(url).searchParams.get("v") ?? "", resolverAbort.signal, fetch, coverQuality).then(thumbnail => ({ thumbnail }));
       }
       if (request.type === "command" && request.command?.type === "import-youtube" && validLibraryCommand(request.command)) {
         const { mediaId, language } = request.command;

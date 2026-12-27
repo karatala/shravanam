@@ -36,6 +36,8 @@ interface AndroidPlayerPlugin {
   languagePreferences(): Promise<{ device: string[]; keyboard: string[]; preference: import("./app-language").AppLanguagePreference | null }>;
   setInterfaceLanguage(options: { preference: import("./app-language").AppLanguagePreference }): Promise<void>;
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;
+  /** Only the cover in the chosen quality; an older APK rejects it. */
+  youtubeCover(options: { videoId: string }): Promise<{ thumbnail: string | null }>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
   /** Deletes downloads, cached audio and files from the library folder of deleted recordings. `keys`: the player IDs of these recordings. */

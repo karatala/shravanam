@@ -214,6 +214,10 @@ async function dispatch(request: LibraryRequest) {
       if (youtubeLibraryUrl(store.library, request.mediaId) !== url) throw new DataError("changed");
       return youtubeCommentPreview(payload, request.limit);
     }
+    case "youtube-cover": {
+      const url = youtubeLibraryUrl(store.library, request.mediaId);
+      return androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "" });
+    }
     case "preview-import": {
       const archive = await decodeArchive(request.archive);
       const { added, conflicts, duplicates } = await addArchive(archive.payload, true, true);
