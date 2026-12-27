@@ -28,7 +28,7 @@
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, onkinds, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
@@ -38,6 +38,8 @@
     chapterLine?: boolean;
     /** The kinds that the list shows first, for the Chapters and Bookmarks tabs of the Player details; the filter can still change them. */
     kinds?: (SleepTimelineMarker["kind"] | "chapter")[];
+    /** The kinds that the person chose in the filter (every kind when the filter shows all). */
+    onkinds?: (kinds: string[]) => void;
     /** The height of the sticky player block, for the sticky details tabs under it. */
     dockHeight?: number;
     /** Room for the sticky details tabs between the player block and the list tools. */
@@ -235,7 +237,7 @@
 </div>
 <section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
   {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight + listOffset}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
-    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; }} /></div>
+    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; onkinds?.(chosen.length ? [...chosen] : [...filterOrder]); }} /></div>
     <div class="removal"><UiButton label={text("Marker actions", "Действия с маркерами")} type="button" disabled={busy} onclick={event => markerMenu.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} variant="icon" path={iconPaths.more} /></div>
   </div>{/if}
   {#if visibleReturnPoints.length}

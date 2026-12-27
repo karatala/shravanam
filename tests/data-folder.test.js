@@ -1,12 +1,13 @@
 import { test, expect } from "bun:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createDataFolder } from "../desktop/data-folder.js";
-let sequence = 0;
 /** The exchange keeps the chosen folder in config.ini. */
 function exchange() { let path = ""; const value = { folder: () => path, setFolder: async next => { path = next; }, webdav: () => ({ url: "", user: "", rememberSupported: false }), request: async command => ({ command }) }; return () => value; }
 test("selected data folder survives restart, preserves old files and leaves cancel unchanged", async () => {
-  const root = resolve("tmp", `data-folder-${process.pid}-${++sequence}`);
+  await mkdir("tmp", { recursive: true });
+  // A new folder for each run: a folder that an earlier run left with the same process id made the first state "prompted".
+  const root = await mkdtemp(resolve("tmp", "data-folder-"));
   const profile = join(root, "profile"), folder = join(root, "user-cloud");
   await mkdir(profile, { recursive: true }); await mkdir(folder, { recursive: true });
   await writeFile(join(folder, "user.txt"), "Keep");
@@ -22,7 +23,8 @@ test("selected data folder survives restart, preserves old files and leaves canc
   await expect(owner.request({ type: "read", name: "user.txt" })).rejects.toThrow();
 });
 test("the app data folder is shown and opened without changing the selected folder", async () => {
-  const profile = resolve("tmp", `data-folder-${process.pid}-${++sequence}`), opened = [];
+  await mkdir("tmp", { recursive: true });
+  const profile = await mkdtemp(resolve("tmp", "data-folder-")), opened = [];
   await mkdir(profile, { recursive: true });
   const owner = await createDataFolder(profile, async () => null, async path => { opened.push(path); });
   expect(await owner.request({ type: "profile" })).toEqual({ path: profile });

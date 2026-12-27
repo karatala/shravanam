@@ -65,7 +65,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import MiniPlayerCompact from "./MiniPlayerCompact.svelte";
   import { miniPlayerLook } from "./mini-player-look";
-  import { chooseDetailsTab, saveDetailsTab, savedDetailsTab, type DetailsOption, type DetailsTab } from "./details-tabs";
+  import { chooseDetailsTab, readBookmarkKinds, saveBookmarkKinds, saveDetailsTab, savedDetailsTab, type DetailsOption, type DetailsTab } from "./details-tabs";
   import { playerButtons, fittingSide, playerButtonName, playerButtonIcons, playerButtonIds, type PlayerButtonId } from "./player-buttons";
   import { longWaitMs, waitNote } from "./long-wait";
   import MiniPlayer from "./MiniPlayer.svelte";
@@ -797,7 +797,7 @@
     if (detailsMaterials) add("description", undefined, detailsCounts.description === 0);
     add("chapters", currentChapters.length);
     if (detailsMaterials) { add("comments", detailsCounts.comments ?? 0); add("subtitles", detailsCounts.subtitles ?? 0); }
-    add("bookmarks", libraryMarkers.length);
+    add("bookmarks", bookmarkMarkers.length);
     if (detailsMaterials) add("notes", detailsCounts.notes ?? 0);
     // Three columns keep the queue in its own column, so it has no tab there.
     if ((queueSupported || playlistQueue) && stageMode !== "triple") add("queue", playlistQueue?.mediaIds.length ?? 0);
@@ -813,7 +813,9 @@
     });
   });
   function selectDetailsTab(tab: DetailsTab) { detailsPressed = true; detailsTab = tab; saveDetailsTab(tab); }
-  const markerKinds = $derived(detailsTab === "chapters" ? ["chapter" as const] : detailsTab === "bookmarks" ? ["bookmark" as const, "ab" as const, "sleep" as const, "signal" as const, "pause" as const, "rewind" as const] : undefined);
+  // Bookmarks show only bookmarks at first, so the list matches the count of the tab; the other kinds come with the filter, which this device keeps.
+  let bookmarkKinds = $state(readBookmarkKinds());
+  const markerKinds = $derived(detailsTab === "chapters" ? ["chapter" as const] : detailsTab === "bookmarks" ? bookmarkKinds : undefined);
   async function openEditorTab(view: string, edit: boolean) { openEditor(); await tick(); libraryPanel?.showView(view, edit); }
   function openDetailsLink(url: string) { if (browserAvailable) void browseAddress(url); else window.open(url, "_blank", "noopener,noreferrer"); }
   function openEditor(mediaId?: string | null) { readerMediaId = mediaId ?? null; focusedRecordId = null; readerRequest++; navigate("editor"); }
@@ -1264,7 +1266,7 @@
       {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerKinds} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerKinds} onkinds={kinds => { if (detailsTab === "bookmarks") bookmarkKinds = saveBookmarkKinds(kinds); }} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
       <div class="player-header is-wide" bind:clientWidth={controlsWidth}>

@@ -20,7 +20,8 @@ export const settingsTitles: Record<SettingsSectionId, { en: string; ru: string;
   sleep: { en: "Sleep", ru: "Сон", icon: "moon" },
   speech: { en: "Voice and time", ru: "Голос и время", icon: "clock" },
   notifications: { en: "Alerts", ru: "Оповещения", icon: "volume" },
-  subtitles: { en: "Subtitles", ru: "Субтитры", icon: "subtitles" },
+  // The comment switch has no materials section to go to, so this section carries both names.
+  subtitles: { en: "Subtitles and comments", ru: "Субтитры и комментарии", icon: "subtitles" },
   library: { en: "Library and sync", ru: "Библиотека и обмен", icon: "library" },
   backups: { en: "Backups", ru: "Резервные копии", icon: "history" },
   storage: { en: "Storage", ru: "Место", icon: "save" },
@@ -60,7 +61,7 @@ export const settingsEntries: readonly SettingsEntry[] = [
   entry("notifications", "Timer reset", "Сброс таймера", "native"), entry("notifications", "Sleep signal", "Проверка сна", "native"), entry("notifications", "Auto pause", "Автопауза", "native"), entry("notifications", "Minutes left", "Минут осталось", "native"),
   entry("notifications", "Time of day", "Текущее время", "native"), entry("notifications", "Bookmark", "Закладка", "native"), entry("notifications", "Pause", "Пауза", "native"), entry("notifications", "Rewind", "Шаг назад", "native"),
   entry("notifications", "Sound pattern", "Звуковой паттерн", "native"), entry("notifications", "Phrase", "Фраза", "native"),
-  entry("subtitles", "Subtitle languages", "Языки субтитров"), entry("subtitles", "Automatic order", "Автопорядок"), entry("subtitles", "Add language", "Добавить язык"),
+  entry("subtitles", "Subtitle languages", "Языки субтитров"), entry("subtitles", "Automatic order", "Автопорядок"), entry("subtitles", "Add language", "Добавить язык"), entry("subtitles", "Load comments by themselves", "Загружать комментарии сами"),
   entry("library", "Library folder", "Папка библиотеки"), entry("library", "Choose folder", "Выбрать папку"), entry("library", "Earlier library", "Прежняя библиотека", "android"), entry("library", "WebDAV", "WebDAV", "native"), entry("library", "Disconnect folder", "Отключить папку"),
   entry("library", "Exchange with devices", "Обмен с устройствами"), entry("library", "Exchange on pause", "Обмен на паузе"), entry("library", "Name of this device", "Имя этого устройства"), entry("library", "Exchange every (0 = by button)", "Обмен каждые (0 = кнопкой)"),
   entry("library", "Server password", "Пароль сервера", "native"), entry("library", "Encrypt the library file", "Шифровать файл библиотеки"), entry("library", "Folder password", "Пароль папки"), entry("library", "Remember on this device", "Запомнить на этом устройстве"),

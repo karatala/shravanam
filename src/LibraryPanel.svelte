@@ -752,9 +752,9 @@
     if (view === "notes") return editing && noteEditorOpen ? null : { label: text("New note here", "Новая заметка здесь"), path: iconPaths.plus, run: newNote };
     if (view === "subtitles") {
       if (!subtitles.length && transcriptionSupported) return { label: text("Transcribe", "Распознать"), path: iconPaths.microphone, run: () => transcriptionPanel?.show() };
-      return subtitle && !editing ? { label: text("Edit subtitles", "Править субтитры"), path: iconPaths.edit, run: () => embedded ? oneditor?.("subtitles", true) : setEditing(true) } : null;
+      return subtitle && !editing ? { label: text("Edit subtitles", "Править субтитры"), path: iconPaths.edit, run: () => setEditing(true) } : null;
     }
-    if (view === "description") return editing ? null : { label: text("Edit description", "Править описание"), path: iconPaths.edit, run: () => embedded ? oneditor?.("description", true) : setEditing(true) };
+    if (view === "description") return editing ? null : { label: text("Edit description", "Править описание"), path: iconPaths.edit, run: () => setEditing(true) };
     if (view === "comments" && youtube) {
       const more = previewVisible && commentLimit < 200;
       return { label: more ? text("More comments", "Ещё комментарии") : text("Refresh comments", "Обновить комментарии"), path: iconPaths.refresh, run: () => more ? action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments") : action(() => loadComments(50), "find-comments") };
@@ -1025,7 +1025,7 @@
           <UiButton size={toolbarButtonSize} label={text("Finish selecting", "Завершить выбор")} path={iconPaths.check} variant="icon" active onclick={() => { rowSelecting = false; rowChecked = []; }} />
         {:else}
           {#if youtube && view === "comments" && previewVisible}<UiButton size={toolbarButtonSize} label={text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : "")} disabled={busy || !selectedComments.length} onclick={() => action(saveComments)} path={iconPaths.save} variant="icon" />{/if}
-          {#if embedded && oneditor}<UiButton size={toolbarButtonSize} label={text("Open in the Editor", "Открыть в редакторе")} path={iconPaths.edit} variant="icon" disabled={!currentMediaId} onclick={() => oneditor?.(view, false)} />{/if}
+          {#if embedded && editing}<UiButton size={toolbarButtonSize} label={text("Done", "Готово")} path={iconPaths.check} variant="icon" active onclick={() => setEditing(false)} />{:else if embedded && oneditor}<UiButton size={toolbarButtonSize} label={text("Open in the Editor", "Открыть в редакторе")} path={iconPaths.edit} variant="icon" disabled={!currentMediaId} onclick={() => oneditor?.(view, false)} />{/if}
           {#if moreItems.length}<UiContextMenu bind:this={moreMenu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => moreItems}><BusyButton busy={!!busyAction || !!chapterImport} label={text("Working…", "Выполняется…")}><UiButton size={toolbarButtonSize} label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => moreMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></BusyButton></UiContextMenu>{/if}
         {/if}
         <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
@@ -1322,6 +1322,8 @@
   .embedded .reader-toolbar { position: static; margin-bottom: 0; }
   .embedded .reader-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .embedded .section-tabs { display: none; }
+  /* In the details the description and subtitle editors change in place; they take most of the window and leave the tabs in view. */
+  .embedded :global(.document-editor) { --ui-text-editor-height: max(200px, calc(var(--app-viewport-height, 100dvh) * .55)); }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: 8px; }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

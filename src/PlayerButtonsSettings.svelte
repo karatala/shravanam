@@ -23,8 +23,20 @@
     const other = place === "title" ? "side" : place === "side" ? "title" : null;
     setPlayerButtons({ ...$playerButtons, [place]: [...list, id], ...(other ? { [other]: $playerButtons[other].filter(item => item !== id) } : {}) });
   }
+  // The icon of a row is its handle: a finger, a pen or the mouse drags the row to another place, as in the queue; the arrows do the same from the keyboard.
   let dragged = $state<PlayerButtonId | null>(null);
-  function drop(target: PlayerButtonId) { if (!dragged || dragged === target) return; const next = list.filter(item => item !== dragged); next.splice(next.indexOf(target) + (list.indexOf(dragged) < list.indexOf(target) ? 1 : 0), 0, dragged); dragged = null; save(next); }
+  let listElement = $state<HTMLUListElement>();
+  function beginDrag(event: PointerEvent, id: PlayerButtonId) { dragged = id; (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId); event.preventDefault(); }
+  function moveDrag(event: PointerEvent) {
+    if (!dragged || !listElement) return;
+    const rows = [...listElement.querySelectorAll<HTMLElement>("li[data-button]")];
+    const target = rows.findIndex(row => { const box = row.getBoundingClientRect(); return event.clientY >= box.top && event.clientY < box.bottom; });
+    if (target < 0 || target === list.indexOf(dragged)) return;
+    const next = list.filter(item => item !== dragged);
+    next.splice(target, 0, dragged);
+    save(next);
+  }
+  function endDrag() { dragged = null; }
   const placeName = (id: PlayerButtonPlace) => { const entry = places.find(item => item[0] === id)!; return russian ? entry[2] : entry[1]; };
 </script>
 
@@ -42,10 +54,11 @@
     {#each places as entry (entry[0])}<UiSegmentedButton label={russian ? entry[2] : entry[1]} text={russian ? entry[2] : entry[1]} labelMode="all" fillWidth active={place === entry[0]} onclick={() => place = entry[0]} />{/each}
   </UiSegmentedGroup>
   <div class="list-head"><span class="caption">{text("On view", "На виду")}</span><span class="count">{list.length} {text("of", "из")} {playerButtonLimits[place]}{#if full}, {text("no free place", "место занято")}{/if}</span></div>
-  <ul class="on-view" aria-label={`${text("On view", "На виду")}: ${placeName(place)}`}>
+  <ul class="on-view" bind:this={listElement} aria-label={`${text("On view", "На виду")}: ${placeName(place)}`}>
     {#each list as id, idx (id)}
-      <li draggable="true" class:dragged={dragged === id} ondragstart={event => { dragged = id; event.dataTransfer?.setData("text/plain", id); }} ondragend={() => dragged = null} ondragover={event => event.preventDefault()} ondrop={event => { event.preventDefault(); drop(id); }}>
-        <span class="row-icon">{@render icon(id)}</span><span class="row-name">{name(id)}</span>
+      <li data-button={id} class:dragged={dragged === id}>
+        <UiButton class="row-handle" label={`${text("Drag to reorder", "Потяните, чтобы переставить")}: ${name(id)}`} title={text("Drag to reorder", "Потяните, чтобы переставить")} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths[playerButtonIcons[id]]}
+          onpointerdown={event => beginDrag(event, id)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag} onlostpointercapture={endDrag} /><span class="row-name">{name(id)}</span>
         <UiButton label={`${text("Earlier", "Раньше")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.collapse} disabled={idx === 0} onclick={() => save(moveButton(list, id, -1))} />
         <UiButton label={`${text("Later", "Позже")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.expand} disabled={idx === list.length - 1} onclick={() => save(moveButton(list, id, 1))} />
         <UiButton label={`${text("Remove", "Убрать")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.close} onclick={() => save(list.filter(item => item !== id))} />
@@ -78,10 +91,10 @@
   .caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 600; }
   .count { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .on-view { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  .on-view li { display: flex; align-items: center; gap: 4px; min-height: 40px; padding-inline-start: 6px; border-radius: 8px; background: var(--karatala-color-background); cursor: grab; }
+  .on-view li { display: flex; align-items: center; gap: 4px; min-height: 40px; border-radius: 8px; background: var(--karatala-color-background); }
+  .on-view :global(.row-handle) { flex: none; touch-action: none; cursor: grab; }
   .on-view li.dragged { opacity: .5; }
   .on-view li.empty { color: var(--karatala-color-muted); cursor: default; padding-block: 8px; }
-  .row-icon { display: grid; place-items: center; width: 28px; flex: none; }
   .row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .add-list { display: flex; flex-wrap: wrap; gap: 6px; }
   .reset { display: flex; justify-content: flex-end; margin-block-start: 6px; }

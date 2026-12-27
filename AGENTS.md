@@ -88,7 +88,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - Reuse approved shared UI components and their standard size, spacing, icon scale and states. Do not create a separate feature design when an approved control exists. If a required function is missing, propose a small extension to the standard component or a focused component built from it. Keep separate controls focused; do not grow one universal component with many flags and slots.
 - Do not add visible CSS borders or inset box shadows unless the user explicitly requests them. Border reset declarations such as `border: none` are allowed. Prefer spacing, background color, text or icon color, and ordinary outer shadows for separation and state.
 - Never let buttons, toolbar items, or popover triggers capture configured editor shortcuts such as Space or arrow keys after pointer use. Handle editor shortcuts during the window capture phase outside text inputs, selects, sliders, application menus, and open dialogs, and release pointer focus from controls after their action.
-- `bunfig.toml` limits test discovery to `tests/`. Give archived test files in `.deleted/` a `.bak` suffix so editor test discovery does not treat them as active tests.
+- `bunfig.toml` limits test discovery to `tests/`. Its preload `tests/tmp-cleanup.ts` removes the `tmp/` entries that a test run made when the run ends; entries from before the run and phone backups stay. Give archived test files in `.deleted/` a `.bak` suffix so editor test discovery does not treat them as active tests.
 
 Read `DOX.md` before editing. This file is the repository-wide contract.
 

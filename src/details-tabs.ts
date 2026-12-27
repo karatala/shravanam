@@ -55,3 +55,20 @@ export function linkedParts(value: string, duration = Infinity): LinkedPart[] {
   if (last < value.length) parts.push({ kind: "text", text: value.slice(last) });
   return parts;
 }
+
+/** The marker kinds that the Bookmarks tab shows: only bookmarks at first, so the list matches the count of the tab; the filter of the person is kept on this device. */
+const markerKinds = ["bookmark", "ab", "sleep", "signal", "pause", "rewind"] as const;
+export type BookmarkTabKind = typeof markerKinds[number];
+const kindsKey = "shravanam-bookmark-filter";
+export function readBookmarkKinds(storage: Pick<Storage, "getItem"> | null = globalThis.localStorage ?? null): BookmarkTabKind[] {
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(kindsKey) ?? "null");
+    const kinds = Array.isArray(value) ? markerKinds.filter(kind => value.includes(kind)) : [];
+    return kinds.length ? kinds : ["bookmark"];
+  } catch { return ["bookmark"]; }
+}
+export function saveBookmarkKinds(kinds: readonly string[], storage: Pick<Storage, "setItem" | "removeItem"> | null = globalThis.localStorage ?? null) {
+  const valid = markerKinds.filter(kind => kinds.includes(kind));
+  try { if (!valid.length || valid.length === 1 && valid[0] === "bookmark") storage?.removeItem(kindsKey); else storage?.setItem(kindsKey, JSON.stringify(valid)); } catch { /* Keep the choice for this session. */ }
+  return valid.length ? valid : ["bookmark" as const];
+}
