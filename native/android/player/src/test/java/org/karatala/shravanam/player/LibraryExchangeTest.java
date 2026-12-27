@@ -71,12 +71,15 @@ public final class LibraryExchangeTest {
     private DiskFolder folder;
     private FakePlayer player;
     private MemoryVault vault;
+    /** Exchanges of this test. Their work stops before the data of the application is removed, as a real new installation has no older process. */
+    private final List<LibraryExchange> made = new ArrayList<>();
 
     @Before public void prepare() throws Exception { this.context = RuntimeEnvironment.getApplication(); this.folder = new DiskFolder(this.folders.newFolder("shared")); this.install(2); }
     @After public void finish() throws Exception { this.removeApplicationData(); }
     private static void remove(File file) { File[] children = file.listFiles(); if (children != null) for (File child : children) remove(child); assertTrue(file.delete()); }
     private void removeApplicationData() throws Exception {
-        ProfileData.forget();
+        for (LibraryExchange exchange : this.made) exchange.close();
+        this.made.clear(); ProfileData.forget();
         for (File place : new File[] { this.context.getNoBackupFilesDir(), this.context.getFilesDir() }) { File[] files = place.listFiles(); if (files != null) for (File file : files) remove(file); }
         for (String store : ProfileData.stores) assertTrue(this.context.getSharedPreferences(store, Context.MODE_PRIVATE).edit().clear().commit());
         assertTrue(ProfileStorage.preferences(this.context).edit().clear().commit());
@@ -86,8 +89,17 @@ public final class LibraryExchangeTest {
         this.removeApplicationData(); this.player = new FakePlayer(); this.vault = new MemoryVault();
         byte[] library = LibraryDatabaseTest.library(recordings).toString().getBytes(StandardCharsets.UTF_8);
         ProfileData.open(this.context, path -> recordings > 0 && path.equals("library.json") ? library : null, "profile-1");
+        this.waitUntilWritable(new File(ProfileData.home(this.context), "state"));
     }
-    private LibraryExchange exchange() throws Exception { return new LibraryExchange(this.context, this.player, this.vault, 100000); }
+    /** Windows can refuse a new file for a short time in a folder that was just renamed into place (a file scanner reads it). Android has no such lock, so the test waits for it and checks nothing less. */
+    private void waitUntilWritable(File folder) throws Exception {
+        File probe = new File(folder, "write-check");
+        for (long end = System.currentTimeMillis() + 10000;;) {
+            try { Files.write(probe.toPath(), new byte[0]); assertTrue(probe.delete()); return; }
+            catch (java.io.IOException locked) { if (System.currentTimeMillis() > end) throw locked; Thread.sleep(50); }
+        }
+    }
+    private LibraryExchange exchange() throws Exception { LibraryExchange exchange = new LibraryExchange(this.context, this.player, this.vault, 100000); this.made.add(exchange); return exchange; }
     /** The real owner of the exchange and of downloads starts with the packaged rules of the application. */
     @Test public void packagedRulesStart() throws Exception {
         assertNotNull(new LibraryPlayer(this.context));

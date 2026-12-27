@@ -91,7 +91,7 @@ test("local deployment prepares and builds the current tree before continuing th
   expect(result.calls).toHaveLength(4);
   expect(result.calls[1].args.slice(1)).toEqual(["run", "prepare:android"]);
   expect(result.calls[2].cwd).toBe(join(result.directory, "android"));
-  expect(result.calls[2].args.slice(-2)).toEqual([":app:assembleDebug", "-PshravanamAlongside=true"]);
+  expect(result.calls[2].args.slice(-3)).toEqual([":shravanam-player:testDebugUnitTest", ":app:assembleDebug", "-PshravanamAlongside=true"]);
   expect(gradleJava(result)).toContain(`-Dorg.gradle.java.home=${result.jdk}`);
   expect(result.calls[2].javaHome).toBe(result.jdk);
   expect(result.calls[2].path.startsWith(join(result.jdk, "bin") + delimiter)).toBe(true);
@@ -149,6 +149,7 @@ test("a failed debug build does not install an APK left by an earlier build", as
   const result = await deploy({ failure: "gradle" });
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("Android debug build failed");
+  expect(result.stderr).toContain("The Android tests or the debug build failed, so no APK was installed.");
   expect(result.calls).toHaveLength(3);
 });
 

@@ -464,6 +464,8 @@ final class LibraryExchange {
     /** Waits for the copies of audio and video, so a background task does not end before them. */
     void waitForCopies() throws Exception { this.copies.await(); }
     void cancelCopies() { this.copies.cancel(); }
+    /** Stops the work of this object. The application keeps one object; tests stop theirs before they remove the data of the application. */
+    void close() throws InterruptedException { this.copies.cancel(); this.worker.shutdown(); if (!this.worker.awaitTermination(30, TimeUnit.SECONDS)) throw new IllegalStateException("The exchange did not stop"); }
 
     /** Automatic copies of audio and video go to a server only through a network without a data limit. */
     private boolean paidNetwork() { return this.folder instanceof DavFolder && this.context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered(); }

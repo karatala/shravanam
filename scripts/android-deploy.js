@@ -18,7 +18,9 @@ await runAndroidDeploy({
   root, appName: "Shravanam", alongsideName: "Shravanam Dev",
   async build({ alongside, gradle, run }) {
     if (await run([process.execPath, "run", "prepare:android", ...(rebuild ? ["--rebuild"] : [])]) !== 0) return false;
-    const code = await run([...gradle, ":app:assembleDebug", `-PshravanamAlongside=${alongside}`], join(root, "android"));
+    // The unit tests of the player run first in the same Gradle call: a failed test stops the build, so no untested APK goes to a phone.
+    const code = await run([...gradle, ":shravanam-player:testDebugUnitTest", ":app:assembleDebug", `-PshravanamAlongside=${alongside}`], join(root, "android"));
+    if (code !== 0) console.error("The Android tests or the debug build failed, so no APK was installed. The failed tests are listed above and in android/shravanam-player/build/reports/tests/testDebugUnitTest/index.html. Fix them, then run bun run android:deploy again.");
     if (code === 0 && await installedPackages(root) === packages) await Bun.write(recordPath, packages);
     return code;
   },
