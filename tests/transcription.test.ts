@@ -18,7 +18,7 @@ async function fixture(check: (context: any) => Promise<void>, runner?: (context
   const owner = { generation: () => generation, resolveMedia: () => ({ path: binding }), saveResult: async (mediaId: string, value: unknown, expected: number) => { expect(expected).toBe(generation); const record = { id: `transcript-${saved.length}`, mediaId, value }; saved.push(record); return record; } };
   const run = async (executable: string, args: string[], options: any) => {
     calls.push({ executable, args });
-    if (args.includes("-i")) { await writeFile(args.at(-1)!, "prepared PCM"); return; }
+    if (args.includes("-i")) { await writeFile(args.at(-1)!, "prepared PCM".repeat(8)); return; }
     options.output?.("progress = 25%");
     if (runner) await runner({ args, options, profile, owner, setGeneration: (value: number) => { generation = value; }, setBinding: (value: string) => { binding = value; } });
     await writeFile(args[args.indexOf("-of") + 1] + ".vtt", vtt);
@@ -101,7 +101,7 @@ test("whisper-cli of the package is used when the person entered no path, and a 
   for (const file of [model, source, bundled, own]) await writeFile(file, "fixture");
   const calls: string[] = [];
   const owner = { generation: () => 1, resolveMedia: () => ({ path: source }), saveResult: async (mediaId: string) => ({ id: "transcript", mediaId }) };
-  const run = async (executable: string, args: string[]) => { calls.push(executable); if (args.includes("-i")) { await writeFile(args.at(-1)!, "prepared PCM"); return; } await writeFile(args[args.indexOf("-of") + 1] + ".vtt", vtt); };
+  const run = async (executable: string, args: string[]) => { calls.push(executable); if (args.includes("-i")) { await writeFile(args.at(-1)!, "prepared PCM".repeat(8)); return; } await writeFile(args[args.indexOf("-of") + 1] + ".vtt", vtt); };
   const transcriber = await createTranscription(profile, owner, { run, bundledWhisper: bundled });
   try {
     for (const [executable, expected] of [["", bundled], [own, own]]) {

@@ -12,6 +12,17 @@ export type TranscriptionJob = { id: number; mediaId: string; phase: "preparing"
 export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null; download?: ModelDownload | null; downloaded?: string[]; custom?: CustomModel[]; probe?: ModelUrlProbe };
 export const transcriptionDefaults: TranscriptionConfig = { executable: "", model: "", ffmpeg: "", language: "auto" };
 export const transcriptionLimits = { sourceBytes: 20 * 1024 ** 3, seconds: 6 * 60 * 60, outputBytes: 1000000, processOutputBytes: 2 * 1024 * 1024, prepareTimeoutMs: 30 * 60 * 1000, runTimeoutMs: 6 * 60 * 60 * 1000 };
+/** Free space that the temporary 16 kHz mono WAV needs besides its own bytes. */
+export const transcriptionReserveBytes = 64 * 1024 * 1024;
+/** The largest temporary WAV of a source: at most the time limit, and a compressed source gives at most 8 times its size (32 kbit/s audio becomes 256 kbit/s PCM). */
+export function transcriptionWaveBytes(sourceBytes: number) { return Math.min(sourceBytes * 8, transcriptionLimits.seconds * 32000) + 1024; }
+/**
+ * mpv arguments that decode the audio of a source into a 16 kHz mono 16-bit WAV for whisper.cpp, as fast as possible (encoding mode), without the
+ * config, scripts and yt-dlp of the person. bitexact keeps the header to a plain RIFF/fmt/data file.
+ */
+export function mpvDecodeArguments(source: string, wave: string) {
+  return ["--no-config", "--really-quiet", "--msg-level=all=error", "--vid=no", "--sid=no", "--ytdl=no", "--load-scripts=no", "--audio-display=no", "--ocopy-metadata=no", "--ofopts=fflags=+bitexact", "--audio-channels=mono", "--audio-samplerate=16000", `--end=${transcriptionLimits.seconds + 1}`, "--of=wav", "--oac=pcm_s16le", `--o=${wave}`, "--", source];
+}
 const path = (value: unknown) => typeof value === "string" && value.length <= 4096 && !/[\0\r\n]/.test(value) && (!value || /^(?:[A-Za-z]:[\\/]|\/|\\\\[^\\]+\\[^\\]+)/.test(value));
 export function validTranscriptionConfig(value: unknown): value is TranscriptionConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

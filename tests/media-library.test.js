@@ -235,7 +235,7 @@ test("local transcription continues independently of playback and captures its s
     const result = await media.libraryRequest({ type: "state" });
     expect(result.library.records.find(record => record.id === job.recordId).value).toMatchObject({ targetId: sourceId, role: "transcript" });
   }, { transcription: { run: async (executable, args, options) => {
-    if (args.includes("-i")) { await writeFile(args.at(-1), "PCM"); return; }
+    if (args.includes("-i")) { await writeFile(args.at(-1), "PCM".repeat(32)); return; }
     entered = true; await recognition.promise;
     await writeFile(args[args.indexOf("-of") + 1] + ".vtt", "WEBVTT\n\n00:01.000 --> 00:03.000\nCaptured text\n");
   } } });

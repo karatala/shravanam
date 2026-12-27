@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
@@ -7,7 +7,7 @@ import { createConfigFile } from "./config-file.js";
 import { createModelDownloads } from "./model-download.js";
 import { modelErrors } from "../src/model-catalog.ts";
 import { modelUrlErrors } from "../src/model-url.ts";
-import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
+import { mpvDecodeArguments, transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionReserveBytes, transcriptionWaveBytes, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
 const activePhases = ["preparing", "transcribing", "saving"];
 function terminate(child) {
@@ -52,6 +52,9 @@ export async function createTranscription(profile, owner, dependencies = {}) {
   const run = dependencies.run ?? runTranscriptionProcess;
   // The Windows package has whisper-cli in whisper/ beside the program (scripts/desktop-whisper.js). The path of the person comes first, PATH last.
   const bundledWhisper = dependencies.bundledWhisper ?? join(dirname(process.execPath), "whisper", process.platform === "win32" ? "whisper-cli.exe" : "whisper-cli");
+  // Audio is decoded by ffmpeg when the person entered its path, else by mpv (its path of Player settings, the package copy beside the program, PATH), else by ffmpeg of PATH.
+  const bundledMpv = dependencies.bundledMpv ?? join(dirname(process.execPath), "mpv", process.platform === "win32" ? "mpv.exe" : "mpv");
+  const freeBytes = dependencies.freeBytes ?? (async folder => { const facts = await statfs(folder); return facts.bavail * facts.bsize; });
   // Models of the shared catalog that the person downloads with a press. A finished download becomes the selected model.
   const models = createModelDownloads(join(profile, "models"), dependencies.models);
   await models.refresh();
@@ -102,6 +105,14 @@ export async function createTranscription(profile, owner, dependencies = {}) {
     try { if (!candidate || !isAbsolute(candidate) || !(await stat(candidate)).isFile()) throw new Error(); await access(candidate, constants.X_OK); return await realpath(candidate); }
     catch { throw new Error(message); }
   }
+  /** @returns {Promise<{ kind: "ffmpeg" | "mpv", path: string }>} */
+  async function chooseDecoder() {
+    const missing = "No audio decoder found. Install mpv or ffmpeg, or enter the path of ffmpeg in Local programs. / Не найдена программа для чтения звука. Установите mpv или ffmpeg либо укажите путь к ffmpeg в «Локальные программы».";
+    if (config.ffmpeg) return { kind: "ffmpeg", path: await executable(config.ffmpeg, "ffmpeg", missing) };
+    const playerPath = (() => { try { return settings.read().Player.MpvPath || ""; } catch { return ""; } })();
+    try { return { kind: "mpv", path: await executable(playerPath, "mpv", missing, bundledMpv) }; } catch { /* Try ffmpeg of PATH. */ }
+    return { kind: "ffmpeg", path: await executable("", "ffmpeg", missing) };
+  }
   async function execute(current) {
     let directory;
     try {
@@ -112,13 +123,22 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       const original = await stat(path);
       if (!original.isFile() || !original.size || original.size > transcriptionLimits.sourceBytes) throw new Error("Choose a readable recording below 20 GB. / Выберите доступную запись размером до 20 ГБ.");
       const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.", bundledWhisper);
-      const ffmpeg = await executable(config.ffmpeg, "ffmpeg", "ffmpeg was not found. Install it and enter its path or add it to PATH. / ffmpeg не найден. Установите его и укажите путь либо добавьте в PATH.");
+      const decoder = await chooseDecoder();
       try { if (!config.model || !(await stat(config.model)).isFile()) throw new Error(); await access(config.model, constants.R_OK); }
       catch { throw new Error("Download a model from the list or enter the path of a local whisper.cpp model (.bin). / Скачайте модель из списка или укажите путь к локальной модели whisper.cpp (.bin)."); }
-      const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true }); directory = await mkdtemp(join(root, "job-"));
+      const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true });
+      if (await freeBytes(root).catch(() => Infinity) < transcriptionWaveBytes(original.size) + transcriptionReserveBytes) throw new Error(`Not enough free space for the temporary audio (about ${Math.ceil(transcriptionWaveBytes(original.size) / 1048576)} MB). Free some space and retry. / Недостаточно места для временного звука (около ${Math.ceil(transcriptionWaveBytes(original.size) / 1048576)} МБ). Освободите место и повторите.`);
+      directory = await mkdtemp(join(root, "job-"));
       const wave = join(directory, "audio.wav"), output = join(directory, "transcript");
       if (current.cancelled || closed) throw new Error("cancelled");
-      await run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", String(transcriptionLimits.seconds + 1), "-y", wave], { signal: current.abort.signal, timeout: transcriptionLimits.prepareTimeoutMs });
+      const decodeArgs = decoder.kind === "mpv" ? mpvDecodeArguments(path, wave) : ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", String(transcriptionLimits.seconds + 1), "-y", wave];
+      try { await run(decoder.path, decodeArgs, { signal: current.abort.signal, timeout: transcriptionLimits.prepareTimeoutMs }); }
+      catch (error) {
+        if (current.cancelled || closed) throw error;
+        if (await freeBytes(root).catch(() => Infinity) < transcriptionReserveBytes) throw new Error("The disk became full while preparing the audio. Free some space and retry. / Диск заполнился при подготовке звука. Освободите место и повторите.");
+        throw new Error(`${decoder.kind} cannot read the audio of this file. Check that the file plays, or enter the path of ffmpeg in Local programs. / ${decoder.kind} не может прочитать звук этого файла. Проверьте, что файл воспроизводится, или укажите путь к ffmpeg в «Локальные программы».`);
+      }
+      if (!(await stat(wave).then(facts => facts.size > 44, () => false))) throw new Error("This file has no audio to transcribe. Choose a recording with sound. / В этом файле нет звука для распознавания. Выберите запись со звуком.");
       if ((await stat(wave)).size > transcriptionLimits.seconds * 32000 + 1024) throw new Error("Choose a recording shorter than six hours. / Выберите запись короче шести часов.");
       if (current.cancelled || closed) throw new Error("cancelled");
       job.phase = "transcribing"; await persist();
