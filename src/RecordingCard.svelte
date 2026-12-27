@@ -66,15 +66,14 @@
   const listenedToggle = $derived(data.mediaId && context.markListened ? { label: isListened ? text("Mark as not listened", "Отметить непрослушанным") : text("Mark as listened", "Отметить прослушанным"), path: iconPaths.check, run: () => { const next = !isListened; context.markListened?.(data.mediaId!, next === playedToEnd(data, duration) ? null : next); } } : undefined);
   const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
-  /** Minutes as "1 h 5 min" from one hour, else "5 min". */
-  const minutesText = (minutes: number) => minutes < 60 ? `${minutes} ${text("min", "мин")}` : `${Math.floor(minutes / 60)} ${text("h", "ч")}${minutes % 60 ? ` ${minutes % 60} ${text("min", "мин")}` : ""}`;
+  /** Minutes as "1 h 5 min" from one hour, else "5 min". No-break spaces keep the time on one line when a narrow column wraps the text. */
+  const minutesText = (minutes: number) => (minutes < 60 ? `${minutes} ${text("min", "мин")}` : `${Math.floor(minutes / 60)} ${text("h", "ч")}${minutes % 60 ? ` ${minutes % 60} ${text("min", "мин")}` : ""}`).replaceAll(" ", "\u00a0");
   /** Text under Play: "Listened", the time left, or the approximate total heard when the duration is not known. */
   const listeningText = $derived(progress.state === "listened" ? text("Listened", "Прослушано") : progress.state === "started" && remainingMinutes !== undefined ? `${text("Left", "Осталось")} ${minutesText(remainingMinutes)}` : data.listenedSeconds >= 60 ? `~${minutesText(listenedMinutes)}` : "");
   const listened = $derived(!!listeningText);
   /** Play names the listening state too, so a compact row without the text and a screen reader still get it. */
   const playLabel = $derived(primary && playPrimary && listeningText ? `${primary.label} · ${listeningText}` : primary?.label ?? "");
   const hasSummary = $derived(data.resources.length > 0 || listened || !!details || !!duration || !!sizeText || !!shownTransfer);
-  const titleBesideCover = $derived(view === "compact" && !hasSummary);
   const selectable = $derived(!!data.mediaId);
   const selected = $derived(!!data.mediaId && $recordingSelection.ids.includes(data.mediaId));
   let confirmTrash = $state(false);
@@ -168,23 +167,17 @@
       </div>
     </div>
   {:else}
-  <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened || !!badge)}>
+  <!-- Large covers: the cover fills the left part; at its right Play with its ring and the menu, then the same status as the small cover card in the same order: file icon and duration, time left, size, materials. The title is under the cover. -->
+  <div class="card-overview">
     <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{@render coverState()}</div>
-    {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
-    {#if hasSummary}<div class="recording-info">
-      {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
-      {@render factsLine()}
-      {@render details?.()}
-    </div>{/if}
-    <!-- One line under the duration: file facts at the left, the listening total at the right under Play. The headphones tell it apart from the duration. -->
-    {#if !titleBesideCover && (sizeText || listened || badge)}<div class="meta-row" class:beside-menu={items.length > 0}>{#if sizeText}<small class="size">{sizeText}</small>{/if}{@render listeningLine()}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
+    {#if hasSummary || badge}<div class="recording-info">{@render factsLine()}{@render listeningLine()}{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></div>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}{@render details?.()}</div>{/if}
     <div class="recording-actions">
       {@render playButton(true)}
       {@render selection?.()}
       {@render more()}
     </div>
   </div>
-  {#if !titleBesideCover}<div class="title-copy"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
+  <div class="title-copy"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
   {/if}
   {#if footer}<div class="card-footer">{@render footer()}</div>{/if}
   {#if children}<div class="card-content">{@render children()}</div>{/if}
@@ -214,8 +207,6 @@
   .artwork { position: relative; grid-area: 1 / 1; align-self: stretch; min-width: 0; --recording-cover-width: 100%; }
   .artwork::before { content: ""; display: block; aspect-ratio: 16 / 9; }
   .artwork :global(.recording-cover) { position: absolute; inset: 0; height: 100%; }
-  .title-beside-cover { align-items: center; }
-  .title-beside-cover .artwork { align-self: center; }
   .compact-title { grid-area: 1 / 2; }
   .text-only { gap: var(--app-space-half); padding: var(--app-space-1); }
   .text-row { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
@@ -258,13 +249,8 @@
   .bars rect:nth-child(3) { animation-delay: -.8s; }
   @keyframes card-bars { 0%, 100% { transform: scaleY(.45); } 50% { transform: scaleY(1); } }
   @media (prefers-reduced-motion: reduce) { .bars rect { animation: none; } .bars rect:nth-child(1) { transform: scaleY(.6); } .bars rect:nth-child(3) { transform: scaleY(.8); } }  .listened { display: inline-flex; align-items: center; gap: var(--app-space-1); margin-inline-start: auto; white-space: nowrap; }
-  /* The listening time ends under the Play button, not under the menu button beside it (28px button and 2px gap). */
-  .beside-menu .listened, .beside-menu .meta-badge { margin-inline-end: calc(var(--karatala-row-single) + var(--app-space-half)); }
-  .beside-menu .listened:has(+ .meta-badge) { margin-inline-end: 0; }
   .meta-badge { display: flex; margin-inline-start: auto; }
   .listened + .meta-badge { margin-inline-start: 0; }
-  .meta-row { grid-area: 2 / 2 / auto / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--app-space-2); min-width: 0; }
-  .has-meta .artwork { grid-row: 1 / span 2; }
   /* The selection outline is drawn inside the card so it follows the rounded corners and is not cut by the swipe area. */
   .selecting { cursor: pointer; outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .12s, background-color .12s, opacity .12s; }
   .selecting:not(.selected) { opacity: .45; }
@@ -290,14 +276,4 @@
   .covers .recording-actions { grid-column: 2; grid-row: 1; justify-self: end; }
   .covers .recording-info { grid-column: 2; grid-row: 2; align-self: end; justify-items: end; text-align: end; }
   .covers .resources { justify-content: flex-end; gap: 0; }
-  .covers .meta-row { grid-area: 3 / 2; justify-content: flex-end; text-align: end; }
-  .covers .has-meta .artwork { grid-row: 1 / span 3; }
-  @container (max-width: 248px) {
-    .compact-title { grid-area: 2 / 1 / auto / -1; }
-    .recording-card .many-resources { grid-template-columns: minmax(0, 1fr) auto; }
-    .many-resources .artwork { grid-area: 1 / 1; }
-    .many-resources .recording-actions { grid-area: 1 / 2; }
-    .many-resources .meta-row { grid-area: 3 / 1 / auto / -1; }
-    .many-resources .recording-info { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-2); grid-area: 2 / 1 / auto / -1; justify-self: stretch; text-align: start; }
-  }
 </style>
