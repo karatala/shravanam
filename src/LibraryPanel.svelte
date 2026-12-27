@@ -7,7 +7,10 @@
   import AudioEffects from "./AudioEffects.svelte";
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
   import RelinkFile from "./RelinkFile.svelte";
-  import { dismissNoticeOwner, noticeOwner, notifyError } from "./notices";
+  import { dismissNoticeOwner, dismissUndo, noticeOwner, notifyError, notifyUndo, updateUndoOffset } from "./notices";
+  import { cachedComments, commentAutoload, createCommentLoader, meteredConnection, storeComments } from "./comment-cache";
+  import { emojiHeavy } from "./comment-filter";
+  import { chapterCandidate, chaptersDismissed, dismissChapters, minimumAutoChapters, type ChapterCandidate } from "./auto-chapters";
   import { recordException } from "./app-log";
   import { copySourceLink } from "./source-clipboard";
   import { Capacitor } from "@capacitor/core";
@@ -203,6 +206,10 @@
   const savedComments = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "comment" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const previewVisible = $derived(showCommentPreview && commentMediaId === currentMediaId);
   const comments = $derived(previewVisible && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
+  // Comments with more emoji than letters and digits stay out of the list until the person opens them; a marked comment always stays.
+  let showHiddenComments = $state(false);
+  const hiddenComments = $derived(comments.filter(comment => !selectedComments.includes(comment.id) && emojiHeavy(comment.text)));
+  const shownComments = $derived(showHiddenComments ? comments : comments.filter(comment => !hiddenComments.includes(comment)));
   const views = $derived([
     { value: "description", label: text("Description", "Описание"), icon: "description" as const },
     { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const },
@@ -214,7 +221,7 @@
   ]);
   // A count beside the icon where there is something to count (subtitles count tracks), "99+" above 99; the tooltip and the accessible name keep the full number. An empty tab is dimmed but still opens.
   const savedNoteCount = $derived(records.filter(record => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).length);
-  const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, notes: savedNoteCount, chapters: chapters.length, comments: savedComments.length });
+  const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, notes: savedNoteCount, chapters: chapters.length, comments: savedComments.length + comments.length - hiddenComments.length });
   function viewTab(option: { value: string; label: string }) {
     const count = viewCounts[option.value];
     const shown = count === undefined || count === 0 ? "" : count > 99 ? "99+" : String(count);
@@ -223,7 +230,68 @@
   }
   let previousSubtitle = "";
   $effect(() => { const id = subtitle?.id ?? ""; if (id !== previousSubtitle) { selectedCues = []; previousSubtitle = id; } });
-  $effect(() => { currentMediaId; youtubeLanguage = primarySubtitleLanguage($subtitlePreferences); allSubtitleLanguages = false; });
+  $effect(() => { currentMediaId; youtubeLanguage = primarySubtitleLanguage($subtitlePreferences); allSubtitleLanguages = false; showHiddenComments = false; });
+  // Comments come by themselves (src/comment-cache.ts): the cache of this device shows them at once, also offline; a missing or day-old entry is loaded quietly in the background.
+  const commentLoader = createCommentLoader();
+  const commentKey = (url: string) => { try { return new URL(url).searchParams.get("v") ?? ""; } catch { return ""; } };
+  $effect(() => {
+    const mediaId = currentMediaId, key = youtube ? commentKey(currentSourceUrl) : "";
+    untrack(() => {
+      if (!mediaId || !key || commentMediaId === mediaId) return;
+      const cached = cachedComments(key);
+      if (cached) { commentMediaId = mediaId; commentLimit = 50; commentPreview = cached.comments; selectedComments = []; showCommentPreview = true; }
+      if (cached && !cached.stale || !commentAutoload() || meteredConnection() || navigator.onLine === false) return;
+      commentLoader.load(key, async () => (await requestLibrary({ type: "youtube-comments", mediaId, limit: 50 })).comments, loaded => {
+        storeComments(key, loaded);
+        // A longer list that the person asked for with More stays.
+        if (currentMediaId !== mediaId || commentMediaId === mediaId && commentLimit > 50) return;
+        if (commentMediaId !== mediaId) selectedComments = [];
+        commentMediaId = mediaId; commentLimit = 50; commentPreview = loaded; showCommentPreview = true;
+        selectedComments = selectedComments.filter(id => loaded.some(comment => comment.id === id));
+      });
+    });
+  });
+  // Chapters from timestamps (src/auto-chapters.ts): without chapters they are added with Undo, with chapters the Chapters tab only offers them.
+  const chapterNotice = noticeOwner();
+  onDestroy(() => dismissUndo(chapterNotice));
+  $effect(() => updateUndoOffset(chapterNotice, bottomOffset + timelineHeight));
+  let chapterSuggestion = $state<{ mediaId: string; candidate: ChapterCandidate; count: number } | null>(null);
+  let addingChapters = false;
+  const chapterAttempts = new Set<string>();
+  const chapterLength = $derived(currentTarget ? duration : 0);
+  const chapterOriginLabel = (candidate: ChapterCandidate) => candidate.origin.kind === "description" ? text("description", "описания") : text("comment", "комментария");
+  $effect(() => {
+    const mediaId = currentMediaId, descriptionText = description?.value.edited ?? description?.value.original ?? "", length = chapterLength, existing = chapters.map(chapter => chapter.value.start);
+    const sources = [...savedComments.map(comment => ({ id: comment.id, text: comment.value.edited ?? comment.value.original })), ...comments.map(comment => ({ id: comment.id, text: comment.text }))];
+    untrack(() => {
+      if (!mediaId || loading || addingChapters || chaptersDismissed(mediaId)) { chapterSuggestion = null; return; }
+      const candidate = chapterCandidate(descriptionText, sources, length);
+      if (!candidate) { chapterSuggestion = null; return; }
+      if (!existing.length) {
+        chapterSuggestion = null;
+        const attempt = `${mediaId}:${candidate.origin.kind === "comment" ? candidate.origin.id : "description"}`;
+        if (length > 0 && !chapterAttempts.has(attempt)) { chapterAttempts.add(attempt); void addChapters(mediaId, candidate, true).catch(error => recordException("editor.auto-chapters", error)); }
+        return;
+      }
+      const added = timestampChapters([candidate.text], length, existing);
+      chapterSuggestion = added.length >= minimumAutoChapters ? { mediaId, candidate, count: added.length } : null;
+    });
+  });
+  async function addChapters(mediaId: string, candidate: ChapterCandidate, automatic: boolean) {
+    addingChapters = true;
+    try {
+      const before = new Set(chapters.map(chapter => chapter.id));
+      const entries = timestampChapters([candidate.text], chapterLength, chapters.map(chapter => chapter.value.start));
+      for (const entry of entries) await oncommand({ type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+      await tick();
+      const ids = records.filter(record => record.kind === "chapter" && record.value.mediaId === mediaId && !before.has(record.id)).map(record => record.id);
+      chapterSuggestion = null;
+      if (!automatic || !ids.length) return;
+      notifyUndo({ ownerId: chapterNotice, message: text(`${ids.length} chapters from the ${chapterOriginLabel(candidate)}`, `Добавлено глав из ${chapterOriginLabel(candidate)}: ${ids.length}`), label: text("Undo", "Отменить"),
+        run: async () => { dismissChapters(mediaId); for (let offset = 0; offset < ids.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: ids.slice(offset, offset + 500) }); },
+        dismiss: () => dismissUndo(chapterNotice), bottomOffset: bottomOffset + timelineHeight });
+    } finally { addingChapters = false; }
+  }
   $effect(() => {
     const target = currentMediaId;
     const activeView = view;
@@ -662,6 +730,8 @@
     const mediaId = currentMediaId;
     if (!mediaId) return;
     const result = await requestLibrary({ type: "youtube-comments", mediaId, limit });
+    const key = commentKey(currentSourceUrl);
+    if (key && mediaId === currentMediaId) storeComments(key, result.comments);
     if (mediaId !== currentMediaId) return;
     showCommentPreview = true;
     commentMediaId = mediaId; commentLimit = limit; commentPreview = result.comments;
@@ -859,6 +929,11 @@
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters"}>
+    {#if chapterSuggestion && chapterSuggestion.mediaId === currentMediaId}{@const suggestion = chapterSuggestion}<div class="chapter-suggestion">
+      <span>{text(`Chapters found in the ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`, `Найдены главы в тексте ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`)}</span>
+      <UiButton label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
+      <UiButton label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
+    </div>{/if}
     <ol>{#each chapters as chapter (chapter.id)}<li data-record-id={chapter.id} tabindex="-1" class:current={displayTime >= chapter.value.start && displayTime < chapter.value.end}>
       <UiButton active={displayTime >= chapter.value.start && displayTime < chapter.value.end} style="height:auto;white-space:normal" label={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} class="entry" disabled={navigationDisabled} onclick={() => navigateTo(chapter.value.start)} text={String(formatTime(chapter.value.start)) + " · " + String(chapter.value.title)} />
       <UiButton label={(text("Edit", "Изменить"))} data-icon-action title={text("Edit", "Изменить")} disabled={busy} onclick={() => editChapter(chapter)} variant="icon" path={iconPaths["edit"]} />
@@ -899,7 +974,7 @@
     {:else}<p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "comments"}>
-    <div class="comment-cards">{#each comments as comment (comment.id)}<article>
+    <div class="comment-cards">{#each shownComments as comment (comment.id)}<article>
       <div class="comment-card-toolbar">
         <UiCheckboxButton compact label={comment.author || text("Comment", "Комментарий")} checked={selectedComments.includes(comment.id)} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
         <div class="comment-card-actions">
@@ -924,6 +999,7 @@
         </form>
       </article>
     {/each}</div>
+    {#if hiddenComments.length}<UiButton filled={false} label={showHiddenComments ? text("Hide emoji comments", "Скрыть комментарии из эмодзи") : text("Show hidden comments", "Показать скрытые комментарии")} text={showHiddenComments ? text("Hide again", "Скрыть снова") : text(`Hidden: ${hiddenComments.length}`, `Скрыто: ${hiddenComments.length}`)} onclick={() => { showHiddenComments = !showHiddenComments; }} />{/if}
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No saved comments", "Нет сохранённых комментариев")}</p>{/if}
   </div>
   {#if currentMediaId}
@@ -1008,6 +1084,8 @@
   .note-copy blockquote { margin-bottom: 0; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: normal; }
   .comment-cards { display: grid; gap: 6px; margin-top: 6px; }
+  .chapter-suggestion { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 6px 6px 12px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .chapter-suggestion span { flex: 1; min-width: 0; }
   .comment-cards article { min-width: 0; padding: 4px; }
   .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
   .comment-card-toolbar { justify-content: space-between; }

@@ -113,6 +113,7 @@
   import { allowMaterialAttempt, rememberMaterialAttempt } from "./material-attempts";
   import { recordLog } from "./app-log";
   import SubtitlePreferences from "./SubtitlePreferences.svelte";
+  import CommentSettings from "./CommentSettings.svelte";
   import { automaticSubtitlePreferences, subtitlePreferences, primarySubtitleLanguage } from "./subtitle-preferences";
   import { sourceBridge, sourceErrorText } from "./source-client";
   import { readCachedCover, writeCachedCover } from "./player-startup-cache";
@@ -1308,7 +1309,7 @@
     </div>
     <div class="settings-section" data-settings-section={settingsShown === "speech" ? "speech" : "sleep"} data-notice-settings={settingsShown === "speech" ? "speech" : "sleep"} hidden={settingsShown !== "sleep" && settingsShown !== "speech"}>{#if playback.sleep}<SleepPanel view={settingsShown === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="settings-section" data-settings-section="notifications" data-notice-settings="notifications" hidden={settingsShown !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
-    <div class="settings-section" data-settings-section="subtitles" data-notice-settings="subtitles" hidden={settingsShown !== "subtitles"}><SubtitlePreferences {russian} /></div>
+    <div class="settings-section" data-settings-section="subtitles" data-notice-settings="subtitles" hidden={settingsShown !== "subtitles"}><SubtitlePreferences {russian} /><CommentSettings {russian} /></div>
     <div class="settings-section" data-settings-section="library" data-notice-settings="library" hidden={settingsShown !== "library"}>
     <DataFolderSettings connectionStatus={`${online ? text("Online", "В сети") : text("Offline", "Нет сети")} · ${connectionStatus}`} active={panel === "settings" && settingsShown === "library"} onrefresh={refreshLibrary} onsummary={value => { librarySummary = value; }} />
     {#if nativeLibrary && (nativeDesktop || android && playback.librarySupported)}<ConflictReview library={nativeLibrary.library} {russian} onresolve={async (id, index, expected) => { await requestLibrary({ type: "resolve-conflict", id, index, expected }); await refreshLibrary(); }} />{/if}

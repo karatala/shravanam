@@ -70,11 +70,11 @@ export function validLibrarySave(library: Library, command: Extract<LibraryComma
     && canonical(existing.value.file) === canonical(command.value.file);
 }
 
-/** Removes marker records by ID: bookmarks and saved A-B segments ("remove-bookmarks"). Other kinds with such an ID stay. */
+/** Removes marker records by ID: bookmarks, saved A-B segments and chapters ("remove-bookmarks"; Undo of automatic chapters uses it). Other kinds with such an ID stay. */
 export function removeBookmarksById(library: Library, ids: string[]): Library {
   const selected = new Set(ids.filter(id => {
     const variants = library.records.filter(record => record.id === id);
-    return variants.length && variants.every(record => record.kind === "bookmark" || record.kind === "segment");
+    return variants.length && variants.every(record => record.kind === "bookmark" || record.kind === "segment" || record.kind === "chapter");
   }));
   return { ...library, records: library.records.filter(record => !selected.has(record.id)) };
 }
