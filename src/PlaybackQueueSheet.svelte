@@ -314,7 +314,7 @@
 {#snippet artwork(data: Pick<RecordingCardData, "title" | "cover" | "video">, playing: boolean, action: () => void)}
   <div class="artwork">
     <RecordingCover src={data.cover} video={data.video} />
-    {#if onplay}<UiButton label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
+    {#if onplay}<UiButton size="medium" label={(playing ? text("Pause", "Пауза") : text("Play", "Воспроизвести")) + " · " + data.title} variant="icon"
       filled={false} path={iconPaths[playing ? "pause" : "play"]} {disabled} onclick={action} />{/if}
   </div>
 {/snippet}
@@ -333,22 +333,22 @@
     </div>{/if}
     <div class="queue-heading">
       {#if actions}{@render actions()}{/if}<h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
-      {#if current && !currentVisible}<UiButton class="queue-locate" label={text("Show the current recording", "К текущей записи")} variant="icon" path={iconPaths.locate} onclick={showCurrent} />{/if}
+      {#if current && !currentVisible}<UiButton size="medium" class="queue-locate" label={text("Show the current recording", "К текущей записи")} variant="icon" path={iconPaths.locate} onclick={showCurrent} />{/if}
       {#if editing && later.length}
         <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
           {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
           <p class="confirm-text">{downloads ? text(`Cancel all waiting downloads (${later.length})? The current download continues.`, `Отменить все ожидающие загрузки (${later.length})? Текущая загрузка продолжится.`) : text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
-          <div class="confirm-actions"><UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
+          <div class="confirm-actions"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton size="medium" label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
         </UiMiniPopup>
       {/if}
-      {#if editing && later.length}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
-      {#if !docked}<UiButton class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />{/if}
+      {#if editing && later.length}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton size="medium" label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
+      {#if !docked}<UiButton size="medium" class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />{/if}
     </div>
   </header>
   <div class="queue-list" class:commit-drag={pointerDrop && !dragMatches} bind:this={list} role="presentation" onscroll={watchScroll}
     onpointerdown={() => touching = true} onpointerup={() => touching = false} onpointerleave={event => { if (event.pointerType === "mouse") touching = false; }}
     ontouchstart={() => touching = true} ontouchend={() => touching = false} ontouchcancel={() => touching = false}>
-    {#if earlier.length > earlierLimit}<UiButton label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
+    {#if earlier.length > earlierLimit}<UiButton size="medium" label={text("Show earlier recordings", "Показать предыдущие записи")} text={text("Show earlier", "Показать предыдущие")} onclick={() => earlierLimit += 75} />{/if}
     {#each previous as { index, mediaId, key } (key)}
       {@const data = describe(mediaId)}
       {@const name = recordingTrackTitle(data) || text("Untitled recording", "Запись без названия")}
@@ -381,7 +381,7 @@
             <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
             {#if editing}
               <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
-                class="queue-handle" variant="text" text={String(position)} filled={false} size={34} width={44} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"
+                class="queue-handle" variant="text" text={String(position)} filled={false} size="large" width={44} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"
                 onpointerdown={event => beginDrag(event, index)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={stopDrag} onlostpointercapture={stopDrag} onkeydown={event => handleKey(event, index)} />
             {:else}
               <span class="row-position">{position}</span>
@@ -393,31 +393,31 @@
     {:else}
       <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : downloads ? text("No waiting downloads.", "Нет ожидающих загрузок.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
     {/each}
-    {#if later.length > limit}<UiButton label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
+    {#if later.length > limit}<UiButton size="medium" label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
   </div>
   <span class="announcement" role="status">{announcement}</span>
 </aside>
 
 <style>
   .queue-scrim { position: fixed; z-index: 31; inset: 0; background: var(--app-scrim); }
-  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: 5px; padding: 4px max(8px, var(--app-safe-right, 0px)) calc(8px + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(8px, var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); border-radius: 12px 12px 0 0; box-shadow: 0 -8px 26px var(--app-shadow-strong); }
-  .queue-sheet.docked { position: static; z-index: auto; width: auto; height: 100%; min-height: 0; max-height: none; margin: 0; padding: 8px 6px; background: transparent; border-radius: 0; box-shadow: none; }
+  .queue-sheet { position: fixed; z-index: 31; inset-inline: 0; bottom: 0; box-sizing: border-box; margin-inline: auto; width: min(100%, 640px); min-height: var(--queue-min-height); max-height: var(--queue-max-height, min(620px, calc(var(--app-viewport-height, 100dvh) * .86))); display: flex; flex-direction: column; gap: var(--app-space-1); padding: 4px max(var(--app-space-2), var(--app-safe-right, 0px)) calc(var(--app-space-2) + var(--app-safe-bottom, env(safe-area-inset-bottom))) max(var(--app-space-2), var(--app-safe-left, 0px)); background: color-mix(in srgb, var(--karatala-color-focus) 30%, var(--karatala-color-background)); border-radius: var(--app-radius-panel) var(--app-radius-panel) 0 0; box-shadow: 0 -8px 26px var(--app-shadow-strong); }
+  .queue-sheet.docked { position: static; z-index: auto; width: auto; height: 100%; min-height: 0; max-height: none; margin: 0; padding: var(--app-space-2) var(--app-space-2); background: transparent; border-radius: 0; box-shadow: none; }
   /* The confirmation popup of Clear queue opens at the right end of the heading. */
   .clear-anchor { display: block; width: 0; height: 28px; margin-inline-start: auto; }
   /* The resize grabber shares the heading row: it sits in the middle, between the title and the buttons. */
   header { flex-shrink: 0; display: grid; grid-template-areas: "row"; }
   header > * { grid-area: row; }
   /* A thin grip (the shared grip mode: only the line changes color on hover). The row is 12 px high; the handle reaches 10 px above and below, so a finger still has a 32 px zone. */
-  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: 12px; }
-  .queue-resize > :global(.ui-resize-handle) { position: absolute; inset: -10px 0; height: auto; border-radius: 6px; }
+  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: var(--app-space-3); }
+  .queue-resize > :global(.ui-resize-handle) { position: absolute; inset: -10px 0; height: auto; border-radius: var(--app-radius-control); }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
-  .queue-heading { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-inline-start: 4px; }
+  .queue-heading { display: flex; align-items: center; gap: var(--app-space-1); min-height: 32px; padding-inline-start: var(--app-space-1); }
   h2 { flex: 1; min-width: 0; margin: 0; font: inherit; font-weight: 600; }
   h2 small { font-size: var(--ui-font-small); font-weight: 400; color: var(--karatala-color-muted); }
-  .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
-  .confirm-actions { display: flex; justify-content: flex-end; gap: 4px; }
-  .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: 4px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .queue-row { display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px; background: var(--karatala-color-surface); border-radius: 10px; }
+  .confirm-text { margin: 0 0 var(--app-space-2); overflow-wrap: anywhere; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: var(--app-space-1); }
+  .queue-list { position: relative; flex: 1; display: grid; align-content: start; gap: var(--app-space-1); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .queue-row { display: flex; align-items: center; gap: var(--app-space-2); min-height: 40px; padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); }
   .now { background: color-mix(in srgb, var(--karatala-color-focus) 35%, var(--karatala-color-surface)); box-shadow: 0 4px 14px var(--app-shadow-strong); }
   .artwork :global(.recording-cover) { border-radius: 6px; overflow: hidden; }
   .previous .title { color: var(--karatala-color-muted); }
@@ -428,13 +428,13 @@
   .title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--ui-font-normal); line-height: 1.3; }
   .track-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   p { color: var(--karatala-color-muted); }
-  p { margin: 5px 4px; }
+  p { margin: var(--app-space-1) var(--app-space-1); }
   .queue-row :global(.queue-handle) { flex-shrink: 0; touch-action: none; cursor: grab; }
   .queue-slot { position: relative; }
-  .queue-item { border-radius: 10px; transition: translate 150ms ease-out; }
+  .queue-item { border-radius: var(--app-radius-panel); transition: translate 150ms ease-out; }
   /* Round the swipe area like the row, so no dark corners show while swiping. */
-  .queue-item > :global(.swipe-action) { border-radius: 10px; }
-  .queue-item > :global(.swipe-action > .swipe-content) { border-radius: 10px; background: transparent; }
+  .queue-item > :global(.swipe-action) { border-radius: var(--app-radius-panel); }
+  .queue-item > :global(.swipe-action > .swipe-content) { border-radius: var(--app-radius-panel); background: transparent; }
   .queue-item > :global(.swipe-action:not(.dragging):not(.revealed) > .swipe-shelf) { visibility: hidden; }
   .dragging { z-index: 1; }
   .dragging .queue-item { box-shadow: 0 5px 14px var(--app-shadow-strong); }

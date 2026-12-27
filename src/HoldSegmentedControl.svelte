@@ -83,5 +83,5 @@
   .hold-segments { min-width: 0; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; container-type: inline-size; }
   .hold-segments :global(.ui-segmented-group) { display: flex; width: 100%; }
   .hold-segments :global(.ui-segmented-button) { padding-inline: 1px; white-space: nowrap; }
-  @container (max-width: 250px) { .hold-segments :global(.ui-segmented-button) { font-size: clamp(10px, 5cqi, 13px); } }
+  @container (max-width: 250px) { .hold-segments :global(.ui-segmented-button) { font-size: clamp(var(--ui-font-small), 5cqi, var(--ui-font-normal)); } }
 </style>

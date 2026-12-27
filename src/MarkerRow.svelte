@@ -50,26 +50,26 @@
 </article>
 
 <style>
-  .marker-row { width: 100%; box-sizing: border-box; max-width: 100%; min-height: 32px; padding: 2px 3px; border-radius: 4px; background: var(--karatala-color-background); touch-action: pan-y; transition: transform .15s, opacity .15s; }
+  .marker-row { width: 100%; box-sizing: border-box; max-width: 100%; min-height: 32px; padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-background); touch-action: pan-y; transition: transform .15s, opacity .15s; }
   .marker-row.strong .marker-name-zone { font-weight: 600; }
   .marker-row.current { color: var(--karatala-color-on-accent); background: var(--karatala-color-accent); }
   .marker-row.current .marker-name-zone.placeholder, .marker-row.current .row-time { color: inherit; }
   .marker-row.current .row-time :global(svg) { fill: currentColor; }
   /* In selection mode a held stroke selects rows; the page does not take the gesture. */
   .marker-row.selecting { user-select: none; -webkit-user-select: none; }
-  .marker-row-heading { display: flex; align-items: center; gap: 3px; margin: 0; }
-  .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: 6px; overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
+  .marker-row-heading { display: flex; align-items: center; gap: var(--app-space-1); margin: 0; }
+  .marker-name-zone { flex: 1; min-width: 0; min-height: 28px; display: flex; align-items: center; padding-inline: var(--app-space-2); overflow-wrap: anywhere; font-size: var(--ui-font-normal); cursor: text; }
   .marker-name-zone.placeholder { color: var(--karatala-color-muted); }
   .marker-name-zone:has(+ :global(.segment-end)) { flex: 0 1 auto; }
   .name-field { flex: 1; min-width: 0; }
-  .marker-actions { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+  .marker-actions { display: flex; align-items: center; gap: var(--app-space-1); margin-left: auto; }
   .marker-actions:empty { display: none; }
   .marker-select { display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
   /* The right column of every row: the colored icon of the kind, then the time in one even column (it fits h:mm:ss in a long recording). No badge around the time. */
-  .row-time { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--karatala-color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .row-time { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--app-space-2); margin-inline-start: auto; color: var(--karatala-color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
   .row-time :global(svg) { fill: var(--marker-color); }
   .time-text { min-width: var(--time-width, 5ch); text-align: end; }
-  .marker-time { padding: 4px 2px; border: none; border-radius: 4px; background: transparent; font: inherit; cursor: pointer; }
+  .marker-time { padding: var(--app-space-1) var(--app-space-half); border: none; border-radius: var(--app-radius-control); background: transparent; font: inherit; cursor: pointer; }
   .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-text) 12%, transparent); }
   .marker-row.current .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: inherit; }
   .marker-time:disabled { color: var(--karatala-color-on-disabled); cursor: not-allowed; }

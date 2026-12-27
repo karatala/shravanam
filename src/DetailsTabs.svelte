@@ -18,7 +18,7 @@
 
 <style>
   :global(.details-tabs) { display: flex; width: 100%; }
-  :global(.details-tabs .ui-segmented-button) { padding-inline: 2px !important; gap: 2px !important; font-variant-numeric: tabular-nums; font-size: var(--ui-font-small); }
+  :global(.details-tabs .ui-segmented-button) { padding-inline: var(--app-space-half) !important; gap: var(--app-space-half) !important; font-variant-numeric: tabular-nums; font-size: var(--ui-font-small); }
   /* An empty tab: a muted icon and a dashed outline inside the segment (owner choice of 2026-12-27, mockup "Вкладки под плеером"). */
   :global(.details-tabs .is-empty-tab:not([aria-pressed="true"])) { outline: 1px dashed color-mix(in srgb, var(--karatala-color-muted) 60%, transparent); outline-offset: -4px; }
   :global(.details-tabs .is-empty-tab:not([aria-pressed="true"]) svg) { opacity: .45; }

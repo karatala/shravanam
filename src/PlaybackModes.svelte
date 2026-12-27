@@ -17,12 +17,12 @@
 
 {#if playback.repeat !== undefined}
   <div class="play-modes" role="group" aria-label={text("Playback modes", "Режимы воспроизведения")}>
-    {#if shows("repeat")}<UiButton label={repeatLabel} variant="icon" {filled} size={32} iconSize={20} path={iconPaths[playback.repeat === "one" ? "repeatOne" : "repeat"]} active={playback.repeat !== "off"} {disabled} onclick={() => oncommand({ type: "repeat", value: nextRepeatMode(playback.repeat ?? "off", hasQueue) })} />{/if}
-    {#if hasQueue && shows("shuffle")}<UiButton label={shuffleLabel} variant="icon" {filled} size={32} iconSize={20} path={iconPaths.shuffle} active={playback.shuffle} {disabled} onclick={() => oncommand({ type: "shuffle", value: !playback.shuffle })} />{/if}
-    {#if shows("ab")}<UiButton label={loopLabel} variant="icon" {filled} size={32} iconSize={20} path={iconPaths[playback.abLoop && playback.abLoop.end === undefined ? "abLoopStart" : "abLoop"]} active={!!playback.abLoop} disabled={disabled || !playback.audioAuditionReady} onclick={() => { if (playback.currentId) oncommand({ type: "ab-loop", id: playback.currentId }); }} />{/if}
+    {#if shows("repeat")}<UiButton label={repeatLabel} variant="icon" {filled} size="large" path={iconPaths[playback.repeat === "one" ? "repeatOne" : "repeat"]} active={playback.repeat !== "off"} {disabled} onclick={() => oncommand({ type: "repeat", value: nextRepeatMode(playback.repeat ?? "off", hasQueue) })} />{/if}
+    {#if hasQueue && shows("shuffle")}<UiButton label={shuffleLabel} variant="icon" {filled} size="large" path={iconPaths.shuffle} active={playback.shuffle} {disabled} onclick={() => oncommand({ type: "shuffle", value: !playback.shuffle })} />{/if}
+    {#if shows("ab")}<UiButton label={loopLabel} variant="icon" {filled} size="large" path={iconPaths[playback.abLoop && playback.abLoop.end === undefined ? "abLoopStart" : "abLoop"]} active={!!playback.abLoop} disabled={disabled || !playback.audioAuditionReady} onclick={() => { if (playback.currentId) oncommand({ type: "ab-loop", id: playback.currentId }); }} />{/if}
   </div>
 {/if}
 
 <style>
-  .play-modes { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .play-modes { display: flex; align-items: center; justify-content: center; gap: var(--app-space-2); }
 </style>

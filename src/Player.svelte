@@ -1231,7 +1231,7 @@
     <UiSegmentedButton size={navigationSize} label={text("Edit", "Править")} path={iconPaths.edit} labelMode="icons" active={readerMode === "edit"} onclick={() => libraryPanel?.setEditing(true)} />
   </UiSegmentedGroup>
 {/snippet}
-<nav data-ui-owner="Player" class="page-nav" bind:clientWidth={navigationWidth} bind:clientHeight={navigationHeight} aria-label={text("Pages", "Страницы")}><div class="nav-back"><UiButton label={text("Back in app", "Назад по приложению")} path={iconPaths.back} variant="icon" disabled={!navigationHistory.length} onclick={goBack} /></div>
+<nav data-ui-owner="Player" class="page-nav" bind:clientWidth={navigationWidth} bind:clientHeight={navigationHeight} aria-label={text("Pages", "Страницы")}><div class="nav-back"><UiButton size="medium" label={text("Back in app", "Назад по приложению")} path={iconPaths.back} variant="icon" disabled={!navigationHistory.length} onclick={goBack} /></div>
   <div class="nav-strip"><div class="nav-tabs">
   <UiSegmentedGroup label={text("Pages", "Страницы")} class="is-compact" hover="color">
     {#each pageSplit.tabs as page (page)}
@@ -1239,7 +1239,7 @@
     {/each}
   </UiSegmentedGroup>
   </div></div>
-  <div class="nav-menu"><UiContextMenu bind:this={pageMenu} label={text("Menu", "Меню")} holdOnControls={false} actionsFor={pageMenuActions}><UiButton label={text("Menu", "Меню")} path={iconPaths.menu} variant="icon" active={!!currentPage && pageSplit.menu.includes(currentPage)} aria-haspopup="menu" onclick={event => pageMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></div>
+  <div class="nav-menu"><UiContextMenu bind:this={pageMenu} label={text("Menu", "Меню")} holdOnControls={false} actionsFor={pageMenuActions}><UiButton size="medium" label={text("Menu", "Меню")} path={iconPaths.menu} variant="icon" active={!!currentPage && pageSplit.menu.includes(currentPage)} aria-haspopup="menu" onclick={event => pageMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></div>
   {#if showsMode && !modeInHeading}<div class="nav-mode">{@render modeSwitch()}</div>{/if}
 </nav>
 
@@ -1261,9 +1261,9 @@
     <div class="player-loading"><UiLoading label={text("Loading player…", "Загрузка плеера…")} /><span aria-hidden="true">{text("Loading player…", "Загрузка плеера…")}</span></div>
   {:else if ready && !playerShown}
     <div class="player-intake">
-      <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
-      <UiButton label={text("Choose from library", "Выбрать из библиотеки")} text={text("From library", "Из библиотеки")} path={iconPaths.library} onclick={() => navigate("saved")} />
-      {#if queuedCount > 0}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" iconSize={22} aria-expanded={queueOpen} onclick={openQueue} />{/if}
+      <UiButton size="medium" label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} tone="primary" onclick={openFiles} />
+      <UiButton size="medium" label={text("Choose from library", "Выбрать из библиотеки")} text={text("From library", "Из библиотеки")} path={iconPaths.library} onclick={() => navigate("saved")} />
+      {#if queuedCount > 0}<UiButton size="large" label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
   {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerKinds} onkinds={kinds => { if (detailsTab === "bookmarks") bookmarkKinds = saveBookmarkKinds(kinds); }} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
@@ -1275,18 +1275,18 @@
         <div class="header-tools flat-tools">
           {@render downloadTool()}
           {#each titleButtons as id (id)}{@render playerButton(id, true)}{/each}
-          {#if stageWide && current && browserAvailable && currentSourceUrl}<UiButton label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
+          {#if stageWide && current && browserAvailable && currentSourceUrl}<UiButton size="medium" label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
           <UiMiniPopup bind:open={moreOpen} label={text("More", "Ещё")} width={240} align="end" class="more-popup">
-            {#snippet trigger(props)}<UiButton class="more-trigger" label={text("More", "Ещё")} variant="icon" path={iconPaths.more} {...props} />{/snippet}
+            {#snippet trigger(props)}<UiButton size="medium" class="more-trigger" label={text("More", "Ещё")} variant="icon" path={iconPaths.more} {...props} />{/snippet}
             {#if modeSupported}<div class="more-mode">{@render playModeSwitch(true)}</div>{/if}
-            <div class="more-list" role="group" aria-label={text("More", "Ещё")}>{#each moreActions() as action (action.label)}<UiButton class="more-item" label={action.label} text={action.label} path={action.path} variant="text" filled={false} disabled={"disabled" in action && !!action.disabled} onclick={() => runMore(action)} />{/each}</div>
+            <div class="more-list" role="group" aria-label={text("More", "Ещё")}>{#each moreActions() as action (action.label)}<UiButton class="more-item" label={action.label} text={action.label} path={action.path} iconSize={20} variant="text" filled={false} disabled={"disabled" in action && !!action.disabled} onclick={() => runMore(action)} />{/each}</div>
           </UiMiniPopup>
         </div></div>
       </div>
     {/snippet}
   </PlaybackTimeline>{/key}
   {/if}
-  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}{#if statusNote} · {statusNote}{/if}</span>{#if statusNote && waitAction}<UiButton class="wait-action" label={waitAction.label} text={waitAction.label} variant="text" filled={false} size={26} onclick={() => void waitAction?.run()} />{/if}</div>
+  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}{#if statusNote} · {statusNote}{/if}</span>{#if statusNote && waitAction}<UiButton class="wait-action" label={waitAction.label} text={waitAction.label} variant="text" filled={false} size="medium" onclick={() => void waitAction?.run()} />{/if}</div>
     </div>
   </PlayerStage>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
@@ -1301,7 +1301,7 @@
 
 <section data-ui-owner="Player" class="workspace" class:editor-page={panel === "editor"} hidden={panel === "player"} aria-label={text("Library and tools", "Библиотека и инструменты")}>
   {#if panel === "editor"}<header class="page-heading" class:with-mode={showsMode && modeInHeading} bind:clientHeight={readerHeadingHeight}>
-    {#if panel === "editor"}<span class="record-title">{readerTitle?.kind === "media" ? readerTitle.value.title : ""}</span>{#if readerMediaId}<UiButton label={text("Current recording", "Текущая запись")} path={iconPaths.refresh} variant="icon" onclick={() => { readerMediaId = null; focusedRecordId = null; }} />{/if}{#if showsMode && modeInHeading}{@render modeSwitch()}{/if}{/if}
+    {#if panel === "editor"}<span class="record-title">{readerTitle?.kind === "media" ? readerTitle.value.title : ""}</span>{#if readerMediaId}<UiButton size="medium" label={text("Current recording", "Текущая запись")} path={iconPaths.refresh} variant="icon" onclick={() => { readerMediaId = null; focusedRecordId = null; }} />{/if}{#if showsMode && modeInHeading}{@render modeSwitch()}{/if}{/if}
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
@@ -1345,13 +1345,13 @@
           <LinkIntake bind:url={playlistLink} {russian} busy={openingLink} placeholder={text("Channel or playlist link", "Ссылка на канал или плейлист")} pasteText={text("Paste and add", "Вставить и добавить")}
             submitLabel={text("Import playlist", "Импортировать плейлист")} submitPath={mdiPlaylistPlus} busyLabel={text("Importing playlist…", "Импорт плейлиста…")} onsubmit={importPlaylistLink} />
         {/if}
-        <UiButton label={text("New playlist", "Новый плейлист")} text={text("New playlist", "Новый плейлист")} path={iconPaths.plus} disabled={!nativePlayer} onclick={() => { libraryAdding = false; void playlistsPanel?.openCreate(); }} />
+        <UiButton size="medium" label={text("New playlist", "Новый плейлист")} text={text("New playlist", "Новый плейлист")} path={iconPaths.plus} disabled={!nativePlayer} onclick={() => { libraryAdding = false; void playlistsPanel?.openCreate(); }} />
       {:else}
         {#if youtubeAvailable}
           <LinkIntake bind:url={link} {russian} busy={openingLink} disabled={!ready || playback.loading} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} pasteText={text("Paste and open", "Вставить и открыть")}
             submitLabel={text("Open link", "Открыть ссылку")} busyLabel={text("Opening link…", "Открытие ссылки…")} onsubmit={openLink} />
         {/if}
-        <UiButton label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} disabled={!ready} path={iconPaths.folderOpen} onclick={() => { libraryAdding = false; void openFiles(); }} />
+        <UiButton size="medium" label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} disabled={!ready} path={iconPaths.folderOpen} onclick={() => { libraryAdding = false; void openFiles(); }} />
       {/if}
     </LibraryAddPopup>
   {/if}
@@ -1372,9 +1372,9 @@
     {#if nativeDesktop}
     <SettingsGroup title={text("Path to mpv", "Путь к mpv")}>
           <form class="path-controls" onsubmit={async event => { event.preventDefault(); savingMpvPath = true; try { await command({ type: "mpv-path", value: mpvPath }); } finally { savingMpvPath = false; } }}>
-            <UiButton label={String(text("Browse", "Обзор"))} type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} path={iconPaths["folderOpen"]} variant="icon" />
+            <UiButton size="medium" label={String(text("Browse", "Обзор"))} type="button" class="action" disabled={!ready || playback.loading || savingMpvPath} onclick={browseMpv} path={iconPaths["folderOpen"]} variant="icon" />
             <div class="path-field" title={text("Empty: automatic search. Restart the player after changing the path.", "Пусто: автоматический поиск. После смены пути перезапустите плеер.")}><UiTextInput type="text" aria-label={text("Path to mpv", "Путь к mpv")} bind:value={mpvPath} maxlength={32768} placeholder={mpvExample} autocomplete="off" spellcheck="false" /></div>
-            <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
+            <BusyButton busy={savingMpvPath} label={text("Applying mpv path…", "Применение пути mpv…")}><UiButton size="medium" label={String(text("Apply", "Применить"))} type="submit" class="action" disabled={!ready || playback.loading || savingMpvPath} path={iconPaths["check"]} variant="icon" /></BusyButton>
           </form>
     </SettingsGroup>
     {/if}
@@ -1489,10 +1489,10 @@
 {/if}
 <style>
   .player, .workspace { padding: 0; }
-  .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: visible; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
+  .player-status { display: flex; align-items: center; gap: var(--app-space-1); height: 20px; line-height: 20px; overflow: visible; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* A 26 px button in the 20 px status row: it overflows 3 px up and down, and the ::before zone makes the touch area 44 px high, so the reserved row does not change. */
-  .player-status :global(.wait-action) { flex: none; position: relative; margin-block: -3px; }
+  .player-status :global(.wait-action) { flex: none; position: relative; margin-block: -4px; }
   .player-status :global(.wait-action::before) { content: ""; position: absolute; inset: -9px -6px; }
   .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; view-transition-name: player-sheet; }
@@ -1506,13 +1506,13 @@
   .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 88px; height: 64px; padding: 4px; box-sizing: border-box; background: radial-gradient(circle at bottom right, var(--app-cover-shade), transparent 70%); pointer-events: none; }
   .cover-editor :global(.cover-editor-button) { pointer-events: auto; --karatala-color-text: var(--app-on-cover); color: var(--app-on-cover); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%)); }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--karatala-color-background); }
-  .player-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 160px; color: var(--karatala-color-muted); }
+  .player-loading { display: flex; align-items: center; justify-content: center; gap: var(--app-space-2); min-height: 160px; color: var(--karatala-color-muted); }
   .listening { min-width: 0; }
-  .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 12px 0; }
-  .player-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 3px 6px; }
+  .player-intake { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--app-space-2); margin: var(--app-space-3) 0; }
+  .player-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--app-space-1) var(--app-space-2); }
   .player-header h2 { margin: 0; font-size: var(--ui-font-heading); line-height: 1.3; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
-  .player-header h2.empty { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); font-weight: 500; }
-  .player-album { display: block; margin-block-start: 2px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 400; }
+  .player-header h2.empty { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); font-weight: 400; }
+  .player-album { display: block; margin-block-start: var(--app-space-half); color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 400; }
   .player-album :global(.player-album-link) { display: inline-flex; max-width: 100%; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; }
   .player-album :global(.player-album-link:is(:hover:where([data-ui-hover="true"] *), :focus-visible)) { color: var(--karatala-color-text); text-decoration-style: solid; }
   video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--karatala-color-background); }
@@ -1525,11 +1525,11 @@
   /* A seek button shows its step in seconds under the arrow, inside the button. The step number is inside the icon, so it keeps full strength to stay readable. */
   .transport :global(.seek-button) { justify-content: center; padding: 0; color: var(--karatala-color-text); }
   .transport :global(.seek-button.ui-button.is-icon svg) { opacity: 1; }
-  .row-side { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .row-side { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .row-side.end { justify-content: flex-end; }
-  .row-side :global(.play-modes), .header-tools :global(.play-modes) { gap: 2px; }
+  .row-side :global(.play-modes), .header-tools :global(.play-modes) { gap: var(--app-space-half); }
   /* Flat buttons: no surface at rest, icons at full strength, and the accent surface when a mode is on. */
-  .flat-tools :global(.ui-button.is-icon:not(.is-primary)) { background: transparent; box-shadow: none; color: var(--karatala-color-text); border-radius: 8px; }
+  .flat-tools :global(.ui-button.is-icon:not(.is-primary)) { background: transparent; box-shadow: none; color: var(--karatala-color-text); border-radius: var(--app-radius-control); }
   .flat-tools :global(.ui-button.is-icon:not(.is-primary) svg) { opacity: 1; }
   .flat-tools :global(.ui-button.is-icon.is-active:not(.is-primary)) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
   .flat-tools :global(.speed-control .ui-button) { background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
@@ -1538,20 +1538,20 @@
   .speed-control :global(.ui-wheel-button.is-inline .ui-combo-trigger.ui-button.ui-combo-trigger) { box-sizing: border-box; width: 48px; min-width: 48px; justify-content: center; }
   @container (max-width: 210px) { .player-header, .control-row, .transport { gap: 2px; } }
   /* Wide Player: the title starts at the left, with the album and the state under it; the tools stay at the top right. */
-  .player-header.is-wide { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-block-end: 8px; }
+  .player-header.is-wide { display: flex; flex-direction: column; align-items: stretch; gap: var(--app-space-1); margin-block-end: var(--app-space-2); }
   /* Under the full-width title: the playlist, size and counts at the left, the flat buttons and More at the right. */
-  .player-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-  .is-wide h2 { text-align: start; font-size: calc(26px * var(--app-mockup-scale)); font-weight: 600; line-height: 1.25; }
-  .is-wide .player-meta { gap: 2px 6px; }
-  .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+  .player-meta-row { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-width: 0; }
+  .is-wide h2 { text-align: start; font-size: var(--ui-font-title); font-weight: 600; line-height: 1.25; }
+  .is-wide .player-meta { gap: var(--app-space-half) var(--app-space-2); }
+  .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-2); min-width: 0; }
   .player-meta .player-album { margin: 0; }
-  .header-tools { display: flex; align-items: center; gap: 2px; flex: none; margin-inline-end: -6px; }
+  .header-tools { display: flex; align-items: center; gap: var(--app-space-half); flex: none; margin-inline-end: -8px; }
   /* The More popup of the wide Player: Listen/Watch as the first row with labels, then one flat list of actions, 44 px each. */
-  .more-mode { padding: 2px 2px 6px; }
+  .more-mode { padding: var(--app-space-half) var(--app-space-half) var(--app-space-2); }
   .more-mode :global(.ui-segmented-group) { display: flex; width: 100%; }
   .more-mode :global(.ui-segmented-group .ui-button) { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; height: 40px !important; white-space: nowrap; writing-mode: horizontal-tb; }
   .more-list { display: flex; flex-direction: column; }
-  .more-list :global(.more-item) { justify-content: flex-start; width: 100%; height: 44px; padding: 0 16px 0 12px; gap: 10px; white-space: nowrap; }
+  .more-list :global(.more-item) { justify-content: flex-start; width: 100%; height: 44px; padding: 0 var(--app-space-4) 0 var(--app-space-3); gap: var(--app-space-2); white-space: nowrap; }
   /* A touch screen keeps the usual touch size of the application buttons. */
   @media (pointer: coarse) { .control-row :global(.ui-button) { min-width: 40px !important; min-height: 40px !important; } }
   .nav-back { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
@@ -1559,30 +1559,30 @@
   .nav-menu { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
   /* Site scripts lives in its own panel; SettingsLayout gives it the same row layout as the Settings sections. */
   .source-panel :global(h3) { font-size: var(--ui-font-normal); font-weight: 600; color: var(--karatala-color-muted); }
-  .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+  .path-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--app-space-2); }
   .path-controls .path-field { min-width: 0; }
 
-  .workspace { margin-top: 6px; }
+  .workspace { margin-top: var(--app-space-2); }
   .workspace[hidden] { display: none; }
   .editor-page { display: flex; flex-direction: column; }
-  .page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .page-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-2); margin-bottom: var(--app-space-2); }
   .page-heading.with-mode { flex-wrap: nowrap; }
   .page-heading.with-mode > .record-title { flex: 1; min-width: 0; }
   .record-title { color: var(--karatala-color-muted); font-size: var(--ui-font-normal); min-width: 0; overflow-wrap: anywhere; flex: 1; }
   /* The section caption and icons stay under the page tabs while the settings scroll, as the Library controls do. */
-  .source-panel { margin-top: 6px; max-width: 760px; }
+  .source-panel { margin-top: var(--app-space-2); max-width: 760px; }
   .reader-content { flex: 1; min-height: 0; }
-  .empty-editor { margin: 12px 0; color: var(--karatala-color-muted); }
+  .empty-editor { margin: var(--app-space-3) 0; color: var(--karatala-color-muted); }
   .page-nav { display: flex; align-items: center; gap: 4px; position: sticky; top: var(--app-safe-top); z-index: 25; width: 100%; max-width: 100%; margin-bottom: 6px; padding: 4px 26px; }
   .page-nav::before { content: ""; position: absolute; inset-block: 0; left: calc(-1 * max(var(--app-page-inset), var(--app-safe-left))); right: calc(-1 * max(var(--app-page-inset), var(--app-safe-right))); z-index: -1; background: var(--karatala-color-background); pointer-events: none; }
   .nav-tabs { width: auto; }
   .nav-strip { width: fit-content; min-width: 0; max-width: 100%; margin: 0 auto; }
   .workspace-panel { min-width: 0; }
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
-  .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: 4px; }
+  .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: var(--app-space-1); }
   .library-add-space { height: 42px; }
   .workspace-panel[hidden] { display: none; }
   .path-field { flex: 1; min-width: 180px; }
-  .hint { margin: 8px 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }
+  .hint { margin: var(--app-space-2) 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }
   @media (max-width: 300px) { .page-nav { gap: 0; } }
 </style>

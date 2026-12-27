@@ -85,9 +85,9 @@
 <header class="page-header" data-webview-drag-region="deep" aria-label={text("Window", "Окно")}>
   <span class="window-drag-space"></span>
     <div class="window-controls" data-webview-drag-region="false">
-      <UiButton label={(text("Minimize", "Свернуть"))} type="button" class="icon-button" title={text("Minimize", "Свернуть")} onclick={() => window.shravanamDesktop?.minimizeWindow()} variant="icon" path={iconPaths["minimize"]} />
-      <UiButton label={(text("Maximize or restore", "Развернуть или восстановить"))} type="button" class="icon-button" title={text("Maximize or restore", "Развернуть или восстановить")} onclick={() => window.shravanamDesktop?.toggleMaximized()} variant="icon" path={iconPaths["maximize"]} />
-      <UiButton label={(text("Close", "Закрыть"))} type="button" class="icon-button" title={text("Close", "Закрыть")} onclick={() => window.shravanamDesktop?.requestWindowClose()} variant="icon" path={iconPaths["close"]} tone="close" />
+      <UiButton size="medium" label={(text("Minimize", "Свернуть"))} type="button" class="icon-button" title={text("Minimize", "Свернуть")} onclick={() => window.shravanamDesktop?.minimizeWindow()} variant="icon" path={iconPaths["minimize"]} />
+      <UiButton size="medium" label={(text("Maximize or restore", "Развернуть или восстановить"))} type="button" class="icon-button" title={text("Maximize or restore", "Развернуть или восстановить")} onclick={() => window.shravanamDesktop?.toggleMaximized()} variant="icon" path={iconPaths["maximize"]} />
+      <UiButton size="medium" label={(text("Close", "Закрыть"))} type="button" class="icon-button" title={text("Close", "Закрыть")} onclick={() => window.shravanamDesktop?.requestWindowClose()} variant="icon" path={iconPaths["close"]} tone="close" />
     </div>
 </header>
 {/if}
@@ -109,6 +109,6 @@
 
 <style>
   :global(body) { font-size: var(--ui-font-normal); }
-  main { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: max(6px, var(--app-safe-top)) max(var(--app-page-inset), var(--app-safe-right)) calc(var(--app-safe-bottom) + 12px) max(var(--app-page-inset), var(--app-safe-left)); }
+  main { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: max(var(--app-space-2), var(--app-safe-top)) max(var(--app-page-inset), var(--app-safe-right)) calc(var(--app-safe-bottom) + var(--app-space-3)) max(var(--app-page-inset), var(--app-safe-left)); }
   .window-drag-space { flex: 1; }
 </style>

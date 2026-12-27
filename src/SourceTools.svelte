@@ -305,7 +305,7 @@
       {/key}
     {:else}
       <div class="source-tab-actions">
-        <UiButton label={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} text={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} path={iconPaths.link} onclick={openAddress} />
+        <UiButton size="medium" label={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} text={text("Enter video or playlist link", "Ввести ссылку на видео или плейлист")} path={iconPaths.link} onclick={openAddress} />
         {@render openWebsite(false)}
       </div>
     {/if}
@@ -318,13 +318,13 @@
   <div class="download-options ui-field is-stacked">
     {#if siteUrl}
       <span class="site-note">{text("Shravanam finds the audio of this page and saves it in Downloads.", "Shravanam найдёт аудио этой страницы и сохранит его в «Загрузках».")}</span>
-      <div class="download-confirm"><UiButton label={primary.label} text={text("Download audio", "Скачать аудио")} tone="primary" path={iconPaths.download} disabled={busy} onclick={download} /></div>
+      <div class="download-confirm"><UiButton size="medium" label={primary.label} text={text("Download audio", "Скачать аудио")} tone="primary" path={iconPaths.download} disabled={busy} onclick={download} /></div>
     {:else if !playlistOnly}
       <DownloadFormatOptions {russian} {choice} onchange={chooseFormat} />
-      <div class="estimate"><output aria-live="polite">{previewSummary}</output><BusyButton busy={previewBusy} label={text("Checking file size…", "Проверка размера файла…")}><UiButton label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></BusyButton></div>
-      <div class="download-confirm"><UiButton label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
+      <div class="estimate"><output aria-live="polite">{previewSummary}</output><BusyButton busy={previewBusy} label={text("Checking file size…", "Проверка размера файла…")}><UiButton size="medium" label={text("Check file size", "Проверить размер файла")} variant="icon" path={iconPaths.refresh} disabled={previewBusy || !downloadUrl} onclick={requestPreview} /></BusyButton></div>
+      <div class="download-confirm"><UiButton size="medium" label={primary.label} text={text("Download", "Скачать")} tone="primary" path={iconPaths.download} disabled={busy || !downloadUrl} onclick={download} /></div>
     {/if}
-    {#if playlistUrl}<UiButton label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.playlist} disabled={busy} onclick={importPlaylist} />{/if}
+    {#if playlistUrl}<UiButton size="medium" label={text("Import playlist to Library", "Импортировать плейлист в библиотеку")} text={text("Import playlist", "Импорт плейлиста")} path={iconPaths.playlist} disabled={busy} onclick={importPlaylist} />{/if}
   </div>
 </UiMiniPopup>
 
@@ -343,7 +343,7 @@
 <UiMiniPopup bind:open={historyOpen} anchorElement={historyAnchor} label={historyLabel} width={320} align="end" initialFocus="button:not(:disabled)" restoreFocus={historyKeyboard}>
   <div class="history-list">
     {#each history as visit (visit.kind + visit.url)}
-      <div class="history-item"><RecordingCover src={visit.thumbnail} video={visit.kind === "video"} /><UiButton variant="text" label={visit.title} onclick={() => action({type:"navigate",address:visit.url})}><span>{visit.title}</span></UiButton></div>
+      <div class="history-item"><RecordingCover src={visit.thumbnail} video={visit.kind === "video"} /><UiButton size="medium" variant="text" label={visit.title} onclick={() => action({type:"navigate",address:visit.url})}><span>{visit.title}</span></UiButton></div>
     {:else}<span>{text("No recordings played yet", "Просмотренных записей пока нет")}</span>{/each}
   </div>
 </UiMiniPopup>
@@ -357,38 +357,38 @@
 
 <style>
   :global(html:has(.source-toolbar)), :global(body:has(.source-toolbar)) { background: transparent; scrollbar-width: none; scrollbar-gutter: auto; }
-  .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: 4px; background: var(--karatala-color-background); }
+  .source-toolbar { box-sizing: border-box; display: flex; align-items: center; gap: 0; width: 100%; height: 48px; padding: var(--app-space-1); background: var(--karatala-color-background); }
   .controls { display: flex; align-items: center; flex: 0 0 auto; }
-  .spacer { flex: 1 1 4px; min-width: 4px; max-width: var(--source-spacer); height: 40px; }
+  .spacer { flex: 1 1 var(--app-space-1); min-width: var(--app-space-1); max-width: var(--source-spacer); height: 40px; }
   .address-row, .inline-address { display: flex; align-items: center; gap: 0; min-width: 0; margin: 0; }
   .address-row { width: 100%; }
   /* Equal side columns keep the Download group in the middle of the toolbar. */
   .narrow-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; width: 100%; }
   .side { display: flex; align-items: center; min-width: 0; }
   .side.end { justify-content: flex-end; }
-  .download-actions :global(.download-main) { gap: 4px; padding-inline: 10px 8px; }
-  .more-options { display: grid; gap: 4px; min-width: 0; }
+  .download-actions :global(.download-main) { gap: var(--app-space-1); padding-inline: var(--app-space-2) var(--app-space-2); }
+  .more-options { display: grid; gap: var(--app-space-1); min-width: 0; }
   .more-options :global(.ui-segmented-group) { justify-self: start; }
-  .more-options :global(.ui-row-button) { justify-content: flex-start; gap: 8px; }
+  .more-options :global(.ui-row-button) { justify-content: flex-start; gap: var(--app-space-2); }
   .address-row :global(.ui-text-input), .inline-address :global(.ui-text-input) { flex: 1; min-width: 0; }
   .navigation.wide, .navigation.wide :global(.ui-segmented-group), .navigation.wide :global(.ui-segmented-group > .inline-address) { flex: 1; min-width: 0; }
   :global(html:has(.source-tab)), :global(body:has(.source-tab)) { background: var(--karatala-color-background); }
   :global(#app:has(.source-tab)) { display: grid; grid-template-rows: auto minmax(0, 1fr); height: var(--app-viewport-height, 100dvh); }
   .source-tab { display: grid; min-width: 0; min-height: 0; overflow: auto; }
-  .source-tab-actions { margin: auto; display: grid; justify-items: center; gap: 12px; padding: 12px; }
-  .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; color: var(--karatala-color-muted); }
-  .source-tab-link.compact { width: 36px; height: 36px; flex: none; }
+  .source-tab-actions { margin: auto; display: grid; justify-items: center; gap: var(--app-space-3); padding: var(--app-space-3); }
+  .source-tab-link { display: inline-flex; align-items: center; justify-content: center; gap: var(--app-space-2); min-height: 32px; color: var(--karatala-color-muted); }
+  .source-tab-link.compact { width: var(--karatala-control-large); height: var(--karatala-control-large); flex: none; }
   .source-tab-link:hover:where(:global([data-ui-hover="true"] *)), .source-tab-link:focus-visible { color: var(--karatala-color-text); }
   .source-tab-preview { display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
-  .download-options { min-width: 0; gap: 6px; }
-  .estimate { display: flex; align-items: center; min-height: 36px; gap: 6px; width: 100%; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); }
+  .download-options { min-width: 0; gap: var(--app-space-2); }
+  .estimate { display: flex; align-items: center; min-height: var(--karatala-control-large); gap: var(--app-space-2); width: 100%; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); }
   .estimate output { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .site-note { font-size: var(--ui-font-normal); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
   .download-confirm { display: flex; justify-content: flex-end; }
-  .page-options { display: grid; gap: 6px; min-width: 0; }
+  .page-options { display: grid; gap: var(--app-space-2); min-width: 0; }
   .page-host { font-size: var(--ui-font-normal); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
-  .history-list { display: grid; gap: 6px; max-height: min(45vh, 360px); overflow: auto; }
-  .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
+  .history-list { display: grid; gap: var(--app-space-2); max-height: min(45vh, 360px); overflow: auto; }
+  .history-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--app-space-2); }
   .history-item :global(.ui-button) { justify-content: flex-start; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
   .announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
