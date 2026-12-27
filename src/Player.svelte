@@ -62,6 +62,7 @@
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
+  import { longWaitMs, waitNote } from "./long-wait";
   import MiniPlayer from "./MiniPlayer.svelte";
   import BusyButton from "./BusyButton.svelte";
   import { onMount, tick, untrack } from "svelte";
@@ -472,6 +473,27 @@
   }
   const playbackStatus = $derived(dragging ? text("Drop files here", "Отпустите файлы здесь") : openingCard ? current && !playback.paused ? text("Opening… The previous recording plays until then", "Открывается… Пока звучит прежняя запись") : text("Opening…", "Открывается…") : playback.loading || openingLink ? text("Opening media…", "Открытие медиа…") : playback.videoLoading ? text("Opening video…", "Подключение видео…") : libraryPending ? text("Loading recording data…", "Загрузка данных записи…") : materialsTarget === currentLibraryId && materialsLoading ? text("Loading materials…", "Загрузка материалов…") : current?.temporary ? text("Temporary file access", "Временный доступ к файлу") : "");
   const playbackBusy = $derived(!dragging && (!!openingCard || playback.loading || openingLink || !!playback.videoLoading || libraryPending || materialsTarget === currentLibraryId && materialsLoading));
+  // After 8 seconds the status line says "Taking longer than usual" and offers what can be done: open again, go back to Listen, load the materials again. Without a network it says so, and the same action runs once by itself when the network returns.
+  let longWait = $state(false), wasOnline = true;
+  $effect(() => {
+    if (!playbackBusy) { longWait = false; return; }
+    const timer = setTimeout(() => longWait = true, longWaitMs);
+    return () => clearTimeout(timer);
+  });
+  const waitAction = $derived.by(() => {
+    if (!playbackBusy) return undefined;
+    if (openingCard && openingMediaId) { const mediaId = openingMediaId; return { label: text("Retry", "Повторить"), run: () => openSaved(mediaId) }; }
+    if (playback.loading && currentLibraryId) { const mediaId = currentLibraryId; return { label: text("Retry", "Повторить"), run: () => openSaved(mediaId) }; }
+    if (playback.videoLoading) return { label: text("Cancel", "Отмена"), run: () => command({ type: "audio-only", value: true }) };
+    if (materialsTarget === currentLibraryId && materialsLoading && currentLibraryId) { const mediaId = currentLibraryId; return { label: text("Retry", "Повторить"), run: () => loadMaterials(mediaId, primarySubtitleLanguage($subtitlePreferences)) }; }
+    return undefined;
+  });
+  const statusNote = $derived(playbackBusy ? waitNote(longWait, online, russian) : "");
+  $effect(() => {
+    const returned = online && !wasOnline;
+    wasOnline = online;
+    if (returned && untrack(() => playbackBusy)) void untrack(() => waitAction)?.run();
+  });
   $effect(() => {
     const mediaId = currentLibraryId;
     const library = nativeLibrary?.library;
@@ -1129,7 +1151,8 @@
 
   <PlayerStage {russian} enabled={panel === "player" && !(nativePlayer && !ready && !playback.error && !interfaceError) && !(ready && !playerShown)} withCover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo} video={inlineVideo} bind:mode={stageMode} bind:short={stageShort} queue={queueSupported || playlistQueue ? dockedQueue : undefined}>
     {#if coverPending && !inlineVideo}
-      <div class="recording-art is-pending"><UiLoading label={text("Loading cover", "Загрузка обложки")} /></div>
+      <!-- A calm placeholder: the status line already shows the one spinner of the opening. -->
+      <div class="recording-art is-pending" aria-hidden="true"></div>
     {:else if playerCover && playerCover !== failedCover && !inlineVideo}
       <!-- A wide picture (4:3 with bars inside, as YouTube previews have, or wider) fills the 16:9 frame; a square or tall cover is shown whole. The same rule applies while it loads and after. -->
       <div class="recording-art" class:fills={coverFills}><img src={playerCover} alt="" onload={event => { const image = event.currentTarget as HTMLImageElement; coverFills = image.naturalWidth >= image.naturalHeight * 1.3; }} onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} /></div>
@@ -1163,7 +1186,7 @@
     {/snippet}
   </PlaybackTimeline>{/key}
   {/if}
-  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}</span></div>
+  <div class="player-status" role="status" title={playbackStatus}>{#if playbackBusy}<InlineSpinner label={playbackStatus} />{/if}<span>{playbackStatus}{#if statusNote} · {statusNote}{/if}</span>{#if statusNote && waitAction}<UiButton class="wait-action" label={waitAction.label} text={waitAction.label} variant="text" filled={false} size={20} onclick={() => void waitAction?.run()} />{/if}</div>
     </div>
   </PlayerStage>
   {#if errorText}<ErrorNotice message={errorText} action={{label: playerPathFailure ? text("Settings", "Настройки") : text("Retry", "Повторить"), run: repairPlayback}} />{/if}
@@ -1348,6 +1371,7 @@
   .player, .workspace { padding: 0; }
   .player-status { display: flex; align-items: center; gap: 4px; height: 20px; line-height: 20px; overflow: hidden; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .player-status > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .player-status :global(.wait-action) { flex: none; }
   .player.dragging { background: var(--karatala-color-selection); }
   .player { container-type: inline-size; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
