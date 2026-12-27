@@ -82,7 +82,8 @@ test("playlist downloads run sequentially and register source filenames before b
   const urls = ["https://www.youtube.com/watch?v=dQw4w9WgXcQ","https://www.youtube.com/watch?v=jNQXAC9IVRw"];
   let downloads;
   async function until(condition) {
-    const deadline = Date.now() + 3000;
+    // The full test run shares the processor with many files, so a waiting step can take seconds there; the deadline only stops a queue that never finishes.
+    const deadline = Date.now() + 10000;
     while (!condition()) {
       if (Date.now() > deadline) throw new Error("The download queue did not finish");
       await Bun.sleep(20);
@@ -102,7 +103,7 @@ test("playlist downloads run sequentially and register source filenames before b
     expect(registered.map(item => item.url)).toEqual(urls);
     expect(started).toEqual(urls);
   } finally { if (finish && downloads?.snapshot().some(item => item.status === "downloading")) await finish(); await downloads?.close(); spawning.mockRestore(); discovery.mockRestore(); }
-});
+}, 30000);
 
 test("queue control changes the order, pauses the running download and keeps the choice after a restart", async () => {
   const profile = await mkdtemp(join(resolve("tmp"), "download-control-"));
