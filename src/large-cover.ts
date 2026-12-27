@@ -1,11 +1,12 @@
 import type { CoverQuality } from "./youtube-library";
 
-/** Fixed sizes of the automatic YouTube pictures (default, mqdefault, hqdefault, sddefault, maxresdefault). A saved cover of another size was chosen by the person and is never replaced. */
+/** Fixed sizes of the automatic YouTube pictures (default, mqdefault, hqdefault, sddefault, maxresdefault). A saved cover of another size was chosen by the person and is always shown as it is. */
 const youtubeSizes = new Set(["120x90", "320x180", "480x360", "640x480", "1280x720"]);
 /** Smallest side that each cover quality asks for. */
 const targetSide: Record<CoverQuality, number> = { normal: 180, "720": 720, max: 720 };
 
 export type ImageSize = { width: number; height: number };
+/** True when the saved library cover is an automatic YouTube picture smaller than the chosen quality, so Player can show the large cover of the cache (src/cover-cache.ts). */
 export function coverNeedsUpgrade(size: ImageSize, quality: CoverQuality) { return youtubeSizes.has(`${size.width}x${size.height}`) && Math.min(size.width, size.height) < targetSide[quality]; }
 
 export function imageSize(dataUrl: string): Promise<ImageSize> {
@@ -17,16 +18,15 @@ export function imageSize(dataUrl: string): Promise<ImageSize> {
   });
 }
 
-/** Asks once for a better automatic cover. The old cover stays until a larger picture is received; a failure stays silent. Returns true when the cover was replaced. */
-export async function upgradeCover(dataUrl: string, quality: CoverQuality, fetchCover: () => Promise<string | null>, save: (dataUrl: string) => Promise<unknown>, measure: (dataUrl: string) => Promise<ImageSize> = imageSize) {
+/** Gives the large cover to show in place of the saved one, or null: the saved cover stays when it is the person's own, when the large one is missing (offline, no such size) or not larger. A failure stays silent. The large cover never goes into the library. */
+export async function largeCover(dataUrl: string | undefined, quality: CoverQuality, fetchCover: () => Promise<string | null>, measure: (dataUrl: string) => Promise<ImageSize> = imageSize) {
   try {
-    const old = await measure(dataUrl);
-    if (!coverNeedsUpgrade(old, quality)) return false;
+    const old = dataUrl ? await measure(dataUrl) : null;
+    if (old && !coverNeedsUpgrade(old, quality)) return null;
+    if (quality === "normal") return null;
     const next = await fetchCover();
-    if (!next) return false;
+    if (!next) return null;
     const size = await measure(next);
-    if (Math.min(size.width, size.height) <= Math.min(old.width, old.height)) return false;
-    await save(next);
-    return true;
-  } catch { return false; }
+    return old && Math.min(size.width, size.height) <= Math.min(old.width, old.height) ? null : next;
+  } catch { return null; }
 }

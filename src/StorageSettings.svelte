@@ -35,6 +35,6 @@
 {/if}
 {#if playback.coverQuality !== undefined}
   <SettingsGroup title={text("Covers", "Обложки")}>
-    <div class="setting-row"><span>{text("Cover quality", "Качество обложек")}<small>{text("For new downloads; a missing size takes the next smaller one", "Для новых загрузок; если размера нет, берётся ближайший меньший")}</small></span><UiSelect label={text("Cover quality", "Качество обложек")} value={playback.coverQuality} onchange={event => { const value = event.currentTarget.value; if (validCoverQuality(value)) void command({ type: "cover-quality", value }); }}><option value="normal">{text("Normal (320 px)", "Обычное (320 px)")}</option><option value="720">720p</option><option value="max">{text("Maximum", "Максимальное")}</option></UiSelect></div>
+    <div class="setting-row"><span>{text("Cover quality", "Качество обложек")}<small>{text("Player cover; a large one is kept only on this device", "Обложка в плеере; большая хранится только на этом устройстве")}</small></span><UiSelect label={text("Cover quality", "Качество обложек")} value={playback.coverQuality} onchange={event => { const value = event.currentTarget.value; if (validCoverQuality(value)) void command({ type: "cover-quality", value }); }}><option value="normal">{text("Normal (320 px)", "Обычное (320 px)")}</option><option value="720">720p</option><option value="max">{text("Maximum", "Максимальное")}</option></UiSelect></div>
   </SettingsGroup>
 {/if}

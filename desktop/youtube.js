@@ -71,10 +71,10 @@ export function resolveYouTube(source, audioOnly, signal) { return resolveStream
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
 
 /** Tries the sizes of the chosen quality from the largest; a missing, wrong or too large reply goes to the next size. One 8-second deadline covers all tries. */
-export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch, quality = "720") {
+export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch, quality = "normal") {
   if (!/^[\w-]{11}$/.test(videoId)) return null;
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataOptions.artwork.timeoutMs)]) : AbortSignal.timeout(metadataOptions.artwork.timeoutMs);
-  for (const template of metadataOptions.artwork.urlTemplates[validCoverQuality(quality) ? quality : "720"]) {
+  for (const template of metadataOptions.artwork.urlTemplates[validCoverQuality(quality) ? quality : "normal"]) {
     if (abort.aborted) return null;
     const found = await fetchCoverOnce(template.replace("{id}", videoId), abort, fetchImage);
     if (found) return found;
@@ -134,7 +134,7 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
       } catch (problem) { if (problem.code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(problem.message)); } }
     }
-    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal, fetch, dependencies.coverQuality);
+    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal);
     return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail, acquisition: {subtitles: subtitles !== null ? "ready" : captionFailed ? "failed" : "missing", cover: thumbnail ? "ready" : "missing"}, diagnostics };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

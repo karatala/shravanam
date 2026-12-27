@@ -143,9 +143,10 @@ test("cover retrieval reads only a bounded public image and treats failures as o
   const bytes = Buffer.from(cover.split(",")[1], "base64");
   let requested = "";
   expect(await fetchYouTubeCover(videoId, undefined, async input => { requested = String(input); return new Response(bytes, { headers: { "content-type": "image/png" } }); })).toBe(cover);
-  expect(requested).toBe(`https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`);
+  // The library gets the normal 320 px cover by default; the large sizes are only for the cover cache (src/cover-cache.ts).
+  expect(requested).toBe(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
   const asked: string[] = [];
-  expect(await fetchYouTubeCover(videoId, undefined, async input => { asked.push(String(input)); return String(input).includes("maxres") ? new Response(new Uint8Array(1000), { status: 404, headers: { "content-type": "image/jpeg" } }) : new Response(bytes, { headers: { "content-type": "image/png" } }); })).toBe(cover);
+  expect(await fetchYouTubeCover(videoId, undefined, async input => { asked.push(String(input)); return String(input).includes("maxres") ? new Response(new Uint8Array(1000), { status: 404, headers: { "content-type": "image/jpeg" } }) : new Response(bytes, { headers: { "content-type": "image/png" } }); }, "720")).toBe(cover);
   expect(asked.map(address => address.split("/").at(-1))).toEqual(["maxresdefault.jpg", "sddefault.jpg"]);
   asked.length = 0;
   expect(await fetchYouTubeCover(videoId, undefined, async input => { asked.push(String(input)); return new Response(bytes, { headers: { "content-type": "image/png" } }); }, "normal")).toBe(cover);

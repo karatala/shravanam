@@ -73,7 +73,7 @@
   import { createBrowserPlayer } from "./browser-player";
   import { initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
-  import { upgradeCover } from "./cover-upgrade";
+  import { largeCover } from "./large-cover";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
   import LibraryTools from "./LibraryTools.svelte";
@@ -405,7 +405,8 @@
   const libraryPending = $derived(android && !!current && !!playback.librarySupported && shownLibraryTarget !== playback.currentId && !libraryError);
   const resolvedCover = $derived(current ? playerCard?.cover ?? recordingCover(savedLibrary, {mediaId: currentLibraryId, url: playback.sourceUrl}) : undefined);
   const startupCover = $derived(libraryPending ? readCachedCover(localStorage, playback.currentId) : undefined);
-  const playerCover = $derived(openingCard ? openingCard.cover : libraryPending ? startupCover ?? undefined : resolvedCover);
+  let largePlayerCover = $state<{ mediaId: string; quality: string; dataUrl: string } | null>(null);
+  const playerCover = $derived(openingCard ? openingCard.cover : libraryPending ? startupCover ?? undefined : largePlayerCover && largePlayerCover.mediaId === currentLibraryId && largePlayerCover.quality === playback.coverQuality ? largePlayerCover.dataUrl : resolvedCover);
   const coverPending = $derived(!openingCard && libraryPending && startupCover === undefined);
   $effect(() => { if (android && current && !libraryPending) writeCachedCover(localStorage, playback.currentId, resolvedCover); });
   const inlineVideo = $derived(!openingCard && !nativePlayer && current?.kind === "video");
@@ -492,16 +493,18 @@
     return undefined;
   });
   const statusNote = $derived(playbackBusy ? waitNote(longWait, online, russian) : "");
-  // A saved automatic YouTube cover below the chosen quality gets one quiet try for a better copy per recording and run (src/cover-upgrade.ts).
+  // Player shows the large cover of the cover cache of this device (src/cover-cache.ts) in place of a smaller automatic YouTube cover; the library keeps the 320 px one.
+  // One try per recording, quality and run; an offline try with nothing in the cache is tried again on the next opening.
   const coverTried = new Set<string>();
   $effect(() => {
-    const mediaId = currentLibraryId, quality = playback.coverQuality, url = currentSourceUrl;
-    if (!nativePlayer || !online || !mediaId || !quality || !url || !/^https:\/\/www\.youtube\.com\/watch\?v=/.test(url) || coverTried.has(mediaId)) return;
+    const mediaId = currentLibraryId, quality = playback.coverQuality, url = currentSourceUrl, key = `${mediaId}:${quality}`;
+    if (!nativePlayer || !mediaId || !quality || quality === "normal" || !url || !/^https:\/\/www\.youtube\.com\/watch\?v=/.test(url) || coverTried.has(key)) return;
     const cover = untrack(() => savedLibrary)?.records.find((record): record is Extract<LibraryRecord, { kind: "image" }> => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover");
-    if (!cover) return;
-    coverTried.add(mediaId);
-    void upgradeCover(cover.value.dataUrl, quality, async () => (await requestLibrary({ type: "youtube-cover", mediaId }) as { thumbnail: string | null }).thumbnail,
-      async dataUrl => { nativeLibrary = await requestLibrary({ type: "command", command: { type: "save", kind: "image", id: cover.id, value: { ...cover.value, dataUrl } } }); });
+    coverTried.add(key);
+    void largeCover(cover?.value.dataUrl, quality, async () => (await requestLibrary({ type: "youtube-cover", mediaId }) as { thumbnail: string | null }).thumbnail).then(dataUrl => {
+      if (dataUrl) largePlayerCover = { mediaId, quality, dataUrl };
+      else if (!untrack(() => online)) coverTried.delete(key);
+    });
   });
   $effect(() => {
     const returned = online && !wasOnline;

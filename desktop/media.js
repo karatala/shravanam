@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
 import { MpvPlayer } from "./mpv.js";
-import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback, fetchYouTubeCover } from "./youtube.js";
+import { youtubeSource, resolveYouTube, resolveYouTubeVideo, extractLibraryMetadata, resolveSiteFallback } from "./youtube.js";
 import { youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "../src/youtube-library.ts";
 import { createSessionLog, diagnosticErrorLines } from "../src/local-log.ts";
 import { createListeningHistory } from "../src/listening-history.ts";
@@ -35,6 +35,7 @@ import { typedRecordingUrl } from "../src/source-feeds.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
 import { createMediaCache } from "./media-cache.js";
+import { createCoverCache } from "./cover-cache.js";
 import { linkSource, recordOf, recordsOf, savedLinks } from "./library-links.js";
 import { removeOwnedFiles as removeOwned } from "./owned-files.js";
 import { libraryFileRequest } from "./library-join.js";
@@ -125,6 +126,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, preload.sourceId()].includes(id); };
   const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
+  const coverCache = createCoverCache(profile, dependencies.fetchCover ? { fetchCover: dependencies.fetchCover } : {});
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let trashDays = tables.config.read().Trash.KeepDays;
@@ -743,17 +745,17 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           return youtubeCommentPreview(payload, request.limit);
         });
       }
-      // Only the cover in the chosen quality, for a better copy of a saved automatic cover (src/cover-upgrade.ts). The page saves it.
+      // The large cover of the chosen quality from the cache of this device (src/cover-cache.ts); it never goes into the library.
       if (request.type === "youtube-cover") {
         const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
-        return (dependencies.fetchCover ?? fetchYouTubeCover)(new URL(url).searchParams.get("v") ?? "", resolverAbort.signal, fetch, coverQuality).then(thumbnail => ({ thumbnail }));
+        return coverCache.get(new URL(url).searchParams.get("v") ?? "", coverQuality, resolverAbort.signal).then(thumbnail => ({ thumbnail }));
       }
       if (request.type === "command" && request.command?.type === "import-youtube" && validLibraryCommand(request.command)) {
         const { mediaId, language } = request.command;
         const generation = library.generation();
         const url = youtubeLibraryUrl(library.snapshot(), mediaId);
         const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
-        return extract(url, language, resolverAbort.signal, {}, { coverQuality }).then(normalizeYouTubeMaterials).then(async payload => {
+        return extract(url, language, resolverAbort.signal).then(normalizeYouTubeMaterials).then(async payload => {
           if (closing) throw new DataError("changed");
           await library.importYouTube(mediaId, payload, language, generation);
           diagnostics.add(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);

@@ -34,23 +34,52 @@ final class YouTubeLibraryMetadata {
 
     static JSObject read(Context context, String url, String language, String processId) throws Exception { return read(context, url, language, processId, false, 50); }
 
-    /** Only the cover in the chosen quality, for a better copy of a saved automatic cover (src/cover-upgrade.ts). */
-    static JSObject coverOnly(Context context, String videoId) throws Exception {
+    /**
+     * The large cover of the chosen quality from the cover cache of this device (src/cover-cache.ts): one file with the data URL per source and quality in cacheDir,
+     * never in the library. The page gives the size limit; the files that were not opened for the longest time go first.
+     */
+    static synchronized JSObject coverOnly(Context context, String videoId, long limitBytes) throws Exception {
         if (videoId == null || !videoId.matches("[\\w-]{11}")) throw new IllegalArgumentException("Invalid video ID");
-        JSONObject options = new JSONObject(boundedText(context.getResources().openRawResource(R.raw.shravanam_youtube_metadata), 4096));
         JSObject result = new JSObject();
-        result.put("thumbnail", cover(videoId, options.getJSONObject("artwork")));
+        String quality = coverQuality();
+        if ("normal".equals(quality)) { result.put("thumbnail", JSONObject.NULL); return result; }
+        File folder = new File(context.getCacheDir(), "cover-cache");
+        File file = new File(folder, videoId + "-" + quality + ".cover");
+        if (file.isFile()) {
+            file.setLastModified(System.currentTimeMillis());
+            result.put("thumbnail", new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+            return result;
+        }
+        JSONObject options = new JSONObject(boundedText(context.getResources().openRawResource(R.raw.shravanam_youtube_metadata), 4096));
+        Object found = cover(videoId, options.getJSONObject("artwork"), quality);
+        if (found instanceof String) {
+            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create the cover cache");
+            File part = new File(folder, file.getName() + ".part");
+            java.nio.file.Files.write(part.toPath(), ((String) found).getBytes(StandardCharsets.UTF_8));
+            if (!part.renameTo(file)) throw new IOException("Cannot save the cover");
+            evict(folder, limitBytes);
+        }
+        result.put("thumbnail", found);
         return result;
+    }
+
+    private static void evict(File folder, long limitBytes) {
+        File[] files = folder.listFiles((parent, name) -> name.endsWith(".cover"));
+        if (files == null) return;
+        java.util.Arrays.sort(files, (first, second) -> Long.compare(first.lastModified(), second.lastModified()));
+        long total = 0;
+        for (File item : files) total += item.length();
+        for (File item : files) { if (total <= limitBytes) break; long size = item.length(); if (item.delete()) total -= size; }
     }
 
     static boolean validQuality(String quality) { return "normal".equals(quality) || "720".equals(quality) || "max".equals(quality); }
     /** `[Covers] Quality` of config.ini, 720 by default (src/youtube-library.ts). */
     static String coverQuality() { Object saved = ProfileData.values("covers").get("Quality"); return saved != null && validQuality(saved.toString()) ? saved.toString() : "720"; }
 
-    /** Tries the sizes of the chosen quality from the largest; a missing (404 placeholder), wrong or too large reply goes to the next size, within one deadline. */
-    private static Object cover(String videoId, JSONObject policy) {
+    /** Tries the sizes of the quality from the largest; a missing (404 placeholder), wrong or too large reply goes to the next size, within one deadline. The library always gets the normal 320 px cover. */
+    private static Object cover(String videoId, JSONObject policy, String quality) {
         try {
-            org.json.JSONArray templates = policy.getJSONObject("urlTemplates").getJSONArray(coverQuality());
+            org.json.JSONArray templates = policy.getJSONObject("urlTemplates").getJSONArray(quality);
             long deadline = android.os.SystemClock.elapsedRealtime() + policy.optInt("timeoutMs", 8000);
             for (int idx = 0; idx < templates.length(); idx++) {
                 long left = deadline - android.os.SystemClock.elapsedRealtime();
@@ -147,7 +176,7 @@ final class YouTubeLibraryMetadata {
             try { if (track.isFile()) subtitles = boundedText(new FileInputStream(track), 1000000); } catch (IOException failure) { captionFailed = true; PlaybackDiagnostics.record("metadata.subtitles.partial", "Optional subtitle file could not be read", failure); }
             result.put("subtitles", subtitles);
             result.put("subtitleLanguage", subtitleLanguage);
-            Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"));
+            Object thumbnail = cover(source.videoId, options.getJSONObject("artwork"), "normal");
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             result.put("thumbnail", thumbnail);
             result.put("acquisition", new JSONObject().put("subtitles", subtitles != JSONObject.NULL ? "ready" : captionFailed ? "failed" : "missing").put("cover", thumbnail != JSONObject.NULL ? "ready" : "missing"));

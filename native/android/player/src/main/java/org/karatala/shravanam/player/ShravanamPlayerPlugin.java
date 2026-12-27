@@ -157,7 +157,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     public void youtubeCover(PluginCall call) {
         android.content.Context context = this.getContext().getApplicationContext();
         new Thread(() -> {
-            try { call.resolve(YouTubeLibraryMetadata.coverOnly(context, call.getString("videoId"))); }
+            try { call.resolve(YouTubeLibraryMetadata.coverOnly(context, call.getString("videoId"), call.getLong("limitBytes", 64L * 1024 * 1024))); }
             catch (Exception | LinkageError failure) { call.reject("Cannot read the YouTube cover. / Не удалось получить обложку YouTube."); }
         }, "shravanam-youtube-cover").start();
     }

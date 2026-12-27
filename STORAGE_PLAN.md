@@ -361,7 +361,7 @@ KeepDays=14
 KeepDays=30
 
 [Covers]
-; normal (320 px), 720 or max; 720 by default. A missing size takes the next smaller one.
+; normal (320 px), 720 or max; 720 by default. The library keeps the 320 px cover; a larger one is a cache file of this device for Player. A missing size takes the next smaller one.
 Quality=720
 ```
 

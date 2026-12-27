@@ -2,6 +2,7 @@ import {compareContent} from "./data/content-identity";
 import { stampLocalChanges, newSyncState, acknowledgeChanges, resolveConflict, conflictChoices } from "./data/causal";
 import { recordingAudioEffects, defaultAudioEffects } from "./audio-effects";
 import { androidPlayer } from "./android-player";
+import { coverCacheLimitBytes } from "./cover-cache";
 import { androidData, readAndroidData, writeAndroidData, type PlaybackFacts } from "./android-data";
 import { canonical, DataError, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { decodeArchive, encodeArchive, hashText } from "./data/archive";
@@ -216,7 +217,7 @@ async function dispatch(request: LibraryRequest) {
     }
     case "youtube-cover": {
       const url = youtubeLibraryUrl(store.library, request.mediaId);
-      return androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "" });
+      return androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "", limitBytes: coverCacheLimitBytes });
     }
     case "preview-import": {
       const archive = await decodeArchive(request.archive);
