@@ -62,5 +62,5 @@
   }
 </script>
 <!-- Only an action: the state of a running or finished download is the one file icon of RecordingStatus beside the title. -->
-{#if address && availability === "none"}<BusyButton {busy} label={text("Download in progress", "Загрузка файла")}><UiButton size="medium" variant="icon" tone="primary" path={iconPaths.download} label={text("Download recording", "Скачать запись")} disabled={busy} onclick={download} /></BusyButton>{/if}
+{#if address && availability === "none"}<BusyButton {busy} label={text("Download in progress", "Загрузка файла")}><UiButton size="medium" variant="icon" path={iconPaths.download} label={text("Download recording", "Скачать запись")} disabled={busy} onclick={download} /></BusyButton>{/if}
 <ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"),run:retry} : undefined} />

@@ -27,5 +27,5 @@ export function openGroupList(node: HTMLElement) {
   return { destroy() { openGroups.update(lists => { const next = new Set(lists); next.delete(node); return next; }); } };
 }
 
-/** The view of a recording inside a group: the list view with covers on, else compact rows. */
-export function memberView(view: LibraryView, covers: boolean): LibraryView { return covers ? view : "text"; }
+/** The view of a recording inside a group: with covers on, the list view, or small covers when the list itself shows text rows; else text rows. */
+export function memberView(view: LibraryView, covers: boolean): LibraryView { return !covers ? "text" : view === "text" ? "compact" : view; }

@@ -1083,18 +1083,22 @@
     catch (error) { console.error(error); interfaceError = { code: error instanceof BunPlayerError ? error.code : "open" }; }
     finally { finish(); }
   }
-  async function openLink() {
-    if (openingLink || !link.trim()) return;
+  /** Returns the failure text for the Add popup: the popup stays open with the link and the failure, and closes only after success. */
+  async function openLink(): Promise<string> {
+    if (openingLink || !link.trim()) return "";
     openingLink = true;
-    libraryAdding = false;
     try {
       if (feedsSupported && isCollectionLink(link)) {
+        const problem = await playlistsPanel?.importLink(link.trim(), false, true) ?? "";
+        if (problem) return problem;
+        libraryAdding = false;
         navigate("saved", {savedView:"feeds"});
-        await playlistsPanel?.importLink(link.trim());
       } else {
+        libraryAdding = false;
         navigate("player");
         await command({ type: "open-youtube", url: link.trim() });
       }
+      return "";
     }
     finally { openingLink = false; }
   }
@@ -1102,13 +1106,16 @@
     clipboardFailure = "";
     try { link = await readClipboardLink(); }
     catch (problem) { clipboardFailure = sourceErrorText(problem); return; }
-    await openLink();
+    clipboardFailure = await openLink();
   }
-  async function importPlaylistLink() {
-    if (!feedsSupported || openingLink || !playlistLink.trim()) return;
+  async function importPlaylistLink(): Promise<string> {
+    if (!feedsSupported || openingLink || !playlistLink.trim()) return "";
     openingLink = true;
-    libraryAdding = false;
-    try { await playlistsPanel?.importLink(playlistLink); }
+    try {
+      const problem = await playlistsPanel?.importLink(playlistLink, false, true) ?? "";
+      if (!problem) libraryAdding = false;
+      return problem;
+    }
     finally { openingLink = false; }
   }
   function intakeActions() {
@@ -1343,7 +1350,7 @@
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} files={downloadPanel?.trashedFiles()} onfiles={(action, ids) => downloadPanel!.changeFiles(action, ids)} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved" && savedView !== "trash"}
-    <LibraryAddPopup label={savedView === "downloads" ? text("Download by link", "Скачать по ссылке") : savedView === "feeds" ? text("Add playlist", "Добавить плейлист") : text("Add to library", "Добавить в библиотеку")} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} bind:open={libraryAdding}>
+    <LibraryAddPopup label={savedView === "downloads" ? text("Download by link", "Скачать по ссылке") : savedView === "feeds" ? text("Add playlist", "Добавить плейлист") : text("Add to library", "Добавить в библиотеку")} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} pending={openingLink} bind:open={libraryAdding}>
       {#if savedView === "downloads"}
         <DownloadIntake bind:url={() => downloadLink ?? (android ? link.trim() || playback.sourceUrl || "" : ""), value => downloadLink = value} {russian} disabled={!downloadPanel?.canDownload()} ondownload={(url, choice) => downloadPanel?.download(url, choice) ?? Promise.resolve(false)} onqueued={() => libraryAdding = false} />
       {:else if savedView === "feeds"}
@@ -1460,7 +1467,7 @@
 </h2>{/snippet}
 {#snippet album()}{#if playerShown && playerPlaylist && playerPlaylistTitle !== currentTrackTitle}<small class="player-album"><UiButton variant="row" class="player-album-link" title={text("Open playlist", "Открыть плейлист")} onclick={() => openSavedPlaylist(playerPlaylist.id)}>{playerPlaylistTitle}</UiButton></small>
   {:else if playerShown && playerAlbum && playerAlbum !== currentTrackTitle}<small class="player-album">{playerAlbum}</small>{/if}{/snippet}
-{#snippet status()}{#if current && !openingCard}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} resources={playerCard?.resources ?? []} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyFacts(currentSourceUrl)?.bytes : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onread={readSaved} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; if (state !== "unknown" || url !== miniSaved.url) miniSaved = { url, state }; }} />{/if}{/snippet}
+{#snippet status()}{#if current && !openingCard}<RecordingStatus bind:this={recordingStatus} library={savedLibrary} mediaId={currentLibraryId} size={playerCard?.size ?? (currentSourceUrl ? downloadPanel?.readyFacts(currentSourceUrl)?.bytes : undefined)} {playback} active={panel === "player"} platform={android ? "android" : nativeDesktop ? "desktop" : "browser"} {russian} onavailability={(state, url, items) => { downloadAvailability = state; currentDownloadUrl = url; currentDownloads = items; if (state !== "unknown" || url !== miniSaved.url) miniSaved = { url, state }; }} />{/if}{/snippet}
 {#snippet downloadTool()}
   {#if current && nativePlayer && !openingCard}<PlayerDownload url={currentDownloadUrl} availability={downloadAvailability} downloads={currentDownloads} {russian} onqueued={() => { downloadAvailability = "pending"; recordingStatus?.refreshDownload(); void downloadPanel?.refreshDownloads(); }} />{/if}
 {/snippet}
@@ -1587,7 +1594,8 @@
   .workspace-panel { min-width: 0; }
   .workspace-panel[data-notice-page="saved"]:not([hidden]) { display: contents; }
   .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: var(--app-space-1); }
-  .library-add-space { height: 42px; }
+  /* Room under the last card for the floating Add button (32 px) and its gap above the mini player, so it never covers content at the end of a list. */
+  .library-add-space { height: calc(var(--karatala-control-large) + 3 * var(--app-space-2)); }
   .workspace-panel[hidden] { display: none; }
   .path-field { flex: 1; min-width: 180px; }
   .hint { margin: var(--app-space-2) 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }

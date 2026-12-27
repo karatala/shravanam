@@ -73,6 +73,8 @@
   .undo-actions { display: flex; justify-content: flex-end; }
   /* The state line says what happened, so the notice does not look like an unexplained error. It uses the solid shared notice surface, not the error red, so cards under it do not show through. */ .undo-state { color: var(--karatala-color-muted); font-size: var(--ui-font-small); } .app-undo { align-items: start; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-notice:not(.dialog-notice) { display: none; }
+  /* A popup (not modal) that shows its own failure inside: the page copy of that notice does not show a second time. */
+  :global(body:has(.app-notice.dialog-notice)) .app-notice:not(.dialog-notice) { display: none; }
   :global(body:has(:is([role="dialog"], dialog[open])[aria-modal="true"])) .app-undo { display: none; }
   p { margin: 0; font-size: var(--ui-font-normal); line-height: 1.45; }
   small { opacity: .7; }

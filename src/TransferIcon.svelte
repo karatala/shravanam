@@ -4,12 +4,14 @@
 
   // One file state icon for cards, the player, the mini player, the queue and Downloads (card variant 2, 2026-12-26).
   // Each state has its own shape, so color is never the only sign: cloud = online only, ring = part in the cache, clock = waiting,
-  // ring with an arrow = downloading, ring with two bars = paused, triangle = failed, arrow into a tray = downloaded. Only running work moves.
+  // ring with an arrow = downloading, ring with two bars = paused, triangle = failed, arrow into a tray = downloaded, stacked discs = the whole file in the cache.
+  // Only running work moves. All states use the calm muted text color; only a failure has its own color (owner, 2026-12-27).
   let { transfer, russian, size = 16 }: { transfer: RecordingTransfer; russian: boolean; size?: number } = $props();
   const label = $derived(transferLabel(transfer, russian));
-  /** A cache ring needs a known share; without it the cache shows the stacked discs. */
-  const ring = $derived(transfer.state === "downloading" || transfer.state === "caching" || transfer.state === "paused" || transfer.state === "cached" && transfer.percent !== undefined);
-  const discs = $derived((transfer.state === "caching" || transfer.state === "cached") && transfer.percent === undefined);
+  /** A ring shows a share: a running transfer, a pause or a part of the file in the cache. The whole file in the cache (or an unknown share) shows the still stacked discs. */
+  const wholeCache = $derived(transfer.state === "cached" && (transfer.percent === undefined || transfer.percent >= 100));
+  const ring = $derived(transfer.state === "downloading" || transfer.state === "paused" || transfer.state === "caching" && transfer.percent !== undefined || transfer.state === "cached" && !wholeCache);
+  const discs = $derived(transfer.state === "caching" && transfer.percent === undefined || wholeCache);
   const glyph = $derived(transfer.state === "saved" ? iconPaths.downloaded : transfer.state === "failed" ? iconPaths.failed : transfer.state === "stopped" ? iconPaths.close : transfer.state === "queued" ? iconPaths.waiting : transfer.state === "online" ? iconPaths.cloud : undefined);
 </script>
 
@@ -18,7 +20,7 @@
     {#if ring}
       <circle class="track" cx="12" cy="12" r="10.75" pathLength="100" />
       <circle class="progress" class:unknown={transfer.percent === undefined} cx="12" cy="12" r="10.75" pathLength="100" stroke-dasharray={`${transfer.percent ?? 25} 100`} />
-      {#if transfer.state === "downloading"}<path class="arrow" d="M12,6.5V15M8.5,11.5L12,15L15.5,11.5" />{:else if transfer.state === "paused"}<path class="bars" d="M10,8.5V15.5M14,8.5V15.5" />{/if}
+      {#if transfer.state === "downloading"}<path class="arrow" d="M12,7.5V16.5M8.5,13L12,16.5L15.5,13" />{:else if transfer.state === "paused"}<path class="bars" d="M10,8.5V15.5M14,8.5V15.5" />{/if}
     {:else if discs}
       <g class="glyph">
         <path class="disc bottom" d="M4,14V17C4,19.21 7.58,21 12,21C16.42,21 20,19.21 20,17V14C20,16.21 16.42,18 12,18C7.58,18 4,16.21 4,14Z" />
@@ -30,13 +32,8 @@
 </span>
 
 <style>
-  .transfer-icon { display: inline-flex; flex: none; color: var(--karatala-color-focus); }
-  .online, .stopped { color: var(--karatala-color-muted); }
-  .queued { color: var(--karatala-color-text); }
+  .transfer-icon { display: inline-flex; flex: none; color: var(--karatala-color-muted); }
   .failed { color: var(--app-danger); }
-  .caching, .cached { color: var(--app-cache-color); }
-  .paused { color: var(--app-paused-color); }
-  .saved { color: var(--app-done-color); }
   svg { width: 100%; height: 100%; overflow: visible; }
   .glyph { fill: currentColor; }
   circle { fill: none; stroke: currentColor; stroke-width: 2.5; }
@@ -44,13 +41,14 @@
   .track { opacity: .28; }
   /* The ring starts at the top and fills clockwise. Cache and pause rings are a fixed share; only a running download moves. */
   .progress { transform: rotate(-90deg); transform-origin: 12px 12px; transition: stroke-dasharray .4s linear; }
-  .downloading .arrow { animation: transfer-fall 1.1s ease-in infinite; }
+  .arrow { transform-box: view-box; }
+  .downloading .arrow { animation: transfer-fall 1.4s ease-in-out infinite; }
   .caching .disc { animation: transfer-fill 1.2s ease-in-out infinite; }
   .caching .middle { animation-delay: .2s; }
   .caching .top { animation-delay: .4s; }
   .progress.unknown { animation: transfer-turn 1s linear infinite; }
   .paused .progress.unknown, .cached .progress.unknown { animation: none; }
-  @keyframes transfer-fall { 0% { transform: translateY(-4px); opacity: 0; } 35%, 70% { opacity: 1; } 100% { transform: translateY(2px); opacity: 0; } }
+  @keyframes transfer-fall { 0% { transform: translateY(-2.5px); opacity: 0; } 30%, 70% { opacity: 1; } 100% { transform: translateY(2.5px); opacity: 0; } }
   @keyframes transfer-fill { 0%, 100% { opacity: .25; } 45%, 70% { opacity: 1; } }
   @keyframes transfer-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
   @media (prefers-reduced-motion: reduce) { .arrow, .disc, .progress.unknown { animation: none !important; } }

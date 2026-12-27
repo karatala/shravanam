@@ -58,7 +58,7 @@
   const facts = $derived(duration ? [formatTime(duration)] : []);
   /** Listened: played to the end, most of it heard, or marked by hand. A check means only this in the whole application. */
   const isListened = $derived(recordingListened(data, duration));
-  /** Ring around Play: none, a share of the recording, or full and green when listened. */
+  /** Ring around Play: none, a share of the recording, or full when listened. */
   const progress = $derived(listeningProgress(data, duration, current?.position));
   /** The ring goes around a Play or Pause button; Restore and other actions keep a plain button and the ring stands beside the listening text. */
   const playPrimary = $derived(!!primary && (primary.path === iconPaths.play || primary.path === iconPaths.pause));
@@ -66,8 +66,10 @@
   const listenedToggle = $derived(data.mediaId && context.markListened ? { label: isListened ? text("Mark as not listened", "Отметить непрослушанным") : text("Mark as listened", "Отметить прослушанным"), path: iconPaths.check, run: () => { const next = !isListened; context.markListened?.(data.mediaId!, next === playedToEnd(data, duration) ? null : next); } } : undefined);
   const sizeText = $derived(fileFacts ?? (data.size ? formatMegabytes(data.size, russian) : savedFacts ? downloadFactsLabel(savedFacts, russian) : ""));
   const listenedMinutes = $derived(Math.max(1, Math.round(data.listenedSeconds / 60)));
-  /** Text under Play: "Listened", the minutes left, or the approximate total heard when the duration is not known. */
-  const listeningText = $derived(progress.state === "listened" ? text("Listened", "Прослушано") : progress.state === "started" && remainingMinutes !== undefined ? `${text("Left", "Осталось")} ${remainingMinutes} ${text("min", "мин")}` : data.listenedSeconds >= 60 ? `~${listenedMinutes} ${text("min", "мин")}` : "");
+  /** Minutes as "1 h 5 min" from one hour, else "5 min". */
+  const minutesText = (minutes: number) => minutes < 60 ? `${minutes} ${text("min", "мин")}` : `${Math.floor(minutes / 60)} ${text("h", "ч")}${minutes % 60 ? ` ${minutes % 60} ${text("min", "мин")}` : ""}`;
+  /** Text under Play: "Listened", the time left, or the approximate total heard when the duration is not known. */
+  const listeningText = $derived(progress.state === "listened" ? text("Listened", "Прослушано") : progress.state === "started" && remainingMinutes !== undefined ? `${text("Left", "Осталось")} ${minutesText(remainingMinutes)}` : data.listenedSeconds >= 60 ? `~${minutesText(listenedMinutes)}` : "");
   const listened = $derived(!!listeningText);
   /** Play names the listening state too, so a compact row without the text and a screen reader still get it. */
   const playLabel = $derived(primary && playPrimary && listeningText ? `${primary.label} · ${listeningText}` : primary?.label ?? "");
@@ -120,12 +122,13 @@
 <!-- A failed download is a retry button with the red triangle: a bare red mark did not say what to do. -->
 {#snippet transferIcon()}{#if shownTransfer?.state === "failed" && data.sourceUrl && context.download}<UiButton class="file-retry" label={text("Download failed. Download again", "Не скачалось. Скачать снова")} variant="icon" tone="danger" filled={false} size="small" path={iconPaths.failed} onclick={() => context.download?.(data.sourceUrl!)} />{:else if shownTransfer}<TransferIcon transfer={shownTransfer} {russian} />{/if}{/snippet}
 {#snippet factsLine()}{#if facts.length || shownTransfer}<span class="file-line">{@render transferIcon()}{#if facts.length}<small class="facts">{#each facts as fact}<span>{fact}</span>{/each}</small>{/if}</span>{/if}{/snippet}
-<!-- The listening ring: a share of the recording, full and green when listened. It is drawn around Play, or small beside the text when the card has no Play button. -->
+<!-- The listening ring: a share of the recording, full when listened. It is drawn around Play, or small beside the text when the card has no Play button. -->
 {#snippet ring(small = false)}{#if progress.state !== "none"}<svg class="listening-ring" class:small class:done={progress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${progress.share * 100} 100`} /></svg>{/if}{/snippet}
 {#snippet playButton(circle: boolean)}
   {#if primary}<span class="play-ring" class:is-circle={circle}>{#if playPrimary}{@render ring()}{/if}<BusyButton busy={opening} label={text("Opening…", "Открывается…")}>{#if circle}<UiButton label={playLabel} variant="icon" shape="circle" tone="primary" size="large" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{:else}<UiButton size="medium" label={playLabel} variant="icon" path={primary.path} disabled={primary.disabled || opening} onclick={() => primary?.run()} />{/if}</BusyButton></span>{/if}
 {/snippet}
 {#snippet listeningLine()}{#if listeningText}<small class="listened" class:done={progress.state === "listened"} title={progress.state === "started" && data.listenedSeconds >= 60 ? `${text("Listened about", "Прослушано около")} ${listenedMinutes} ${text("min", "мин")}` : undefined}>{#if !playPrimary}{@render ring(true)}{/if}{listeningText}</small>{/if}{/snippet}
+{#snippet coverState()}{#if current}<span class="cover-state" role="img" aria-label={current.paused ? text("Paused", "На паузе") : text("Playing", "Играет")}>{#if current.paused}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>{:else}<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3.5" height="14" rx="1" /><rect x="10.25" y="5" width="3.5" height="14" rx="1" /><rect x="16.5" y="5" width="3.5" height="14" rx="1" /></svg>{/if}</span>{:else if progress.state === "listened"}<span class="cover-state" role="img" aria-label={text("Listened", "Прослушано")}><svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg></span>{/if}{/snippet}
 {#snippet title()}
   {#each highlightedExcerpt(displayTitle || text("Untitled recording", "Запись без названия"), query) as part}{#if part.matched}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
 {/snippet}
@@ -151,9 +154,22 @@
       {@render more()}
     </div>
     {@render details?.()}
+  {:else if view === "compact"}
+    <!-- Small covers (the reference card): the cover at the left, the title beside it, one line under the title with the file icon, the duration, the time left, the size and the materials; Play with its ring and the menu at the right. -->
+    <div class="card-overview small-cover">
+      <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{@render coverState()}</div>
+      <div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>
+      {#if hasSummary || badge}<div class="info-line">{@render factsLine()}{@render listeningLine()}{#if sizeText}<small class="size">{sizeText}</small>{/if}{#if data.resources.length}<span class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact /></span>{/if}{#if badge}<span class="meta-badge">{@render badge()}</span>{/if}</div>{/if}
+      {#if details}<div class="card-details">{@render details()}</div>{/if}
+      <div class="recording-actions">
+        {@render playButton(true)}
+        {@render selection?.()}
+        {@render more()}
+      </div>
+    </div>
   {:else}
   <div class="card-overview" class:title-beside-cover={titleBesideCover} class:many-resources={data.resources.length >= 4} class:has-meta={!titleBesideCover && (!!sizeText || listened || !!badge)}>
-    <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{#if current}<span class="cover-state" role="img" aria-label={current.paused ? text("Paused", "На паузе") : text("Playing", "Играет")}>{#if current.paused}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>{:else}<svg class="bars" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="3.5" height="14" rx="1" /><rect x="10.25" y="5" width="3.5" height="14" rx="1" /><rect x="16.5" y="5" width="3.5" height="14" rx="1" /></svg>{/if}</span>{:else if progress.state === "listened"}<span class="cover-state" role="img" aria-label={text("Listened", "Прослушано")}><svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg></span>{/if}</div>
+    <div class="artwork"><RecordingCover src={data.cover} video={data.video} />{@render coverState()}</div>
     {#if titleBesideCover}<div class="title-copy compact-title"><h3 title={originalTitle}>{@render title()}</h3>{@render subtitle?.()}</div>{/if}
     {#if hasSummary}<div class="recording-info">
       {#if data.resources.length}<div class="resources"><RecordingResourceLinks resources={data.resources} mediaId={data.mediaId} {russian} {onread} compact={view === "covers"} /></div>{/if}
@@ -227,16 +243,13 @@
   .small :is(.ring-track, .ring-share) { stroke-width: 3; }
   .ring-track { stroke: color-mix(in srgb, var(--karatala-color-neutral) 80%, var(--karatala-color-background)); }
   .ring-share { stroke: var(--karatala-color-focus); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 12px 12px; }
-  .done .ring-share { stroke: var(--app-done-color); }
-  .listened.done { color: var(--app-done-color); }
   /* The listening text must not squeeze the title of a compact row or run under a large cover. */
   .text-row .listened { margin-inline-start: 0; }
   .text-row > :is(.file-line, .size, .listened) { flex: none; white-space: nowrap; }
   .covers .listened { white-space: normal; text-align: end; }
   /* Listened: the title is quieter and the cover shows a check on a shade. */
   .is-listened h3 { color: var(--karatala-color-muted); }
-  /* The current recording: the card takes the accent surface; the cover shows moving bars while it plays and a pause sign while it waits. */
-  .recording-card.current { background: color-mix(in srgb, var(--karatala-color-accent) 45%, var(--karatala-color-background)); }
+  /* The current recording keeps the usual card surface (as before e15ee7a); the cover shows moving bars while it plays and a pause sign while it waits. */
   .cover-state { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: 8px; background: var(--app-cover-shade); color: var(--app-on-cover); pointer-events: none; }
   .cover-state svg { width: 40%; max-width: 26px; height: auto; aspect-ratio: 1; fill: currentColor; }
   .cover-state .check { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -262,6 +275,16 @@
   .selection-mark svg { width: 16px; height: 16px; fill: var(--karatala-color-background); }
   .card-footer { text-align: right; font-size: var(--ui-font-small); color: var(--karatala-color-muted); overflow-wrap: anywhere; }
 
+  /* Small covers, the reference card: the cover spans the rows at the left, the title and one info line beside it, the actions at the right. */
+  .small-cover { grid-template-columns: minmax(0, min(29%, 96px)) minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; }
+  .small-cover .artwork { grid-area: 1 / 1 / 4 / 2; align-self: start; }
+  .small-cover .compact-title { grid-area: 1 / 2; align-self: center; }
+  .small-cover .recording-actions { grid-area: 1 / 3 / 3 / 4; align-self: start; }
+  .small-cover .info-line { grid-area: 2 / 2 / 3 / 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-2); min-width: 0; }
+  .small-cover .info-line .listened { margin-inline-start: 0; }
+  .small-cover .info-line .resources { gap: 0; }
+  .small-cover .info-line .meta-badge { margin-inline-start: auto; }
+  .small-cover .card-details { grid-area: 3 / 2 / 4 / 4; min-width: 0; }
   .covers .card-overview { grid-template-columns: minmax(0, 1fr) clamp(76px, 29%, 128px); }
   .covers .artwork { grid-column: 1; grid-row: 1 / 3; }
   .covers .recording-actions { grid-column: 2; grid-row: 1; justify-self: end; }

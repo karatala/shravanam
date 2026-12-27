@@ -408,7 +408,9 @@
   header { flex-shrink: 0; display: grid; grid-template-areas: "row"; }
   header > * { grid-area: row; }
   /* A thin grip (the shared grip mode: only the line changes color on hover). The row is 12 px high; the handle reaches 10 px above and below, so a finger still has a 32 px zone. */
-  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: var(--app-space-3); }
+  /* The usual bottom sheet handle: a short thin bar in the middle of the top edge; the whole 96 px strip takes the drag. */
+  .queue-resize { position: relative; z-index: 1; justify-self: center; width: 96px; height: var(--app-space-2); }
+  .queue-resize :global(.ui-resize-grip) { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; width: var(--karatala-control-large); height: var(--app-space-1); margin: 0; transform: translate(-50%, -50%); }
   .queue-resize > :global(.ui-resize-handle) { position: absolute; inset: -10px 0; height: auto; border-radius: var(--app-radius-control); }
   .queue-resize > :global(.ui-resize-handle:focus-visible) { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
   .queue-heading { display: flex; align-items: center; gap: var(--app-space-1); min-height: 32px; padding-inline-start: var(--app-space-1); }

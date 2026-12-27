@@ -1,8 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
-  import RecordingResourceLinks from "./RecordingResourceLinks.svelte";
-  import type { RecordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
   import type { PlaybackState } from "./playback";
   import { androidPlayer } from "./android-player";
@@ -15,11 +13,12 @@
   import { recordingTransfers, type RecordingTransfer } from "./recording-transfer";
   import { readCachedAvailability, writeCachedAvailability } from "./player-startup-cache";
 
-  let { library, mediaId, resources, playback, active, platform, russian, size, onread, onavailability }: {
-    library: Library | null; mediaId: string | null; resources: RecordingCardData["resources"]; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean;
+  // The materials of the recording are not here: the details tabs under the player show them with their counts (owner, 2026-12-27).
+  let { library, mediaId, playback, active, platform, russian, size, onavailability }: {
+    library: Library | null; mediaId: string | null; playback: PlaybackState; active: boolean; platform: "desktop" | "android" | "browser"; russian: boolean;
     /** File size in bytes. A stored file shows its size in place of the offline icon. */
     size?: number;
-    onread: (mediaId: string, recordId: string) => void; onavailability?: (state: DownloadAvailability, url: string, matches: readonly DownloadStatus[]) => void;
+    onavailability?: (state: DownloadAvailability, url: string, matches: readonly DownloadStatus[]) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const media = $derived(library?.records.find(record => record.kind === "media" && record.id === mediaId));
@@ -88,8 +87,7 @@
 <div class="recording-status" aria-label={text("Recording status", "Статус записи")}>
   {#if opening}<InlineSpinner label={text("Opening…", "Открытие…")} />{:else if checking && shown === "unknown" && !local && !playback.offline}<InlineSpinner label={text("Checking offline copy…", "Проверка офлайн-копии…")} />
   {:else if size && (local || playback.offline || shown === "ready")}<span class="file-size" data-ui-tooltip={storage.label} aria-label={storage.label + " · " + formatMegabytes(size, russian)}>{formatMegabytes(size, russian)}</span>
-  {:else if local || transfer.state !== "online" || download !== "unknown" || cached}<TransferIcon {transfer} {russian} size={20} />{:else}<span data-ui-tooltip={storage.label}><Icon name="cloud" label={storage.label} size={18} /></span>{/if}
-  <RecordingResourceLinks {resources} {mediaId} {russian} {onread} compact />
+  {:else if local || transfer.state !== "online" || download !== "unknown" || cached}<TransferIcon {transfer} {russian} />{:else}<span data-ui-tooltip={storage.label}><Icon name="cloud" label={storage.label} size={16} /></span>{/if}
 </div>
 
 <style>

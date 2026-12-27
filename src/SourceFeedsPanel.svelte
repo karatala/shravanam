@@ -115,7 +115,7 @@
       if (operation?.status === "failed") {
         failure = sourceFeedFailure(operation.error, russian);
         const retry: FeedCommand = operation.sourceId ? { type: operation.offset > 0 ? "more" : "refresh", sourceId: operation.sourceId } : feedImportCommand(operation.url, operation.subscription?.enabled ?? false);
-        failureRetry = () => action(retry);
+        failureRetry = async () => { await action(retry); };
       }
     }
   }
@@ -128,11 +128,12 @@
   }
   $effect(() => { if (active) void poll(); });
   onMount(() => { const timer = setInterval(() => void poll(), 1500); return () => clearInterval(timer); });
-  async function action(command: FeedCommand) {
-    if (busy) return;
+  /** Returns the failure text, or an empty text on success. A quiet call leaves showing the failure to its caller. */
+  async function action(command: FeedCommand, quiet = false): Promise<string> {
+    if (busy) return "";
     busy = true; failure = "";
-    try { await accept(await requestFeeds(command)); if (["configure", "remove"].includes(command.type)) await onrefresh(); }
-    catch (error) { failure = sourceFeedFailure(error, russian); failureRetry = () => action(command); }
+    try { await accept(await requestFeeds(command)); if (["configure", "remove"].includes(command.type)) await onrefresh(); return ""; }
+    catch (error) { const problem = sourceFeedFailure(error, russian); if (!quiet) { failure = problem; failureRetry = async () => { await action(command); }; } return problem; }
     finally { busy = false; }
   }
   export async function openPlaylist(id: string) {
@@ -140,15 +141,16 @@
     await tick();
     feedPanel?.querySelector(`[data-playlist-id="${id}"] > header`)?.scrollIntoView({ block: "start", inline: "nearest" });
   }
-  export async function importLink(input: string, subscribed = false) {
+  /** Returns the failure text, or an empty text on success. A quiet call (the Add popup) shows the failure in the popup instead of the page. */
+  export async function importLink(input: string, subscribed = false, quiet = false): Promise<string> {
     let address: string;
     try { address = feedAddress(input).url; }
-    catch { failure = sourceFeedFailure("format", russian); failureRetry = () => importLink(input, subscribed); return; }
+    catch { const problem = sourceFeedFailure("format", russian); if (!quiet) { failure = problem; failureRetry = async () => { await importLink(input, subscribed); }; } return problem; }
     failure = "";
     const existing = sources.find(source => source.value.url === address);
-    if (existing?.value.feed) { expanded = existing.value.feed.playlistId; return; }
+    if (existing?.value.feed) { expanded = existing.value.feed.playlistId; return ""; }
     expanded = null;
-    await action(feedImportCommand(address, subscribed));
+    return action(feedImportCommand(address, subscribed), quiet);
   }
   export async function openCreate() {
     if (!oncommand || creating || busy) return;

@@ -8,10 +8,6 @@
   --app-safe-right: calc(max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)) / var(--app-ui-scale, 1));
   --app-safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--app-ui-scale, 1));
   --app-safe-left: calc(max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)) / var(--app-ui-scale, 1));
-  /* File and listening states (card variant 2): teal cache ring, yellow paused download, green downloaded file and listened ring. */
-  --app-cache-color: #62c7cf;
-  --app-paused-color: #e3b341;
-  --app-done-color: #8fce8a;
   --app-scrim-share: 62%;
   --app-scrim: rgb(0 0 0 / var(--app-scrim-share));
   /* Timeline marker palette (timeline-colors.ts) and the share of marker color in the icons of the timeline filter. */
@@ -95,7 +91,7 @@
   background: var(--karatala-color-background);
   -webkit-tap-highlight-color: transparent;
 }
-:root[data-app-theme="light"] { --app-scrim-share: 28%; --app-cache-color: #08838c; --app-paused-color: #a86d00; --app-done-color: #2c8a2a; }
+:root[data-app-theme="light"] { --app-scrim-share: 28%; }
 /* Light: deeper saturated marker colors that stay bright on a light page, and full-color filter icons. */
 :root[data-app-theme="light"] {
   --app-marker-chapter: #d99500;

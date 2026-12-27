@@ -40,5 +40,6 @@ export function transferLabel({ state, percent }: RecordingTransfer, russian: bo
     downloading: text("Downloading to this device", "Скачивается в загрузки"), queued: text("Waiting in the download queue", "Ждёт в очереди загрузок"), paused: text("Download paused", "Загрузка на паузе"), saved: text("Downloaded", "Скачано"),
     failed: text("Download failed", "Не скачалось"), stopped: text("Download stopped", "Загрузка остановлена"), caching: text("Saving to the cache", "Сохраняется в кеш"), cached: text("In the cache", "В кеше"), online: text("Online only, not downloading", "Только онлайн, не скачивается"),
   }[state];
+  if (state === "cached") return percent === undefined || percent >= 100 ? text("The whole file is in the cache", "Целиком в кеше") : text(`Part in the cache · ${percent}%`, `Частично в кеше · ${percent}%`);
   return percent === undefined ? label : `${label} · ${percent}%`;
 }

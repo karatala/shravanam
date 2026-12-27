@@ -69,18 +69,18 @@
 
   const iconStates: { transfer: RecordingTransfer; caption: [string, string] }[] = [
     { transfer: { state: "online" }, caption: ["Online only: cloud", "Только онлайн: облако"] },
-    { transfer: { state: "cached", percent: 60 }, caption: ["Partly in the cache: teal ring by the share", "Частично в кеше: бирюзовое кольцо по доле"] },
-    { transfer: { state: "cached", percent: 100 }, caption: ["Fully in the cache: full teal ring", "Целиком в кеше: полное бирюзовое кольцо"] },
-    { transfer: { state: "cached" }, caption: ["In the cache, share not known: discs", "В кеше, доля неизвестна: диски"] },
+    { transfer: { state: "cached", percent: 60 }, caption: ["Partly in the cache: ring by the share", "Частично в кеше: кольцо по доле"] },
+    { transfer: { state: "cached", percent: 100 }, caption: ["Fully in the cache: still stacked discs", "Целиком в кеше: неподвижные диски"] },
+    { transfer: { state: "caching" }, caption: ["Saving to the cache, share not known: blinking discs", "Сохраняется в кеш, доля неизвестна: мигающие диски"] },
     { transfer: { state: "caching", percent: 45 }, caption: ["Saving to the cache while it plays, 45%", "Сохраняется в кеш во время игры, 45%"] },
     { transfer: { state: "queued" }, caption: ["Waiting in the download queue: clock", "Ждёт в очереди загрузок: часы"] },
     { transfer: { state: "downloading", percent: 0 }, caption: ["Downloading, 0%", "Качается, 0%"] },
     { transfer: { state: "downloading", percent: 37 }, caption: ["Downloading, 37%: ring with an arrow", "Качается, 37%: кольцо со стрелкой"] },
     { transfer: { state: "downloading" }, caption: ["Downloading, percent not known (turning ring)", "Качается, процент неизвестен (кольцо крутится)"] },
-    { transfer: { state: "paused", percent: 45 }, caption: ["Download paused: yellow ring with a pause", "Загрузка на паузе: жёлтое кольцо с паузой"] },
+    { transfer: { state: "paused", percent: 45 }, caption: ["Download paused: ring with a pause", "Загрузка на паузе: кольцо с паузой"] },
     { transfer: { state: "failed" }, caption: ["Download failed: red triangle (on a card it downloads again)", "Ошибка: красный треугольник (на карточке качает снова)"] },
     { transfer: { state: "stopped" }, caption: ["Download stopped (interrupted)", "Загрузка остановлена (прервана)"] },
-    { transfer: { state: "saved" }, caption: ["Downloaded: green arrow into a tray", "Скачано: зелёная стрелка в лоток"] },
+    { transfer: { state: "saved" }, caption: ["Downloaded: arrow into a tray", "Скачано: стрелка в лоток"] },
   ];
   const transferCells: Cell[] = [
     { caption: ["Online only", "Только онлайн"], data: card("Лекция о дружбе", { sourceUrl: "https://example.org/online" }) },
@@ -148,7 +148,18 @@
   let miniHeight = $state(0);
   const miniPlayback = $derived({ paused: true, loading: miniState === "loading", opening: false, duration: 1800, backward: 15, forward: 30 } as unknown as PlaybackState);
   const views: { value: LibraryView; label: [string, string] }[] = [{ value: "compact", label: ["Cards", "Карточки"] }, { value: "covers", label: ["Large covers", "Обложки"] }, { value: "text", label: ["Compact rows", "Строки"] }];
-  const layoutCards = views.map(item => ({ caption: item.label, view: item.value, data: card("Лекция с материалами", { resources, listenedSeconds: 700, size: 52_000_000, sourceUrl: "https://example.org/downloading" }) }));
+  /** Every card layout in use: each list view with a new, a started and a listened recording. Numbers match the report to the owner. */
+  const layoutUses: Record<LibraryView, [string, string]> = {
+    compact: ["Library, History, Authors, Downloads, Trash, open playlists and groups with the covers switch on. The reference card: cover at the left, title beside it, one line with the file icon, duration and time left; Play with its ring and the menu at the right", "Библиотека, История, Авторы, Загрузки, Корзина, открытые плейлисты и группы с включёнными обложками. Эталон: обложка слева, рядом название, под ним одна строка со значком файла, длительностью и остатком; справа Play с кольцом и меню"],
+    covers: ["The same lists after the Large covers choice: the cover fills the left part, actions, materials and the listening text at its right, the title under it", "Те же списки после выбора «Обложки»: обложка занимает левую часть, справа действия, материалы и остаток, название под ней"],
+    text: ["The Playlists tab by default and open playlists and groups with the covers switch off: one row with Play, title, file icon, duration and the menu", "Вкладка «Плейлисты» по умолчанию и открытые плейлисты и группы с выключенными обложками: одна строка с Play, названием, значком файла, длительностью и меню"],
+  };
+  const layoutStates: { caption: [string, string]; extra: Partial<RecordingCardData> }[] = [
+    { caption: ["new", "новая"], extra: {} },
+    { caption: ["started, 1 h 12 min left", "начата, осталось 1 ч 12 мин"], extra: { duration: 5400, listenedSeconds: 1080, position: 1080 } },
+    { caption: ["listened", "прослушана"], extra: { listenedSeconds: 1800, completed: true } },
+  ];
+  const layoutCards = views.flatMap((item, viewIdx) => layoutStates.map((state, stateIdx) => ({ number: `${viewIdx + 1}.${stateIdx + 1}`, caption: [`${item.label[0]}, ${state.caption[0]}`, `${item.label[1]}, ${state.caption[1]}`] as [string, string], view: item.value, data: card("Лекция с материалами", { resources, size: 52_000_000, sourceUrl: "https://example.org/online", ...state.extra }) })));
 </script>
 
 {#snippet cell(item: Cell, cardView: LibraryView = view)}
@@ -204,13 +215,15 @@
 
   <section>
     <h2>{text("Listening progress", "Прогресс прослушивания")}</h2>
-    <p class="hint">{text("A ring around Play shows the heard share and the text the minutes left. Listened: a full green ring, a check on the cover and a quieter title. A card without Play (Restore in Trash) shows a small ring beside the text.", "Кольцо вокруг Play показывает долю прослушанного, текст - сколько осталось. Прослушано: полное зелёное кольцо, галочка на обложке и приглушённое название. Карточка без Play (Восстановить в корзине) показывает маленькое кольцо рядом с текстом.")}</p>
+    <p class="hint">{text("A ring around Play shows the heard share and the text the minutes left. Listened: a full ring, a check on the cover and a quieter title. A card without Play (Restore in Trash) shows a small ring beside the text.", "Кольцо вокруг Play показывает долю прослушанного, текст - сколько осталось. Прослушано: полное кольцо, галочка на обложке и приглушённое название. Карточка без Play (Восстановить в корзине) показывает маленькое кольцо рядом с текстом.")}</p>
     <div class="cells">{#each listenCells as item}{@render cell(item)}{/each}</div>
   </section>
 
   <section>
-    <h2>{text("One card in the three layouts", "Одна карточка в трёх видах")}</h2>
-    <div class="cells">{#each layoutCards as item}{@render cell(item, item.view)}{/each}</div>
+    <h2>{text("Card layouts", "Раскладки карточек")}</h2>
+    <p class="hint">{text("All layouts that the lists use. One card component draws them; the view choice of the list selects the layout.", "Все раскладки, которые используют списки. Их рисует одна карточка; вид списка выбирает раскладку.")}</p>
+    <ol class="layout-uses">{#each views as item, idx}<li><b>{idx + 1}. {text(...item.label)}</b>: {text(...layoutUses[item.value])}</li>{/each}</ol>
+    <div class="cells">{#each layoutCards as item}{@render cell({ ...item, caption: [`${item.number} ${item.caption[0]}`, `${item.number} ${item.caption[1]}`] }, item.view)}{/each}</div>
   </section>
 
   <section>
@@ -344,4 +357,6 @@
   .loading-area :global(.ui-loading) { min-height: 0; }
   .empty-line { min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .queue-box > :global(*) { flex: 1; }
+  .layout-uses { margin: 0; padding-inline-start: var(--app-space-4); display: grid; gap: var(--app-space-1); color: var(--karatala-color-muted); font-size: var(--ui-font-normal); }
+  .layout-uses b { color: var(--karatala-color-text); font-weight: 600; }
 </style>
