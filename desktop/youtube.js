@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
-import { metadataOptions, validSubtitleLanguage, commentExtractorArguments } from "../src/youtube-library.ts";
+import { metadataOptions, validSubtitleLanguage, commentExtractorArguments, validCoverQuality } from "../src/youtube-library.ts";
 import { validImageDataUrl } from "../src/data/model.ts";
 import { feedArguments } from "../src/source-feeds.ts";
 import { redactLog } from "../src/local-log.ts";
@@ -70,12 +70,23 @@ export function resolveYouTube(source, audioOnly, signal) { return resolveStream
 
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
 
-export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch) {
+/** Tries the sizes of the chosen quality from the largest; a missing, wrong or too large reply goes to the next size. One 8-second deadline covers all tries. */
+export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch, quality = "720") {
   if (!/^[\w-]{11}$/.test(videoId)) return null;
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataOptions.artwork.timeoutMs)]) : AbortSignal.timeout(metadataOptions.artwork.timeoutMs);
+  for (const template of metadataOptions.artwork.urlTemplates[validCoverQuality(quality) ? quality : "720"]) {
+    if (abort.aborted) return null;
+    const found = await fetchCoverOnce(template.replace("{id}", videoId), abort, fetchImage);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** @param {string} address @param {AbortSignal} abort @param {typeof fetch} fetchImage */
+async function fetchCoverOnce(address, abort, fetchImage) {
   let reader;
   try {
-    const response = await fetchImage(metadataOptions.artwork.urlTemplate.replace("{id}", videoId), { signal: abort, redirect: "error" });
+    const response = await fetchImage(address, { signal: abort, redirect: "error" });
     if (!response.body) return null;
     reader = response.body.getReader();
     if (!response.ok || Number(response.headers.get("content-length")) > metadataOptions.artwork.maxBytes) return null;
@@ -123,7 +134,7 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
       } catch (problem) { if (problem.code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(problem.message)); } }
     }
-    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal);
+    const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal, fetch, dependencies.coverQuality);
     return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail, acquisition: {subtitles: subtitles !== null ? "ready" : captionFailed ? "failed" : "missing", cover: thumbnail ? "ready" : "missing"}, diagnostics };
   } finally { await rm(directory, { recursive: true, force: true }); }
 }

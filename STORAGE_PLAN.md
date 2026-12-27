@@ -359,6 +359,10 @@ KeepDays=14
 
 [Trash]
 KeepDays=30
+
+[Covers]
+; normal (320 px), 720 or max; 720 by default. A missing size takes the next smaller one.
+Quality=720
 ```
 
 Значения здесь для примера.

@@ -4,6 +4,7 @@ import { validRepeatMode, type AbLoop, type RepeatMode } from "./playback-modes"
 import { validNotificationButtons, type NotificationButtons } from "./notification-buttons";
 import { validKeepDays } from "./storage-policy";
 import { maxMediaDuration } from "./data/model";
+import { validCoverQuality } from "./youtube-library";
 export const mediaExtensions = ["mp3", "m4a", "m4b", "aac", "flac", "ogg", "opus", "wav", "mp4", "m4v", "webm", "mkv", "mov"];
 export const mediaAccept = mediaExtensions.map(extension => `.${extension}`).join(",");
 export type SystemControlsState = { supported: boolean; available: boolean; error: string; settings: SystemControlSettings; shortcuts: { action: string; key: string; registered: boolean }[]; capabilities?: import("./system-controls").SystemCapabilities };
@@ -84,12 +85,14 @@ export type PlaybackState = {
   streamCache?: { limitBytes: number; usedBytes: number; keepDays?: number };
   /** Days after which Trash is emptied by itself. 0: never. A host without this field has no such setting. */
   trashDays?: number;
+  /** Quality of downloaded covers (`[Covers] Quality`); a host without this field has no such setting. */
+  coverQuality?: import("./youtube-library").CoverQuality;
   /** Streamed media kept in the private cache by web address. active: bytes are written to the cache now. */
   cachedStreams?: import("./recording-transfer").CachedStream[];
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "cover-quality"; value: import("./youtube-library").CoverQuality } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -125,6 +128,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "mpv-path") return typeof command.value === "string" && command.value.length <= 32768 && !command.value.includes("\0");
   if (command.type === "clear-cache") return true;
   if (command.type === "cache-days" || command.type === "trash-days") return validKeepDays(command.value);
+  if (command.type === "cover-quality") return validCoverQuality(command.value);
   if (command.type === "stream-cache") return Number.isSafeInteger(command.value) && command.value >= 0 && command.value <= 256 * 1024 ** 3;
   if (command.type === "seek") return Number.isFinite(command.time) && command.time >= 0;
   if (command.type === "speed") return Number.isFinite(command.value) && command.value >= 0.25 && command.value <= 3;

@@ -7,6 +7,8 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { formatMegabytes } from "./recording-card";
   import { maxKeepDays } from "./storage-policy";
+  import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
+  import { validCoverQuality } from "./youtube-library";
 
   /** Settings Storage: what the application deletes by itself, and when. */
   let { playback, russian, command }: { playback: PlaybackState; russian: boolean; command: (command: PlaybackCommand) => unknown } = $props();
@@ -29,5 +31,10 @@
   <SettingsGroup title={text("Trash", "Корзина")}>
     {#snippet help()}<UiHelp label={text("Trash help", "Справка о корзине")} sections={[{ title: text("Trash", "Корзина"), text: text("Recordings and downloaded files stay in Trash until you delete them there. With a number of days here, the application deletes them by itself after this time. 0 days: never. Your own files, which you opened from a folder, are never deleted.", "Записи и скачанные файлы лежат в корзине, пока вы не удалите их там. Если указать число дней, приложение само удалит их по истечении срока. 0 дней: никогда. Ваши собственные файлы, открытые из папки, не удаляются никогда.") }]} />{/snippet}
     <div class="setting-row"><span>{text("Delete from Trash after", "Удалять из корзины через")}<small>{text("0 days: never", "0 дней: никогда")}</small></span><UiNumberStepper label={text("Days in Trash before a permanent deletion, 0 is never", "Дней в корзине до удаления навсегда, 0 - никогда")} value={playback.trashDays} min={0} max={maxKeepDays} step={1} suffix={text("days", "дн.")} field={{ required: true, onchange: event => saved(event, value => ({ type: "trash-days", value })) }} /></div>
+  </SettingsGroup>
+{/if}
+{#if playback.coverQuality !== undefined}
+  <SettingsGroup title={text("Covers", "Обложки")}>
+    <div class="setting-row"><span>{text("Cover quality", "Качество обложек")}<small>{text("For new downloads; a missing size takes the next smaller one", "Для новых загрузок; если размера нет, берётся ближайший меньший")}</small></span><UiSelect label={text("Cover quality", "Качество обложек")} value={playback.coverQuality} onchange={event => { const value = event.currentTarget.value; if (validCoverQuality(value)) void command({ type: "cover-quality", value }); }}><option value="normal">{text("Normal (320 px)", "Обычное (320 px)")}</option><option value="720">720p</option><option value="max">{text("Maximum", "Максимальное")}</option></UiSelect></div>
   </SettingsGroup>
 {/if}

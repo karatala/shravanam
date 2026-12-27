@@ -128,6 +128,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let trashDays = tables.config.read().Trash.KeepDays;
+  /** `[Covers] Quality`, read once and changed only by its command, so a snapshot never reads config.ini. */
+  let coverQuality = tables.config.read().Covers.Quality;
   /** Files of the application that belong to recordings which were just deleted for ever. @type {{ urls: string[], copies: string[] } | null} */
   let ownedFiles = null;
   /** The owner of downloads deletes the files of these addresses. @type {((urls: string[]) => Promise<unknown>) | null} */
@@ -174,7 +176,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
       sleep: { ...sleep.snapshot(), voices, error: sleepError || sleep.snapshot().error },
-      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state(), cachedStreams: streamCache.streams() } : {}), ...(trashDays === undefined ? {} : { trashDays }), items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
+      audioOnly: player.audioOnly, backend: player.backend, mpvPath, ...(streamCache ? { streamCache: streamCache.state(), cachedStreams: streamCache.streams() } : {}), ...(trashDays === undefined ? {} : { trashDays }), coverQuality, items: state.items.filter(item => item.id === currentId || !purged.has(item.id)).map(item => ({...item,libraryMediaId:library.binding(item.id)?.mediaId})),
       volume: player.state.volume ?? 100, playlistQueue: activePlaylist, playlistQueueSupported: true, manualQueueSupported: true, playlistQueueEditingSupported: true,
       recent: recent.filter(entry => !purged.has(entry.id)).map(({ id, name, kind, title }) => ({ id, name: typeof title === "string" ? title : name, kind, libraryMediaId:library.binding(id)?.mediaId })),
       recentLinks: [...links.values()].reverse().filter(entry => !purged.has(entry.id)).map(({ id, name, kind }) => ({ id, name, kind, libraryMediaId:library.binding(id)?.mediaId })),
@@ -746,7 +748,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         const generation = library.generation();
         const url = youtubeLibraryUrl(library.snapshot(), mediaId);
         const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;
-        return extract(url, language, resolverAbort.signal).then(normalizeYouTubeMaterials).then(async payload => {
+        return extract(url, language, resolverAbort.signal, {}, { coverQuality }).then(normalizeYouTubeMaterials).then(async payload => {
           if (closing) throw new DataError("changed");
           await library.importYouTube(mediaId, payload, language, generation);
           diagnostics.add(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
@@ -869,6 +871,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (command.type === "cache-days") { await tables.config.save({ Cache: { KeepDays: command.value } }); await streamCache?.setKeepDays(command.value); }
         if (command.type === "clear-cache") await streamCache?.clear();
         if (command.type === "trash-days") { await tables.config.save({ Trash: { KeepDays: command.value } }); trashDays = command.value; }
+        if (command.type === "cover-quality") { await tables.config.save({ Covers: { Quality: command.value } }); coverQuality = command.value; }
         if (command.type === "mpv-path") {
           const selected = command.value.trim();
           if (selected) {

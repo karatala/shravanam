@@ -34,11 +34,29 @@ final class YouTubeLibraryMetadata {
 
     static JSObject read(Context context, String url, String language, String processId) throws Exception { return read(context, url, language, processId, false, 50); }
 
+    static boolean validQuality(String quality) { return "normal".equals(quality) || "720".equals(quality) || "max".equals(quality); }
+    /** `[Covers] Quality` of config.ini, 720 by default (src/youtube-library.ts). */
+    static String coverQuality() { Object saved = ProfileData.values("covers").get("Quality"); return saved != null && validQuality(saved.toString()) ? saved.toString() : "720"; }
+
+    /** Tries the sizes of the chosen quality from the largest; a missing (404 placeholder), wrong or too large reply goes to the next size, within one deadline. */
     private static Object cover(String videoId, JSONObject policy) {
+        try {
+            org.json.JSONArray templates = policy.getJSONObject("urlTemplates").getJSONArray(coverQuality());
+            long deadline = android.os.SystemClock.elapsedRealtime() + policy.optInt("timeoutMs", 8000);
+            for (int idx = 0; idx < templates.length(); idx++) {
+                long left = deadline - android.os.SystemClock.elapsedRealtime();
+                if (left <= 0 || Thread.currentThread().isInterrupted()) break;
+                Object found = coverOnce(templates.getString(idx).replace("{id}", videoId), policy, (int) left);
+                if (found != JSONObject.NULL) return found;
+            }
+        } catch (Exception failure) { return JSONObject.NULL; }
+        return JSONObject.NULL;
+    }
+
+    private static Object coverOnce(String address, JSONObject policy, int timeout) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(policy.getString("urlTemplate").replace("{id}", videoId)).openConnection();
-            int timeout = policy.optInt("timeoutMs", 8000); connection.setConnectTimeout(timeout); connection.setReadTimeout(timeout); connection.setInstanceFollowRedirects(false);
+            connection = (HttpURLConnection) new URL(address).openConnection(); connection.setConnectTimeout(timeout); connection.setReadTimeout(timeout); connection.setInstanceFollowRedirects(false);
             int limit = policy.getInt("maxBytes");
             if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > limit) return JSONObject.NULL;
             String type = connection.getContentType();

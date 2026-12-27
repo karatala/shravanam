@@ -11,9 +11,15 @@ export function normalizeYouTubeMaterials(payload: YouTubeLibraryMetadata): YouT
   return { ...payload, subtitles, thumbnail, acquisition: { subtitles: state, cover: thumbnail ? "ready" : "missing" } };
 }
 export const commentLimits = [50, 100, 200] as const;
+/** Quality of downloaded covers (`[Covers] Quality` of config.ini): normal is the 320 px preview, 720 and max ask for the largest YouTube picture (1280x720, YouTube has no larger one) and take the next smaller one when it is missing or too large. */
+export const coverQualities = ["normal", "720", "max"] as const;
+export type CoverQuality = typeof coverQualities[number];
+export const validCoverQuality = (value: unknown): value is CoverQuality => coverQualities.includes(value as CoverQuality);
+const coverSizes = ["maxresdefault", "sddefault", "hqdefault", "mqdefault"];
 // Only the working directory and an exact, validated subtitle language vary by request.
 export const metadataOptions = {
-  artwork: { maxBytes: MAX_IMAGE_BYTES, timeoutMs: 8000, urlTemplate: "https://i.ytimg.com/vi/{id}/mqdefault.jpg" },
+  // A missing maxres picture answers 404 with a gray placeholder; a reply that is not 200 goes to the next size, so the placeholder is never kept.
+  artwork: { maxBytes: MAX_IMAGE_BYTES, timeoutMs: 8000, urlTemplates: { normal: ["https://i.ytimg.com/vi/{id}/mqdefault.jpg"], "720": coverSizes.map(size => `https://i.ytimg.com/vi/{id}/${size}.jpg`), max: coverSizes.map(size => `https://i.ytimg.com/vi/{id}/${size}.jpg`) } as Record<CoverQuality, string[]> },
   flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--no-write-subs", "--no-write-auto-subs"],
   captionFlags: ["--write-subs", "--write-auto-subs", "--no-simulate"],
   values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
