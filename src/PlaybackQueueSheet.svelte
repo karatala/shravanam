@@ -2,6 +2,7 @@
   import { onMount, onDestroy, tick, untrack, type Snippet } from "svelte";
   import { flip } from "svelte/animate";
   import { fade, fly } from "svelte/transition";
+  import { expandMs, reducedMotion } from "./expand-motion";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiIcon from "@karatala/ui-rachana/UiIcon.svelte";
   import UiResizeHandle from "@karatala/ui-rachana/UiResizeHandle.svelte";
@@ -77,7 +78,6 @@
   const moving = $derived(dragMatches && drag?.active ? drag : null);
   let frame = 0;
   let announcement = $state("");
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   onMount(() => { if (!docked) header.querySelector<HTMLButtonElement>(".queue-close")?.focus({ preventScroll: true }); });
   onDestroy(() => cancelAnimationFrame(frame));
@@ -319,12 +319,12 @@
   </div>
 {/snippet}
 
-{#if !docked}<div class="queue-scrim" role="presentation" onclick={onclose} transition:fade={{ duration: reducedMotion ? 0 : 140 }}></div>{/if}
+{#if !docked}<div class="queue-scrim" role="presentation" onclick={onclose} transition:fade={{ duration: reducedMotion() ? 0 : expandMs }}></div>{/if}
 <aside bind:this={sheet} bind:offsetHeight={measuredHeight} class="queue-sheet" class:docked aria-label={title}
   style:height={height === undefined || docked ? undefined : `${handleHeight}px`}
   style:--queue-min-height={`${minHeight}px`} style:--queue-max-height={viewportHeight ? `${maxHeight}px` : undefined}
   style:translate={swipeOffset ? `0 ${swipeOffset}px` : undefined}
-  transition:fly={{ y: "100%", opacity: 1, duration: reducedMotion || docked ? 0 : 180 }}>
+  transition:fly={{ y: "100%", opacity: 1, duration: reducedMotion() || docked ? 0 : expandMs }}>
   <header bind:this={header} bind:offsetHeight={headerHeight}>
     {#if !docked}<div class="queue-resize" role="presentation" onpointerdowncapture={beginSheetResize} onpointermovecapture={moveSheetResize}
       onpointerupcapture={releaseSheetResize} onpointercancelcapture={cancelSheetResize} onlostpointercapture={cancelSheetResize}>
@@ -372,7 +372,7 @@
       {@const position = offset + (current ? 2 : 1)}
       {@const offsetY = rowOffset(index)}
       <div class="queue-slot" data-queue-index={index} class:dragging={moving?.index === index} class:held={moving?.index === index && moving.pointer !== null}
-        animate:flip={{ duration: reducedMotion || pointerDrop ? 0 : 160 }}>
+        animate:flip={{ duration: reducedMotion() || pointerDrop ? 0 : 160 }}>
         <div class="queue-item" style:translate={offsetY ? `0 ${offsetY}px` : undefined}>
         <UiSwipeAction label={name} {disabled} path={iconPaths.delete}
           removeLabel={text("Remove from queue", "Убрать из очереди")} onremove={editing ? () => edit(index) : undefined}>

@@ -21,6 +21,7 @@
   import type { PlaybackState } from "./playback";
   import type { DownloadAvailability } from "./offline-downloads";
   import { appTheme, appThemePreview } from "./app-theme";
+  import { expand } from "./expand-motion";
   import { get } from "svelte/store";
   import { onDestroy } from "svelte";
 
@@ -243,7 +244,7 @@
           <CollectionStack count={stackMembers.length} open={openStack} countLabel={openStack ? text("Collapse", "Свернуть") : text("Show", "Показать")} ontoggle={() => openStack = !openStack}>
             <RecordingCard data={card("Открываемый плейлист", { duration: 5400, listenedSeconds: 2000 })} {view} {russian} primary={play("open")} />
           </CollectionStack>
-          {#if openStack}<div class="members">{#each stackMembers as data}<RecordingCard {data} {view} {russian} primary={play(data.title)} onqueue={queue(data.title)} />{/each}</div>{/if}
+          {#if openStack}<div class="members" transition:expand>{#each stackMembers as data}<RecordingCard {data} {view} {russian} primary={play(data.title)} onqueue={queue(data.title)} />{/each}</div>{/if}
         </div></div>
     </div>
   </section>

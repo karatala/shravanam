@@ -14,6 +14,7 @@
   import { libraryPlaylistIndex } from "./library-playlists";
   import type { RecordingCardData } from "./recording-card";
   import type { Library } from "./data/model";
+  import { expand } from "./expand-motion";
 
   let { library, russian, query = "", sort = "default", cardView = "compact", playback, onopen, onqueue, onread, onedit, onshare }: {
     library: Library | null | undefined; russian: boolean; query?: string; sort?: LibrarySort; cardView?: LibraryView; playback?: PlaybackState;
@@ -98,7 +99,7 @@
                 { label: text("Set author for all", "Указать автора для всех"), path: iconPaths.account, run: () => requestRecordingsAuthor(ids) }]}
               onqueue={onqueue ? afterCurrent => onqueue?.(ids, afterCurrent) : undefined} />
           </CollectionStack>
-          {#if open}<div class="group-items" use:openGroupList>{#each item.cards as data (data.mediaId)}{@render recordingCard(data, true)}{/each}</div>{/if}
+          {#if open}<div class="group-items" use:openGroupList transition:expand>{#each item.cards as data (data.mediaId)}{@render recordingCard(data, true)}{/each}</div>{/if}
           </div>
         {/if}
       {/each}

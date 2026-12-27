@@ -38,6 +38,7 @@
   import TransferIcon from "./TransferIcon.svelte";
   import { recordingCardContext } from "./recording-selection";
   import { collectionTransfer } from "./download-groups";
+  import { expand } from "./expand-motion";
 
   let { sort = "default", library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, ondownloadsqueued, onqueue, ontrash, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "text", onread, onedit, onshare }: { ontrash?: (mediaId: string) => Promise<void>; ondownloadplaylist?: (playlistId: string) => Promise<void>; ondownloadsqueued?: () => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; sort?: LibrarySort; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -294,7 +295,7 @@
         {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
-          <ul class="playlist-entries" use:openGroupList class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
+          <ul class="playlist-entries" use:openGroupList transition:expand class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
             {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
             {@const pausedAction = playbackCardAction(playback,{mediaId},library) === "pause"}
             <li class="playlist-recording"><RecordingCard {data} view={memberView(cardView, $groupCovers)} playlistTitle={playlist.value.title}

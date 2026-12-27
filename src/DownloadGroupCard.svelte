@@ -6,6 +6,7 @@
   import type { Snippet } from "svelte";
   import { downloadGroupFacts, type DownloadMember, type DownloadPlaylist } from "./download-groups";
   import type { LibraryView, RecordingCardAction, RecordingCardData } from "./recording-card";
+  import { expand } from "./expand-motion";
 
   /** One card for all downloads of a playlist. The count badge shows or hides the separate recordings. */
   let { playlist, parts, cards, russian, view, disabled = false, onpause, onresume, onplay, actions = [], members }: {
@@ -38,7 +39,7 @@
       {#if facts.ready < facts.total}<progress aria-label={text("Playlist progress", "Прогресс плейлиста")} max="100" value={facts.percent}></progress>{/if}
     </RecordingCard>
   </CollectionStack>
-  {#if open}<div class="members">{@render members(limit)}</div>{#if facts.total > limit}<UiButton text={text("More", "Ещё")} label={text("More recordings", "Ещё записи")} onclick={() => limit += 40} />{/if}{/if}
+  {#if open}<div class="members" transition:expand>{@render members(limit)}</div>{#if facts.total > limit}<UiButton text={text("More", "Ещё")} label={text("More recordings", "Ещё записи")} onclick={() => limit += 40} />{/if}{/if}
 </div>
 
 <style>
