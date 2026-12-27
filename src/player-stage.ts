@@ -9,13 +9,19 @@ export type PlayerStageMode = "phone" | "stacked" | "split" | "triple";
 
 export function playerStageMode(width: number, height: number): PlayerStageMode {
   if (width >= 1600) return "triple";
-  if (width >= 900 || (width >= 640 && width > height && height < 600)) return "split";
+  // A phone on its side (also at 150 percent, where the window is only 240-360 px high) gets two columns from 600 px: one column would push the controls off the screen. A narrower one keeps one column without the cover and with one control row (see shortStageHeight).
+  if (width >= 900 || (width >= 600 && width > height && height < 600)) return "split";
   if (width >= 700) return "stacked";
   return "phone";
 }
 
 /** Width of the side panel in the split and stacked layouts and of the markers column in the triple layout. */
-export function playerPanelWidth(mode: PlayerStageMode, width: number) {
+/** Below this height a landscape window shows no cover and keeps all the player controls in one row, in one column or two. */
+export const shortStageHeight = 420;
+
+export function playerPanelWidth(mode: PlayerStageMode, width: number, height = Infinity) {
+  // A phone on its side: the panel takes 42 percent, 36 percent in a short window, so the one control row fits beside it.
+  if (mode === "split" && width < 720) return Math.max(200, Math.round(width * (height < shortStageHeight ? .36 : .42)));
   return mode === "triple" || width >= 1200 ? 400 : width >= 1000 ? 340 : 300;
 }
 

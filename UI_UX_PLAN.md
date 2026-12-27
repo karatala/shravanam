@@ -117,3 +117,11 @@ Decisions taken without a question (change them here if they are wrong):
 - ✅ Playlist cards use the data that they have; a compact row and a card without Play are described in src/AGENTS.md.
 - ✅ The development gallery shows all states with ?view=, ?theme=light and ?lang= for snapshots.
 - [ ] The owner checks the result on the phone and in the desktop app.
+
+## ✅ Stage 15. Player on a phone (2026-12-27)
+
+- ✅ The speed is kept, saved and shown in 0.01 steps: an Android float 0.8 is the 0.8 entry, also in config.ini and the library; saved values are fixed on read.
+- ✅ Portrait phone: block E with one markup for every layout, a 16:9 cover, one file icon, the More popup, capsules in rows.
+- ✅ Phone on its side: two columns from 600 px, one column below; no cover and one control row in a window lower than 420 px.
+- ✅ Mini player: the same panel on a phone, tools when there is room, two rows below 400 px, no pin row on its side.
+- [ ] The owner checks it on the phone after the next APK (the speed fix of the service needs it; the interface fix works without it).

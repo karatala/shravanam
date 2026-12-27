@@ -4,19 +4,21 @@
   import UiSegmentedButton from "@karatala/ui/UiSegmentedButton.svelte";
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
-  import { playerPanelWidth, playerStageMode, type PlayerStageMode } from "./player-stage";
+  import { playerPanelWidth, playerStageMode, shortStageHeight, type PlayerStageMode } from "./player-stage";
 
   /**
    * The frame of the Player tab. On a phone it is one column and the page scrolls. On a tablet or a wide window it fills the window height:
    * the player stays in place and the markers and queue panels scroll by themselves. The markers list stays the one PlaybackTimeline instance:
    * this frame only places it with the grid, so drafts, scrolling and focus survive a change of window size.
    */
-  let { russian, enabled, withCover, video, mode = $bindable("phone"), queue, children }: {
+  let { russian, enabled, withCover, video, mode = $bindable("phone"), short = $bindable(false), queue, children }: {
     russian: boolean;
     /** A recording or its timeline is shown; the empty player keeps the phone layout. */
     enabled: boolean;
     withCover: boolean; video: boolean;
     mode?: PlayerStageMode;
+    /** A wide layout in a short window (a phone on its side): no cover and one control row. */
+    short?: boolean;
     /** The queue as a docked panel; absent when the player has no queue. */
     queue?: Snippet;
     children: Snippet;
@@ -38,12 +40,13 @@
   });
   // Without a queue a very wide window has nothing for the third column, so it keeps two columns.
   $effect(() => { const next = enabled ? playerStageMode(width, height) : "phone"; mode = next === "triple" && !queue ? "split" : next; });
+  $effect(() => { short = enabled && width > height && height < shortStageHeight; });
   // The frame ends at the bottom of the window, so the page itself does not scroll.
   $effect(() => { if (wide && width && height) top = layout.offsetTop; });
 </script>
 
-<div bind:this={layout} class="player-layout {mode}" class:wide class:low={wide && height < 600} class:with-cover={withCover} class:with-video={video} data-tab={shownTab}
-  style:--stage-top={`${top}px`} style:--stage-panel={`${playerPanelWidth(mode, width)}px`}>
+<div bind:this={layout} class="player-layout {mode}" class:wide class:low={wide && height < 600} class:short class:with-cover={withCover} class:with-video={video} data-tab={shownTab}
+  style:--stage-top={`${top}px`} style:--stage-panel={`${playerPanelWidth(mode, width, height)}px`}>
   {#if wide}<div class="side-surface" aria-hidden="true"></div>{/if}
   {@render children()}
   {#if wide}
@@ -109,6 +112,13 @@
   /* A low landscape window, such as a tablet at 150 percent: smaller gaps and title. */
   .low { gap: 0 8px; }
   .low :global(.player-header h2) { font-size: var(--ui-font-normal); }
+  /* A phone on its side: no cover, so the title, the timeline and every control fit the low window without scrolling; the title keeps one line. */
+  /* The player starts at the top, beside the panel heading, instead of under it. */
+  .split.short { grid-template-rows: auto auto auto minmax(0, 1fr); grid-template-areas: "dock head" "dock panel" "status panel" ". panel"; }
+  .wide.short { height: max(160px, calc(var(--app-viewport-height, 100dvh) - var(--stage-top) - var(--app-safe-bottom, 0px) - 4px)); }
+  .short > :global(.recording-art) { display: none; }
+  .short :global(.player-header h2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .short :global(.player-header.is-wide) { margin-block-end: 2px; }
 
   /* Only the wide Player lifts the 1080 px page limit. */
   :global(main:has(.player:not([hidden]) .player-layout.wide)) { max-width: none; }
