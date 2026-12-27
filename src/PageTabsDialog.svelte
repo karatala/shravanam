@@ -31,20 +31,20 @@
         <UiCheckboxButton compact label={text("Show as tab", "Показывать вкладкой") + " · " + label} checked={$tabPreferences.visible.includes(page)} onchange={checked => toggle(page, checked)} text="" />
         <Icon name={appPageIcons[page]} size={18} />
         <span class="name">{label}</span>
-        <UiButton label={text("Move up", "Выше") + " · " + label} variant="icon" path={iconPaths.arrowUp} disabled={idx === 0} onclick={() => move(page, -1)} />
-        <UiButton label={text("Move down", "Ниже") + " · " + label} variant="icon" path={iconPaths.arrowDown} disabled={idx === pages.length - 1} onclick={() => move(page, 1)} />
+        <UiButton size="medium" label={text("Move up", "Выше") + " · " + label} variant="icon" path={iconPaths.arrowUp} disabled={idx === 0} onclick={() => move(page, -1)} />
+        <UiButton size="medium" label={text("Move down", "Ниже") + " · " + label} variant="icon" path={iconPaths.arrowDown} disabled={idx === pages.length - 1} onclick={() => move(page, 1)} />
       </li>
     {/each}
   </ul>
   {#snippet actions()}
-    <UiButton label={text("Reset tabs", "Сбросить вкладки")} text={text("Reset", "Сбросить")} path={iconPaths.undo} onclick={() => setTabPreferences(defaultTabs)} />
-    <UiButton label={text("Close", "Закрыть")} text={text("Close", "Закрыть")} tone="primary" onclick={onclose} />
+    <UiButton size="medium" label={text("Reset tabs", "Сбросить вкладки")} text={text("Reset", "Сбросить")} path={iconPaths.undo} onclick={() => setTabPreferences(defaultTabs)} />
+    <UiButton size="medium" label={text("Close", "Закрыть")} text={text("Close", "Закрыть")} tone="primary" onclick={onclose} />
   {/snippet}
 </UiModalDialog>
 
 <style>
-  .hint { margin: 0 0 8px; color: var(--karatala-color-muted); }
-  .tab-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  li { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px; border-radius: 4px; background: var(--karatala-color-surface); }
+  .hint { margin: 0 0 var(--app-space-2); color: var(--karatala-color-muted); }
+  .tab-list { display: grid; gap: var(--app-space-half); margin: 0; padding: 0; list-style: none; }
+  li { display: flex; align-items: center; gap: var(--app-space-2); min-height: 32px; padding: 0 var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 </style>

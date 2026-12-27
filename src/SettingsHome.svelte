@@ -37,13 +37,13 @@
 </div>
 
 <style>
-  .settings-home { display: grid; align-content: start; gap: 12px; min-width: 0; }
-  .settings-home :global(.section-row) { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 4px; border: none; border-radius: 8px; color: var(--karatala-color-text); background: transparent; text-align: start; cursor: pointer; }
+  .settings-home { display: grid; align-content: start; gap: var(--app-space-3); min-width: 0; }
+  .settings-home :global(.section-row) { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: var(--app-space-2); width: 100%; min-height: var(--karatala-row-double); padding: var(--app-space-2) var(--app-space-1); border: none; border-radius: var(--app-radius-control); color: var(--karatala-color-text); background: transparent; text-align: start; cursor: pointer; }
   .settings-home :global(.section-row[aria-pressed="true"]) { background: var(--karatala-color-neutral); }
   .settings-home :global(.section-row:hover:where([data-ui-hover="true"] *)) { background: var(--karatala-color-neutral); }
   .settings-home :global(.section-row .ui-icon) { color: var(--karatala-color-focus); }
   .texts { display: grid; gap: 1px; min-width: 0; }
   .name { font-size: var(--ui-font-normal); overflow-wrap: anywhere; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .empty { margin: 6px 4px; color: var(--karatala-color-muted); font-size: var(--ui-font-normal); line-height: 1.4; }
+  .empty { margin: var(--app-space-2) var(--app-space-1); color: var(--karatala-color-muted); font-size: var(--ui-font-normal); line-height: 1.4; }
 </style>

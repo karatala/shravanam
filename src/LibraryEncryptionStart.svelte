@@ -45,8 +45,8 @@
     <ErrorNotice message={problem} />
     <p>{stateText}</p>
     {#snippet actions()}
-      {#if current}<UiButton label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openFolder} />{/if}
-      <UiButton tone="primary" label={text("Reload the page", "Обновить страницу")} text={text("Reload the page", "Обновить страницу")} onclick={() => location.reload()} />
+      {#if current}<UiButton size="medium" label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openFolder} />{/if}
+      <UiButton size="medium" tone="primary" label={text("Reload the page", "Обновить страницу")} text={text("Reload the page", "Обновить страницу")} onclick={() => location.reload()} />
     {/snippet}
   </UiModalDialog>
 {/if}

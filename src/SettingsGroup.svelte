@@ -10,10 +10,10 @@
 </section>
 
 <style>
-  .settings-group { display: grid; gap: 4px; min-width: 0; }
-  .settings-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-height: 26px; padding-inline: 4px; }
+  .settings-group { display: grid; gap: var(--app-space-1); min-width: 0; }
+  .settings-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-1) var(--app-space-2); min-height: 26px; padding-inline: var(--app-space-1); }
   .settings-group-head h3 { margin: 0; font-size: var(--ui-font-small); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--karatala-color-muted); }
   .spacer { flex: 1; }
-  .settings-card { display: grid; gap: 2px; min-width: 0; padding: 6px 10px; border-radius: 12px; background: var(--karatala-color-surface); }
+  .settings-card { display: grid; gap: var(--app-space-2); min-width: 0; padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-panel); background: var(--karatala-color-surface); }
   .settings-card:empty { display: none; }
 </style>

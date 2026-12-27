@@ -45,13 +45,13 @@
   </div>
   <div class="setting-row wide">
     <small class="youtube-links-status">{status}</small>
-    <UiButton label={text("Open by default", "Открывать по умолчанию")} text={text("Open by default", "Открывать по умолчанию")} path={iconPaths.link} disabled={!links.enabled} onclick={openSettings} />
+    <UiButton size="medium" label={text("Open by default", "Открывать по умолчанию")} text={text("Open by default", "Открывать по умолчанию")} path={iconPaths.link} disabled={!links.enabled} onclick={openSettings} />
   </div>
   </SettingsGroup>
   {#if failure}<ErrorNotice message={failure} />{/if}
 {/if}
 
 <style>
-  .youtube-links-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+  .youtube-links-label { display: inline-flex; align-items: center; gap: var(--app-space-1); min-width: 0; }
   .youtube-links-status { color: var(--karatala-color-muted); overflow-wrap: anywhere; }
 </style>

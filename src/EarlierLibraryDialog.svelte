@@ -30,12 +30,12 @@
   <p class="muted">{text("The library from the folder replaces the library and settings on this phone, and the app opens again. The data of the phone stays in the app as a copy. The files in the folder do not change.", "Библиотека из папки заменит библиотеку и настройки на телефоне, и приложение откроется заново. Данные телефона останутся в приложении как копия. Файлы в папке не изменятся.")}</p>
   {#if earlier.exchange}<p class="muted">{text("After both answers the folder is used for the exchange between devices.", "После любого ответа папка будет использоваться для обмена между устройствами.")}</p>{/if}
   {#snippet actions()}
-    <UiButton label={text("Keep the library of the phone", "Оставить библиотеку телефона")} text={text("Keep the phone's", "Оставить на телефоне")} disabled={busy} onclick={() => reply(null)} />
-    <BusyButton busy={busy && answer !== null} label={text("Taking the library from the folder…", "Беру библиотеку из папки…")}><UiButton label={text("Replace with the library from the folder", "Заменить библиотекой из папки")} text={text("Take from folder", "Взять из папки")} disabled={busy} onclick={() => reply(selected)} /></BusyButton>
+    <UiButton size="medium" label={text("Keep the library of the phone", "Оставить библиотеку телефона")} text={text("Keep the phone's", "Оставить на телефоне")} disabled={busy} onclick={() => reply(null)} />
+    <BusyButton busy={busy && answer !== null} label={text("Taking the library from the folder…", "Беру библиотеку из папки…")}><UiButton size="medium" label={text("Replace with the library from the folder", "Заменить библиотекой из папки")} text={text("Take from folder", "Взять из папки")} disabled={busy} onclick={() => reply(selected)} /></BusyButton>
   {/snippet}
 </UiModalDialog>
 
 <style>
-  p { margin: 6px 0; font-size: var(--ui-font-normal); line-height: 1.5; }
+  p { margin: var(--app-space-2) 0; font-size: var(--ui-font-normal); line-height: 1.5; }
   .muted { color: var(--karatala-color-muted); }
 </style>

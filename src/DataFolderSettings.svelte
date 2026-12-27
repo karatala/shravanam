@@ -73,9 +73,9 @@
   <div class="folder-choice">
     {#if folder?.configured}<small class="location" title={folder.label}>{folder.label}</small>
     {:else if folder}<small>{folder.supported ? text("Stored on this device", "На этом устройстве") : text("Folder access unavailable", "Папки недоступны")}</small>{/if}
-    <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton path={iconPaths.folderOpen} text={folder?.configured && !folder.webdav?.url ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
-    {#if android && folder?.configured && !folder.webdav?.url}<BusyButton busy={busyAction === "earlier"} label={text("Looking for an earlier library…", "Ищу прежнюю библиотеку…")}><UiButton path={iconPaths.history} label={text("Take the library of an earlier version from this folder", "Взять из этой папки библиотеку прежней версии")} text={text("Earlier library…", "Прежняя библиотека…")} disabled={busy} onclick={() => action(async () => { earlier = await dataFolder.earlierHere(); }, "earlier")} /></BusyButton>{/if}
-    {#if folder?.webdav}<UiButton path={iconPaths.cloud} label={text("Use a folder on a WebDAV server", "Использовать папку на сервере WebDAV")} text="WebDAV…" disabled={busy} onclick={() => { connecting = true; }} />{/if}
+    <BusyButton busy={busyAction === "choose"} label={text("Connecting folder…", "Подключение папки…")}><UiButton size="medium" path={iconPaths.folderOpen} text={folder?.configured && !folder.webdav?.url ? text("Change folder", "Сменить папку") : text("Choose folder", "Выбрать папку")} label={folder?.configured ? text("Change library folder", "Сменить папку библиотеки") : text("Choose library folder", "Выбрать папку библиотеки")} disabled={busy || !folder?.supported} onclick={choose} /></BusyButton>
+    {#if android && folder?.configured && !folder.webdav?.url}<BusyButton busy={busyAction === "earlier"} label={text("Looking for an earlier library…", "Ищу прежнюю библиотеку…")}><UiButton size="medium" path={iconPaths.history} label={text("Take the library of an earlier version from this folder", "Взять из этой папки библиотеку прежней версии")} text={text("Earlier library…", "Прежняя библиотека…")} disabled={busy} onclick={() => action(async () => { earlier = await dataFolder.earlierHere(); }, "earlier")} /></BusyButton>{/if}
+    {#if folder?.webdav}<UiButton size="medium" path={iconPaths.cloud} label={text("Use a folder on a WebDAV server", "Использовать папку на сервере WebDAV")} text="WebDAV…" disabled={busy} onclick={() => { connecting = true; }} />{/if}
     {#if folder?.configured}<ConfirmButton label={folder.webdav?.url ? text("Disconnect the server and keep its files", "Отключить сервер и сохранить файлы на нём") : text("Disconnect folder and keep files", "Отключить папку и сохранить файлы")} text={folder.webdav?.url ? text("Disconnect", "Отключить") : text("Disconnect folder", "Отключить папку")} path={iconPaths.disconnect} disabled={busy} message={text("Stop the exchange with this folder? The files in it stay. The library stays on this device.", "Остановить обмен с этой папкой? Файлы в ней останутся. Библиотека останется на этом устройстве.")} confirm={text("Disconnect", "Отключить")} run={() => action(async () => { folder = await dataFolder.disconnect(); })} />{/if}
   </div>
 </SettingsGroup>
@@ -88,15 +88,15 @@
   <ErrorNotice message={failure} />
   <p>{text("Choose any folder for the library, also in the storage of this device. A sync app can transfer it between devices. You can change it in Settings, Library and sync.", "Выберите любую папку для библиотеки, можно и в памяти устройства. Программа синхронизации сможет переносить её между устройствами. Изменить выбор можно в Настройки, «Библиотека и обмен».")}</p>
   {#if android}<p>{text("If you used Shravanam on this phone before, choose the same folder: your settings and library return from it.", "Если вы уже пользовались Shravanam на этом телефоне, выберите ту же папку: из неё вернутся настройки и библиотека.")}</p>{/if}
-  {#snippet actions()}<UiButton label={text("Keep on this device", "Оставить на устройстве")} text={text("Keep on device", "Оставить на устройстве")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} /><UiButton label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} tone="primary" onclick={choose} />{/snippet}
+  {#snippet actions()}<UiButton size="medium" label={text("Keep on this device", "Оставить на устройстве")} text={text("Keep on device", "Оставить на устройстве")} disabled={busy} onclick={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })} /><UiButton size="medium" label={text("Choose folder", "Выбрать папку")} text={text("Choose folder", "Выбрать папку")} disabled={busy} path={iconPaths.folderOpen} tone="primary" onclick={choose} />{/snippet}
 </UiModalDialog>
 {/if}
 
 <style>
-  .folder-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; justify-content: space-between; min-width: 0; padding-block: 4px; }
+  .folder-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-1) var(--app-space-2); justify-content: space-between; min-width: 0; padding-block: var(--app-space-1); }
   .folder-choice > small { flex: 1 1 90px; min-width: 0; }
   .folder-choice :global(.ui-button) { max-width: 100%; min-height: 26px; height: auto; white-space: normal; }
-  p { margin: 6px 0; font-size: var(--ui-font-normal); line-height: 1.5; }
+  p { margin: var(--app-space-2) 0; font-size: var(--ui-font-normal); line-height: 1.5; }
   .folder-choice > .location { flex-basis: 100%; }
   .location { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   small { color: var(--karatala-color-muted); }

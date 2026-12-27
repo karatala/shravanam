@@ -100,8 +100,8 @@
 
 <section aria-label={text("Sleep and spoken time", "Сон и озвучивание времени")}>
   <div class="toolbar">
-    {#if view === "timer"}<UiButton label={timerEnabled ? text("Sleep timer on", "Таймер сна включён") : text("Sleep timer off", "Таймер сна выключен")} text={(timerEnabled ? text("Sleep on", "Сон включён") : text("Sleep off", "Сон выключен")) + (timerEnabled ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : "")} title={phase + (saving ? ` · ${text("Saving…", "Сохранение…")}` : "")} path={iconPaths.moon} active={timerEnabled} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: timerEnabled ? "stop" : "start" }, !timerEnabled)} />
-    {:else}<UiButton label={clockEnabled ? text("Spoken time on", "Озвучивание времени включено") : text("Spoken time off", "Озвучивание времени выключено")} text={clockEnabled ? text("Time voice on", "Озвучивание включено") : text("Time voice off", "Озвучивание выключено")} path={iconPaths.clock} active={clockEnabled} disabled={busy} onclick={() => { const notifications = notificationPreferences(sleepState.settings, sleepState.speech, russian); notifications.clock.speech = !clockEnabled; void action({ type: "notifications", notifications }); }} />{/if}
+    {#if view === "timer"}<UiButton size="medium" label={timerEnabled ? text("Sleep timer on", "Таймер сна включён") : text("Sleep timer off", "Таймер сна выключен")} text={(timerEnabled ? text("Sleep on", "Сон включён") : text("Sleep off", "Сон выключен")) + (timerEnabled ? ` · ${formatTime(sleepState.totalRemainingSeconds ?? sleepState.remainingSeconds)}` : "")} title={phase + (saving ? ` · ${text("Saving…", "Сохранение…")}` : "")} path={iconPaths.moon} active={timerEnabled} disabled={busy || !sleepState.mediaId} onclick={() => action({ type: timerEnabled ? "stop" : "start" }, !timerEnabled)} />
+    {:else}<UiButton size="medium" label={clockEnabled ? text("Spoken time on", "Озвучивание времени включено") : text("Spoken time off", "Озвучивание времени выключено")} text={clockEnabled ? text("Time voice on", "Озвучивание включено") : text("Time voice off", "Озвучивание выключено")} path={iconPaths.clock} active={clockEnabled} disabled={busy} onclick={() => { const notifications = notificationPreferences(sleepState.settings, sleepState.speech, russian); notifications.clock.speech = !clockEnabled; void action({ type: "notifications", notifications }); }} />{/if}
   </div>
   {#if failure || sleepState.error}<ErrorNotice message={failure || (sleepState.error.includes(" / ") ? sleepState.error.split(" / ")[russian ? 1 : 0] : sleepState.error)} />{/if}
   <form oninput={edited} onchange={edited} onsubmit={event => { event.preventDefault(); void save().catch(report); }}>
@@ -137,17 +137,17 @@
             <span>{text("Voice", "Голос")}</span>
             <div class="voice-control-row">
               <div class="voice-select"><UiSelect label={text("Voice", "Голос")} bind:value={speech.voice}><option value="system-default">{text("Automatic", "Автоматически")}</option>{#if speech.voice !== "system-default" && !voices.some(voice => voice.id === speech.voice)}<option value={speech.voice}>{speech.voice}</option>{/if}{#each voices as voice}<option value={voice.id}>{voice.name} ({voice.language})</option>{/each}</UiSelect></div>
-              <UiButton label={text("Refresh voices", "Обновить список голосов")} type="button" disabled={busy} onclick={() => action({ type: "voices" })} variant="icon" path={iconPaths.refresh} />
+              <UiButton size="medium" label={text("Refresh voices", "Обновить список голосов")} type="button" disabled={busy} onclick={() => action({ type: "voices" })} variant="icon" path={iconPaths.refresh} />
             </div>
           </div>
         <div class="voice-test">
-          <UiButton label={text("Test voice", "Проверить голос")} text={text("Test voice", "Проверить голос")} filled type="button" disabled={busy} onclick={() => action({ type: "test-voice" }, true)} path={iconPaths.volume} />
+          <UiButton size="medium" label={text("Test voice", "Проверить голос")} text={text("Test voice", "Проверить голос")} filled type="button" disabled={busy} onclick={() => action({ type: "test-voice" }, true)} path={iconPaths.volume} />
         </div>
       </SettingsGroup>
     {/if}
   </form>
   {#if view === "timer" && sleepState.marker}
-    <div class="resume-row"><Icon name="moon" /><UiButton label={String(text("Sleep start", "Начало сна")) + String(formatTime(sleepState.marker.time))} type="button" disabled={!onseek} onclick={() => onseek?.(sleepState.marker!.time)} text={String(text("Sleep start", "Начало сна")) + String(formatTime(sleepState.marker.time))} />{#if sleepState.marker.pausedAt !== null}<UiButton label={String(text("Pause", "Пауза")) + String(formatTime(sleepState.marker.pausedAt))} type="button" disabled={!onseek} onclick={() => onseek?.(sleepState.marker!.pausedAt!)} text={String(text("Pause", "Пауза")) + String(formatTime(sleepState.marker.pausedAt))} />{/if}</div>
+    <div class="resume-row"><Icon name="moon" /><UiButton size="medium" label={String(text("Sleep start", "Начало сна")) + String(formatTime(sleepState.marker.time))} type="button" disabled={!onseek} onclick={() => onseek?.(sleepState.marker!.time)} text={String(text("Sleep start", "Начало сна")) + String(formatTime(sleepState.marker.time))} />{#if sleepState.marker.pausedAt !== null}<UiButton size="medium" label={String(text("Pause", "Пауза")) + String(formatTime(sleepState.marker.pausedAt))} type="button" disabled={!onseek} onclick={() => onseek?.(sleepState.marker!.pausedAt!)} text={String(text("Pause", "Пауза")) + String(formatTime(sleepState.marker.pausedAt))} />{/if}</div>
   {/if}
 </section>
 
@@ -155,13 +155,13 @@
   /* Rows use the shared settings row layout from Player.svelte: label left, control in the right column. */
   section { min-width: 0; }
   .toolbar, .voice-control-row, .resume-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-  .toolbar { margin-bottom: 6px; justify-content: flex-end; }
-  form { display: grid; gap: 10px; }
-  .setting-rows { display: grid; gap: 4px; }
+  .toolbar { margin-bottom: var(--app-space-2); justify-content: flex-end; }
+  form { display: grid; gap: var(--app-space-2); }
+  .setting-rows { display: grid; gap: var(--app-space-1); }
   .voice-control-row { flex-wrap: nowrap; gap: 4px; }
   .voice-select { flex: 1; min-width: 0; }
   .voice-select :global(.ui-select), .setting-row :global(.ui-select) { width: 100%; min-width: 0; }
   .voice-test { justify-self: end; }
   .schedule-days { display: grid; }
-  .resume-row { margin-top: 8px; color: var(--karatala-color-muted); }
+  .resume-row { margin-top: var(--app-space-2); color: var(--karatala-color-muted); }
 </style>

@@ -38,7 +38,7 @@
 <SettingsGroup title={`${text("Choose a version","Выберите версию")} · ${conflicts.length}`}>
   {#each conflicts as item (item.id)}
     <article>
-      <div class="row"><span class="title">{title(item.choices[0])}</span>{#if "value" in (item.choices[Number(selected[item.id] ?? "0")] ?? item.choices[0])}<UiButton variant="icon" path={iconPaths.check} label={text("Use selected version","Использовать выбранную версию")} disabled={busy !== null} onclick={()=>apply(item.id,item.choices)} />{:else}<ConfirmButton variant="icon" path={iconPaths.delete} label={text("Delete this item on all devices","Удалить эту запись на всех устройствах")} disabled={busy !== null} message={text(`Delete “${title(item.choices[0])}” on all your devices? The other versions are not kept.`,`Удалить «${title(item.choices[0])}» на всех ваших устройствах? Другие версии не сохранятся.`)} confirm={text("Delete","Удалить")} run={()=>apply(item.id,item.choices)} />{/if}</div>
+      <div class="row"><span class="title">{title(item.choices[0])}</span>{#if "value" in (item.choices[Number(selected[item.id] ?? "0")] ?? item.choices[0])}<UiButton size="medium" variant="icon" path={iconPaths.check} label={text("Use selected version","Использовать выбранную версию")} disabled={busy !== null} onclick={()=>apply(item.id,item.choices)} />{:else}<ConfirmButton variant="icon" path={iconPaths.delete} label={text("Delete this item on all devices","Удалить эту запись на всех устройствах")} disabled={busy !== null} message={text(`Delete “${title(item.choices[0])}” on all your devices? The other versions are not kept.`,`Удалить «${title(item.choices[0])}» на всех ваших устройствах? Другие версии не сохранятся.`)} confirm={text("Delete","Удалить")} run={()=>apply(item.id,item.choices)} />{/if}</div>
       <UiSelect label={text("Version","Версия")} value={selected[item.id] ?? "0"} onchange={event=>{selected[item.id]=event.currentTarget.value;}}>
         {#each item.choices as choice, idx}<option value={String(idx)}>{"value" in choice ? `${idx+1} · ${preview(choice).slice(0,80)}` : text("Delete","Удалить")}</option>{/each}
       </UiSelect>
@@ -49,8 +49,8 @@
 <ErrorNotice message={failure} />
 {/if}
 <style>
-  article {padding:6px 0;min-width:0;}
-  .row {display:flex;align-items:center;gap:6px;}
+  article {padding:var(--app-space-2) 0;min-width:0;}
+  .row {display:flex;align-items:center;gap:var(--app-space-2);}
   .title {flex:1;min-width:0;overflow-wrap:anywhere;font-size:var(--ui-font-normal);}
-  p {font-size:var(--ui-font-normal);white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;margin:6px 0 0;}
+  p {font-size:var(--ui-font-normal);white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;margin:var(--app-space-2) 0 0;}
 </style>

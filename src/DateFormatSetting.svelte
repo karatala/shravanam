@@ -23,7 +23,7 @@
 
 <style>
   /* The row layout comes from the Settings .setting-row rule; the preview stays under the field in the control column. */
-  .date-format-setting > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-  .date-format-control { display: grid; gap: 2px; min-width: 0; }
+  .date-format-setting > span { display: inline-flex; align-items: center; gap: var(--app-space-1); min-width: 0; }
+  .date-format-control { display: grid; gap: var(--app-space-half); min-width: 0; }
   .date-format-preview { color: var(--karatala-color-muted); font-size: var(--ui-font-small); overflow-wrap: anywhere; }
 </style>

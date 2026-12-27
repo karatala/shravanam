@@ -83,14 +83,14 @@
 
 {#if stored}
   <SettingsGroup title={text("Local backups", "Локальные копии")}>
-      {#snippet actions()}<BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>{/snippet}
+      {#snippet actions()}<BusyButton busy={workingAction === "create"} label={text("Creating local copy…", "Создание локальной копии…")}><UiButton size="medium" label={text("Create local copy", "Создать локальную копию")} text={text("Create now", "Создать сейчас")} disabled={blocked || working} onclick={() => run(() => update({ type: "create" }), "create")} path={iconPaths.save} /></BusyButton>{/snippet}
       <div class="setting-row wide"><span>{text("Automatic backup", "Автокопирование")}</span><SegmentedControl label={text("Automatic backup", "Автокопирование")} disabled={blocked || working} value={stored.settings.backup} options={backupMinutes.map(minutes => ({ value: minutes, label: intervalLabel(minutes) }))} onchange={value => configure("backup", value)} /></div>
       <div class="setting-row wide"><span>{text("Max copies", "Лимит копий")}</span><SegmentedControl label={text("Max copies", "Лимит копий")} disabled={blocked || working} value={stored.settings.count} options={backupCounts.map(count => ({ value: count, label: String(count), title: `${count} ${text("copies", "шт.")}` }))} onchange={value => configure("count", value)} /></div>
       <div class="setting-row wide"><span>{text("Keep copies for", "Хранить копии")}</span><SegmentedControl label={text("Keep copies for", "Хранить копии")} disabled={blocked || working} value={stored.settings.days} options={backupDays.map(days => ({ value: days, label: intervalLabel(days * 1440) }))} onchange={value => configure("days", value)} /></div>
     {#if stored.backups.length}
     <div class="versions">
       <UiSelect label={text("Saved local copies", "Сохранённые локальные копии")} disabled={blocked || working} bind:value={selected}>{#each stored.backups as entry}<option value={entry.id}>{formatDateTime(entry.createdAt, $dateFormat, russian ? "ru" : "en")} · {entry.records} {text("records", "зап.")}</option>{/each}</UiSelect>
-      <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
+      <BusyButton busy={workingAction === "restore"} label={text("Reading local copy…", "Чтение локальной копии…")}><UiButton size="medium" label={text("Review local copy to restore", "Проверить локальную копию для восстановления")} text={text("Restore…", "Восстановить…")} disabled={blocked || working} onclick={() => run(async () => onrestore((await maintenance({ type: "read", id: selected })).archive), "restore")} path={iconPaths.history} /></BusyButton>
     </div>
     {/if}
   </SettingsGroup>
@@ -99,6 +99,6 @@
 
 <style>
   /* Rows use the shared settings row layout ("wide" keeps long choice lists at their natural width at the right). */
-  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding-block: 4px; }
+  .versions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--app-space-2); padding-block: var(--app-space-1); }
 
 </style>

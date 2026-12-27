@@ -43,6 +43,6 @@
 {#if retry}<ErrorNotice message={text("Cannot save swipe settings.", "Не удалось сохранить настройки свайпов.")} action={{label:text("Retry", "Повторить"), run:retry}} />{/if}
 
 <style>
-  .extras { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-block: 2px 6px; }
+  .extras { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1); padding-block: var(--app-space-half) var(--app-space-2); }
   .extras small { flex-basis: 100%; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
 </style>

@@ -32,7 +32,7 @@
 {#if active && desktop}
 <SettingsGroup title={text("App data folder", "Папка данных приложения")}>
   {#snippet help()}<UiHelp label={text("App data folder help", "Справка о папке данных приложения")} sections={[{ title: text("What is saved", "Что сохраняется"), text: text("The desktop app keeps its library, positions and settings in this folder. Removing the program does not delete it.", "Программа на компьютере хранит в этой папке библиотеку, позиции и настройки. При удалении программы папка остаётся.") }]} />{/snippet}
-  <div class="row"><span class="path">{path}</span><UiButton label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openDesktopFolder} /></div>
+  <div class="row"><span class="path">{path}</span><UiButton size="medium" label={text("Open folder", "Открыть папку")} text={text("Open folder", "Открыть папку")} onclick={openDesktopFolder} /></div>
 </SettingsGroup>
 {/if}
 <ErrorNotice message={$dataFolderFailure && dataFolderError(russian, $dataFolderFailure)} action={{ label: text("Retry", "Повторить"), run: retryDataFolder }} />
@@ -41,6 +41,6 @@
 <ErrorNotice message={openFailed ? text("Cannot open the app data folder.", "Не удалось открыть папку данных приложения.") : ""} action={{ label: text("Retry", "Повторить"), run: openDesktopFolder }} />
 
 <style>
-  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--app-space-2); }
   .path { min-width: 0; overflow-wrap: anywhere; user-select: text; }
 </style>

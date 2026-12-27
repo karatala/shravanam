@@ -57,45 +57,45 @@
   <ul class="on-view" bind:this={listElement} aria-label={`${text("On view", "На виду")}: ${placeName(place)}`}>
     {#each list as id, idx (id)}
       <li data-button={id} class:dragged={dragged === id}>
-        <UiButton class="row-handle" label={`${text("Drag to reorder", "Потяните, чтобы переставить")}: ${name(id)}`} title={text("Drag to reorder", "Потяните, чтобы переставить")} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths[playerButtonIcons[id]]}
+        <UiButton class="row-handle" label={`${text("Drag to reorder", "Потяните, чтобы переставить")}: ${name(id)}`} title={text("Drag to reorder", "Потяните, чтобы переставить")} variant="icon" filled={false} size="large" path={iconPaths[playerButtonIcons[id]]}
           onpointerdown={event => beginDrag(event, id)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag} onlostpointercapture={endDrag} /><span class="row-name">{name(id)}</span>
-        <UiButton label={`${text("Earlier", "Раньше")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.collapse} disabled={idx === 0} onclick={() => save(moveButton(list, id, -1))} />
-        <UiButton label={`${text("Later", "Позже")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.expand} disabled={idx === list.length - 1} onclick={() => save(moveButton(list, id, 1))} />
-        <UiButton label={`${text("Remove", "Убрать")}: ${name(id)}`} variant="icon" filled={false} size={36} iconSize={20} path={iconPaths.close} onclick={() => save(list.filter(item => item !== id))} />
+        <UiButton label={`${text("Earlier", "Раньше")}: ${name(id)}`} variant="icon" filled={false} size="large" path={iconPaths.collapse} disabled={idx === 0} onclick={() => save(moveButton(list, id, -1))} />
+        <UiButton label={`${text("Later", "Позже")}: ${name(id)}`} variant="icon" filled={false} size="large" path={iconPaths.expand} disabled={idx === list.length - 1} onclick={() => save(moveButton(list, id, 1))} />
+        <UiButton label={`${text("Remove", "Убрать")}: ${name(id)}`} variant="icon" filled={false} size="large" path={iconPaths.close} onclick={() => save(list.filter(item => item !== id))} />
       </li>
     {:else}<li class="empty">{text("No buttons here yet", "Здесь пока нет кнопок")}</li>{/each}
   </ul>
   <span class="caption">{text("Add here", "Добавить сюда")}</span>
-  <div class="add-list">{#each rest as id (id)}<UiButton label={`${text("Add", "Добавить")}: ${name(id)}`} text={name(id)} path={iconPaths[playerButtonIcons[id]]} disabled={full} onclick={() => add(id)} />{/each}</div>
-  <div class="reset"><UiButton label={text("Restore the usual buttons", "Вернуть как было")} text={text("Restore", "Вернуть как было")} path={iconPaths.restore} disabled={JSON.stringify($playerButtons) === JSON.stringify(defaultPlayerButtons)} onclick={() => setPlayerButtons(defaultPlayerButtons)} /></div>
+  <div class="add-list">{#each rest as id (id)}<UiButton size="medium" label={`${text("Add", "Добавить")}: ${name(id)}`} text={name(id)} path={iconPaths[playerButtonIcons[id]]} disabled={full} onclick={() => add(id)} />{/each}</div>
+  <div class="reset"><UiButton size="medium" label={text("Restore the usual buttons", "Вернуть как было")} text={text("Restore", "Вернуть как было")} path={iconPaths.restore} disabled={JSON.stringify($playerButtons) === JSON.stringify(defaultPlayerButtons)} onclick={() => setPlayerButtons(defaultPlayerButtons)} /></div>
 </SettingsGroup>
 </div>
 
 <style>
   /* Customize buttons scrolls here; the margin keeps the heading below the page navigation. */
   #player-buttons-setting { scroll-margin-top: calc(var(--app-nav-height, 40px) + 56px); }
-  .preview { display: grid; gap: 6px; padding: 8px; border-radius: 8px; background: var(--karatala-color-background); }
-  .preview-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .preview { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
+  .preview-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-width: 0; }
   .preview-caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .preview-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .preview-row { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .preview-row.end { justify-content: flex-end; }
-  .preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
-  .preview-grid.mini { padding: 2px 4px; border-radius: 8px; background: var(--karatala-color-surface); }
+  .preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--app-space-1); }
+  .preview-grid.mini { padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .preview-button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--karatala-color-text); }
   .preview-play { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--karatala-color-accent); color: var(--app-on-cover); }
   .preview-play.small { width: 30px; height: 30px; }
   .speed-mark { font-weight: 600; font-size: var(--ui-font-small); }
-  #player-buttons-setting :global(.place-group) { display: flex; width: 100%; margin-block: 6px 2px; }
+  #player-buttons-setting :global(.place-group) { display: flex; width: 100%; margin-block: var(--app-space-2) var(--app-space-half); }
   #player-buttons-setting :global(.place-group .ui-button) { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; white-space: nowrap; }
-  .list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-block-start: 6px; }
+  .list-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--app-space-2); margin-block-start: var(--app-space-2); }
   .caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 600; }
   .count { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
-  .on-view { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  .on-view li { display: flex; align-items: center; gap: 4px; min-height: 40px; border-radius: 8px; background: var(--karatala-color-background); }
+  .on-view { display: grid; gap: var(--app-space-half); margin: 0; padding: 0; list-style: none; }
+  .on-view li { display: flex; align-items: center; gap: var(--app-space-1); min-height: 40px; border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
   .on-view :global(.row-handle) { flex: none; touch-action: none; cursor: grab; }
   .on-view li.dragged { opacity: .5; }
-  .on-view li.empty { color: var(--karatala-color-muted); cursor: default; padding-block: 8px; }
+  .on-view li.empty { color: var(--karatala-color-muted); cursor: default; padding-block: var(--app-space-2); }
   .row-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .add-list { display: flex; flex-wrap: wrap; gap: 6px; }
-  .reset { display: flex; justify-content: flex-end; margin-block-start: 6px; }
+  .add-list { display: flex; flex-wrap: wrap; gap: var(--app-space-2); }
+  .reset { display: flex; justify-content: flex-end; margin-block-start: var(--app-space-2); }
 </style>

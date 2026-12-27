@@ -126,29 +126,29 @@
         {@render stepper(text("From", "От"), text("Noise sample start", "Начало образца шума"), draft.noise.sampleStart, 0, playback.duration || 10000000, 0.1, text("sec", "сек"), value => update({ ...draft, noise: { ...draft.noise, sampleStart: Math.round(value * 10) / 10, sampleEnd: Math.max(Math.round(value * 10) / 10 + 0.1, Math.min(draft.noise.sampleEnd, value + 30)) } }))}
         {@render stepper(text("To", "До"), text("Noise sample end", "Конец образца шума"), draft.noise.sampleEnd, draft.noise.sampleStart + 0.1, Math.min(draft.noise.sampleStart + 30, playback.duration || 10000030), 0.1, text("sec", "сек"), value => update({ ...draft, noise: { ...draft.noise, sampleEnd: Math.round(value * 10) / 10 } }))}
       </div>
-      <div class="sample-actions"><UiButton label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { void measureNoise(); }} /></div>
+      <div class="sample-actions"><UiButton size="medium" label={looping ? text("Stop loop", "Выключить повтор") : text("Loop sample", "Повторять фрагмент")} text={looping ? text("Stop loop", "Стоп повтора") : text("Loop", "Повтор")} path={iconPaths.refresh} active={looping} disabled={!audition || playback.noiseLearning} onclick={() => action({ type: "audio-loop", id: playback.currentId!, start: draft.noise.sampleStart, end: draft.noise.sampleEnd, enabled: !looping })} /><UiButton size="medium" label={text("Measure noise", "Измерить шум")} text={current && playback.noiseLearning ? text("Measuring…", "Измерение…") : text("Measure noise", "Измерить шум")} path={iconPaths.noise} disabled={!audition || playback.noiseLearning} onclick={() => { void measureNoise(); }} /></div>
     </div>
     {/if}
   </div>
 </section>
 <style>
-  .effects { display: grid; gap: 6px; min-width: 0; }
-  .effects-status { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: var(--ui-font-small); color: var(--karatala-color-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .effects { display: grid; gap: var(--app-space-2); min-width: 0; }
+  .effects-status { display: flex; align-items: baseline; justify-content: space-between; gap: var(--app-space-2); padding: 0 var(--app-space-half); font-size: var(--ui-font-small); color: var(--karatala-color-muted); text-transform: uppercase; letter-spacing: .04em; }
   .effects-status small { text-transform: none; letter-spacing: 0; }
-  .effect-card { display: grid; gap: 6px; padding: 6px 8px; border-radius: 6px; border-inline-start: 3px solid transparent; background: var(--karatala-color-surface); min-width: 0; transition: border-color .15s, background-color .15s; }
+  .effect-card { display: grid; gap: var(--app-space-2); padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); border-inline-start: 3px solid transparent; background: var(--karatala-color-surface); min-width: 0; transition: border-color .15s, background-color .15s; }
   .effect-card.enabled { border-inline-start-color: var(--karatala-color-focus); background: color-mix(in srgb, var(--karatala-color-focus) 6%, var(--karatala-color-surface)); }
-  .effect-head { display: flex; align-items: center; gap: 8px; min-height: 28px; min-width: 0; }
+  .effect-head { display: flex; align-items: center; gap: var(--app-space-2); min-height: 28px; min-width: 0; }
   .effect-icon { display: grid; place-items: center; flex: 0 0 28px; height: 28px; border-radius: 50%; color: var(--karatala-color-muted); background: var(--karatala-color-background); }
   .enabled .effect-icon { color: var(--karatala-color-focus); }
   .effect-name { flex: 1; display: grid; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
   .effect-card:not(.enabled) .effect-name { font-weight: 400; color: var(--karatala-color-muted); }
   .effect-summary { font-weight: 400; font-variant-numeric: tabular-nums; }
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 6px 10px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: var(--app-space-2) var(--app-space-2); }
   .bands { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .control-field { display: grid; gap: 3px; font-size: var(--ui-font-small); color: var(--karatala-color-muted); min-width: 0; }
-  .sample { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--karatala-color-muted) 20%, transparent); }
+  .control-field { display: grid; gap: var(--app-space-1); font-size: var(--ui-font-small); color: var(--karatala-color-muted); min-width: 0; }
+  .sample { display: grid; gap: var(--app-space-2); padding-top: var(--app-space-2); border-top: 1px solid color-mix(in srgb, var(--karatala-color-muted) 20%, transparent); }
   .sample-caption { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
-  .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .sample-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-2); justify-content: flex-end; }
   small { font-size: var(--ui-font-small); color: var(--karatala-color-muted); }
   @media (max-width: 300px) { .bands { grid-template-columns: minmax(0, 1fr); } }
 </style>

@@ -59,7 +59,7 @@
 <SettingsGroup title={text("Filename source IDs", "ID источника в имени файла")}>
   {#snippet help()}<UiHelp label={text("Filename rules help", "Справка о правилах имён файлов")} sections={[{title:text("Source IDs", "ID источников"), text:text(`YouTube uses yt_ID. For another service, specify a hostname, prefix, and query parameter or zero-based path segment. Example ${example}.`, `Для YouTube используется yt_ID. Для другого сервиса укажите домен, префикс и параметр запроса или номер части пути с нуля. Пример ${example}.`)}]} />
     {/snippet}
-  {#snippet actions()}<UiButton label={text("Save filename rules", "Сохранить правила имён файлов")} disabled={!loaded || busy || !dirty} variant="icon" path={iconPaths.save} onclick={save} />{/snippet}
+  {#snippet actions()}<UiButton size="medium" label={text("Save filename rules", "Сохранить правила имён файлов")} disabled={!loaded || busy || !dirty} variant="icon" path={iconPaths.save} onclick={save} />{/snippet}
   <TextEditor label={text("Filename rules", "Правила имён файлов")} language="json" rows={3} maxLength={8192} bind:value={draft} disabled={!loaded || busy} />
 </SettingsGroup>
 <ErrorNotice message={failure} action={retry ? {label:text("Retry", "Повторить"), run:retry} : undefined} />

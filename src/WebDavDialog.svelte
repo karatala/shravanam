@@ -35,14 +35,14 @@
     {:else}<small>{text("This system has no protected storage, so the password is asked after each start.", "В этой системе нет защищённого хранилища, поэтому пароль нужен после каждого запуска.")}</small>{/if}
   </form>
   {#snippet actions()}
-    <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={onclose} />
-    <BusyButton {busy} label={text("Connecting…", "Подключение…")}><UiButton type="submit" form="webdav-form" tone="primary" disabled={busy || !url.trim()} label={text("Connect", "Подключить")} text={text("Connect", "Подключить")} /></BusyButton>
+    <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={onclose} />
+    <BusyButton {busy} label={text("Connecting…", "Подключение…")}><UiButton size="medium" type="submit" form="webdav-form" tone="primary" disabled={busy || !url.trim()} label={text("Connect", "Подключить")} text={text("Connect", "Подключить")} /></BusyButton>
   {/snippet}
 </UiModalDialog>
 
 <style>
-  p { margin: 0 0 8px; font-size: var(--ui-font-normal); line-height: 1.5; }
-  .fields { display: grid; gap: 8px; min-width: 0; }
-  .remember { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+  p { margin: 0 0 var(--app-space-2); font-size: var(--ui-font-normal); line-height: 1.5; }
+  .fields { display: grid; gap: var(--app-space-2); min-width: 0; }
+  .remember { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-height: var(--karatala-row-single); }
   small { color: var(--karatala-color-muted); }
 </style>

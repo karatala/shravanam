@@ -32,8 +32,8 @@
 </SettingsGroup>
 
 <style>
-  .preview { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px; color: var(--karatala-color-text); }
-  .place { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
+  .preview { display: flex; align-items: center; justify-content: center; gap: var(--app-space-2); padding: var(--app-space-2); color: var(--karatala-color-text); }
+  .place { display: grid; place-items: center; width: var(--karatala-control-large); height: var(--karatala-control-large); border-radius: 50%; }
   .place.main { background: var(--karatala-color-neutral); }
   .place.empty { background: color-mix(in srgb, var(--karatala-color-neutral) 40%, transparent); }
 </style>

@@ -72,20 +72,20 @@
   {/if}
   {#snippet actions()}
     {#if recoveryKey}
-      <UiButton label={text("Copy the key", "Копировать ключ")} text={text("Copy the key", "Копировать ключ")} onclick={copyKey} />
-      <UiButton tone="primary" label={text("I saved the key", "Ключ сохранён")} text={text("I saved the key", "Ключ сохранён")} onclick={ondone} />
+      <UiButton size="medium" label={text("Copy the key", "Копировать ключ")} text={text("Copy the key", "Копировать ключ")} onclick={copyKey} />
+      <UiButton size="medium" tone="primary" label={text("I saved the key", "Ключ сохранён")} text={text("I saved the key", "Ключ сохранён")} onclick={ondone} />
     {:else}
-      {#if mode === "unlock"}<UiButton label={text("Forgot password", "Забыли пароль")} text={text("Forgot password", "Забыли пароль")} disabled={busy} onclick={() => show("recover")} />{/if}
-      {#if mode === "recover" && firstMode === "unlock"}<UiButton label={text("Back", "Назад")} text={text("Back", "Назад")} disabled={busy} onclick={() => show("unlock")} />{/if}
-      {#if onclose}<UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={onclose} />{/if}
-      <BusyButton {busy} label={text("Working…", "Выполняется…")}><UiButton type="submit" form="password-form" tone="primary" disabled={!ready || busy} label={actionLabel} text={actionLabel} /></BusyButton>
+      {#if mode === "unlock"}<UiButton size="medium" label={text("Forgot password", "Забыли пароль")} text={text("Forgot password", "Забыли пароль")} disabled={busy} onclick={() => show("recover")} />{/if}
+      {#if mode === "recover" && firstMode === "unlock"}<UiButton size="medium" label={text("Back", "Назад")} text={text("Back", "Назад")} disabled={busy} onclick={() => show("unlock")} />{/if}
+      {#if onclose}<UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={onclose} />{/if}
+      <BusyButton {busy} label={text("Working…", "Выполняется…")}><UiButton size="medium" type="submit" form="password-form" tone="primary" disabled={!ready || busy} label={actionLabel} text={actionLabel} /></BusyButton>
     {/if}
   {/snippet}
 </UiModalDialog>
 
 <style>
-  .fields { display: grid; gap: 8px; min-width: 0; }
-  .remember { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+  .fields { display: grid; gap: var(--app-space-2); min-width: 0; }
+  .remember { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-height: var(--karatala-row-single); }
   .recovery-key { margin: 0; padding: 8px; border-radius: 6px; background: var(--karatala-color-surface-subtle, transparent); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
   /* Reserved lines: a message that appears here does not move the fields or the buttons. */
   .hint, .copy-status { display: block; min-height: 1.3em; color: var(--karatala-color-muted); }

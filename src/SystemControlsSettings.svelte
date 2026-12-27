@@ -84,10 +84,10 @@
 </div>
 
 <style>
-  .system-controls { display: grid; gap: 4px; min-width: 0; }
+  .system-controls { display: grid; gap: var(--app-space-1); min-width: 0; }
   /* The shortcut editor takes the width of the Settings control column. */
-  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) var(--settings-control-width, 180px); align-items: center; gap: 6px; min-height: 34px; }
-  .shortcuts { display: grid; gap: 4px; }
+  .shortcut { display: grid; grid-template-columns: minmax(68px, 1fr) var(--settings-control-width, 180px); align-items: center; gap: var(--app-space-2); min-height: var(--karatala-row-single); }
+  .shortcuts { display: grid; gap: var(--app-space-1); }
   .shortcut-label { overflow-wrap: anywhere; }
   .shortcut-binding { display: flex; justify-content: flex-end; min-width: 0; }
 </style>
