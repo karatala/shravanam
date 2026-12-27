@@ -49,7 +49,8 @@ export function searchSpeechModels(query: string) {
   return speechModels.filter(model => words.every(word => model.file.toLowerCase().replace(/[_-]/g, " ").includes(word)));
 }
 
-export type ModelDownload = { file: string; received: number; total: number; phase: "downloading" | "verifying" | "complete" | "cancelled" | "failed"; error: string };
+/** total is 0 while the size of a link download is unknown; custom marks a model of a link of the person (src/model-url.ts). */
+export type ModelDownload = { file: string; received: number; total: number; phase: "downloading" | "verifying" | "complete" | "cancelled" | "failed"; error: string; custom?: boolean };
 export function enoughModelSpace(model: SpeechModel, received: number, freeBytes: number) { return freeBytes >= model.bytes - received + modelReserveBytes; }
 export const modelErrors = {
   space: "Not enough free space for this model. Free some space or choose a smaller model. / Недостаточно места для этой модели. Освободите место или выберите модель меньше.",

@@ -1,11 +1,12 @@
 import { spawn, execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { createConfigFile } from "./config-file.js";
 import { createModelDownloads } from "./model-download.js";
 import { modelErrors } from "../src/model-catalog.ts";
+import { modelUrlErrors } from "../src/model-url.ts";
 import { transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
 const activePhases = ["preparing", "transcribing", "saving"];
@@ -65,7 +66,28 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       if (job.phase === "interrupted") job.error = "Transcription was interrupted. Start it again when ready. / Расшифровка была прервана. Запустите её снова, когда будете готовы.";
     }
   } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
-  const snapshot = () => structuredClone({ config, job, download: models.state(), downloaded: models.downloaded() });
+  const snapshot = () => structuredClone({ config, job, download: models.state(), downloaded: models.downloaded(), custom: models.custom() });
+  /** @type {AbortController | null} */
+  let probing = null;
+  const trialAbort = new AbortController();
+  /**
+   * A trial run of whisper-cli with a model of a link on one second of silence. Without whisper-cli the check of the first bytes is the only check.
+   * @param {string} model
+   */
+  async function trialRun(model) {
+    let whisper;
+    try { whisper = await executable(config.executable, "whisper-cli", "", bundledWhisper); } catch { return; }
+    const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true });
+    const directory = await mkdtemp(join(root, "trial-"));
+    try {
+      const wave = Buffer.alloc(44 + 32000);
+      wave.write("RIFF", 0); wave.writeUInt32LE(36 + 32000, 4); wave.write("WAVEfmt ", 8); wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
+      wave.writeUInt32LE(16000, 24); wave.writeUInt32LE(32000, 28); wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write("data", 36); wave.writeUInt32LE(32000, 40);
+      await writeFile(join(directory, "silence.wav"), wave);
+      try { await run(whisper, ["-m", model, "-f", join(directory, "silence.wav"), "-l", "en", "-np", "-nt"], { signal: trialAbort.signal, timeout: 120000 }); }
+      catch { throw new Error(modelUrlErrors.trial); }
+    } finally { await rm(directory, { recursive: true, force: true }).catch(() => {}); }
+  }
   async function saveConfig(next) {
     const previous = config; config = next;
     try { await settings.save({ Transcription: { Whisper: config.executable, Model: config.model, Ffmpeg: config.ffmpeg, Language: config.language } }); } catch { config = previous; throw new Error("Cannot save transcription settings. Check free space and folder access. / Не удалось сохранить настройки распознавания. Проверьте свободное место и доступ к папке."); }
@@ -131,6 +153,24 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       } else if (command.type === "download-model") {
         if (active) throw new Error(modelErrors.busy);
         void models.start(command.file, async path => { if (!active && !closed) await saveConfig({ ...config, model: path }); });
+      } else if (command.type === "probe-model-url") {
+        probing?.abort(); const controller = probing = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 30000);
+        try { return { ...snapshot(), probe: await models.probeUrl(command.url, controller.signal) }; }
+        catch (error) { throw controller.signal.aborted && probing === controller ? new Error(modelErrors.network) : error; }
+        finally { clearTimeout(timer); if (probing === controller) probing = null; }
+      } else if (command.type === "download-model-url") {
+        if (active) throw new Error(modelErrors.busy);
+        void models.startUrl(command.url, trialRun, async path => { if (!active && !closed) await saveConfig({ ...config, model: path }); });
+      } else if (command.type === "use-custom-model") {
+        if (active) throw new Error(modelErrors.busy);
+        if (!models.custom().some(item => item.file === command.file)) throw new Error(modelUrlErrors.address);
+        await saveConfig({ ...config, model: models.customPath(command.file) });
+      } else if (command.type === "delete-custom-model") {
+        const path = models.customPath(command.file);
+        if (active && config.model === path) throw new Error(modelErrors.busy);
+        await models.removeCustom(command.file);
+        if (config.model === path) await saveConfig({ ...config, model: "" });
       } else if (command.type === "cancel-model-download") models.cancel();
       else if (command.type === "delete-model") {
         const path = models.path(command.file);
@@ -145,7 +185,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       } else if (command.type === "cancel" && active && job.phase !== "saving") { active.cancelled = true; active.abort.abort(); }
       return snapshot();
     },
-    async close() { closed = true; models.close(); if (active) { active.cancelled = true; active.abort.abort(); await active.done; } await writes; },
-    terminate() { closed = true; models.close(); if (active) { active.cancelled = true; active.abort.abort(); } },
+    async close() { closed = true; trialAbort.abort(); models.close(); if (active) { active.cancelled = true; active.abort.abort(); await active.done; } await writes; },
+    terminate() { closed = true; trialAbort.abort(); models.close(); if (active) { active.cancelled = true; active.abort.abort(); } },
   };
 }

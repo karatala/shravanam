@@ -10,6 +10,7 @@
   import { iconPaths } from "./icon-paths";
   import { requestLibrary } from "./library-client";
   import { searchSpeechModels, speechModelName, type SpeechModel } from "./model-catalog";
+  import { looksLikeModelUrl, type ModelUrlFile } from "./model-url";
   import { transcriptionDefaults, validTranscriptionConfig, type TranscriptionConfig, type TranscriptionState, type TranscriptionCommand } from "./transcription";
   let { mediaId, active, russian, oncomplete, onopen }: { mediaId: string | null; active: boolean; russian: boolean; oncomplete?: () => unknown; onopen?: (recordId: string) => unknown } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
@@ -25,6 +26,23 @@
   const shownModels = $derived(searchSpeechModels(modelQuery).slice(0, 8));
   const downloading = $derived(jobState?.download && ["downloading", "verifying"].includes(jobState.download.phase) ? jobState.download : null);
   const megabytes = (bytes: number) => `${Math.round(bytes / 1048576)} ${text("MB", "МБ")}`;
+  // A link in the search field shows its model files in place of the catalog; the computer downloads one only on a press (src/model-url.ts).
+  const linkMode = $derived(!android && looksLikeModelUrl(modelQuery));
+  let linkFiles = $state.raw<ModelUrlFile[]>([]);
+  let linkChecking = $state(false);
+  let linkTimer: ReturnType<typeof setTimeout> | undefined, linkRequest = 0;
+  function checkLink(value: string) {
+    clearTimeout(linkTimer); linkFiles = []; const request = ++linkRequest;
+    if (android || !looksLikeModelUrl(value)) { linkChecking = false; return; }
+    linkChecking = true; failure = "";
+    linkTimer = setTimeout(async () => {
+      try { const next = await requestLibrary({ type: "transcription", command: { type: "probe-model-url", url: value.trim() } }); if (request === linkRequest) { linkFiles = next.probe?.files ?? []; apply(next); } }
+      catch (error) { if (request === linkRequest) failure = error instanceof Error ? error.message.split(" / ")[russian ? 1 : 0] ?? error.message : text("Cannot read this link. Check it and the connection.", "Не удалось прочитать ссылку. Проверьте её и соединение."); }
+      finally { if (request === linkRequest) linkChecking = false; }
+    }, 500);
+  }
+  const customSelected = (file: string) => !!draft.model && draft.model.replace(/\\/g, "/").endsWith(`/models/custom/${file}`);
+  const linkProgress = (file: string) => downloading?.custom && downloading.file === file ? (downloading.total ? `${Math.floor(downloading.received * 100 / downloading.total)}%` : megabytes(downloading.received)) : "";
   // The selected model: on Android the one private model, on the computer the path in the settings.
   const selectedModel = (model: SpeechModel) => android ? jobState?.model?.name === model.file : !!draft.model && draft.model.replace(/\\/g, "/").endsWith(`/models/${model.file}`);
   let polling = false, stopped = false, completed = "";
@@ -73,7 +91,16 @@
     {#if !android}<details><summary>{text("Local programs", "Локальные программы")}</summary><div class="paths"><UiTextInput aria-label={text("Path to whisper-cli", "Путь к whisper-cli")} placeholder={text("whisper-cli · empty: PATH", "whisper-cli · пусто: PATH")} value={draft.executable} disabled={!!running || busy} oninput={event => { draft.executable = event.currentTarget.value; dirty = true; }} /><UiTextInput aria-label={text("Path to ffmpeg", "Путь к ffmpeg")} placeholder={text("ffmpeg · empty: PATH", "ffmpeg · пусто: PATH")} value={draft.ffmpeg} disabled={!!running || busy} oninput={event => { draft.ffmpeg = event.currentTarget.value; dirty = true; }} /></div></details>{/if}
   </form>
   <div class="models" aria-label={text("Speech models", "Модели распознавания")}>
-    <UiTextInput aria-label={text("Search models", "Поиск моделей")} placeholder={text("Search: tiny, medium, large…", "Поиск: tiny, medium, large…")} value={modelQuery} oninput={event => { modelQuery = event.currentTarget.value; }} />
+    <UiTextInput aria-label={text("Search models or paste a link", "Поиск моделей или ссылка")} placeholder={android ? text("Search: tiny, medium, large…", "Поиск: tiny, medium, large…") : text("Search: tiny, large… or paste a link", "Поиск: tiny, large… или ссылка")} value={modelQuery} oninput={event => { modelQuery = event.currentTarget.value; checkLink(modelQuery); }} />
+    {#if linkMode}
+      {#if linkChecking}<p class="hint"><InlineSpinner label={text("Checking the link", "Проверка ссылки")} /> {text("Checking the link…", "Проверка ссылки…")}</p>{/if}
+      {#each linkFiles as file (file.url)}
+        <div class="model-row"><span class="model" title={file.file}>{file.file}</span><span class="size">{linkProgress(file.file) || (file.bytes ? megabytes(file.bytes) : text("size unknown", "размер неизвестен"))}{file.sha256 ? "" : text(" · checksum unknown", " · контрольная сумма неизвестна")}</span>
+          {#if downloading?.custom && downloading.file === file.file}<UiButton label={text("Cancel model download", "Отменить загрузку модели")} path={iconPaths.close} variant="icon" disabled={busy || downloading.phase === "verifying"} onclick={() => command({ type: "cancel-model-download" })} />
+          {:else}<UiButton label={text(`Download by link: ${file.file}`, `Скачать по ссылке: ${file.file}`)} path={iconPaths.download} variant="icon" disabled={!!running || busy || !!downloading} onclick={() => command({ type: "download-model-url", url: file.url })} />{/if}
+        </div>
+      {/each}
+    {:else}
     {#each shownModels as model (model.file)}
       {@const current = jobState?.download?.file === model.file ? jobState.download : null}
       {@const present = jobState?.downloaded?.includes(model.file) ?? false}
@@ -83,10 +110,20 @@
         {:else}<UiButton label={text(`Download ${speechModelName(model.file)}, ${megabytes(model.bytes)}`, `Скачать ${speechModelName(model.file)}, ${megabytes(model.bytes)}`)} path={iconPaths.download} variant="icon" disabled={!!running || busy || !!downloading} onclick={() => command({ type: "download-model", file: model.file })} />{/if}
       </div>
     {:else}<p class="hint">{text("No model with this name.", "Нет модели с таким названием.")}</p>{/each}
+    {/if}
+    {#if !android && jobState?.custom?.length}
+      <span class="caption">{text("My models", "Мои модели")}</span>
+      {#each jobState.custom as model (model.file)}
+        <div class="model-row"><span class="model" title={model.file}>{model.file}{customSelected(model.file) ? text(" · selected", " · выбрана") : ""}</span><span class="size">{megabytes(model.bytes)}</span>
+          {#if !customSelected(model.file)}<UiButton label={text(`Use ${model.file}`, `Использовать ${model.file}`)} path={iconPaths.check} variant="icon" disabled={!!running || busy} onclick={() => command({ type: "use-custom-model", file: model.file })} />{/if}
+          <UiButton label={text(`Delete ${model.file} from this device`, `Удалить ${model.file} с этого устройства`)} path={iconPaths.delete} variant="icon" disabled={!!running || busy || (!!downloading?.custom && downloading.file === model.file)} onclick={() => command({ type: "delete-custom-model", file: model.file })} />
+        </div>
+      {/each}
+    {/if}
   </div>
   <p class="hint">{android ? text("On this device only. Download a model with a press, or choose your own ggml file with Model. Use a local file or downloaded copy. Keep Shravanam open while it works.", "Только на этом устройстве. Скачайте модель кнопкой или выберите свой файл ggml кнопкой «Модель». Нужен локальный файл или скачанная копия. Не закрывайте Shravanam во время работы.") : text("On this computer only. Models come from Hugging Face (whisper.cpp, MIT) only on a press. Audio is not sent anywhere.", "На этом компьютере. Модели скачиваются с Hugging Face (whisper.cpp, MIT) только по нажатию. Аудио никуда не отправляется.")}</p>
   {#if jobState?.job}<div class="job" role="status"><span>{#if running}<InlineSpinner label={phases[jobState.job.phase]} /> {/if}{phases[jobState.job.phase]}{jobState.job.phase === "transcribing" ? ` · ${jobState.job.percent}%` : ""}{jobState.job.mediaId && jobState.job.mediaId !== mediaId ? text(" · another recording", " · другая запись") : ""}</span>{#if jobState.job.phase === "complete" && jobState.job.recordId && jobState.job.mediaId === mediaId}<UiButton label={text("Open transcript", "Открыть расшифровку")} text={text("Open", "Открыть")} path={iconPaths.subtitles} onclick={() => { onopen?.(jobState!.job!.recordId!); popupOpen = false; }} />{/if}</div>{/if}
-  <ErrorNotice message={failure || jobState?.job?.error?.split(" / ")[russian ? 1 : 0] || ""} />
+  <ErrorNotice message={failure || (jobState?.download?.phase === "failed" ? jobState.download.error.split(" / ")[russian ? 1 : 0] : "") || jobState?.job?.error?.split(" / ")[russian ? 1 : 0] || ""} />
   </section>
 </UiMiniPopup>
 
@@ -101,6 +138,7 @@
   .model-row .model { flex: 1; }
   .size { color: var(--karatala-color-muted); font-size: var(--ui-font-small); white-space: nowrap; }
   .hint, summary { color: var(--karatala-color-muted); font-size: var(--ui-font-small); margin: 0; }
+  .caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 600; margin-block-start: 6px; }
   summary { cursor: pointer; padding: 4px 0; }
   .job { font-size: var(--ui-font-normal); justify-content: space-between; }
 </style>
