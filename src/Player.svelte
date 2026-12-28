@@ -202,7 +202,6 @@
     if (id === "queue") return queueSupported || !!playlistQueue;
     if (id === "sleep") return !!playback.sleep;
     if (id === "bookmark") return nativeDesktop || (android && !!playback.librarySupported);
-    if (id === "note") return !!current;
     return true;
   }
   /** The queue has its own panel beside a wide Player, so its button is not in the Player there. */
@@ -219,8 +218,6 @@
   const miniSide = $derived(fittingSide(miniButtons, miniWidth > 0 && miniWidth < 720 ? Math.floor((miniWidth - 116) / 2 / 40) : 2));
   const sleepOn = $derived(!!playback.sleep && !["idle", "expired"].includes(playback.sleep.phase));
   function nextSpeed() { const steps = speedOptions.filter(option => option.value !== "custom").map(option => Number(option.value)); command({ type: "speed", value: steps[(steps.indexOf(speed) + 1) % steps.length] ?? 1 }); }
-  // A new note opens in place in the About page of the details; without the details it opens in the Editor.
-  async function startNote() { if (detailsPanel) { selectDetailsTab("about"); await tick(); detailsPanel.startNote(); return; } openEditor(); await tick(); libraryPanel?.startNote(); }
   /** What a button does when it is in the More popup. */
   function buttonAction(id: PlayerButtonId) {
     const name = playerButtonName(id, russian), path = iconPaths[playerButtonIcons[id]];
@@ -232,7 +229,6 @@
     if (id === "shuffle") return { label: toggle(!!playback.shuffle), path, disabled: !ready || !current, run: () => command({ type: "shuffle", value: !playback.shuffle }) };
     if (id === "queue") return { label: name, path, run: () => { queueOpen = true; } };
     if (id === "sleep") return { label: toggle(sleepOn), path, run: () => sleepCommand({ type: sleepOn ? "stop" : "start" }) };
-    if (id === "note") return { label: text("New note", "Новая заметка"), path, disabled: !currentLibraryId, run: startNote };
     return { label: text("Open files", "Открыть файлы"), path, run: () => { void openFiles(); } };
   }
   let navigationWidth = $state(0), navigationHeight = $state(0);
@@ -830,8 +826,8 @@
   const detailsOptions = $derived.by((): DetailsOption[] => {
     const list: DetailsOption[] = [], add = (value: DetailsTab, count: number | undefined, empty = !count) => list.push({ value, count, empty });
     // Only the signals of a sequence that ended with sleep are rows of the list (owner decision of 2026-12-28), so only they are counted.
-    add("marks", currentChapters.length + libraryMarkers.length + timedNotes.length + (currentSleep?.timeline?.filter(marker => marker.kind !== "signal").length ?? 0) + confirmedSleepSignals(currentSleep?.timeline ?? []).size);
-    if (detailsMaterials) { add("text", detailsCounts.subtitles ?? 0); add("about", undefined, false); add("fx", undefined, false); }
+    add("marks", currentChapters.length + libraryMarkers.length + (currentSleep?.timeline?.filter(marker => marker.kind !== "signal").length ?? 0) + confirmedSleepSignals(currentSleep?.timeline ?? []).size);
+    if (detailsMaterials) { add("text", detailsCounts.subtitles ?? 0); add("about", undefined, false); add("note", undefined, !hasNote); add("fx", undefined, false); }
     return list;
   });
   // The last chosen tab opens for a recording, or the first tab with content when it is empty. Until the person presses a tab, the choice follows counts that arrive later.
@@ -847,15 +843,10 @@
   // The kinds of the Marks page, chosen in the colored filter of the details row and kept on this device; an empty choice shows every kind.
   let markerFilter = $state<MarkerFilterKind[]>(readMarkerFilter());
   const detailsEditing = $derived(detailsMode === "edit" && !!detailsPanel);
-  /** Notes of the current recording with a time: rows of the markers list. Their text is changed in the About page. */
-  const timedNotes = $derived.by(() => {
-    const records = nativeLibrary?.library.records ?? [], media = records.find(record => record.kind === "media" && record.id === currentLibraryId);
-    const source = media?.kind === "media" ? media.value.sourceId : null;
-    return records.flatMap(record => record.kind === "note" && record.value.time !== null && (record.value.targetId === currentLibraryId || !!source && record.value.targetId === source) ? [{ id: record.id, time: record.value.time, text: record.value.text }] : []);
-  });
+  /** The one note of the current recording has text (2026-12-28): its tab is not empty. */
+  const hasNote = $derived((nativeLibrary?.library.records ?? []).some(record => record.kind === "note" && record.value.targetId === currentLibraryId && !!record.value.text.trim()));
   /** The cover pencil: the edit mode of the details pages, or the Editor page where this Player has no details. */
   function toggleDetailsEdit() { if (detailsPanel) detailsPanel.setEditing(detailsMode !== "edit"); else openEditor(); }
-  async function editTimedNote(id: string) { selectDetailsTab("about"); await tick(); detailsPanel?.openNoteEditor(id); }
   /** The common More button of the details pages: the actions of the shown page. The cover pencil alone turns the edit mode on and off (owner note of 2026-12-28). */
   let detailsMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   function detailsMenuItems() {
@@ -870,7 +861,7 @@
   let recordingCounts = $state<Record<string, number | undefined>>({});
   let recordingMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   const recordingCard = $derived(readerTargetId ? recordingCardData(libraryCards, savedLibrary, { mediaId: readerTargetId }) : undefined);
-  const recordingOptions = $derived<DetailsOption[]>([{ value: "marks", count: (recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0), empty: !((recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0)) }, { value: "text", count: recordingCounts.subtitles ?? 0, empty: !recordingCounts.subtitles }, { value: "about", empty: false }, { value: "fx", empty: false }]);
+  const recordingOptions = $derived<DetailsOption[]>([{ value: "marks", count: (recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0), empty: !((recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0)) }, { value: "text", count: recordingCounts.subtitles ?? 0, empty: !recordingCounts.subtitles }, { value: "about", empty: false }, { value: "note", empty: recordingCounts.note === 0 }, { value: "fx", empty: false }]);
   function recordingMenuItems() { return libraryPanel?.menuItems() ?? []; }
   function openEditor(mediaId?: string | null, tab?: DetailsTab) {
     if (!mediaId || openDetailsFor(mediaId)) { if (!mediaId) navigate("player"); return; }
@@ -1062,7 +1053,7 @@
   function openDetailsFor(mediaId: string, recordId?: string) {
     if (mediaId !== currentLibraryId || !detailsPanel || !detailsOptions.length) return false;
     const record = recordId ? nativeLibrary?.library.records.find(item => item.id === recordId) : undefined;
-    const kind = record?.kind === "text" && (record.value.role === "subtitle" || record.value.role === "transcript") ? "subtitles" : record?.kind === "bookmark" || record?.kind === "chapter" || record?.kind === "note" && record.value.time !== null ? "bookmarks" : undefined;
+    const kind = record?.kind === "text" && (record.value.role === "subtitle" || record.value.role === "transcript") ? "subtitles" : record?.kind === "bookmark" || record?.kind === "chapter" ? "bookmarks" : record?.kind === "note" ? "note" : undefined;
     selectDetailsTab(detailsTabForView(kind));
     navigate("player");
     return true;
@@ -1237,8 +1228,7 @@
   function moreActions() {
     // A phone has no room for the Browser button in the header, so the popup offers it.
     const browser = !stageWide && current && browserAvailable && currentSourceUrl ? [{ label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, disabled: !ready || browserOpening, run: () => browseAddress(currentSourceUrl) }] : [];
-    // A new note is not in this popup (owner note of 2026-12-28): the Note button, when the person places it, and the details create notes.
-    const hidden = playerButtonIds.filter(id => id !== "note" && buttonAvailable(id) && !shownButtons.has(id)).map(buttonAction);
+    const hidden = playerButtonIds.filter(id => buttonAvailable(id) && !shownButtons.has(id)).map(buttonAction);
     const intake = intakeActions().filter(action => action.path !== iconPaths.folderOpen);
     return [...hidden, ...intake, ...browser];
   }
@@ -1383,7 +1373,7 @@
       {#if queuedCount > 0}<UiButton size="large" label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} notes={openingCard ? [] : timedNotes} onnote={id => void editTimedNote(id)} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
       <div class="player-header is-wide" bind:clientWidth={controlsWidth}>
@@ -1453,7 +1443,7 @@
       <AndroidDownloads preview library={previewLibrary} onopenplaylist={() => {}} bind:this={androidDownloadsPanel} sort={librarySort} cardView={libraryView} query={libraryQuery} sourceUrl={previewDownloadUrl} active={panel === "saved" && savedView === "downloads"} onplay={() => {}} />
     </div>
   {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
-  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} ondownloadsqueued={() => downloadPanel?.refreshDownloads()} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
+  {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} onopenlink={openDetailsLink} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} ondownloadsqueued={() => downloadPanel?.refreshDownloads()} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} files={downloadPanel?.trashedFiles()} onfiles={(action, ids) => downloadPanel!.changeFiles(action, ids)} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved" && savedView !== "trash"}
@@ -1541,7 +1531,7 @@
 {#snippet detailsMenuButton()}<RecordingSearchButton library={savedLibrary} mediaId={currentLibraryId} {russian} onopen={openSearchResult} /><UiContextMenu bind:this={detailsMenu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={detailsMenuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" disabled={!detailsMenuItems().length} onclick={event => detailsMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/snippet}
 {#snippet detailsContent()}{#if nativeLibrary && currentLibraryId}
   <LibraryPanel bind:this={detailsPanel} embedded bottomOffset={bannerSpace} shownView={detailsTab && detailsTab !== "marks" ? detailsPanelViews[detailsTab] : undefined} bind:counts={detailsCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId, sleep: currentSleep}} onplaybackcommand={command}
-    active={panel === "player" && (detailsTab === "text" || detailsTab === "about" || detailsTab === "fx")} bind:mode={detailsMode} library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} seekTime={displayedTime} {seekPending} seekDisabled={!canSeek}
+    active={panel === "player" && (detailsTab === "text" || detailsTab === "about" || detailsTab === "note" || detailsTab === "fx")} bind:mode={detailsMode} library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} seekTime={displayedTime} {seekPending} seekDisabled={!canSeek}
     duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => seekTo(time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
 {/if}{/snippet}
 {#snippet controls()}<div class="control-row flat-tools" bind:clientWidth={rowWidth}>
@@ -1565,7 +1555,6 @@
     {:else}<span class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>{/if}
   {:else if id === "queue"}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled={false} size="large" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />
   {:else if id === "sleep"}<UiButton label={sleepOn ? text("Sleep timer: on", "Таймер сна: включён") : text("Sleep timer: off", "Таймер сна: выключен")} path={iconPaths.moon} variant="icon" filled={false} size="large" active={sleepOn} onclick={() => sleepCommand({ type: sleepOn ? "stop" : "start" })} />
-  {:else if id === "note"}<UiButton label={text("New note", "Новая заметка")} path={iconPaths.note} variant="icon" filled={false} size="large" disabled={!currentLibraryId} onclick={() => void startNote()} />
   {:else}<UiButton label={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} variant="icon" filled={false} size="large" onclick={() => void openFiles()} />{/if}
 {/snippet}
 {#snippet playerTitle(withAlbum: boolean)}<h2 class:empty={!playerShown} title={currentTitle}>

@@ -160,6 +160,11 @@ final class LibraryExchange {
     // Texts for the person.
     private static String copyProblem(String name) { return "Cannot read the library of another device from sync/" + name + ". The file is not copied completely yet or is damaged. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать библиотеку другого устройства из sync/" + name + ". Файл ещё не скопирован полностью или повреждён. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас»."; }
     private static String settingsProblem(String name) { return "Cannot read the speed and seek steps of another device from sync/" + name + ". The file is not copied completely yet or is damaged. Wait until your sync application finishes, then press Sync now. / Не удалось прочитать скорость и шаги перемотки другого устройства из sync/" + name + ". Файл ещё не скопирован полностью или повреждён. Дождитесь окончания синхронизации папки и нажмите «Обменяться сейчас»."; }
+    /** A cover or subtitle file above the limit of one file, named with its recording. The shared TypeScript writes the text. */
+    private String largeFileProblem(String id) {
+        try { return ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "large-file").put("id", id))).getString("message"); }
+        catch (Exception failure) { return largeProblem(id); }
+    }
     private static String largeProblem(String name) { return "The file " + name + " in the library folder is too large and was not read. / Файл " + name + " в папке библиотеки слишком большой и не был прочитан."; }
     private static String versionProblem(String name) { return "The library in sync/" + name + " was made by a newer Shravanam. Install the newest version on this device. / Библиотеку в sync/" + name + " создала более новая версия Shravanam. Установите на это устройство последнюю версию."; }
     private static String sameNameProblem(String device) { return "Another device also uses the name \"" + device + "\". Give each device its own name in Settings, Library and sync, for example \"" + DEVICE_EXAMPLE + "\". / Имя «" + device + "» использует и другое устройство. Дайте каждому устройству своё имя в Настройках, раздел «Библиотека и обмен», например «" + DEVICE_EXAMPLE + "»."; }
@@ -351,7 +356,7 @@ final class LibraryExchange {
     /** Makes `covers` and `subs` of this device and of the folder equal. The later change of a file wins. */
     private void exchangeFiles() throws Exception {
         JSONObject codes = ProfileData.withLibrary(this.context, false, (database, settings) -> database.call(new JSONObject().put("type", "media").put("settings", settings))).getJSONObject("codes"), renamed = codes.getJSONObject("renamed");
-        Set<String> live = strings(codes.getJSONArray("live")), deleted = strings(codes.getJSONArray("deleted")); List<String> bad = new ArrayList<>(); List<Incoming> incoming = new ArrayList<>(); JSONArray moves = new JSONArray(); Set<String> targets = new HashSet<>();
+        Set<String> live = strings(codes.getJSONArray("live")), deleted = strings(codes.getJSONArray("deleted")); List<String> bad = new ArrayList<>(); List<Incoming> incoming = new ArrayList<>(); JSONArray moves = new JSONArray(), versions = new JSONArray(); Set<String> targets = new HashSet<>();
         JSONObject before = this.saved.optJSONObject("files") == null ? new JSONObject() : this.saved.getJSONObject("files"), records = new JSONObject();
         this.lockedFiles = 0;
         for (String folder : new String[] { "covers", "subs" }) {
@@ -390,7 +395,7 @@ final class LibraryExchange {
                 if (targets.contains(id)) continue;
                 if (locked.contains(name)) { if (record != null) records.put(id, record); continue; }
                 String localFact = fact(local), sharedFact = shared == null ? null : shared.fact(); boolean localChanged = !Objects.equals(localFact, saved(record, 0)), sharedChanged = !Objects.equals(sharedFact, saved(record, 1));
-                if (Math.max(local == null ? 0 : local.size, shared == null ? 0 : shared.size) > FILE_LIMIT) { this.found.add(largeProblem(id)); if (record != null) records.put(id, record); continue; }
+                if (Math.max(local == null ? 0 : local.size, shared == null ? 0 : shared.size) > FILE_LIMIT) { this.found.add(this.largeFileProblem(id)); if (record != null) records.put(id, record); continue; }
                 boolean upload = shared == null ? localFact != null : !sharedChanged && localChanged; Incoming file = null; byte[] own = null;
                 if (shared == null && localFact == null) continue;
                 if (shared != null && !sharedChanged && !localChanged) { records.put(id, record); continue; }
@@ -403,21 +408,25 @@ final class LibraryExchange {
                     }
                 }
                 if (localFact != null) own = LibraryFiles.read(new File(this.home, id));
+                boolean conflict = false;
                 if (file != null && !upload) {
                     if (Arrays.equals(own, file.data)) { records.put(id, record(localFact, sharedFact)); continue; }
                     upload = localChanged && local != null && local.time > file.time;
+                    // Both devices changed this subtitle file: the later one wins, and the other one stays on this device as another version (src/data/db/versions.ts).
+                    conflict = folder.equals("subs") && localChanged && own != null && file.data != null;
                 }
+                if (conflict) versions.put(new JSONObject().put("id", id).put("text", new String(upload ? file.data : own, StandardCharsets.UTF_8)).put("changed", (upload ? file.time : local.time) / 1000));
                 if (upload) { records.put(id, record(localFact, this.writeShared(folder, name, own).fact())); continue; }
                 file.local = localFact; file.shared = sharedFact; incoming.add(file);
                 if (record != null) records.put(id, record);
             }
         }
-        if (!incoming.isEmpty() || moves.length() > 0) this.takeFiles(incoming, moves, records, bad);
+        if (!incoming.isEmpty() || moves.length() > 0 || versions.length() > 0) this.takeFiles(incoming, moves, versions, records, bad);
         if (!bad.isEmpty()) this.found.add(filesProblem(bad));
         if (!this.waiting) this.copies.removeDeleted(this.folder, deleted);
         this.saved.put("files", records); this.save();
     }
-    private void takeFiles(List<Incoming> incoming, JSONArray moves, JSONObject records, List<String> bad) throws Exception {
+    private void takeFiles(List<Incoming> incoming, JSONArray moves, JSONArray versions, JSONObject records, List<String> bad) throws Exception {
         if (!this.player.capture().paused) { this.waiting = true; return; }
         List<Incoming> ready = new ArrayList<>();
         try {
@@ -428,12 +437,14 @@ final class LibraryExchange {
                     ready.add(file); JSONObject name = new JSONObject().put("folder", file.folder).put("name", file.name);
                     if (file.data == null) moves.put(name.put("to", JSONObject.NULL)); else { LibraryFiles.write(new File(this.home, "incoming-" + file.folder + "/" + file.name), file.data); names.put(name); }
                 }
-                return database.call(new JSONObject().put("type", "accept").put("names", names).put("moves", moves).put("settings", settings));
+                return database.call(new JSONObject().put("type", "accept").put("names", names).put("moves", moves).put("versions", versions).put("settings", settings));
             });
             Set<String> accepted = new HashSet<>(); JSONArray list = result.getJSONArray("accepted"); for (int idx = 0; idx < list.length(); idx++) accepted.add(list.getJSONObject(idx).getString("folder") + "/" + list.getJSONObject(idx).getString("name"));
+            // A complete file that the library did not take breaks a size limit of the library; the message names its recording (exchange-limits.ts).
+            Set<String> refused = new HashSet<>(); JSONArray limits = result.optJSONArray("refused"); if (limits != null) for (int idx = 0; idx < limits.length(); idx++) { refused.add(limits.getJSONObject(idx).getString("id")); this.found.add(limits.getJSONObject(idx).getString("message")); }
             if (!result.isNull("store")) this.merged++;
             for (Incoming file : ready) {
-                if (file.data != null && !accepted.contains(file.id)) { bad.add(file.id); continue; }
+                if (file.data != null && !accepted.contains(file.id)) { if (!refused.contains(file.id)) bad.add(file.id); continue; }
                 if (file.data != null && !new File(this.home, file.id).setLastModified(file.time)) PlaybackDiagnostics.record("exchange.file.time", "Cannot keep the time of a file from the library folder");
                 records.put(file.id, record(this.localFact(file.folder, file.name), file.shared));
             }

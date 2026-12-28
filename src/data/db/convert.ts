@@ -7,6 +7,7 @@ import { coverFileName, fileExt, identityKey, itemCode, languageBit, languageId,
 import { effectRows } from "./effects";
 import { collectionIdentity, recordingIdentity, type Identity } from "./identity";
 import { addHeat, encodeSleeps, mergeHeat, mergeSleeps } from "./listening";
+import { foldLegacyNotes } from "./memo";
 import { deletedKinds, mediaFlags, sourceFlags, sourceKinds, subtitleOrigins, type Sql } from "./schema";
 
 /** Facts of this device that the library records do not contain. All keys are recording IDs of the library. */
@@ -270,6 +271,8 @@ export function convertLibrary(database: Sql, library: Library, options: Convert
   }
   function pick({ provider, ext }: Key) { return { provider, ext }; }
 
+  // Notes of the earlier form become the one note of their recording (memo.ts).
+  foldLegacyNotes(sql);
   result.settings = ofKind("settings")[0]?.value ?? null;
   return result;
 }

@@ -3,7 +3,10 @@ import { AndroidTables, type DeviceFile, type TableFiles, type TableState } from
 import { textHash } from "./data/content-identity";
 import { byteText } from "./data/db/bytes";
 import { DatabaseVersionError, type Sql, type SqlValue } from "./data/db/schema";
-import { DataError, type Library, type PlaybackSettings } from "./data/model";
+import { ANDROID_TIMED_TEXT_BYTES, DataError, type Library, type PlaybackSettings } from "./data/model";
+
+// The phone reads every subtitle track at once, so its library keeps less of them than a computer (model.ts).
+AndroidTables.timedTextLimit = ANDROID_TIMED_TEXT_BYTES;
 
 /** Native work for the tables. `database` 0 is the library, 1 is the opened snapshot of another device. */
 export type LibraryHost = {
@@ -28,7 +31,8 @@ export type LibraryRequest = { settings: PlaybackSettings } & (
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
   | { type: "import"; library: string; prefer: "saved" | "incoming"; check: boolean; revision?: string }
   | { type: "join-file"; revive: boolean; check: boolean; replace?: boolean; everywhere?: boolean; open: string | null; revision?: string }
-  | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[] }
+  | { type: "accept"; names: { folder: "covers" | "subs"; name: string }[]; moves: { folder: "covers" | "subs"; name: string; to: string | null }[]; versions?: { id: string; text: string; changed: number }[] }
+  | { type: "large-file"; id: string }
   | { type: "media" }
   | { type: "cover"; key: string; url?: string }
   | { type: "captions"; key: string }
@@ -68,7 +72,9 @@ function answer(raw: string, host: LibraryHost): string {
     case "join-file":
       try { return JSON.stringify(tables.joinLibraryFile({ device: "file", open: () => { host.openSnapshot(0); return connection(host, 1); }, close: () => host.closeSnapshot() }, { revive: request.revive, check: request.check, ...(request.replace ? { replace: { everywhere: request.everywhere === true, settings: null } } : {}) }, request.open, settings, request.revision)); }
       catch (error) { if (error instanceof DataError || error instanceof DatabaseVersionError) return JSON.stringify({ failed: error instanceof DataError ? error.code : "version", store: null }); throw error; }
-    case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings));
+    case "accept": return JSON.stringify(tables.accept(request.names, request.moves, settings, request.versions ?? []));
+    // A file of the folder above the limit of one file: the message names its recording (exchange-limits.ts).
+    case "large-file": return JSON.stringify({ message: tables.largeFileProblem(request.id) });
     case "media": return JSON.stringify({ media: tables.mediaFiles(), codes: tables.codes() });
     case "cover": return JSON.stringify({ cover: tables.cover(request.key, request.url) });
     case "captions": return JSON.stringify(tables.captions(request.key));

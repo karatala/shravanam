@@ -1,5 +1,7 @@
-import { codeFileName, identityKey, itemCode, languageBit, languageId, type Key } from "./codes";
+import { codeFileName, identityKey, itemCode, languageBit, languageId, parseSubtitleFileName, type Key } from "./codes";
 import { mergeHeat, mergeSleeps } from "./listening";
+import { foldLegacyNotes, memoText, type MemoRow } from "./memo";
+import { settleText, takeBase } from "./versions";
 import { databaseVersion, deletedKinds, hasTable, mediaFileKinds, mediaFlags, syncedTables, type Sql, type SqlValue } from "./schema";
 
 /** STORAGE_PLAN.md section 5 owns the exchange. Each device writes only its own snapshot and reads the others. */
@@ -15,7 +17,7 @@ export const settingsName = (device: string) => `${device}.ini`;
 export function settingsDevice(name: string) { const device = name.endsWith(".ini") ? name.slice(0, -4) : ""; return validDeviceName(device) ? device : null; }
 export function snapshotDevice(name: string) { const device = name.endsWith(".db") ? name.slice(0, -3) : ""; return validDeviceName(device) ? device : null; }
 
-const mediaTables = new Set(["listening", "playlist_item", "bookmark", "segment", "note", "description", "comment", "chapter"]);
+const mediaTables = new Set(["listening", "playlist_item", "bookmark", "segment", "note", "description", "comment", "chapter", "memo_fold"]);
 /** Copies the tables that travel into the empty attached database `snapshot`. The same library always gives the same file. */
 export function fillSnapshot(sql: Sql) {
   const names = syncedTables.map(name => `'${name}'`).join(", ");
@@ -23,7 +25,7 @@ export function fillSnapshot(sql: Sql) {
   try {
     for (const item of sql.all<{ sql: string }>(`SELECT sql FROM main.sqlite_master WHERE sql IS NOT NULL AND tbl_name IN (${names}) ORDER BY type DESC, name`)) sql.exec(item.sql.replace(/^CREATE (TABLE|UNIQUE INDEX|INDEX) /, "CREATE $1 snapshot."));
     // A recording that only a download of this device uses is not a part of the library.
-    for (const name of syncedTables) sql.exec(`INSERT INTO snapshot.${name} SELECT * FROM main.${name}${name === "media" ? " WHERE changed > 0" : mediaTables.has(name) ? " WHERE media IN (SELECT id FROM main.media WHERE changed > 0)" : ""}`);
+    for (const name of syncedTables) sql.exec(`INSERT INTO snapshot.${name} SELECT * FROM main.${name}${name === "media" ? " WHERE changed > 0" : mediaTables.has(name) ? " WHERE media IN (SELECT id FROM main.media WHERE changed > 0)" : name === "memo" ? " WHERE media IS NULL OR media IN (SELECT id FROM main.media WHERE changed > 0)" : ""}`);
     sql.exec("COMMIT");
   } catch (error) { sql.exec("ROLLBACK"); throw error; }
   sql.exec(`PRAGMA snapshot.user_version = ${databaseVersion}`);
@@ -82,6 +84,22 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
   const write = (statement: string, ...values: SqlValue[]) => { sql.run(statement, ...values); changed = true; };
   const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;
   const otherSegments = hasTable(other, "segment"), segments = (from: Sql) => from === sql || otherSegments;
+  // A snapshot of a version before 2026-12-28 has no memo tables: its notes are only in `note`, and the fold below takes them.
+  const otherMemos = hasTable(other, "memo") && hasTable(other, "memo_fold"), memos = (from: Sql) => from === sql || otherMemos;
+  /** Joins the note and description rows of one owner: `column` is media or playlist. */
+  function mergeMemos(from: Sql, column: "media" | "playlist", fromId: number, id: number, counted: boolean) {
+    for (const row of from.all<MemoRow & { role: number }>(`SELECT role, original, edited, changed FROM memo WHERE ${column} = ?`, fromId)) {
+      const saved = sql.all<MemoRow>(`SELECT original, edited, changed FROM memo WHERE ${column} = ? AND role = ?`, id, row.role)[0];
+      if (saved) {
+        const wins = decide(counted, row.changed, saved.changed, () => [[row.original, row.edited], [saved.original, saved.edited]]);
+        // The text that loses a conflict stays here as another version (versions.ts).
+        if (from === other) settleText(sql, `memo:${column}:${id}:${row.role}`, { text: memoText(saved), changed: saved.changed }, { text: memoText(row), changed: row.changed }, wins);
+        if (!wins) continue;
+      } else if (from === other) takeBase(sql, `memo:${column}:${id}:${row.role}`, memoText(row));
+      if (saved && saved.original === row.original && saved.edited === row.edited && saved.changed === row.changed) continue;
+      write(`INSERT INTO memo (${column}, role, original, edited, changed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (${column}, role) DO UPDATE SET original = excluded.original, edited = excluded.edited, changed = excluded.changed`, id, row.role, row.original, row.edited, row.changed);
+    }
+  }
   const providers = new Map(other.all<ProviderRow>("SELECT * FROM provider").map(row => [row.id, row])), codes = new Map<number, string>();
   function localKey(provider: number, ext: string): Key {
     const row = providers.get(provider)!, key = identityKey(sql, { provider: row.code, template: row.url_template, rules: row.rules, ext });
@@ -159,7 +177,17 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
     }
     for (const row of from.all<{ original: string; edited: string | null; changed: number }>("SELECT original, edited, changed FROM description WHERE media = ?", fromId)) {
       const saved = sql.all<typeof row>("SELECT original, edited, changed FROM description WHERE media = ?", id)[0];
-      if (!saved || judge(row.changed, saved, () => [[row.original, row.edited], [saved.original, saved.edited]])) write("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", id, row.original, row.edited, row.changed);
+      const wins = !saved || judge(row.changed, saved, () => [[row.original, row.edited], [saved.original, saved.edited]]);
+      if (saved && from === other) settleText(sql, `description:${id}`, { text: saved.edited ?? saved.original, changed: saved.changed }, { text: row.edited ?? row.original, changed: row.changed }, wins);
+      if (!saved && from === other) takeBase(sql, `description:${id}`, row.edited ?? row.original);
+      if (wins) write("INSERT OR REPLACE INTO description VALUES (?, ?, ?, ?)", id, row.original, row.edited, row.changed);
+    }
+    if (memos(from)) {
+      mergeMemos(from, "media", fromId, id, from === other);
+      for (const row of from.all<{ added: number; changed: number }>("SELECT added, changed FROM memo_fold WHERE media = ?", fromId)) {
+        const saved = sql.all<{ changed: number }>("SELECT changed FROM memo_fold WHERE media = ? AND added = ?", id, row.added)[0];
+        if (!saved || row.changed > saved.changed) write("INSERT INTO memo_fold VALUES (?, ?, ?) ON CONFLICT (media, added) DO UPDATE SET changed = excluded.changed", id, row.added, row.changed);
+      }
     }
     for (const row of from.all<{ ext: string | null; author: string; text: string; posted: number | null; changed: number }>("SELECT ext, author, text, posted, changed FROM comment WHERE media = ? ORDER BY id", fromId)) {
       const saved = sql.all<typeof row & { id: number }>("SELECT * FROM comment WHERE media = ? AND (ext = ? OR text = ?) ORDER BY ext IS ? DESC", id, row.ext, row.text, row.ext)[0];
@@ -273,6 +301,7 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
       items.forEach((media, idx) => sql.run("INSERT INTO playlist_item VALUES (?, ?, ?)", id, idx + 1, media));
     }
     playlists.set(row.id, id);
+    if (otherMemos) mergeMemos(other, "playlist", row.id, id, true);
     forget(deletedKinds.playlist, key?.provider ?? null, name);
   }
   for (const row of other.all<SourceRow>("SELECT * FROM source ORDER BY id")) {
@@ -284,6 +313,8 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
     if (!saved || decide(true, time, saved.changed, () => [value(row, playlist), value(saved, saved.playlist)])) write("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", key.provider, key.ext, row.kind, row.title, row.flags, row.every, row.quality, playlist, time);
     forget(deletedKinds.source, key.provider, key.ext);
   }
+  // Rows of `note` that came from a device of an earlier version go into the note of their recording.
+  if (foldLegacyNotes(sql)) changed = true;
   return changed;
 }
 
@@ -291,6 +322,13 @@ export function mergeSnapshot(sql: Sql, other: Sql, keep?: number, options: Merg
  * File names of the library: `live` has the codes that own a cover or subtitles, `renamed` has the old codes with their new ones, and `deleted` has the codes that were removed for ever.
  * A code that is live again is in no other list.
  */
+/** The title of the recording or source that owns a file of `covers` or `subs`, for the message about a file that the exchange left out. Null when nothing owns it. */
+export function fileOwnerTitle(sql: Sql, folder: "covers" | "subs", name: string): string | null {
+  const code = folder === "covers" ? /^(.+)\.(?:jpg|png|webp)$/.exec(name)?.[1] : parseSubtitleFileName(name)?.code;
+  if (!code) return null;
+  for (const table of ["media", "source"]) for (const row of sql.all<{ code: string; ext: string; title: string }>(`SELECT provider.code, item.ext, item.title FROM ${table} AS item JOIN provider ON provider.id = item.provider WHERE item.ext IS NOT NULL`)) if (codeFileName(itemCode(row.code, row.ext)) === code) return row.title || null;
+  return null;
+}
 export function fileCodes(sql: Sql) {
   const name = (code: string, ext: string) => codeFileName(itemCode(code, ext));
   const live = new Set(["media WHERE item.changed > 0", "source"].flatMap(table => { const [from, where] = table.split(" WHERE "); return sql.all<{ code: string; ext: string }>(`SELECT provider.code, item.ext FROM ${from} AS item JOIN provider ON provider.id = item.provider${where ? ` WHERE ${where}` : ""}`).map(row => name(row.code, row.ext)); }));

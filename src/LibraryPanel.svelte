@@ -33,7 +33,8 @@
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
   import Icon from "./Icon.svelte";
   import { DraftHistory } from "./draft-history";
-  import { linkedParts } from "./details-tabs";
+  import { appendParagraph, noteParagraph, noteRecordId } from "./data/note-text";
+import LinkedText from "./LinkedText.svelte";
   import { queueFollow } from "./queue-follow";
   import { cueRows, currentCueRow } from "./cue-runs";
   import { showStatus } from "./status-banner";
@@ -43,6 +44,7 @@
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
+  import TextVersions from "./TextVersions.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
@@ -62,9 +64,9 @@
 
   let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand, embedded = false, ownMarks = false, shownView, counts = $bindable({}), onopenlink }: {
     active?: boolean;
-    /** The details pages under the Player: no own tabs or timeline. The view "about" is the About page: title, author, album, description, notes without a time and the comments behind one button; the Player pencil turns on the edit mode, which adds the source, cover, title fields and sound effects. */
+    /** The details pages under the Player: no own tabs or timeline. The view "about" is the About page: title, author, album, description and the comments behind one button; the Player pencil turns on the edit mode, which adds the source, cover, title fields and sound effects. */
     embedded?: boolean;
-    /** The recording page (a recording that does not play, owner choice of 2026-12-28): this panel shows the Marks page itself (chapters and bookmarks in one list) and all notes on the Description page. */
+    /** The recording page (a recording that does not play, owner choice of 2026-12-28): this panel shows the Marks page itself (chapters and bookmarks in one list). */
     ownMarks?: boolean;
     /** The tab that the Player details show. */
     shownView?: string;
@@ -101,7 +103,7 @@
   let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
-  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || noteEditorOpen && !noteId && noteText.trim() || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before continuing.", "Завершите или сохраните правки редактора перед продолжением.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before continuing.", "Завершите или сохраните правки редактора перед продолжением.")); }));
   onDestroy(() => { void autosave.finish(); });
   function flushHidden() { if (document.hidden) void autosave.finish(); }
   let busy = $state(false);
@@ -163,18 +165,11 @@
   let selectedCues = $state<number[]>([]);
   /** Subtitle lines show their check boxes only in selection mode, as the marker list does. */
   let cueSelecting = $state(false);
-  let noteFragment = $state<Values["note"]["fragment"]>();
+  let noteDrafts = $state<Record<string, string>>({});
   let subtitleView = $state("cues");
-  let showNoteVersions = $state(false);
+  let showVersions = $state(false);
   let chapterEditorOpen = $state(false);
-  let noteEditorOpen = $state(false);
-  let noteForm = $state<HTMLFormElement>();
   let chapterForm = $state<HTMLFormElement>();
-  let noteId = $state<string | undefined>();
-  let noteTargetId = $state<string | null>(null);
-  let noteText = $state("");
-  let noteTimed = $state(true);
-  let noteTime = $state("");
   let chapterId = $state<string | undefined>();
   let chapterTargetId = $state<string | null>(null);
   let chapterTitle = $state("");
@@ -220,22 +215,32 @@
   const navigationDisabled = $derived(busy || (seekDisabled ?? loading));
   const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < displayTime - 0.5).at(-1));
   const nextChapter = $derived(chapters.find(chapter => chapter.value.start > displayTime + 0.5));
-  /** Notes of this recording. The Library search finds the notes of all recordings (owner decision of 2026-12-28 removed the search of this page). */
-  const notes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).sort((first, second) => (first.value.time ?? Infinity) - (second.value.time ?? Infinity) || second.updatedAt - first.updatedAt));
-  const alternativeNotes = $derived(library.records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && !records.includes(record) && notes.some(note => note.id === record.id)));
+  /** The one note of this recording (2026-12-28). The Library search finds the notes of all recordings. */
+  const currentNote = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
+  /** The text of the Note page: the draft of the person, else the saved note. */
+  const noteDraft = $derived(currentMediaId && noteDrafts[currentMediaId] !== undefined ? noteDrafts[currentMediaId] : currentNote?.value.text ?? "");
+  /** The person takes a version back: it becomes the text, and the save removes it from the versions. */
+  function takeVersion(value: string) {
+    setEditing(true);
+    if (view === "note") updateNoteDraft(value);
+    else if (view === "subtitles" && subtitle) updateSubtitle(value, subtitle.value.language);
+    else if (currentMediaId) { prepareDescription(currentMediaId); updateDraft(value); }
+    showVersions = false;
+  }
   const positions = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "progress" }> => record.kind === "progress" && record.value.mediaId === currentMediaId).sort((first, second) => second.updatedAt - first.updatedAt));
   const subtitles = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId) && ["subtitle", "transcript"].includes(record.value.role)));
   const subtitleTracks = $derived(preferredSubtitleTracks(subtitles, $subtitlePreferences.preferred, allSubtitleLanguages, subtitleId));
   const subtitle = $derived(subtitles.find(record => record.id === subtitleId) ?? subtitleTracks[0]);
   const subtitleLanguages = $derived(languageOptions($subtitlePreferences.preferred, subtitles.map(item => item.value.language), russian));
   const description = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "description" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
+  /** Texts of the shown note or description that lost a conflict of the exchange on this device, the newest first. */
+  const otherVersions = $derived(view === "note" ? currentNote?.value.versions ?? [] : view === "about" || view === "description" ? description?.value.versions ?? [] : view === "subtitles" ? subtitle?.value.versions ?? [] : []);
+  const versionsShown = $derived(showVersions && otherVersions.length > 0);
   const savedComments = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "comment" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   const previewVisible = $derived(showCommentPreview && commentMediaId === currentMediaId);
   const commentsShown = $derived(view === "comments" || view === "about" && commentsOpen);
   /** This recording plays now: only then a chapter is current and Bookmark here has a time. */
   const playingHere = $derived(!!currentMediaId && playbackState?.libraryMediaId === currentMediaId);
-  /** The recording page shows all notes of the recording on its Description page; the Player shows the untimed ones there and the timed ones in the markers list. */
-  const notesShown = $derived(view === "notes" || view === "about" && ownMarks);
   const comments = $derived(previewVisible && youtube ? commentPreview.filter(comment => currentMediaId && (comment.url === currentSourceUrl || comment.url.startsWith(`${currentSourceUrl}&lc=`)) && youtubeCommentRecord(currentMediaId, comment, library) !== null) : []);
   // Comments with more emoji than letters and digits stay out of the list until the person opens them; a marked comment always stays.
   let showHiddenComments = $state(false);
@@ -245,16 +250,13 @@
     { value: "description", label: text("Description", "Описание"), icon: "description" as const },
     { value: "subtitles", label: text("Subtitles", "Субтитры"), icon: "subtitles" as const },
     { value: "bookmarks", label: text("Bookmarks", "Закладки"), icon: "bookmark" as const },
-    { value: "notes", label: text("Notes", "Заметки"), icon: "note" as const },
+    { value: "note", label: text("Note", "Заметка"), icon: "note" as const },
     { value: "chapters", label: text("Chapters", "Главы"), icon: "chapter" as const },
     { value: "comments", label: text("Comments", "Комментарии"), icon: "comment" as const },
     { value: "effects", label: text("Effects", "Эффекты"), icon: "effects" as const },
   ]);
   // A count beside the icon where there is something to count (subtitles count tracks), "99+" above 99; the tooltip and the accessible name keep the full number. An empty tab is dimmed but still opens.
-  /** Notes of this recording without a time, for the About page; notes with a time are rows of the Player markers list. */
-  const untimedNotes = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && record.value.time === null && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).sort((first, second) => second.updatedAt - first.updatedAt));
-  const savedNoteCount = $derived(records.filter(record => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)).length);
-  const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, notes: savedNoteCount, chapters: chapters.length, comments: savedComments.length + comments.length - hiddenComments.length });
+  const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, note: noteDraft.trim() ? undefined : 0, chapters: chapters.length, comments: savedComments.length + comments.length - hiddenComments.length });
   $effect(() => { counts = viewCounts; });
   $effect(() => { if (embedded && shownView && shownView !== untrack(() => view)) selectView(shownView); });
   function viewTab(option: { value: string; label: string }) {
@@ -350,7 +352,7 @@
     if (record.kind === "text") {
       view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
       if (record.value.role === "subtitle" || record.value.role === "transcript") subtitleId = record.id;
-    } else if (record.kind === "note") view = "notes";
+    } else if (record.kind === "note") view = "note";
     else if (record.kind === "bookmark") view = "bookmarks";
     else if (record.kind === "chapter") view = "chapters";
     requestAnimationFrame(() => {
@@ -403,12 +405,6 @@
     catch (error) { failure = error instanceof Error && error.message.includes(" / ") ? error.message.split(" / ")[russian ? 1 : 0] : timedTextError(error, russian); }
     finally { busy = false; busyAction = ""; }
   }
-  function newNote(timed = true) {
-    historyFocus = null;
-    mode = "edit";
-    noteEditorOpen = true;
-    noteId = undefined; noteTargetId = currentMediaId; noteText = ""; noteTimed = timed; noteTime = formatTime(time); noteFragment = undefined;
-  }
   async function importYouTube(target?: { mediaId: string; language: string }) {
     const mediaId = target?.mediaId ?? currentMediaId;
     if (!mediaId) return;
@@ -454,31 +450,9 @@
     try { await requestLibrary({ type: "cancel-local-chapters", requestId }); chapterImport = null; }
     catch { failure = text("Cannot cancel chapter import. Wait for it to finish.", "Не удалось отменить импорт глав. Дождитесь его завершения."); }
   }
-  function editNote(record: Extract<LibraryRecord, { kind: "note" }>) {
-    mode = "edit";
-    noteEditorOpen = true;
-    noteId = record.id; noteTargetId = record.value.targetId; noteText = record.value.text;
-    noteTimed = record.value.time !== null; noteTime = clockValue(record.value.time ?? time);
-    noteFragment = record.value.fragment;
-    focusHistory(currentMediaId + ":note:" + record.id);
-    void tick().then(() => revealEditorRow(noteForm));
-  }
-  async function saveNote() {
-    const targetId = noteTargetId ?? currentMediaId;
-    if (!targetId || !noteText.trim()) return;
-    await oncommand({ type: "save", kind: "note", id: noteId, value: { targetId, text: noteText, time: noteTimed ? parseTime(noteTime || String(time)) : null, ...(noteFragment ? { fragment: noteFragment } : {}) } });
-    newNote();
-    noteEditorOpen = false;
-  }
   function navigateTo(position: number) {
     if (currentTarget) void onseek(position);
     else void action(() => onseek(position));
-  }
-  function openNote(record: Extract<LibraryRecord, { kind: "note" }>) {
-    const target = media.find(item => item.id === record.value.targetId || item.value.sourceId === record.value.targetId);
-    if (!target) { failure = text("Cannot open this note's source yet. Open its video or file first, then select the note again.", "Источник этой заметки пока не открыт. Сначала откройте его ролик или файл, затем выберите заметку снова."); return; }
-    if (target.id !== currentMediaId) void action(() => onplay(target.id, undefined, record.value.time ?? undefined));
-    else if (record.value.time !== null) navigateTo(record.value.time);
   }
   function newChapter() {
     historyFocus = null;
@@ -522,7 +496,7 @@
     subtitleSource = draft?.text ?? subtitle.value.edited ?? subtitle.value.original; subtitleLanguage = draft?.language ?? subtitle.value.language;
   }
 
-  const draftKey = $derived(editing && currentMediaId ? view === "description" && textTargetId ? currentMediaId + ":description" : view === "subtitles" && subtitleEditId ? currentMediaId + ":" + subtitleEditId : "" : "");
+  const draftKey = $derived(editing && currentMediaId ? view === "description" && textTargetId ? currentMediaId + ":description" : view === "note" ? currentMediaId + ":note" : view === "subtitles" && subtitleEditId ? currentMediaId + ":" + subtitleEditId : "" : "");
   const historyKey = $derived(historyFocus?.mediaId === currentMediaId && historyFocus.view === view ? historyFocus.key : draftKey);
   const canUndo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canUndo; });
   const canRedo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canRedo; });
@@ -735,13 +709,11 @@
   /**
    * The main action of the tab, shown as the round button at the lower right. Plus only where it adds something; the cover pencil is the one way to start editing.
    * No round button repeats a usual button near it (owner notes of 2026-12-28): bookmarks come from the Bookmark button of the player and the mini player,
-   * a new note of the Player from its More menu.
+   * and the note is written on its own Note page.
    */
   const floating = $derived.by((): { label: string; path: string; run: () => unknown } | null => {
     if (!active || !currentMediaId || rowSelecting || typing || ownMarks && !playingHere) return null;
     if (view === "chapters") return { label: text("Add a chapter here", "Добавить главу здесь"), path: iconPaths.plus, run: () => action(addChapterHere) };
-    if (view === "notes") return editing && noteEditorOpen ? null : { label: text("New note here", "Новая заметка здесь"), path: iconPaths.plus, run: () => newNote() };
-    if (view === "about" && editing && ownMarks) return noteEditorOpen ? null : { label: text("New note", "Новая заметка"), path: iconPaths.plus, run: () => newNote(false) };
     if (view === "subtitles") {
       // The empty Text page of the Player has its own Recognize speech button.
       if (!subtitles.length && transcriptionSupported && !embedded) return { label: text("Transcribe", "Распознать"), path: iconPaths.microphone, run: () => transcriptionPanel?.show() };
@@ -761,6 +733,7 @@
   /** The other actions of the tab, in one "More" popup without submenus. */
   const moreItems = $derived.by(() => {
     const refresh = youtube ? [{ label: text("Refresh materials", "Обновить материалы"), path: iconPaths.refresh, disabled: busy || loading, run: () => { void action(importYouTube, "materials"); } }] : [];
+    const versions = otherVersions.length ? [{ label: `${text("Other versions", "Другие версии")} · ${otherVersions.length}`, path: iconPaths.history, disabled: false, run: () => { showVersions = !showVersions; } }] : [];
     const select = markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, disabled: busy, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
     if (view === "marks") return [...chapterMenuItems(), { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy, run: () => { void action(pasteMarks); } }, ...select, ...refresh];
     if (view === "chapters") return [
@@ -776,11 +749,11 @@
       ...(subtitles.length > subtitleTracks.length || allSubtitleLanguages ? [{ label: allSubtitleLanguages ? text("Preferred languages", "Предпочитаемые языки") : text("Other languages", "Другие языки"), path: iconPaths.globe, disabled: false, run: () => { allSubtitleLanguages = !allSubtitleLanguages; } }] : []),
       // On the Player the empty Text page has its own Import button beside Find subtitles and Recognize speech.
       ...(embedded && !subtitle ? [] : [{ label: text("Import SRT / VTT", "Импорт SRT / VTT"), path: iconPaths.upload, disabled: busy, run: () => subtitleInput?.click() }]),
-      ...refresh,
+      ...versions, ...refresh,
     ];
-    if (commentsShown && youtube) return [...(view === "about" ? refresh : []), { label: previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Show loaded comments", "Показать загруженные"), path: iconPaths[previewVisible ? "close" : "search"], disabled: busy || loading, run: () => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50), "find-comments"); } }];
-    if (view === "about" || view === "description") return refresh;
-    return [];
+    if (commentsShown && youtube) return [...(view === "about" ? [...versions, ...refresh] : []), { label: previewVisible ? text("Hide unsaved comments", "Скрыть несохранённые") : text("Show loaded comments", "Показать загруженные"), path: iconPaths[previewVisible ? "close" : "search"], disabled: busy || loading, run: () => { if (previewVisible) showCommentPreview = false; else if (commentMediaId === currentMediaId) showCommentPreview = true; else void action(() => loadComments(50), "find-comments"); } }];
+    if (view === "about" || view === "description") return [...versions, ...refresh];
+    return versions;
   });
 
   /**
@@ -817,19 +790,14 @@
       autosave.schedule(key, () => oncommand({ type: "save", kind: "text", id: record.id, value: { ...record.value, edited } }));
     });
   }
-  function updateNote(field: "text" | "time" | "timed", value: string | boolean) {
-    const before = JSON.stringify({ text: noteText, time: noteTime, timed: noteTimed });
-    if (field === "text") noteText = String(value); else if (field === "time") noteTime = String(value); else noteTimed = Boolean(value);
-    const id = noteId, targetId = noteTargetId, fragment = noteFragment;
-    if (!id || !targetId) return;
-    const key = currentMediaId + ":note:" + id;
-    recordEdit(key, before, JSON.stringify({ text: noteText, time: noteTime, timed: noteTimed }), serialized => {
-      const draft: { text: string; time: string; timed: boolean } = JSON.parse(serialized);
-      if (noteId === id) { noteText = draft.text; noteTime = draft.time; noteTimed = draft.timed; }
-      autosave.schedule(key, async () => {
-        if (!draft.text.trim()) throw new Error(text("Enter note text.", "Введите текст заметки."));
-        await oncommand({ type: "save", kind: "note", id, value: { targetId, text: draft.text, time: draft.timed ? parseTime(draft.time) : null, ...(fragment ? { fragment } : {}) } });
-      });
+  /** The one note of the recording: the draft follows each change and autosave writes it, as the description. An empty note removes its text. */
+  function updateNoteDraft(value: string) {
+    const owner = currentMediaId;
+    if (!owner) return;
+    const key = owner + ":note";
+    recordEdit(key, noteDrafts[owner] ?? currentNote?.value.text ?? "", value, draft => {
+      noteDrafts[owner] = draft;
+      autosave.schedule(key, () => oncommand({ type: "save", kind: "note", id: noteRecordId(owner), value: { targetId: owner, text: draft, time: null } }));
     });
   }
   function updateChapter(field: "title" | "start" | "end", value: string) {
@@ -878,15 +846,11 @@
     textTargetId = draft?.targetId ?? currentDescription?.value.targetId ?? mediaId;
     textDraft = draft?.text ?? currentDescription?.value.edited ?? currentDescription?.value.original ?? "";
   }
-  /** Opens the Notes tab with a new note at the current time, for the Note button of the Player. */
-  export function startNote() { view = "notes"; newNote(); }
   export function showsModeSwitch() { return editableView; }
   /** Opens a tab, for the pencil of the Player details. */
   /** Shows one subtitle or transcript track on the Text page, for the Open action of the transcription banner. */
   export function openSubtitle(recordId: string) { subtitleId = recordId; view = "subtitles"; }
   export function showView(value: string, edit = false) { selectView(value); if (edit) setEditing(true); }
-  /** Opens the editor of one note, for the Edit button of a note row in the Player markers list. */
-  export function openNoteEditor(id: string) { const note = records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && record.id === id); if (note) editNote(note); }
   /** A long press on a subtitle line saves a bookmark at its start with the line as its name. */
   async function bookmarkCue(idx: number, cue: { start: number; text: string }) {
     const mediaId = currentMediaId;
@@ -1076,13 +1040,18 @@
         { label: text("Retry", "Повторить"), run: () => copyAddress(url) });
     }
   }
-  function commentOnCues() {
-    if (!subtitle || !selectedCues.length) return;
+  /** "Add to note": the selected lines go to the end of the note of the recording as a new paragraph, with the time of the first line before them (2026-12-28). */
+  async function addCuesToNote() {
+    const owner = currentMediaId;
+    if (!subtitle || !owner || !selectedCues.length) return;
     const cues = [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]).filter(Boolean);
     if (!cues.length) return;
-    newNote(); noteTargetId = subtitle.value.targetId; noteTime = clockValue(cues[0].start);
-    noteFragment = { textId: subtitle.id, start: cues[0].start, end: cues.at(-1)!.end, quote: cues.map(cue => cue.text).join("\n").slice(0, 50000) };
-    view = "notes"; mode = "edit";
+    await autosave.finish();
+    const draft = appendParagraph(noteDrafts[owner] ?? currentNote?.value.text ?? "", noteParagraph(cues[0].start, null, cues.map(cue => cue.text).join("\n")));
+    await oncommand({ type: "save", kind: "note", id: noteRecordId(owner), value: { targetId: owner, text: draft, time: null } });
+    delete noteDrafts[owner];
+    selectedCues = []; cueSelecting = false;
+    showStatus(text("Added to the note", "Добавлено в заметку"));
   }
   function selectedCueText() { return subtitle ? [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]?.text ?? "").filter(Boolean).join("\n") : ""; }
 </script>
@@ -1093,7 +1062,7 @@
   <img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
 {/snippet}
 
-{#snippet linked(value: string)}{#each linkedParts(value, duration > 0 ? duration : Infinity) as part, idx (idx)}{#if part.kind === "time"}<button type="button" class="linked-time" disabled={navigationDisabled} onclick={() => navigateTo(part.time)}>{part.text}</button>{:else if part.kind === "link" && onopenlink}<a href={part.url} rel="noopener noreferrer" onclick={event => { event.preventDefault(); onopenlink?.(part.url); }}>{part.text}</a>{:else}{part.text}{/if}{/each}{/snippet}
+{#snippet linked(value: string)}<LinkedText class="recording-text" {value} duration={duration > 0 ? duration : Infinity} disabled={navigationDisabled} onseek={navigateTo} {onopenlink} />{/snippet}
 
 {#snippet markRow(record: MarkRecord)}
   {@const chapter = record.kind === "chapter"}{@const start = markTime(record)}{@const name = markName(record)}
@@ -1148,7 +1117,7 @@
         {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
         {#if subtitleView === "cues"}<UiButton size="medium" label={cueSelecting ? text("Finish selecting lines", "Закончить выбор строк") : text("Select lines", "Выбрать строки")} variant="icon" path={iconPaths.select} active={cueSelecting} aria-pressed={cueSelecting} onclick={() => { cueSelecting = !cueSelecting; if (!cueSelecting) selectedCues = []; }} />{/if}
         {#if cueSelecting}<UiButton size="medium" label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
-        <UiButton size="medium" label={text("Note for selected lines", "Заметка к выбранным строкам")} disabled={!selectedCues.length} onclick={commentOnCues} variant="icon" path={iconPaths.note} />
+        <UiButton size="medium" label={text("Add to note", "Добавить в заметку")} disabled={busy || !selectedCues.length} onclick={() => action(addCuesToNote)} variant="icon" path={iconPaths.note} />
         {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}{/if}
         {#if embedded && transcriptionSupported}{@render transcription()}{/if}
       {/if}
@@ -1156,18 +1125,6 @@
         <UiButton size="medium" label={text("Go to the current time", "К текущему времени")} variant="icon" path={iconPaths.locate} disabled={!active || !(subtitleView === "cues" || editing && subtitleEditId)} onclick={() => void followCurrent()} />
       </div>
     {/if}
-  </div>
-  <div class="view-tools" hidden={!(view === "about" && editing && noteEditorOpen)}>
-    {#if editing && noteEditorOpen && (currentMediaId || noteTargetId)}<form bind:this={noteForm} data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); if (noteId) void autosave.finish(); else void action(saveNote); }}>
-      {#if noteFragment}<blockquote>{noteFragment.quote}</blockquote>{/if}
-      <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteText} onformat={breakEditGroup} oninput={value => { noteTargetId ??= currentMediaId; updateNote("text", value); }} />
-      <div class="actions"><UiCheckboxButton compact label={String(text("At time", "На позиции"))} checked={noteTimed} onchange={checked => updateNote("timed", checked)} />
-        {#if noteTimed}<UiTextInput class="clock" aria-label={text("Note time", "Время заметки")} placeholder={formatTime(time)} value={noteTime} oninput={event => updateNote("time", event.currentTarget.value)} />{/if}
-        {#if !noteId}<UiButton size="medium" label={(noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку"))} disabled={busy || !noteText.trim()} data-icon-action title={noteId ? text("Save note", "Сохранить заметку") : text("Add note", "Добавить заметку")} type="submit" variant="icon" path={iconPaths.plus} />{/if}
-        <UiButton size="medium" label={noteId ? text("Close", "Закрыть") : text("Cancel", "Отмена")} data-icon-action type="button" disabled={busy} onclick={() => { noteEditorOpen = false; }} variant="icon" path={iconPaths["close"]} />
-      </div>
-      {#if noteTargetId && noteTargetId !== currentMediaId}<p>{text("Editing a note for", "Заметка для")} {mediaName(noteTargetId)}</p>{/if}
-    </form>{/if}
   </div>
   <div class="view-tools" hidden={view !== "chapters" && view !== "marks" || !editing || !chapterEditorOpen}>
     {#if currentMediaId && editing && chapterEditorOpen}
@@ -1232,18 +1189,14 @@
         {#if currentMedia.value.album || automaticAlbum}<p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>{/if}
       {/if}
     </div>{/if}
-    {#if embedded && !editing && description}<p class="recording-text linked-text">{@render linked(description.value.edited ?? description.value.original)}</p>
+    {#if embedded && !editing && description}{@render linked(description.value.edited ?? description.value.original)}
     {:else if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
       {#if editing && textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId!)}</span>{/if}
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
-  <!-- The About page of the Player details (option 3): notes without a time and the Comments switch. Notes with a time are rows of the markers list. -->
+  <!-- The About page of the Player details (option 3): the Comments switch. The note has its own Note page. -->
   <div class="library-view about-extra" hidden={view !== "about"}>
-    {#if view === "about" && !notesShown && untimedNotes.length}<ul class="note-list">{#each untimedNotes as note (note.id)}<li class="note-row" data-record-id={note.id} tabindex="-1">
-      <div class="note-copy"><TextEditor language="markdown" readOnly label={text("Note", "Заметка")} value={note.value.text} />{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</div>
-      {#if editing}<UiButton size="medium" label={text("Edit note", "Изменить заметку")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths.edit} />{/if}
-    </li>{/each}</ul>{/if}
     {#if comments.length || savedComments.length}<UiButton size="medium" filled={false} label={commentsOpen ? text("Hide comments", "Скрыть комментарии") : text("Show comments", "Показать комментарии")} text={`${text("Comments", "Комментарии")}, ${comments.length + savedComments.length}`} path={iconPaths.comment} active={commentsOpen} aria-expanded={commentsOpen} onclick={() => { commentsOpen = !commentsOpen; }} />{/if}
   </div>
   <div class="library-view" hidden={view !== "bookmarks" || embedded}>
@@ -1260,25 +1213,16 @@
     {#if !markRecords.length && currentMediaId}<p class="empty">{view === "marks" ? text("No chapters or bookmarks yet.", "Глав и закладок пока нет.") : text("No chapters yet.", "Глав пока нет.")}</p>{/if}
   </div>
 
-  <div class="library-view" hidden={!notesShown}>
-    {#if active && notesShown}{#if notes.length}
-      <ul class="note-list">{#each notes as note (note.id)}<li class="note-row" data-record-id={note.id} tabindex="-1">
-        {#if note.value.time !== null}
-          <UiButton size="medium" label={text("Go to", "Перейти к") + " " + formatTime(note.value.time)} class="note-position" text={formatTime(note.value.time)} disabled={navigationDisabled} onclick={() => openNote(note)} />
-        {/if}
-        <div class="note-copy"><TextEditor language="markdown" readOnly label={text("Note", "Заметка")} value={note.value.text} />{#if note.value.fragment}<blockquote>{note.value.fragment.quote}</blockquote>{/if}</div>
-        <UiButton size="medium" label={text("Edit note", "Изменить заметку")} disabled={busy} onclick={() => editNote(note)} variant="icon" path={iconPaths.edit} />
-      </li>{/each}</ul>
-    {:else}
-      {#if !editing || !noteEditorOpen}<p class="empty">{text("No notes for this recording", "У этой записи пока нет заметок")}</p>{/if}
-    {/if}{/if}
+  <!-- The one note of the recording (2026-12-28): plain text without a time, read with pressable times and links as the description, edited in place with the same editor. -->
+  <div class="library-view" hidden={view !== "note"}>
+    {#if view === "note" && currentMediaId}{#if editing}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
+      <TextEditor class="document-editor" fill language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteDraft} onformat={breakEditGroup} oninput={value => updateNoteDraft(value)} />
+    </form>{:else if noteDraft.trim()}{@render linked(noteDraft)}
+    {:else}<p class="empty">{text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}{/if}
   </div>
-  <!-- Other versions of this recording's notes (from other devices), on its Description page only when they exist. -->
-  <div class="library-view" hidden={view !== "about" || !alternativeNotes.length}>
-    {#if view === "about" && alternativeNotes.length}<UiButton size="medium" label={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} type="button" class="secondary" active={(showNoteVersions)} onclick={() => { showNoteVersions = !showNoteVersions; }} text={String(text("Other note versions", "Другие версии заметок")) + " · " + String(alternativeNotes.length)} /><div hidden={!showNoteVersions}>
-      <p>{text("All versions stay in the data archive. Edit and save a version to make it current.", "Все версии сохраняются в архиве данных. Измените и сохраните нужную версию, чтобы сделать её текущей.")}</p>
-      <ul>{#each alternativeNotes as note}<li><span class="note">{formatDateTime(note.updatedAt, $dateFormat, russian ? "ru" : "en")} · {note.value.text}</span><UiButton size="medium" label={String(text("Edit this version", "Изменить эту версию"))} disabled={busy} onclick={() => editNote(note)} text={String(text("Edit this version", "Изменить эту версию"))} /></li>{/each}</ul>
-    </div>{/if}
+  <!-- Other versions of the note or the description: texts that lost a conflict of the exchange on this device (data/db/versions.ts). The More menu of the tab opens them. -->
+  <div class="library-view" hidden={!versionsShown}>
+    {#if versionsShown}<TextVersions versions={otherVersions} {russian} disabled={busy} ontake={takeVersion} />{/if}
   </div>
 
   <div class="library-view subtitle-workspace" hidden={view !== "subtitles"}>
@@ -1389,7 +1333,6 @@
   .about-title { margin: 0; font-size: var(--ui-font-heading); font-weight: 600; overflow-wrap: anywhere; }
   .about-line { margin: 0; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); }
   .about-extra { display: grid; gap: var(--app-space-2); justify-items: start; }
-  .about-extra .note-list { width: 100%; }
   .text-empty { display: grid; justify-items: start; gap: var(--app-space-2); }
   .text-empty .empty { margin: 0; }
   .text-actions { display: flex; flex-wrap: wrap; gap: var(--app-space-2); }
@@ -1407,10 +1350,8 @@
 
   .wide { flex: 1; min-width: 180px; }
   :global([data-ui-owner="LibraryPanel"]) :global(.clock) { width: 84px; }
-  p, li { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
+  p { font-size: var(--ui-font-normal); line-height: 1.45; color: var(--karatala-color-text); }
   p { margin: var(--app-space-2) 0; }
-  ul { padding: 0; margin: var(--app-space-2) 0 0; list-style: none; }
-  li { display: flex; flex-wrap: wrap; gap: var(--app-space-2); align-items: center; margin-top: var(--app-space-1); overflow-wrap: anywhere; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: var(--app-space-2); margin-top: 0; }
   :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(96px, calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
@@ -1441,11 +1382,6 @@
   .comment-cards article { padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
   [data-record-id]:focus { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
-  .note-list { display: grid; gap: var(--app-space-1); margin: var(--app-space-1) 0 0; }
-  .note-list .note-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--app-space-1); margin: 0; padding: var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
-  .note-row :global(.note-position) { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-  .note-copy { flex: 1; min-width: 0; padding-inline: var(--app-space-1); --reader-max-height: none; }
-  .note-copy blockquote { margin-bottom: 0; }
   small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: normal; }
   .comment-cards { display: grid; gap: var(--app-space-2); margin-top: var(--app-space-2); }
   .chapter-suggestion { display: flex; align-items: center; gap: var(--app-space-2); margin: var(--app-space-2) 0; padding: var(--app-space-2) var(--app-space-2) var(--app-space-2) var(--app-space-3); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
@@ -1457,7 +1393,6 @@
   .comment-card-toolbar :global(.ui-check-button > span:first-child) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .comment-card-actions { justify-content: flex-end; flex-shrink: 0; }
   .comment-cards .recording-text { margin: var(--app-space-1) 0 0; font-size: inherit; line-height: 1.5; }
-  blockquote { margin: var(--app-space-2) 0; padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-neutral); font-size: var(--ui-font-normal); }
   /* Subtitle lines are marker rows without an icon: the text keeps its line breaks, a press on it goes to its time. */
   .cue-rows :global(.marker-name-zone) { white-space: pre-wrap; cursor: pointer; }
   /* An edited line: its text field grows with the text, the time and the line menu at the right; the line that sounds now has the accent color, as in the marker list. */
@@ -1470,10 +1405,6 @@
   .more-list :global(.more-item) { justify-content: flex-start; width: 100%; height: var(--karatala-row-double); padding: 0 var(--app-space-4) 0 var(--app-space-3); gap: var(--app-space-2); white-space: nowrap; }
   .cue-time-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--app-space-1); align-items: center; margin-bottom: var(--app-space-1); }
   .empty { color: var(--karatala-color-muted); }
-  /* Player details: times seek and links open, inside the plain text. */
-  .linked-time { padding: 0; border: none; background: none; color: var(--karatala-color-focus); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-  .linked-time:disabled { color: var(--karatala-color-muted); cursor: default; }
-  .recording-text a { color: var(--karatala-color-focus); overflow-wrap: anywhere; }
   .embedded .reader-toolbar { position: static; margin-bottom: 0; }
   .embedded .reader-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .embedded .section-tabs { display: none; }

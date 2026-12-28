@@ -10,9 +10,11 @@ import { createLibraryStore } from "../desktop/library-store.js";
 import { linkSource, openLibraryTables } from "../desktop/library-tables.js";
 import { createBrowserExchange, type ExchangePlayer } from "../src/browser-exchange";
 import { loadBrowserSqlite } from "../src/data/browser-database";
+import { AndroidTables } from "../src/data/android-tables";
 import { connectBrowserLibrary } from "../src/data/browser-store";
 import type { FileIdentity, Library, LibraryRecord } from "../src/data/model";
 import { trashTargets } from "../src/recording-trash";
+import { isLimitProblem } from "../src/exchange-limits";
 import { encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
 import { openKeyFileForDevice } from "../src/library-key";
 import { memoryIndexedDb, memoryLocalStorage } from "./browser-storage";
@@ -107,6 +109,45 @@ test("the browser and the desktop exchange recordings, covers, subtitles, positi
   await page.sync(); await computer.sync();
   expect(values(computer.library.snapshot(), "media").map(media => media.title)).toEqual(["Book.mp3"]);
   expect(await readdir(join(shared, "covers"))).toEqual([]);
+}, 60_000);
+
+test("a subtitle file above the limit of one file is left out, and the problem names its recording and the reason", async () => {
+  const shared = await folder(), page = await browser(shared), computer = await desktop(shared);
+  const online = await computer.library.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
+  await computer.library.put("text", { targetId: online.mediaId, role: "subtitle", language: "en", original: "1\n00:00:01,000 --> 00:00:02,000\nWords\n", edited: null, cues: [{ start: 1, end: 2, text: "Words" }] });
+  await computer.sync(); await page.sync();
+  const [name] = await readdir(join(shared, "subs"));
+  await writeFile(join(shared, "subs", name), "1\n00:00:01,000 --> 00:00:02,000\n" + "x".repeat(9 * 1024 * 1024) + "\n");
+  const { problems } = await page.sync();
+  expect(problems).toHaveLength(1);
+  expect(isLimitProblem(problems[0])).toBe(true);
+  expect(problems[0]).toContain("\"Lecture\"");
+  expect(problems[0]).toContain(`subs/${name}`);
+  expect(problems[0]).toContain("8 MiB");
+  // The text of the page stays as it was.
+  expect(values(await page.library.snapshot(), "text").map(text => text.cues[0].text)).toEqual(["Words"]);
+}, 60_000);
+
+test("a device with a smaller limit of subtitles leaves a track out and never removes it from the folder or the other device", async () => {
+  const shared = await folder(), page = await browser(shared), computer = await desktop(shared), words = "1\n00:00:01,000 --> 00:00:02,000\n" + "Long words ".repeat(40) + "\n";
+  const limit = AndroidTables.timedTextLimit;
+  AndroidTables.timedTextLimit = 200;
+  try {
+    const online = await computer.library.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
+    await computer.library.put("text", { targetId: online.mediaId, role: "subtitle", language: "en", original: words, edited: null, cues: [{ start: 1, end: 2, text: words.split("\n")[2] }] });
+    await computer.sync();
+    for (let run = 0; run < 2; run++) {
+      const { problems } = await page.sync();
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain("\"Lecture\"");
+    }
+    expect(values(await page.library.snapshot(), "text")).toEqual([]);
+    expect(values(await page.library.snapshot(), "media").map(media => media.title)).toEqual(["Lecture"]);
+    await computer.sync(); await page.sync(); await computer.sync();
+    const [name] = await readdir(join(shared, "subs"));
+    expect(await readFile(join(shared, "subs", name), "utf8")).toContain("Long words");
+    expect(values(computer.library.snapshot(), "text").map(text => text.original)).toEqual([words]);
+  } finally { AndroidTables.timedTextLimit = limit; }
 }, 60_000);
 
 test("changes wait while a recording plays, and the last state is written when the page is left", async () => {

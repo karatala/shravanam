@@ -1,5 +1,5 @@
 import { mergeCausal } from "./causal";
-import { canonical, DataError, MAX_BYTES, recordKinds, validateLibrary, type Library } from "./model";
+import { canonical, DataError, MAX_ARCHIVE_BYTES, recordKinds, validateLibrary, type Library } from "./model";
 import { utf8Length } from "./utf8";
 
 /** `skipped`: records and removal marks of kinds that a newer version made. Reading leaves them out and counts them; they are not a part of the written form. */
@@ -17,13 +17,13 @@ export async function hashText(text: string) {
 const archiveBody = (library: Library, now: number) => ({ format: "shravanam-library" as const, version: 1 as const, createdAt: now, mediaIncluded: false as const, payload: validateLibrary(library) });
 function archiveText(body: ReturnType<typeof archiveBody>, hash: string) {
   const result = JSON.stringify({ ...body, sha256: hash });
-  if (utf8Length(result) > MAX_BYTES) throw new DataError("size");
+  if (utf8Length(result) > MAX_ARCHIVE_BYTES) throw new DataError("size");
   return result;
 }
 export async function encodeArchive(library: Library): Promise<string> { const body = archiveBody(library, Date.now()); return archiveText(body, await hashText(canonical(body))); }
 export function encodeArchiveSync(library: Library, hash: (text: string) => string, now = Date.now()): string { const body = archiveBody(library, now); return archiveText(body, hash(canonical(body))); }
 function archiveFrom(source: string): Archive {
-  if (utf8Length(source) > MAX_BYTES) throw new DataError("size");
+  if (utf8Length(source) > MAX_ARCHIVE_BYTES) throw new DataError("size");
   let archive: Archive;
   try { archive = JSON.parse(source); } catch { throw new DataError("format"); }
   if (!archive || typeof archive !== "object" || Object.keys(archive).sort().join(",") !== "createdAt,format,mediaIncluded,payload,sha256,version" || archive.format !== "shravanam-library" || archive.mediaIncluded !== false) throw new DataError("format");

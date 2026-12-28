@@ -1,4 +1,6 @@
 /** Tables of shravanam.db. STORAGE_PLAN.md section 3 owns the meaning of each table and column. */
+import { foldLegacyNotes } from "./memo";
+import { textBaseTable, textVersionTable } from "./versions";
 export type SqlValue = string | number | null | Uint8Array;
 /** The small part of an SQLite connection that the shared code needs. Each platform supplies its own adapter. */
 export type Sql = { exec(sql: string): void; run(sql: string, ...values: SqlValue[]): void; all<Row>(sql: string, ...values: SqlValue[]): Row[] };
@@ -36,13 +38,16 @@ export const effectTypes = { tape: 1, equalizer: 2, compressor: 3, limiter: 4, d
 export const deletedKinds = { media: 0, source: 1, playlist: 2, note: 3, bookmark: 4, chain: 5, chapter: 6, segment: 7 } as const;
 
 /** Tables that travel to other devices, parents before children. */
-export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "segment", "note", "description", "comment", "chapter", "deleted", "renamed"] as const;
+export const syncedTables = ["provider", "lang", "effect_chain", "effect", "media", "listening", "playlist", "playlist_item", "source", "bookmark", "segment", "note", "description", "comment", "chapter", "memo", "memo_fold", "deleted", "renamed"] as const;
 /** Saved A-B loops: start and stop in tenths of a second. `added` is the key, so a moved point changes the same row. Added to format 1 without a new number: earlier versions do not read it, and their snapshots do not have it. */
 const segmentTable = "CREATE TABLE IF NOT EXISTS segment (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, start INTEGER NOT NULL, stop INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (media, added)) WITHOUT ROWID;";
+/** The note of a recording or playlist and the description of a playlist, and the rows of `note` that are in a note now (memo.ts, 2026-12-28). Added to format 1 without a new number, as `segment`. */
+export const memoTable = "CREATE TABLE IF NOT EXISTS memo (media INTEGER REFERENCES media(id) ON DELETE CASCADE, playlist INTEGER REFERENCES playlist(id) ON DELETE CASCADE, role INTEGER NOT NULL, original TEXT NOT NULL DEFAULT '', edited TEXT, changed INTEGER NOT NULL DEFAULT 0, CHECK ((media IS NULL) <> (playlist IS NULL)), UNIQUE (media, role), UNIQUE (playlist, role));";
+export const memoFoldTable = "CREATE TABLE IF NOT EXISTS memo_fold (media INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE, added INTEGER NOT NULL, changed INTEGER NOT NULL, PRIMARY KEY (media, added)) WITHOUT ROWID;";
 /** True when a database, for example a snapshot of an earlier version, has the table. */
 export const hasTable = (sql: Sql, name: string) => sql.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", name).length > 0;
 /** Tables of this device only. */
-export const localTables = ["recent", "queue", "media_file", "transfer", "sub_check", "subs_search"] as const;
+export const localTables = ["recent", "queue", "media_file", "transfer", "sub_check", "subs_search", "text_version", "text_base"] as const;
 
 const tables = `
 CREATE TABLE provider (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, url_template TEXT, rules INTEGER NOT NULL DEFAULT 0);
@@ -98,12 +103,22 @@ export function openSchema(sql: Sql) {
     if (!sql.all<{ name: string }>("PRAGMA table_info(media_file)").some(column => column.name === "error")) sql.exec("ALTER TABLE media_file ADD COLUMN error TEXT");
     // One statement in the call: the Android engine runs only the first statement of a line.
     if (!hasTable(sql, "segment")) sql.exec(segmentTable);
+    if (!hasTable(sql, "memo")) sql.exec(memoTable);
+    if (!hasTable(sql, "memo_fold")) sql.exec(memoFoldTable);
+    if (!hasTable(sql, "text_version")) sql.exec(textVersionTable);
+    if (!hasTable(sql, "text_base")) sql.exec(textBaseTable);
+    // Notes of the earlier form, also those that an exchange brought, go into the one note of their recording.
+    if (sql.all<{ count: number }>("SELECT count(*) AS count FROM note LEFT JOIN memo_fold ON memo_fold.media = note.media AND memo_fold.added = note.added WHERE memo_fold.changed IS NULL OR note.changed > memo_fold.changed")[0].count) transaction(sql, () => foldLegacyNotes(sql));
     return;
   }
   if (found !== 0) throw new DatabaseVersionError(found);
   transaction(sql, () => {
     sql.exec(tables);
     sql.exec(segmentTable);
+    sql.exec(memoTable);
+    sql.exec(memoFoldTable);
+    sql.exec(textVersionTable);
+    sql.exec(textBaseTable);
     for (const provider of builtinProviders) sql.run("INSERT INTO provider (id, code, url_template, rules) VALUES (?, ?, ?, ?)", provider.id, provider.code, provider.template, providerRules.builtin);
     for (const language of builtinLanguages) sql.run("INSERT INTO lang (id, code) VALUES (?, ?)", language.id, language.code);
     sql.exec(`PRAGMA user_version = ${databaseVersion}`);

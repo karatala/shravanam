@@ -2,11 +2,12 @@ import { writable } from "svelte/store";
 
 /**
  * The pages of recording details under the Player controls (owner choice of 2026-12-28, option 3 "One page"), in their order.
- * Marks is the one markers list with chapters and notes with a time, with its own colored filter. Text is the subtitles or the transcript.
- * Description (id "about") has the title, author, album, description, notes without a time, the comments behind one button and, in the edit mode, the source and cover.
+ * Marks is the one markers list with chapters, with its own colored filter. Text is the subtitles or the transcript.
+ * Description (id "about") has the title, author, album, description, the comments behind one button and, in the edit mode, the source and cover.
+ * Note is the one note of the recording (2026-12-28), plain text without a time, edited in place as the description.
  * FX has the sound effects of the recording (owner notes of 2026-12-28). One common More button stands at the right of the tabs.
  */
-export const detailsTabIds = ["marks", "text", "about", "fx"] as const;
+export const detailsTabIds = ["marks", "text", "about", "note", "fx"] as const;
 export type DetailsTab = typeof detailsTabIds[number];
 /** One tab that this Player can show; count is undefined where nothing is counted (a description has text or not). */
 export type DetailsOption = { value: DetailsTab; count?: number; empty: boolean };
@@ -31,14 +32,15 @@ export function chooseDetailsTab(saved: DetailsTab, options: readonly DetailsOpt
 /** The short count of a tab: nothing for an empty tab or a tab without a count, "99+" above 99. */
 export function detailsCountText(count: number | undefined) { return !count ? "" : count > 99 ? "99+" : String(count); }
 
-export const detailsTabNames: Record<DetailsTab, [string, string]> = { marks: ["Markers", "Метки"], text: ["Text", "Текст"], about: ["Description", "Описание"], fx: ["FX", "FX"] };
+export const detailsTabNames: Record<DetailsTab, [string, string]> = { marks: ["Markers", "Метки"], text: ["Text", "Текст"], about: ["Description", "Описание"], note: ["Note", "Заметка"], fx: ["FX", "FX"] };
 /** The view of the recording materials panel (LibraryPanel) that a details page shows; Marks is the markers list of the timeline instead. */
-export const detailsPanelViews = { text: "subtitles", about: "about", fx: "effects" } as const;
+export const detailsPanelViews = { text: "subtitles", about: "about", note: "note", fx: "effects" } as const;
 /** The details page that shows a view of the Editor, for the Editor entries of the current recording (card menu, material icons). */
 export function detailsTabForView(view: string | undefined): DetailsTab {
   if (view === "subtitles") return "text";
   if (view === "bookmarks" || view === "chapters") return "marks";
   if (view === "effects") return "fx";
+  if (view === "note" || view === "notes") return "note";
   return "about";
 }
 

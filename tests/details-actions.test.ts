@@ -29,8 +29,8 @@ describe("recording details actions", () => {
     expect(panel).not.toContain("All notes and search");
     expect(panel).not.toContain("Search all notes");
     expect(panel).not.toContain("noteSearchOpen");
-    // The other versions of notes stay, on the Description page, only when they exist.
-    expect(panel).toContain('hidden={view !== "about" || !alternativeNotes.length}');
+    // Other versions of a note or a description show only when the exchange kept one (2026-12-28).
+    expect(panel).toContain("hidden={!versionsShown}");
   });
 
   test("the Library search finds the text of notes in every recording", () => {

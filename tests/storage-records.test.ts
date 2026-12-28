@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { defaultAudioEffects } from "../src/audio-effects";
 import { convertLibrary, type ConvertedFile } from "../src/data/db/convert";
-import { addressMediaId, fileMediaId, LibraryTables, tableProgressId, tableRecord, type LibraryChanges, type LibraryParts } from "../src/data/db/records";
+import { addressMediaId, fileMediaId, LibraryTables, noteRecordId, tableProgressId, tableRecord, type LibraryChanges, type LibraryParts } from "../src/data/db/records";
 import { openSchema, transaction, type Sql, type SqlValue } from "../src/data/db/schema";
 import { validateLibrary, type Library, type LibraryRecord } from "../src/data/model";
 import { recordingStateId } from "../src/data/recording-state-id";
@@ -51,7 +51,7 @@ function library(): Library {
     { id: `${prefix}-ch-${(610000).toString(36)}`, kind: "chapter", updatedAt: time, value: { mediaId: online, start: 610, end: 5410, title: "Шлока 2.13" } },
     { id: `${prefix}-description`, kind: "text", updatedAt: time, value: { targetId: online, role: "description", language: "", original: "Описание", edited: "Моё описание", cues: [] } },
     { id: `${prefix}-sub-ru`, kind: "text", updatedAt: time, value: { targetId: online, role: "subtitle", language: "ru", original: "1\n00:00:01,000 --> 00:00:02,500\nПервая\n", edited: null, cues: [{ start: 1, end: 2.5, text: "Первая" }] } },
-    { id: "n-1", kind: "note", updatedAt: time, value: { targetId: online, text: "мысль", time: 7 } },
+    { id: noteRecordId(online), kind: "note", updatedAt: time, value: { targetId: online, text: "мысль", time: null } },
     { id: list, kind: "playlist", updatedAt: time, value: { title: "Лектор", mediaIds: [online], sourceId: feed } },
     { id: "pl-2", kind: "playlist", updatedAt: 0, value: { title: "Гита, курс", mediaIds: [local, online, local] } },
     { id: feed, kind: "source", updatedAt: time, value: { title: "Лектор", url: channel, sourceType: "channel", feed: { subscription: { enabled: true, intervalHours: 24, autoDownload: "audio", quality: 720 }, playlistId: list, items: [{ mediaId: online, index: 1 }] } } },
@@ -95,7 +95,7 @@ test("each edit reaches the tables", () => {
   step(change(saved, tableProgressId(online), { position: 90.5 }));
   step(change(saved, recordingStateId(online), { trashed: true }));
   step(change(saved, "b-2-xc", { label: "важно" }));
-  step(change(saved, "n-1", { text: "новая мысль" }));
+  step(change(saved, noteRecordId(online), { text: "новая мысль" }));
   step(change(saved, "pl-2", { title: "Другой список", mediaIds: [online] }));
   step(change(saved, "ae-2", { settings: { ...defaultAudioEffects, equalizer: { ...defaultAudioEffects.equalizer, enabled: true, low: 3 } } }));
   step(change(saved, `${prefix}-sub-ru`, { edited: "1\n00:00:01,000 --> 00:00:02,500\nПравка\n", cues: [{ start: 1, end: 2.5, text: "Правка" }] }));

@@ -4,7 +4,9 @@ import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValu
 import { codeFileName, identityKey, itemCode, originalFile, itemUrl } from "./db/codes";
 import { convertLibrary, type ConvertedFile } from "./db/convert";
 import { leftReasons, recordsLeft, usableLibrary, usableRecords, type LeftRecord } from "./db/earlier";
-import { fileCodes, fillSnapshot, mergeSnapshot } from "./db/exchange";
+import { limitProblem } from "../exchange-limits";
+import { keepFileVersions, type FileVersion } from "./db/versions";
+import { fileCodes, fileOwnerTitle, fillSnapshot, mergeSnapshot } from "./db/exchange";
 import { recordingIdentity } from "./db/identity";
 import { joinFile, replaceWithFile, type JoinCounts, type JoinFileOptions } from "./db/join-file";
 import { importCounts, joinedFiles } from "./db/import";
@@ -12,7 +14,7 @@ import { addressMediaId, clearLibrary, fileMediaId, homelessRecords, LibraryTabl
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, openSchema, transaction, type Sql } from "./db/schema";
 import { recordingCover, recordingMediaId } from "../recording-cover";
 import { trashedRecordingIds } from "../recording-trash";
-import { canonical, DataError, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
+import { canonical, DataError, MAX_TIMED_TEXT_BYTES, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings } from "./model";
 
 export type TableFolder = "covers" | "subs" | "incoming-covers" | "incoming-subs";
 export type TableFiles = { list(folder: TableFolder): string[]; bytes(folder: TableFolder, name: string): Uint8Array; text(folder: TableFolder, name: string): string; write(folder: TableFolder, name: string, data: Uint8Array | string): void; remove(folder: TableFolder, name: string): void };
@@ -55,6 +57,8 @@ export class AndroidTables {
   private bindings: StoredRecords["bindings"] = {};
   private waiting: StoredRecords["pending"] = null;
 
+  /** The limit of all subtitles and transcripts of this library; the Android runtime sets ANDROID_TIMED_TEXT_BYTES (model.ts). */
+  static timedTextLimit = MAX_TIMED_TEXT_BYTES;
   constructor(private sql: Sql, private files: TableFiles, private hash: (text: string) => string, private savedPrevious: () => string = () => "null") { openSchema(sql); this.tables = new LibraryTables(sql); }
 
   /** Opens the saved library. `saved` is null when the device facts are lost: the library itself is then still complete. */
@@ -200,7 +204,7 @@ export class AndroidTables {
       result = convertLibrary(sql, incoming, { prefer });
       changes = joinedFiles(result.files, saved, prefer === "incoming");
       const next = this.withMarks(new LibraryTables(sql).load(this.parts(settings, changes.write)));
-      validateLibrary(next);
+      validateLibrary(next, AndroidTables.timedTextLimit);
       counts = importCounts(before.library, next);
       if (!check && counts.added + counts.conflicts) this.write(changes.write);
     } catch (error) { sql.exec("ROLLBACK"); throw error; }
@@ -254,7 +258,7 @@ export class AndroidTables {
         const other = snapshot.open(), version = other.all<{ user_version: number }>("PRAGMA user_version")[0].user_version;
         if (version > databaseVersion) throw new DatabaseVersionError(version);
         if (version !== databaseVersion || other.all<{ quick_check: string }>("PRAGMA quick_check(1)")[0].quick_check !== "ok") throw new DataError("format");
-        const joined = transaction(this.sql, () => { const result = mergeSnapshot(this.sql, other, keep); if (result) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings)))); return result; });
+        const joined = transaction(this.sql, () => { const result = mergeSnapshot(this.sql, other, keep); if (result) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings))), AndroidTables.timedTextLimit); return result; });
         changed ||= joined;
       } catch (error) { failed.push({ device: snapshot.device, version: error instanceof DatabaseVersionError }); }
       finally { snapshot.close(); }
@@ -276,7 +280,7 @@ export class AndroidTables {
         if (version !== databaseVersion || other.all<{ quick_check: string }>("PRAGMA quick_check(1)")[0].quick_check !== "ok") throw new DataError("format");
         this.sql.exec("BEGIN IMMEDIATE");
         let result: ReturnType<typeof joinFile>;
-        try { result = options.replace ? replaceWithFile(this.sql, other, { everywhere: options.replace.everywhere, now: Date.now(), keep }) : joinFile(this.sql, other, { keep, revive: options.revive ? Math.floor(Date.now() / 1000) : undefined }); if (result.changed) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings)))); }
+        try { result = options.replace ? replaceWithFile(this.sql, other, { everywhere: options.replace.everywhere, now: Date.now(), keep }) : joinFile(this.sql, other, { keep, revive: options.revive ? Math.floor(Date.now() / 1000) : undefined }); if (result.changed) validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings))), AndroidTables.timedTextLimit); }
         catch (error) { this.sql.exec("ROLLBACK"); throw error; }
         if (options.check || !result.changed) { this.sql.exec("ROLLBACK"); return { changed: result.changed, counts: result.counts, store: null }; }
         this.sql.exec("COMMIT");
@@ -317,14 +321,14 @@ export class AndroidTables {
   }
 
   /** Takes checked covers and subtitles of other devices from the incoming folders. A file that would break the library is left out. `moves` are files that get the new code of their recording, or are removed when `to` is null. */
-  accept(names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings): { accepted: { folder: string; name: string }[]; store: string | null } & Partial<TableState> {
-    return this.reread(settings, before => this.take(before, names, moves, settings));
+  accept(names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings, versions: FileVersion[] = []): { accepted: { folder: string; name: string }[]; refused: { id: string; message: string }[]; store: string | null } & Partial<TableState> {
+    return this.reread(settings, before => this.take(before, names, moves, settings, versions));
   }
-  private take(before: StoredRecords, names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings): ReturnType<AndroidTables["accept"]> {
+  private take(before: StoredRecords, names: { folder: "covers" | "subs"; name: string }[], moves: { folder: "covers" | "subs"; name: string; to: string | null }[], settings: PlaybackSettings, versions: FileVersion[] = []): ReturnType<AndroidTables["accept"]> {
     const files = names.map(({ folder, name }): ConvertedFile => ({ folder, name, data: folder === "covers" ? this.files.bytes("incoming-covers", name) : this.files.text("incoming-subs", name) }));
     const take = (group: ConvertedFile[]): ConvertedFile[] => {
       if (!group.length) return [];
-      try { validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings, group)))); }
+      try { validateLibrary(this.withMarks(new LibraryTables(this.sql).load(this.parts(settings, group))), AndroidTables.timedTextLimit); }
       catch { const middle = group.length >> 1; return middle ? [...take(group.slice(0, middle)), ...take(group.slice(middle))] : []; }
       this.write(group);
       return group;
@@ -336,9 +340,19 @@ export class AndroidTables {
       this.files.remove(folder, name);
     }
     const accepted = take(files).map(({ folder, name }) => ({ folder, name }));
-    return accepted.length || moves.length ? { accepted, store: this.reload(before, settings), ...this.saved() } : { accepted, store: null };
+    // A file that does not fit is named with its recording, so the person sees what stayed out and why.
+    const refused = names.filter(file => !accepted.some(item => item.folder === file.folder && item.name === file.name)).map(({ folder, name }) => ({ id: `${folder}/${name}`, message: limitProblem(fileOwnerTitle(this.sql, folder, name), `${folder}/${name}`, AndroidTables.timedTextLimit < MAX_TIMED_TEXT_BYTES ? "device" : "library") }));
+    // Android: subtitle files that lost a conflict (LibraryExchange.java finds them) stay as other versions.
+    const kept = keepFileVersions(this.sql, versions.filter(item => accepted.some(file => `${file.folder}/${file.name}` === item.id) || !names.some(file => `${file.folder}/${file.name}` === item.id)));
+    return accepted.length || moves.length || kept ? { accepted, refused, store: this.reload(before, settings), ...this.saved() } : { accepted, refused, store: null };
   }
 
+  /** Keeps subtitle files that lost a conflict of the exchange as other versions (db/versions.ts); the records show them. */
+  keepVersions(items: FileVersion[], settings: PlaybackSettings): { store: string | null } & Partial<TableState> {
+    return this.reread(settings, before => keepFileVersions(this.sql, items) ? { store: this.reload(before, settings), ...this.saved() } : { store: null });
+  }
+  /** The message about a file of the folder that is larger than the limit of one file, with the title of its recording. */
+  largeFileProblem(id: string) { const folder = id.slice(0, id.indexOf("/")) as "covers" | "subs", name = id.slice(id.indexOf("/") + 1); return limitProblem(fileOwnerTitle(this.sql, folder, name), id, "file"); }
   /** Recordings of the library with the name of their copies in the shared folder, and their ready files on this device. `trashed`: also the recordings in Trash. */
   mediaFiles(trashed = false) {
     const files = new Map<number, { path: string; size: number; video: boolean }[]>();

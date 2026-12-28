@@ -16,7 +16,7 @@
   import { browserLibrary } from "./data/browser-store";
   import type { JoinFileOptions } from "./data/db/join-file";
   import { decodeArchive, encodeArchive, type Archive } from "./data/archive";
-  import { canonical, DataError, MAX_BYTES, type Library } from "./data/model";
+  import { canonical, DataError, MAX_ARCHIVE_BYTES, type Library } from "./data/model";
 
   let { enabled, beforeExport, beforeChange, afterChange }: { enabled: boolean; beforeExport: () => Promise<void>; beforeChange: () => Promise<void>; afterChange: () => Promise<void> } = $props();
   const russian = $derived($localization.language === "ru");
@@ -77,7 +77,7 @@
     if (!file) return;
     busy = true; busyAction = "import"; failure = ""; message = "";
     try {
-      if (file.size > MAX_BYTES) throw new DataError("size");
+      if (file.size > MAX_ARCHIVE_BYTES) throw new DataError("size");
       const archive = await decodeArchive(await file.text());
       const library = await browserLibrary();
       const counts = await library.previewImport(archive.payload);

@@ -54,7 +54,7 @@ test("a downloaded file shares the recording of its address, and an archive has 
 test("native imports preserve text variants, repeat safely, and restore with stale-player protection", async () => {
   const library = await openLibraryStore(await profile());
   const binding = await library.bindLocal(local);
-  const note = await library.put("note", { targetId: binding.mediaId, text: "Local note", time: 12 });
+  const note = await library.put("note", { targetId: binding.mediaId, text: "Local note", time: null });
   await library.put("playlist", { title: "My list", mediaIds: [binding.mediaId] });
   const incoming = library.snapshot();
   incoming.records.find(record => record.id === note.id).value.text = "Other device note";
@@ -62,7 +62,8 @@ test("native imports preserve text variants, repeat safely, and restore with sta
   const result = await library.importLibrary(incoming);
   expect(result.conflicts).toBe(1);
   const texts = () => values(library, "note").map(value => value.text);
-  expect(texts()).toEqual(["Local note", "Other device note"]);
+  // A recording has one note (2026-12-28): the two versions become its two paragraphs, so nothing is lost.
+  expect(texts()).toEqual(["Local note\n\nOther device note"]);
   await expect(library.saveProgress(binding, 99, 100, false)).rejects.toMatchObject({ code: "changed" });
   expect((await library.importLibrary(incoming)).changed).toBe(false);
   const recovery = canonical(library.recovery());
@@ -70,7 +71,7 @@ test("native imports preserve text variants, repeat safely, and restore with sta
   expect(texts()).toEqual(["Local note"]);
   expect(library.generation()).toBe(2);
   await library.restorePrevious(canonical(library.recovery()));
-  expect(texts()).toEqual(["Local note", "Other device note"]);
+  expect(texts()).toEqual(["Local note\n\nOther device note"]);
 });
 
 test("a recording has one position, and an import replaces it only when the person prefers the imported data", async () => {

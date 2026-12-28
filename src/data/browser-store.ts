@@ -394,6 +394,7 @@ function joined(work: Session, sqlite: BrowserSqlite): JoinedLibrary {
         return accepted;
       } finally { for (const { folder, name } of incoming) files.delete(`incoming-${folder}/${name}`); }
     },
+    keepVersions(items) { work.accept(tables.keepVersions(items, work.settings())); },
     saveShared(shared: Config["Shared"]) { work.saveConfig({ Shared: shared }); work.saveSettings(work.settings()); },
   };
 }

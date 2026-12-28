@@ -5,6 +5,7 @@
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
   import PlaybackTimeline from "./PlaybackTimeline.svelte";
   import DetailsTabsBar from "./DetailsTabsBar.svelte";
+  import LinkedText from "./LinkedText.svelte";
   import { iconPaths } from "./icon-paths";
   import type { SleepTimelineMarker } from "./sleep";
   import type { DetailsOption, DetailsTab, MarkerFilterKind } from "./details-tabs";
@@ -24,9 +25,8 @@
   ] : [];
   const bookmarks = filled ? [marker("b1", "bookmark", 655, { label: "Пример с учеником" }), marker("b2", "bookmark", 2005), marker("a1", "ab", 1210, { end: 1290, label: "Упражнение" })] : [];
   let timeline = $state<SleepTimelineMarker[]>(filled ? [marker("p1", "pause", 300), marker("r1", "rewind", 420, { from: 450 }), marker("p2", "pause", 1800), marker("s1", "signal", 3000), marker("s2", "signal", 3060), marker("z1", "sleep", 3100, { from: 3000 })] : []);
-  const notes = filled ? [{ id: "n1", time: 1185, text: "Записать упражнение и повторить завтра утром." }] : [];
   const cues: [number, string, string][] = filled ? [[0, "Good evening, today we speak about attention.", "Добрый вечер, сегодня говорим о внимании."], [6, "Let us start with a short story.", "Начнём с короткой истории."], [700, "A student asked his teacher how to listen.", "Ученик спросил учителя, как слушать."], [706, "The teacher answered: listen as if for the first time.", "Учитель ответил: слушай как в первый раз."]] : [];
-  const options: DetailsOption[] = [{ value: "marks", count: chapters.length + bookmarks.length + notes.length + (filled ? 5 : 0), empty: !filled }, { value: "text", count: filled ? 1 : 0, empty: !filled }, { value: "about", empty: false }, { value: "fx", empty: false }];
+  const options: DetailsOption[] = [{ value: "marks", count: chapters.length + bookmarks.length + (filled ? 5 : 0), empty: !filled }, { value: "text", count: filled ? 1 : 0, empty: !filled }, { value: "about", empty: false }, { value: "note", empty: !filled }, { value: "fx", empty: false }];
   let menu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   const menuItems = () => [{ label: editing ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись"), path: editing ? iconPaths.check : iconPaths.edit, run: () => { editing = !editing; } }, ...(tab === "marks" ? [{ label: text("New chapter", "Новая глава"), path: iconPaths.plus, run: () => {} }, { label: text("Import timestamps from description", "Импорт таймстампов из описания"), path: iconPaths.description, run: () => {} }] : [])];
   let tab = $state<DetailsTab>("marks");
@@ -38,7 +38,7 @@
 <div class="sample" data-tab={tab}>
   <div class="sample-cover"><span class="sample-title">{full ? "Беседа о внимании, часть 3" : "Новая запись без материалов"}</span></div>
   <div class="sample-tabs"><DetailsTabsBar {russian} {options} value={tab} onchange={value => tab = value} /><span class="sample-menu"><UiContextMenu bind:this={menu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={menuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></span></div>
-  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} stickyTop={0} chapterLine editMode={editing} {notes} onnote={() => { tab = "about"; }}
+  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} stickyTop={0} chapterLine editMode={editing}
     kinds={filter.length ? filter : undefined} onkinds={kinds => filter = kinds as MarkerFilterKind[]}
     onseek={value => time = value} onresume={value => time = value} onname={async () => {}} ondelete={async gone => { timeline = timeline.filter(item => !gone.some(entry => entry.id === item.id)); }} onpaste={async () => {}}>
     {#snippet header()}{/snippet}
@@ -55,6 +55,7 @@
     {#if full}<UiButton size="medium" text={`${text("Comments", "Комментарии")}, 12`} path={iconPaths.comment} onclick={() => commentsOpen = !commentsOpen} />
       {#if commentsOpen}<p class="sample-text">Анна: Лучшее место на 33:25.</p><p class="sample-text">Игорь: Спасибо, слушаю третий раз.</p>{/if}{/if}
   </div>{/if}
+  {#if tab === "note"}<div class="sample-page">{#if filled}<LinkedText class="sample-text" value={"Главное: слушать как в первый раз.\n\n11:40\n> The teacher answered: listen as if for the first time.\nЗаписать упражнение и повторить завтра утром."} {duration} onseek={value => time = value} />{:else}<p class="sample-text">{text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}</div>{/if}
   {#if tab === "fx"}<div class="sample-page"><p class="sample-text muted">{text("Sound effects of this recording: cassette correction, equalizer, compressor, limiter, noise reduction.", "Звуковые эффекты записи: коррекция кассеты, эквалайзер, компрессор, лимитер, подавление шума.")}</p></div>{/if}
 </div>
 

@@ -11,6 +11,8 @@
   import SettingsGroup from "./SettingsGroup.svelte";
   import PasswordDialog, { type PasswordMode, type PasswordValues } from "./PasswordDialog.svelte";
   import { exchangeRequest } from "./data-folder-client";
+  import { isLimitProblem } from "./exchange-limits";
+  import { showStatus } from "./status-banner";
   import { formatDateTime } from "@karatala/karatala-ts/date-format";
   import { dateFormat } from "./date-format";
   import { iconPaths } from "./icon-paths";
@@ -28,7 +30,10 @@
   /** The person turned encryption on, but this device needs the password first. */
   let encrypting = false;
 
+  /** A cover or subtitle file that the exchange left out because of a size limit shows once in the status banner, with its recording and the reason (2026-12-28). */
+  const shownLimits = new Set<string>();
   function accept(next: ExchangeState) {
+    for (const item of next.problems) if (isLimitProblem(item) && !shownLimits.has(item)) { shownLimits.add(item); showStatus(encryptionMessage(item, russian), 20000); }
     if (!current || current.device !== next.device) device = next.device;
     if (!current || current.minutes !== next.minutes) minutes = next.minutes;
     current = next;

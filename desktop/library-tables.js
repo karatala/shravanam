@@ -12,6 +12,7 @@ import { addSleep } from "../src/data/db/listening.ts";
 import { clearLibrary, fileMediaId, homelessRecords, LibraryTables, tableProgressId, touchLibrary } from "../src/data/db/records.ts";
 import { joinFile as joinFileRows, replaceWithFile } from "../src/data/db/join-file.ts";
 import { databaseVersion, DatabaseVersionError, fileStatus, mediaFileFlags, mediaFileKinds, mediaFlags, transaction } from "../src/data/db/schema.ts";
+import { keepFileVersions } from "../src/data/db/versions.ts";
 import { newSyncState } from "../src/data/causal.ts";
 import { canonical, DataError, validateLibrary } from "../src/data/model.ts";
 import { checkedDownloadFacts } from "../src/download-facts.ts";
@@ -297,6 +298,8 @@ export async function openLibraryTables(profile) {
     writeFiles(files);
     return files;
   }
+  /** Keeps subtitle files that lost a conflict of the exchange as other versions. @param {import("../src/data/db/versions.ts").FileVersion[]} items */
+  function keepVersions(items) { transaction(sql, () => keepFileVersions(sql, items)); }
   /** Queue, recent recordings and player settings in the form that media.js uses. */
   const playback = {
     read() {
@@ -366,7 +369,7 @@ export async function openLibraryTables(profile) {
   };
 
   return {
-    config, load, save, preview, merge, replace, playback, downloadIndex, mergeSnapshots, joinFile, acceptFiles, removeFiles,
+    config, load, save, preview, merge, replace, playback, downloadIndex, mergeSnapshots, joinFile, acceptFiles, keepVersions, removeFiles,
     /** The library that other devices get. */
     snapshot: () => sql.snapshot(),
     fileCodes: () => fileCodes(sql),

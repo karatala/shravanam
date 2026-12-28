@@ -18,6 +18,11 @@
   import CollectionStack from "./CollectionStack.svelte";
   import { groupCovers, memberView, openGroupList } from "./group-covers";
   import TextEditor from "./TextEditor.svelte";
+  import TextTabs from "./TextTabs.svelte";
+  import TextVersions from "./TextVersions.svelte";
+  import LinkedText from "./LinkedText.svelte";
+  import { EditorAutosave, type AutosaveState } from "./editor-autosave";
+  import { descriptionRecordId, noteRecordId } from "./data/note-text";
   import RecordingCard from "./RecordingCard.svelte";
   import { collectionTotals, recordingCards, recordingCardData, recordingTrackTitle } from "./recording-card";
   import { formatTime } from "./playback";
@@ -40,7 +45,7 @@
   import { collectionTransfer } from "./download-groups";
   import { expand } from "./expand-motion";
 
-  let { sort = "default", library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, ondownloadsqueued, onqueue, ontrash, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "text", onread, onedit, onshare }: { ontrash?: (mediaId: string) => Promise<void>; ondownloadplaylist?: (playlistId: string) => Promise<void>; ondownloadsqueued?: () => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; sort?: LibrarySort; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
+  let { sort = "default", library, active, russian, supported = true, playlistPlayback = false, ondownloadplaylist, ondownloadsqueued, onqueue, ontrash, currentMediaId = null, onrefresh, onplay, oncommand, playback, onplaybackcommand, query = "", cardView = "text", onread, onedit, onshare, onopenlink }: { onopenlink?: (url: string) => void; ontrash?: (mediaId: string) => Promise<void>; ondownloadplaylist?: (playlistId: string) => Promise<void>; ondownloadsqueued?: () => unknown; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; sort?: LibrarySort; query?: string; library: Library | null; active: boolean; russian: boolean; supported?: boolean; playlistPlayback?: boolean; currentMediaId?: string | null; onrefresh: () => Promise<unknown>; onplay: (mediaId: string, playlistId?: string, time?: number) => Promise<unknown>; oncommand?: (command: LibraryCommand) => Promise<unknown>; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown> } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let feedState = $state.raw<FeedState>({ supported: true, operation: null, feeds: [] });
   const cardContext = recordingCardContext();
@@ -66,18 +71,41 @@
   let editingPlaylist = $state<string | null>(null);
   let limits = $state<Record<string, number>>({});
   let settings = $state<{ sourceId: string; title: string; subscription: FeedSubscription } | null>(null);
-  /** The note of a whole playlist or channel list: one untimed note record whose target is the playlist record. */
-  let noteDraft = $state<{ playlistId: string; title: string; id?: string; text: string } | null>(null);
-  const collectionNote = (playlistId: string) => records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && record.value.targetId === playlistId && record.value.time === null);
-  function openNote(playlistId: string, title: string) { const note = collectionNote(playlistId); failure = ""; noteDraft = { playlistId, title, id: note?.id, text: note?.value.text ?? "" }; }
-  async function saveNote() {
-    const draft = noteDraft;
-    if (!oncommand || !draft || busy) return;
-    busy = true; failure = "";
-    try { await oncommand({ type: "save", kind: "note", ...(draft.id ? { id: draft.id } : {}), value: { targetId: draft.playlistId, text: draft.text, time: null } }); await onrefresh(); noteDraft = null; }
-    catch { failure = text("Cannot save the note. Check free space, then retry. The text stays here.", "Не удалось сохранить заметку. Проверьте свободное место и повторите. Текст остаётся здесь."); failureRetry = saveNote; }
-    finally { busy = false; }
+  /**
+   * An open playlist or channel has three tabs (2026-12-28): its recordings, its description and its one note. The description and the note are read with links and edited in place with the pencil at the right of the tabs, as on the Player.
+   * They are stored with the list (db/memo.ts) and travel with the library. A followed list may have them on its source record; they show here and are saved on the list.
+   */
+  type ListTab = "items" | "description" | "note";
+  let listTabs = $state<Record<string, ListTab>>({});
+  let listEditing = $state<string | null>(null);
+  let listDrafts = $state<Record<string, string>>({});
+  let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
+  const autosave = new EditorAutosave(state => { autosaveState = state; });
+  const listTargets = (playlistId: string) => [playlistId, ...sources.filter(item => item.value.feed?.playlistId === playlistId).map(item => item.id)];
+  const listDescription = (playlistId: string) => records.find((record): record is Extract<LibraryRecord, { kind: "text" }> => record.kind === "text" && record.value.role === "description" && listTargets(playlistId).includes(record.value.targetId));
+  const listNote = (playlistId: string) => records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && listTargets(playlistId).includes(record.value.targetId));
+  function listText(playlistId: string, tab: ListTab) {
+    const draft = listDrafts[`${playlistId}:${tab}`];
+    if (draft !== undefined) return draft;
+    if (tab === "note") return listNote(playlistId)?.value.text ?? "";
+    const description = listDescription(playlistId);
+    return description ? description.value.edited ?? description.value.original : "";
   }
+  function updateListText(playlistId: string, tab: ListTab, value: string) {
+    const key = `${playlistId}:${tab}`;
+    listDrafts[key] = value;
+    autosave.schedule(key, async () => {
+      if (!oncommand) return;
+      if (tab === "note") await oncommand({ type: "save", kind: "note", id: noteRecordId(playlistId), value: { targetId: playlistId, text: value, time: null } });
+      else { const saved = listDescription(playlistId); await oncommand({ type: "save", kind: "text", id: descriptionRecordId(playlistId), value: { ...(saved?.value ?? { language: "", original: "", cues: [] }), targetId: playlistId, role: "description", edited: value } }); }
+    });
+  }
+  /** Texts of the description or the note of a list that lost a conflict of the exchange on this device (data/db/versions.ts). */
+  const listVersions = (playlistId: string, tab: ListTab) => tab === "note" ? listNote(playlistId)?.value.versions ?? [] : tab === "description" ? listDescription(playlistId)?.value.versions ?? [] : [];
+  let versionsOpen = $state<string | null>(null);
+  let versionsMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
+  function takeListVersion(playlistId: string, tab: ListTab, value: string) { listEditing = `${playlistId}:${tab}`; versionsOpen = null; updateListText(playlistId, tab, value); }
+  async function finishListEdit() { await autosave.finish(); if (!autosaveState.error) { listEditing = null; listDrafts = {}; await onrefresh(); } }
   let removing = $state<string | null>(null);
   let creating = $state(false);
   let playlistTitle = $state("");
@@ -103,7 +131,7 @@
   const status = $derived(importing ? text("Importing…", "Импорт…") : "");
   const canDownload = $derived(Boolean(ondownloadplaylist || window.shravanamBunHost || window.shravanamDesktopHost));
   function itemTitle(mediaId: string) { return itemTitles.get(mediaId) ?? ""; }
-  onDestroy(registerApplicationWriter(async () => { if (busy) throw new Error(text("Wait for the source action to finish.", "Дождитесь завершения действия с источником.")); }));
+  onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error) throw new Error(text("Save the playlist text before continuing.", "Сохраните текст плейлиста перед продолжением.")); if (busy) throw new Error(text("Wait for the source action to finish.", "Дождитесь завершения действия с источником.")); }));
 
   async function accept(next: FeedState) {
     feedState = next;
@@ -225,7 +253,6 @@
     return [
       ...queueActions(mediaIds),
       ...(oncommand ? [{ label: editingPlaylist === playlist.id ? text("Finish editing", "Завершить правку") : text("Edit tracks", "Править список"), path: iconPaths.edit, disabled: busy, run: () => { editingPlaylist = editingPlaylist === playlist.id ? null : playlist.id; expanded = playlist.id; } }] : []),
-      ...(oncommand ? [{ label: collectionNote(playlist.id) ? text("Edit note", "Изменить заметку") : text("Add note", "Добавить заметку"), path: iconPaths.note, disabled: busy, run: () => openNote(playlist.id, playlist.value.title) }] : []),
       ...(canDownload ? [{ label: text("Download playlist", "Скачать плейлист"), path: iconPaths.download, disabled: busy || !mediaIds.length, run: () => downloadPlaylist(playlist.id) }] : []),
       ...(source && subscription ? [
         { label: text("Refresh list", "Обновить список"), path: iconPaths.refresh, disabled: busy || importing || !supported, run: () => action({ type: "refresh", sourceId: source.id }) },
@@ -294,8 +321,23 @@
           </div>
         </header>
         </CollectionStack>
-        {#if collectionNote(playlist.id)?.value.text.trim()}<button type="button" class="collection-note" title={text("Edit note", "Изменить заметку")} disabled={!oncommand || busy} onclick={() => openNote(playlist.id, playlist.value.title)}>{collectionNote(playlist.id)!.value.text}</button>{/if}
         {#if expanded === playlist.id}
+          {@const tab = listTabs[playlist.id] ?? "items"}
+          {@const shown = tab === "items" ? "" : listText(playlist.id, tab)}
+          {@const editingText = tab !== "items" && listEditing === `${playlist.id}:${tab}`}
+          {@const versions = listVersions(playlist.id, tab)}
+          <div class="list-tabs">
+            <TextTabs label={text("Playlist pages", "Страницы плейлиста")} value={tab} onchange={value => { void finishListEdit(); listTabs[playlist.id] = value; }} options={[{ value: "items", label: text("Recordings", "Записи") }, { value: "description", label: text("Description", "Описание"), empty: !listText(playlist.id, "description").trim() }, { value: "note", label: text("Note", "Заметка"), empty: !listText(playlist.id, "note").trim() }]} />
+            {#if tab !== "items" && oncommand}<UiButton size="medium" label={editingText ? text("Finish editing", "Завершить правку") : tab === "note" ? text("Edit note", "Изменить заметку") : text("Edit description", "Изменить описание")} variant="icon" path={editingText ? iconPaths.check : iconPaths.edit} active={editingText} disabled={busy} onclick={() => { if (editingText) void finishListEdit(); else listEditing = `${playlist.id}:${tab}`; }} />{/if}
+            {#if versions.length && oncommand}<UiContextMenu bind:this={versionsMenu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => [{ label: `${text("Other versions", "Другие версии")} · ${versions.length}`, path: iconPaths.history, disabled: false, run: () => { versionsOpen = versionsOpen === `${playlist.id}:${tab}` ? null : `${playlist.id}:${tab}`; } }]}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => versionsMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
+          </div>
+          {#if tab !== "items"}<div class="list-text">
+            {#if versions.length && versionsOpen === `${playlist.id}:${tab}`}<TextVersions {versions} {russian} disabled={busy} ontake={value => takeListVersion(playlist.id, tab, value)} />{/if}
+            {#if editingText}<TextEditor language="markdown" label={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} placeholder={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} maxLength={1000000} rows={10} value={shown} oninput={value => updateListText(playlist.id, tab, value)} />
+            {:else if shown.trim()}<LinkedText value={shown} {onopenlink} />
+            {:else}<p class="empty">{tab === "note" ? text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.") : text("No description yet. Press the pencil to write one.", "Описания пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}
+            {#if autosaveState.error}<ErrorNotice message={text("Cannot save the text. Check free space, then retry. The text stays here.", "Не удалось сохранить текст. Проверьте свободное место и повторите. Текст остаётся здесь.")} action={{ label: text("Retry", "Повторить"), run: () => autosave.retry() }} />{/if}
+          </div>{:else}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton size="medium" label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
           <ul class="playlist-entries" use:openGroupList transition:expand class:card-grid={memberView(cardView, $groupCovers) !== "text"}>{#each displayIds.slice(0, limits[playlist.id] ?? 20) as mediaId, idx (mediaId)}
             {@const data = recordingCardData(cards,library,{mediaId,title:itemTitle(mediaId)})}
@@ -313,7 +355,8 @@
               share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined} /></li>
           {/each}</ul>
           {#if displayIds.length > (limits[playlist.id] ?? 20)}{#key limits[playlist.id]}<div aria-hidden="true" use:loadMoreOnView={() => limits[playlist.id] = (limits[playlist.id] ?? 20) + 20}></div>{/key}{/if}
-          {#if feed && feed.nextOffset !== null}<div class="toolbar"><BusyButton busy={importing} label={text("Importing…", "Импорт…")}><UiButton size="medium" label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></BusyButton></div>{/if}
+          {/if}
+          {#if tab === "items" && feed && feed.nextOffset !== null}<div class="toolbar"><BusyButton busy={importing} label={text("Importing…", "Импорт…")}><UiButton size="medium" label={text("Import next page", "Импортировать следующую страницу")} text={text("Load more", "Загрузить ещё")} path={iconPaths.download} disabled={busy || importing} onclick={() => action({ type: "more", sourceId: feed.sourceId })} /></BusyButton></div>{/if}
         {/if}
       </article>
     {/each}
@@ -369,16 +412,6 @@
   <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
 </UiModalDialog>
 {/if}
-{#if noteDraft}
-<UiModalDialog title={text("Playlist note", "Заметка плейлиста")} layoutKey="collection-note" onclose={() => { if (!busy) noteDraft = null; }}>
-  <p class="subscription-source">{noteDraft.title}</p>
-  <TextEditor language="markdown" label={text("Note", "Заметка")} placeholder={text("Note about this playlist or channel", "Заметка о плейлисте или канале")} maxLength={1000000} rows={8} bind:value={noteDraft.text} />
-  {#snippet actions()}
-    <UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => noteDraft = null} /><span class="spacer"></span><BusyButton busy={busy} label={text("Saving note…", "Сохранение заметки…")}><UiButton size="medium" label={text("Save note", "Сохранить заметку")} text={text("Save", "Сохранить")} path={iconPaths.check} disabled={busy} onclick={saveNote} /></BusyButton>
-  {/snippet}
-  <ErrorNotice message={failure} action={failureRetry ? {label: text("Retry", "Повторить"), run: failureRetry} : undefined} />
-</UiModalDialog>
-{/if}
 {#if removing}
 <UiModalDialog title={text("Remove source?", "Удалить источник?")} layoutKey="remove-source" onclose={() => removing = null}>
   <p>{text("Recordings, playlists and notes will stay in the library.", "Записи, плейлисты и заметки останутся в библиотеке.")}</p>
@@ -394,9 +427,9 @@
   .playlist.open .playlist-entries { margin-block-end: 0; }
   .playlist.open > .toolbar { margin-block-start: var(--app-space-2); }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--app-space-3); margin-block-end: var(--app-space-2); }
-  /* The playlist note: a short muted preview under the header that opens the note editor. */
-  .collection-note { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: var(--app-space-1) var(--app-space-2) 0; padding: 0; border: none; background: none; color: var(--karatala-color-muted); font: inherit; font-size: var(--ui-font-normal); text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
-  .collection-note:disabled { cursor: default; }
+  /* The tabs of an open list: the tab group fills the row, the pencil of the Description and Note tabs stands at its right. */
+  .list-tabs { display: flex; align-items: center; gap: var(--app-space-1); margin-block-start: var(--app-space-2); }
+  .list-text { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); }
   .playlist-header { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }
   .playlist-heading { display: flex; align-items: center; gap: var(--app-space-2); --recording-cover-width: 56px; }
   .playlist-heading h3 { flex: 1; min-width: 0; }

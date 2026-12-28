@@ -88,7 +88,7 @@ test("desktop persists trash and restore without removing a bound file or changi
   const store = await openLibraryStore(directory);
   const binding = await store.bindLocal({ key: "book-file", name: "book.mp3", path, kind: "audio", file: { name: "book.mp3", size: 10, lastModified: 1 } });
   await store.saveProgress(binding, 42, 100, false);
-  await store.put("note", { targetId: binding.mediaId, text: "Keep this annotation", time: 12 });
+  await store.put("note", { targetId: binding.mediaId, text: "Keep this annotation", time: null });
   const values = (library: Library) => library.records.filter(record => record.kind === "note" || record.kind === "progress").map(record => canonical([record.kind, record.value])).sort();
   const before = values(store.snapshot());
   const command = trashRecordingCommand(binding.mediaId, true);

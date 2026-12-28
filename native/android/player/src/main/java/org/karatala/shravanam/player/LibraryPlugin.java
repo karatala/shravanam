@@ -25,7 +25,8 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "ShravanamLibrary")
 public final class LibraryPlugin extends Plugin {
-    private static final int MAX_ARCHIVE = 16 * 1024 * 1024;
+    /** An exported archive or text file. Subtitles and transcripts have their own limit since 2026-12-28 (model.ts), so an archive can be larger than the 16 MiB library; 64 MiB is the library-file limit of Android. */
+    private static final int MAX_ARCHIVE = 64 * 1024 * 1024;
     /** A library file or copy: the page opens it with SQLite in the WebView, which takes about 5 to 9 times its size in memory (androidLibraryFileBytes). */
     private static final int MAX_FILE = 64 * 1024 * 1024;
     static final int MAX_STORE = 52 * 1024 * 1024;

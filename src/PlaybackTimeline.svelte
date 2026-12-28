@@ -30,7 +30,7 @@
   import { expand } from "./expand-motion";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, onkinds, editMode = false, notes = [], onnote, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, onkinds, editMode = false, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
     header: Snippet; stickyTop: number; compact?: boolean;
@@ -42,12 +42,8 @@
     kinds?: (SleepTimelineMarker["kind"] | "chapter")[];
     /** The kinds that the person chose in the filter (every kind when the filter shows all). */
     onkinds?: (kinds: string[]) => void;
-    /** The edit mode of the Player (its pencil): each removable row shows its own Delete button, and each note row an Edit button. */
+    /** The edit mode of the Player (its pencil): each removable row shows its own Delete button. */
     editMode?: boolean;
-    /** Notes with a time: rows of the bookmark kind with the note text as a second line. Their storage stays the notes table. */
-    notes?: { id: string; time: number; text: string }[];
-    /** The Edit button of a note row. */
-    onnote?: (id: string) => void;
     /** The height of the sticky player block, for the sticky details tabs under it. */
     dockHeight?: number;
     /** Room for the sticky details tabs between the player block and the list tools. */
@@ -98,13 +94,12 @@
   const sleepStarts = $derived(new Map(sleepPositions(timeline, sleepMarker).map(position => [position.id, position])));
   const listTime = (marker: SleepTimelineMarker) => marker.time;
   const timeOrder = $derived([...groups].sort((first, second) => listTime(first.marker) - listTime(second.marker) || first.marker.createdAt - second.marker.createdAt));
-  /** Chapters, markers and notes with a time share one list in time order; a chapter goes before a marker or a note at the same time. Notes come with the Bookmarks kind of the filter. */
-  const visibleNotes = $derived(filters.includes("bookmark") ? notes.filter(note => note.time >= 0 && (duration <= 0 || note.time <= duration)) : []);
-  const listRows = $derived([...visibleChapters.map((chapter, idx) => ({ kind: "chapter" as const, key: "chapter:" + chapter.id, time: chapter.time, chapter, idx })), ...timeOrder.map(group => ({ kind: "marker" as const, key: group.marker.id, time: listTime(group.marker), group })), ...visibleNotes.map(note => ({ kind: "note" as const, key: "note:" + note.id, time: note.time, note }))].sort((first, second) => first.time - second.time || (first.kind === second.kind ? 0 : first.kind === "chapter" ? -1 : second.kind === "chapter" ? 1 : 0)));
+  /** Chapters and markers share one list in time order; a chapter goes before a marker at the same time. A note has no time (2026-12-28), so it is not a row here. */
+  const listRows = $derived([...visibleChapters.map((chapter, idx) => ({ kind: "chapter" as const, key: "chapter:" + chapter.id, time: chapter.time, chapter, idx })), ...timeOrder.map(group => ({ kind: "marker" as const, key: group.marker.id, time: listTime(group.marker), group }))].sort((first, second) => first.time - second.time || (first.kind === second.kind ? 0 : first.kind === "chapter" ? -1 : second.kind === "chapter" ? 1 : 0)));
   /** Each filter segment shows the colored icon of its kind and the number of its rows. */
   const filterOptions = $derived(filterOrder.map(kind => {
     const label = kind === "chapter" ? text("Chapters", "Главы") : kind === "ab" ? text("A-B segments", "Отрезки A-B") : kind === "sleep" ? text("Sleep", "Сон") : markerName(kind, russian);
-    const count = kind === "chapter" ? chapters.length : allMarks.filter(mark => mark.kind === kind || kind === "sleep" && mark.kind === "signal").length + (kind === "bookmark" ? notes.length : 0);
+    const count = kind === "chapter" ? chapters.length : allMarks.filter(mark => mark.kind === kind || kind === "sleep" && mark.kind === "signal").length;
     return { value: kind, label: `${label}: ${count}`, path: iconPaths[kind === "chapter" ? "chapter" : markerIcons[kind]], color: timelineMarkerColors[kind] };
   }));
   /** Pauses and rewinds have no text; when they follow each other they collapse into one row. They stay open when only they are shown or during selection. */
@@ -253,8 +248,8 @@
   </div>
   {@render footer?.()}
 </div>
-<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !notes.length && !visibleReturnPoints.length && !onpaste}>
-  {#if allMarks.length || chapters.length || notes.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight + listOffset}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
+  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight + listOffset}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
     <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; onkinds?.(chosen.length ? [...chosen] : [...filterOrder]); }} /></div>
   </div>{/if}
   {#if visibleReturnPoints.length}
@@ -282,11 +277,6 @@
       <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
       {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
       <MarkerRow class="chapter-row" color={timelineMarkerColors.chapter} icon="chapter" strong current={currentChapter} name={chapter.title} timeText={formatTime(chapter.time)} timeLabel={formatTime(chapter.time) + " · " + chapter.title} seekDisabled={navigationDisabled || duration <= 0} onseek={() => onseek(chapter.time)} aria-current={currentChapter ? "true" : undefined} />
-    {:else if row.kind === "note"}{@const note = row.note}
-      <!-- A note with a time looks like a bookmark: a press goes to its time; its text is the second line. The note itself is changed in the About page. -->
-      <MarkerRow class="note-row" color={timelineMarkerColors.bookmark} icon={markerIcons.bookmark} name="" placeholder={text("Note", "Заметка")} detail={note.text} timeText={formatTime(note.time)} timeLabel={formatTime(note.time) + " · " + text("Note", "Заметка")} seekDisabled={navigationDisabled} onseek={() => onseek(note.time)}>
-        {#snippet actions()}{#if editMode && onnote}<UiButton label={text("Edit note", "Изменить заметку") + " · " + formatTime(note.time)} variant="icon" path={iconPaths.edit} onclick={() => onnote(note.id)} />{/if}{/snippet}
-      </MarkerRow>
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}{@const silent = marker.kind === "pause" || marker.kind === "rewind"}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- Pauses and rewinds without a name of the person show no text. -->

@@ -39,7 +39,7 @@
   let layout: HTMLDivElement;
   const wide = $derived(mode !== "phone");
   const shown = $derived(enabled && options.length > 0);
-  const bodyTab = $derived(tab === "text" || tab === "about" || tab === "fx");
+  const bodyTab = $derived(tab === "text" || tab === "about" || tab === "note" || tab === "fx");
   const emptyMarks = $derived(tab === "marks" && !!options.find(option => option.value === tab)?.empty);
 
   $effect(() => {

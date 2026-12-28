@@ -1,4 +1,5 @@
 import type { Config, ConfigChanges } from "./data/db/config";
+import type { FileVersion } from "./data/db/versions";
 import type { DeviceSecretStore } from "./device-secret";
 import type { WebDavConnection } from "./webdav-folder";
 
@@ -37,6 +38,8 @@ export interface JoinedLibrary {
   move(folder: LibraryFolder, name: string, to: string | null): void;
   /** Saves files with their times and gives the paths of the saved ones. A file that would break the library is left out. */
   acceptFiles(files: IncomingFile[]): string[];
+  /** Keeps subtitle files that lost a conflict on this device as other versions (data/db/versions.ts). */
+  keepVersions(items: FileVersion[]): void;
   saveShared(shared: Config["Shared"]): void | Promise<void>;
 }
 

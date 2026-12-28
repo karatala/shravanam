@@ -16,7 +16,7 @@
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { Capacitor } from "@capacitor/core";
-  import { canonical, DataError, MAX_BYTES } from "./data/model";
+  import { canonical, DataError, MAX_ARCHIVE_BYTES } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import LibrarySchedule from "./LibrarySchedule.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
@@ -78,7 +78,7 @@
   async function inspectArchive(file?: File) {
     if (!file) return;
     try {
-      if (file.size > MAX_BYTES) throw new DataError("size");
+      if (file.size > MAX_ARCHIVE_BYTES) throw new DataError("size");
       let archive: string;
       try { archive = JSON.stringify(JSON.parse(await file.text())); } catch { throw new DataError("format"); }
       const result = await requestLibrary({ type: "preview-import", archive }) as { added: number; conflicts: number; duplicates: number; createdAt: number; token: string };

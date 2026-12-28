@@ -250,6 +250,41 @@ test("two devices get the recordings, covers, subtitles, edits and removals of e
   } finally { await first.stop(); await second.stop(); }
 });
 
+test("subtitles changed on both devices: the later file wins and the other one stays as another version; a change of one side makes no version", async () => {
+  const { first, second } = await pair();
+  const srt = word => `1\n00:00:01,000 --> 00:00:02,000\n${word}\n`;
+  const track = library => library.snapshot().records.find(record => record.kind === "text" && record.value.role === "subtitle");
+  /** @param {any} device @param {string} word */
+  const edit = async (device, word) => { const record = track(device.library); await device.library.put("text", { ...record.value, versions: undefined, edited: srt(word), cues: [{ start: 1, end: 2, text: word }] }, record.id); await Bun.sleep(20); };
+  try {
+    const online = await first.library.bindSource({ key: linkSource(url).id, url, title: "Lecture" });
+    await first.library.put("text", { targetId: online.mediaId, role: "subtitle", language: "en", original: srt("Hello"), edited: null, cues: [{ start: 1, end: 2, text: "Hello" }] });
+    await first.sync(); await second.sync(); await first.sync();
+    // Only the second device changes the track: no version.
+    await edit(second, "Second only");
+    await second.sync(); await first.sync(); await second.sync();
+    expect(track(first.library).value.edited).toBe(srt("Second only"));
+    for (const { library } of [first, second]) expect(track(library).value.versions).toBeUndefined();
+    // Both change it; the first device writes later and its file wins. The second device sends first, so the first device keeps the file of the second one.
+    await edit(second, "Second edit");
+    await edit(first, "First edit");
+    await second.sync(); await first.sync(); await second.sync();
+    for (const { library } of [first, second]) expect(track(library).value.edited).toBe(srt("First edit"));
+    expect(track(first.library).value.versions?.map(version => version.text)).toEqual([srt("Second edit")]);
+    // Both change it again; the second device writes later and sends after the first one, so it keeps the file of the first device that it replaces in the folder.
+    await edit(first, "First again");
+    await edit(second, "Second again");
+    await first.sync(); await second.sync(); await first.sync();
+    for (const { library } of [first, second]) expect(track(library).value.edited).toBe(srt("Second again"));
+    expect(track(second.library).value.versions?.map(version => version.text)).toEqual([srt("First again")]);
+    expect(track(first.library).value.versions?.map(version => version.text)).toEqual([srt("Second edit")]);
+    // Taking a version back makes it the text, and it leaves the versions.
+    const record = track(first.library);
+    await first.library.put("text", { ...record.value, versions: undefined, edited: srt("Second edit"), cues: [{ start: 1, end: 2, text: "Second edit" }] }, record.id);
+    expect(track(first.library).value.versions).toBeUndefined();
+  } finally { await first.stop(); await second.stop(); }
+});
+
 test("changes of other devices wait while a recording plays", async () => {
   const { first, second } = await pair();
   try {

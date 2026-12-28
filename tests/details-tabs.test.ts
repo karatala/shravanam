@@ -38,8 +38,9 @@ test("the marker filter of the details row keeps a part of the kinds, every kind
   expect(values.size).toBe(0);
 });
 
-test("four tabs in order, Description instead of About, and FX for the effects", () => {
-  expect([...detailsTabIds]).toEqual(["marks", "text", "about", "fx"]);
+test("five tabs in order, Description instead of About, the Note after it, and FX for the effects", () => {
+  expect([...detailsTabIds]).toEqual(["marks", "text", "about", "note", "fx"]);
+  expect(detailsTabNames.note).toEqual(["Note", "Заметка"]);
   expect(detailsTabNames.about).toEqual(["Description", "Описание"]);
   expect(detailsPanelViews.fx).toBe("effects");
   expect(detailsTabForView("effects")).toBe("fx");
@@ -61,7 +62,7 @@ test("a materials view opens the tab that holds it", () => {
   expect(detailsTabForView("bookmarks")).toBe("marks");
   expect(detailsTabForView("chapters")).toBe("marks");
   expect(detailsTabForView("description")).toBe("about");
-  expect(detailsTabForView("notes")).toBe("about");
+  expect(detailsTabForView("notes")).toBe("note");
 });
 
 test("option 3: three text tabs under the player, the colored filter only on the Markers tab, the queue only beside the title", () => {

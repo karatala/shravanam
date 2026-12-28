@@ -21,8 +21,8 @@
 
 <style>
   :global(.details-tabs.details-tabs.details-tabs) { display: flex; flex: 1 1 auto; width: 100%; min-width: 0; }
-  /* Widths follow the names, so "Описание" keeps its full name on a 375 px phone beside the short FX tab and the More button. */
-  :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { flex: 1 1 auto; min-width: 0; padding-inline: var(--app-space-2); font-variant-numeric: tabular-nums; }
+  /* Widths follow the names, so "Описание" keeps its full name on one line on a 375 px phone with the five tabs, the search button and the More button (2026-12-28). */
+  :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button.is-fill-width) { flex: 1 1 auto; min-width: max-content; white-space: nowrap; padding-inline: var(--app-space-2); font-variant-numeric: tabular-nums; }
   :global(.details-tabs .is-empty-tab:not([aria-pressed="true"])) { color: var(--karatala-color-muted); }
   /* A tab under the mouse gets the full text color, as a text toggle (shared button kinds): no surface, no glow, no rise. */
   :global(.details-tabs .ui-segmented-button.ui-segmented-button.ui-segmented-button:not([aria-pressed="true"]):hover:where([data-ui-hover="true"] *)) { color: var(--karatala-color-text); }

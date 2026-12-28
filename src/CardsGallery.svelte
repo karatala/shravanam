@@ -11,6 +11,7 @@
   import InlineSpinner from "./InlineSpinner.svelte";
   import BusyButton from "./BusyButton.svelte";
   import GalleryDetailsSample from "./GalleryDetailsSample.svelte";
+  import GalleryListSample from "./GalleryListSample.svelte";
   import GalleryDownloadsSample from "./GalleryDownloadsSample.svelte";
   import GalleryTranscriptionSample from "./GalleryTranscriptionSample.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
@@ -188,8 +189,14 @@
 
   <section>
     <h2>{text("Under the player: one page", "Под плеером: одна страница")}</h2>
-    <p class="hint">{text("Option 3: the tabs Markers, Text, Description and FX with the common More button under the real markers list. More turns the edit mode on and off: Delete and Edit buttons on marker rows, fields in Description. A note with a time is a red bookmark row with its text. Left: a filled recording. Right: a new recording without materials.", "Вариант 3: вкладки «Метки», «Текст», «Описание» и FX с общей кнопкой «⋮» над настоящим списком меток. «⋮» включает и выключает правку: кнопки удаления и правки у меток, поля в «Описании». Заметка со временем показана красной закладкой со своим текстом. Слева: заполненная запись. Справа: новая запись без материалов.")}</p>
+    <p class="hint">{text("Option 3: the tabs Markers, Text, Description, Note and FX with the common More button under the real markers list. More turns the edit mode on and off: Delete and Edit buttons on marker rows, fields in Description. The Note tab has one plain note; its times go to that place. Left: a filled recording. Right: a new recording without materials.", "Вариант 3: вкладки «Метки», «Текст», «Описание», «Заметка» и FX с общей кнопкой «⋮» над настоящим списком меток. «⋮» включает и выключает правку: кнопки удаления и правки у меток, поля в «Описании». На вкладке «Заметка» одна простая заметка; время в ней переходит к этому месту. Слева: заполненная запись. Справа: новая запись без материалов.")}</p>
     <div class="details-samples"><GalleryDetailsSample {russian} full /><GalleryDetailsSample {russian} full={false} /></div>
+  </section>
+
+  <section>
+    <h2>{text("Playlist and channel: Recordings, Description, Note", "Плейлист и канал: Записи, Описание, Заметка")}</h2>
+    <p class="hint">{text("An open playlist or channel has a simple tab group with a line. The pencil edits the description or the note in place. More appears only when the exchange kept another version; it opens the list with \"Use this version\". Left: a playlist. Right: a channel with another version of its note.", "У открытого плейлиста и канала простая группа вкладок с линией. Карандаш правит описание или заметку на месте. «⋮» есть только тогда, когда обмен сохранил другую версию; он открывает список с «Взять эту версию». Слева: плейлист. Справа: канал с другой версией заметки.")}</p>
+    <div class="details-samples"><GalleryListSample {russian} channel={false} /><GalleryListSample {russian} channel /></div>
   </section>
 
   <section>

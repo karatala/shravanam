@@ -112,6 +112,7 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
         const saved = new Set(library.acceptFiles(files.map(({ folder, name, data }) => ({ folder, name, data }))).map(({ folder, name }) => `${folder}/${name}`));
         return files.flatMap(({ folder, name, time }) => { const id = `${folder}/${name}`; if (!saved.has(id)) return []; utimesSync(join(profile, id), time / 1000, time / 1000); return [id]; });
       },
+      keepVersions: items => library.keepVersions(items),
       saveShared: shared => library.config.save({ Shared: shared }),
     }, openId)),
   };

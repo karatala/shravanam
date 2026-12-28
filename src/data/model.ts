@@ -14,11 +14,12 @@ export type Values = {
   source: { title: string; url: string; sourceType: "video" | "channel" | "playlist" | "site"; feed?: SourceFeed };
   progress: { mediaId: string; position: number; duration: number; completed: boolean };
   history: { mediaId: string; startedAt: number; endedAt: number; from: number; to: number };
-  note: { targetId: string; text: string; time: number | null; fragment?: TextFragment };
+  /** `versions`: texts that lost a conflict of the exchange on this device (db/versions.ts), the newest first. Only the tables fill them; a save does not keep them. */
+  note: { targetId: string; text: string; time: number | null; fragment?: TextFragment; versions?: TextVersion[] };
   bookmark: { mediaId: string; time: number; label: string };
   /** A saved A-B loop of a recording: start and end in seconds, an optional name. */
   segment: { mediaId: string; start: number; end: number; label: string };
-  text: { targetId: string; role: "description" | "comment" | "subtitle" | "transcript"; language: string; original: string; edited: string | null; cues: { start: number; end: number; text: string }[] };
+  text: { targetId: string; role: "description" | "comment" | "subtitle" | "transcript"; language: string; original: string; edited: string | null; cues: { start: number; end: number; text: string }[]; versions?: TextVersion[] };
   image: { targetId: string; role: "cover"; dataUrl: string };
   "youtube-materials": { mediaId: string; language: string };
   chapter: { mediaId: string; start: number; end: number; title: string };
@@ -32,7 +33,23 @@ export type Revision = { changeId: string; clock: Record<string, number> };
 export type Tombstone = { id: string; kind: RecordKind; revision: Revision; deletedAt: number };
 export type LibraryRecord = { [Kind in RecordKind]: { id: string; kind: Kind; updatedAt: number; value: Values[Kind]; revision?: Revision } }[RecordKind];
 export type Library = { schemaVersion: 1; records: LibraryRecord[]; tombstones?: Tombstone[] };
+/** The limit of the library without the subtitles and transcripts. */
 export const MAX_BYTES = 16 * 1024 * 1024;
+/**
+ * The own limit of all subtitles and transcripts (2026-12-28): the UTF-8 bytes of their original and edited texts. Their lines (`cues`) are parsed from these texts again, so they do not count.
+ * 96 MiB holds about 300 hours of recognized speech with a full edited copy (a recognized hour is about 100-115 KB of SRT) or about 800 hours without edits. A computer and a browser use it.
+ * One track keeps its limit of 1,000,000 characters, and a file of the shared folder its limit of 8 MiB.
+ */
+export const MAX_TIMED_TEXT_BYTES = 96 * 1024 * 1024;
+/** The limit of an archive file: the library, the timed texts and their lines, which the archive keeps too. */
+export const MAX_ARCHIVE_BYTES = MAX_BYTES + 3 * MAX_TIMED_TEXT_BYTES;
+/**
+ * The limit of all subtitles and transcripts on Android (2026-12-28), until a track is read only when it is needed. The Android library reads every track for each load, save and exchange, and makes its lines and records twice during a check:
+ * about 7 bytes of memory for each byte of text. 16 MiB of text is about 120 MiB at the peak, which fits in the usual heap of 192-256 MiB; 96 MiB would need about 700 MiB. A file above it stays in the library folder and on the other devices.
+ */
+export const ANDROID_TIMED_TEXT_BYTES = 16 * 1024 * 1024;
+/** A subtitle or transcript record: it counts toward MAX_TIMED_TEXT_BYTES and not toward MAX_BYTES. */
+export const timedText = (record: { kind: string; value: unknown }) => record.kind === "text" && ["subtitle", "transcript"].includes((record.value as { role?: string }).role ?? "");
 export const MAX_RECORDS = 20000;
 export const MAX_IMAGE_BYTES = 256 * 1024;
 export function validImageDataUrl(value: unknown): value is string {
@@ -63,6 +80,8 @@ function object(value: unknown, keys: string, optional = ""): asserts value is R
   assert(Object.keys(value).every(key => allowed.includes(key)) && expected.every(key => Object.hasOwn(value, key)));
 }
 const string = (value: unknown, max = 1000000): value is string => typeof value === "string" && value.length <= max;
+export type TextVersion = { text: string; changed: number };
+function versions(value: unknown) { if (value === undefined) return; assert(Array.isArray(value) && value.length <= 10); for (const item of value) { object(item, "text changed"); assert(string(item.text) && number(item.changed)); } }
 /** Longest accepted source duration: 100 days in seconds. */
 export const maxMediaDuration = 100 * 24 * 3600;
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
@@ -77,7 +96,8 @@ export function validSettings(value: unknown): value is PlaybackSettings {
   const settings = value as PlaybackSettings;
   return Object.keys(settings).sort().join(",") === "backward,forward,speed" && number(settings.speed) && settings.speed >= 0.25 && settings.speed <= 3 && [settings.backward, settings.forward].every(interval => Number.isInteger(interval) && interval >= 1 && interval <= 600);
 }
-export function validateLibrary(input: unknown): Library {
+/** `timedLimit`: the limit of all subtitles and transcripts, smaller on Android (ANDROID_TIMED_TEXT_BYTES). */
+export function validateLibrary(input: unknown, timedLimit = MAX_TIMED_TEXT_BYTES): Library {
   object(input, "schemaVersion records", "tombstones");
   assert(input.schemaVersion === 1, "version");
   assert(Array.isArray(input.records));
@@ -137,7 +157,7 @@ export function validateLibrary(input: unknown): Library {
         assert(number(value.startedAt) && Number.isSafeInteger(value.startedAt) && number(value.endedAt) && Number.isSafeInteger(value.endedAt) && value.endedAt >= value.startedAt && number(value.from) && number(value.to));
         break;
       case "note":
-        object(value, "targetId text time", "fragment"); reference(value.targetId, ["media", "source", "playlist"]);
+        object(value, "targetId text time", "fragment versions"); reference(value.targetId, ["media", "source", "playlist"]); versions(value.versions);
         assert(string(value.text) && (value.time === null || number(value.time)));
         if (value.fragment !== undefined) {
           object(value.fragment, "textId start end quote"); reference(value.fragment.textId, ["text"]);
@@ -155,7 +175,7 @@ export function validateLibrary(input: unknown): Library {
         assert(number(value.start) && number(value.end) && value.end > value.start && value.end <= maxMediaDuration && string(value.label, 4096));
         break;
       case "text":
-        object(value, "targetId role language original edited cues"); reference(value.targetId, ["media", "source"]);
+        object(value, "targetId role language original edited cues", "versions"); versions(value.versions); reference(value.targetId, value.role === "description" ? ["media", "source", "playlist"] : ["media", "source"]);
         assert(string(value.role, 16) && ["description", "comment", "subtitle", "transcript"].includes(value.role) && string(value.language, 128) && string(value.original) && (value.edited === null || string(value.edited)) && Array.isArray(value.cues) && value.cues.length <= 100000);
         for (const cue of value.cues) { object(cue, "start end text"); assert(number(cue.start) && number(cue.end) && cue.end >= cue.start && string(cue.text)); }
         break;
@@ -187,7 +207,13 @@ export function validateLibrary(input: unknown): Library {
     assert(!variants.has(signature)); variants.add(signature);
   }
   for (const reference of references) assert(reference.allowed.includes(kinds.get(reference.target)!), "reference");
-  assert(utf8Length(JSON.stringify(input)) <= MAX_BYTES, "size");
+  // Each record is measured alone, so a large library never makes one large string here.
+  let bytes = utf8Length(JSON.stringify(input.tombstones ?? [])), timedBytes = 0;
+  for (const record of input.records as LibraryRecord[]) {
+    if (timedText(record)) { const value = record.value as Values["text"]; timedBytes += utf8Length(value.original) + utf8Length(value.edited ?? ""); }
+    else bytes += utf8Length(JSON.stringify(record));
+  }
+  assert(bytes <= MAX_BYTES && timedBytes <= timedLimit, "size");
   return input as Library;
 }
 

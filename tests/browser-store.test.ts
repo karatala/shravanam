@@ -60,7 +60,8 @@ test("the earlier library moves one time with its positions, texts, cover, tape 
   const before = structuredClone([...memory.rows("shravanam-library", "records")]), library = await tab(), snapshot = await library.snapshot();
   expect(titles(snapshot)).toEqual(["My book"]);
   expect(kinds(snapshot, "bookmark").map(record => record.value)).toMatchObject([{ time: 12, label: "Here" }]);
-  expect(kinds(snapshot, "note").map(record => record.value)).toMatchObject([{ text: "A note" }]);
+  // Since 2026-12-28 a recording has one note; a note with a time gets its time as the first line (memo.ts).
+  expect(kinds(snapshot, "note").map(record => (record.value as { text: string }).text.split("\n").at(-1))).toEqual(["A note"]);
   expect(kinds(snapshot, "image").map(record => record.value)).toMatchObject([{ dataUrl: cover }]);
   const { settings, generation } = await library.playbackDefaults();
   expect(settings).toEqual({ speed: 1.5, backward: 10, forward: 20 });

@@ -12,6 +12,9 @@ import { byteText } from "./bytes";
 import { codeFileName, coverFileName, fileExt, identityKey, itemCode, itemUrl, languageBit, languageId, parseSubtitleFileName, renameMedia, titleExt, type Key } from "./codes";
 import { commentRow, descriptionRow, grouped, imageFile, newest, subtitleFiles, unixSeconds, wholeSeconds, type ConvertedFile, type RecordOf } from "./convert";
 import { effectRows, effectSettings, type EffectRow } from "./effects";
+import { appendParagraph, descriptionRecordId, noteParagraph, noteRecordId } from "../note-text";
+import { memoRoles, memoText, type MemoRow } from "./memo";
+import { dropTextVersion, rememberBase, subtitleOwner, textVersions } from "./versions";
 import { collectionIdentity, recordingIdentity } from "./identity";
 import { addHeat, heatSeconds } from "./listening";
 import { deletedKinds, mediaFlags, providerIds, sourceFlags, sourceKinds, subtitleOrigins, transaction, type Sql } from "./schema";
@@ -34,7 +37,7 @@ type MediaRow = { id: number; provider: number; code: string; url_template: stri
 type SourceRow = { id: number; provider: number; code: string; url_template: string | null; ext: string; kind: number; title: string; flags: number; every: number; quality: number; playlist: number | null; changed: number };
 type OwnerRow = { id: number; key: Key; url: string | null; prefix: string | null };
 /** What the saved rows and files of each record are. */
-type Places = { media: Map<string, number>; playlists: Map<string, number>; added: Map<string, number>; quotes: Map<string, string>; files: Map<string, { folder: ConvertedFile["folder"]; name: string }[]> };
+type Places = { media: Map<string, number>; playlists: Map<string, number>; added: Map<string, number>; files: Map<string, { folder: ConvertedFile["folder"]; name: string }[]> };
 
 const short = (value: number) => value.toString(36);
 /** Seconds in the tenths that the segment table keeps. */
@@ -43,6 +46,7 @@ export const fileMediaId = (row: number) => `f-${short(row)}`;
 export const addressMediaId = (url: string) => `m-${feedDigest(url)}`;
 /** The record that keeps the position. Its ID depends only on the recording, so a saved position finds it after a restart. */
 export const tableProgressId = (mediaId: string) => `p-${feedDigest(mediaId)}`;
+export { descriptionRecordId, noteRecordId };
 
 function recordingUrl(code: string, template: string | null, ext: string) {
   const url = code === "file" ? null : itemUrl(template, ext);
@@ -96,7 +100,7 @@ function spansHeat(spans: RecordOf<"history">[]) {
  * A recording with an address has the same ID on each device. IDs of other records are made from the rows, so they can change after the library is opened again.
  */
 export class LibraryTables {
-  private places: Places = { media: new Map(), playlists: new Map(), added: new Map(), quotes: new Map(), files: new Map() };
+  private places: Places = { media: new Map(), playlists: new Map(), added: new Map(), files: new Map() };
   constructor(private sql: Sql) {}
 
   mediaRow(mediaId: string) { return this.places.media.get(mediaId); }
@@ -105,8 +109,10 @@ export class LibraryTables {
   lastMediaRow() { return this.sql.all<{ last: number | null }>("SELECT max(id) AS last FROM media")[0].last ?? 0; }
 
   load(parts: LibraryParts): Library {
-    const { sql } = this, places: Places = { media: new Map(), playlists: new Map(), added: new Map(), quotes: new Map(), files: new Map() };
+    const { sql } = this, places: Places = { media: new Map(), playlists: new Map(), added: new Map(), files: new Map() };
     const records: LibraryRecord[] = [{ id: "playback-settings", kind: "settings", updatedAt: 0, value: { ...parts.settings } }];
+    /** Texts that lost a conflict of the exchange on this device (versions.ts). */
+    const versionsOf = (owner: string) => { const versions = textVersions(sql, owner); return versions.length ? { versions } : {}; };
     const languages = sql.all<{ id: number; code: string }>("SELECT id, code FROM lang ORDER BY id"), owners = new Map<string, { id: string; row: number; prefix: string | null; site: boolean }>();
     const recordings = new Map<number, OwnerRow & { mediaId: string; millis: number; duration: number }>();
     const rows = sql.all<MediaRow>("SELECT media.*, provider.code, provider.url_template, recent.opened, listening.heat FROM media JOIN provider ON provider.id = media.provider LEFT JOIN recent ON recent.media = media.id LEFT JOIN listening ON listening.media = media.id WHERE media.changed > 0 OR media.id NOT IN (SELECT media FROM media_file WHERE kind = 1) ORDER BY media.id");
@@ -144,7 +150,7 @@ export class LibraryTables {
     }
     for (const row of sql.all<{ media: number; original: string; edited: string | null; changed: number }>("SELECT * FROM description ORDER BY media")) {
       const owner = recordingOf(row.media);
-      records.push({ id: `${owner.prefix ?? `d-${short(row.media)}`}-description`, kind: "text", updatedAt: row.changed ? row.changed * 1000 : owner.millis, value: { targetId: owner.mediaId, role: "description", language: "", original: row.original, edited: row.edited, cues: [] } });
+      records.push({ id: `${owner.prefix ?? `d-${short(row.media)}`}-description`, kind: "text", updatedAt: row.changed ? row.changed * 1000 : owner.millis, value: { targetId: owner.mediaId, role: "description", language: "", original: row.original, edited: row.edited, cues: [], ...versionsOf(`description:${row.media}`) } });
     }
     for (const row of sql.all<{ id: number; media: number; ext: string | null; author: string; text: string }>("SELECT * FROM comment ORDER BY id")) {
       const owner = recordingOf(row.media), own = records.filter(record => record.id === owner.mediaId || record.id === `s-${owner.mediaId.slice(2)}`);
@@ -159,20 +165,12 @@ export class LibraryTables {
       const key = `${parsed.code}.${parsed.language}.${parsed.origin}`, saved = subtitles.get(key) ?? { name, owner, language: parsed.language, origin: parsed.origin, original: null, edited: null, names: [] };
       saved[parsed.edited ? "edited" : "original"] = text; saved.names.push(name); subtitles.set(key, saved);
     }
-    const subtitleOf = new Map<string, string>();
     for (const { owner, language, origin, original, edited, names } of subtitles.values()) {
       const whisper = origin === subtitleOrigins.whisper, supplied = !whisper && origin !== subtitleOrigins.import && owner.prefix !== null, role = whisper || supplied && owner.site ? "transcript" : "subtitle";
       const id = supplied ? `${owner.prefix}-${owner.site ? "transcript" : "sub"}-${language.toLowerCase()}` : `${whisper ? "w" : "t"}-${short(owner.row)}-${language.toLowerCase()}`;
       if (places.files.has(id)) continue;
       places.files.set(id, names.map(name => ({ folder: "subs", name })));
-      if (!subtitleOf.has(owner.id)) subtitleOf.set(owner.id, id);
-      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, ...subtitleText(original, edited) } });
-    }
-    for (const row of sql.all<{ id: number; media: number; time: number | null; text: string; quote: string | null; added: number; changed: number }>("SELECT * FROM note ORDER BY id")) {
-      const id = `n-${short(row.id)}`, { mediaId } = recordingOf(row.media), textId = subtitleOf.get(mediaId);
-      places.added.set(id, row.added);
-      if (row.quote !== null) places.quotes.set(id, row.quote);
-      records.push({ id, kind: "note", updatedAt: row.changed * 1000, value: { targetId: mediaId, text: row.text, time: row.time, ...(row.quote !== null && textId ? { fragment: { textId, start: row.time ?? 0, end: row.time ?? 0, quote: row.quote } } : {}) } });
+      records.push({ id, kind: "text", updatedAt: recordingOf(owner.row).millis, value: { targetId: owner.id, role, language, ...subtitleText(original, edited), ...versionsOf(subtitleOwner(names[0])) } });
     }
 
     const sources = sql.all<SourceRow>("SELECT source.*, provider.code, provider.url_template FROM source JOIN provider ON provider.id = source.provider ORDER BY source.id").map(row => { const url = collectionUrl(row.url_template, row.ext); return { ...row, url, sourceId: `${row.kind === sourceKinds.page ? "s" : "s-feed"}-${feedDigest(url)}` }; });
@@ -183,6 +181,15 @@ export class LibraryTables {
       const feed = sources.find(source => source.playlist === row.id), source = feed ?? sources.find(item => item.provider === row.provider && item.ext === row.ext), id = feed ? `pl-feed-${feedDigest(feed.url)}` : `pl-${short(row.id)}`;
       places.playlists.set(id, row.id);
       records.push({ id, kind: "playlist", updatedAt: (row.changed || source?.changed || 0) * 1000, value: { title: row.title, mediaIds: listItems(row.id), ...(source ? { sourceId: source.sourceId } : {}) } });
+    }
+    // One note of each recording and playlist and the description of a playlist (memo.ts). The rows of `note` are in these notes; they are not records of their own.
+    const playlistIds = new Map([...places.playlists].map(([id, row]) => [row, id]));
+    for (const row of sql.all<MemoRow & { media: number | null; playlist: number | null; role: number }>("SELECT media, playlist, role, original, edited, changed FROM memo ORDER BY rowid")) {
+      const targetId = row.media !== null ? recordings.get(row.media)?.mediaId : playlistIds.get(row.playlist!);
+      if (!targetId) continue;
+      const versions = versionsOf(row.media !== null ? `memo:media:${row.media}:${row.role}` : `memo:playlist:${row.playlist}:${row.role}`);
+      if (row.role === memoRoles.note && (memoText(row) || versions.versions)) records.push({ id: noteRecordId(targetId), kind: "note", updatedAt: row.changed * 1000, value: { targetId, text: memoText(row), time: null, ...versions } });
+      else if (row.role === memoRoles.description && row.playlist !== null) records.push({ id: descriptionRecordId(targetId), kind: "text", updatedAt: row.changed * 1000, value: { targetId, role: "description", language: "", original: row.original, edited: row.edited, cues: [], ...versions } });
     }
     for (const row of sources) {
       const saved = parts.feedItems?.[row.sourceId]?.filter(item => known.has(item.mediaId)) ?? (row.playlist === null ? [] : [...new Set(listItems(row.playlist))].map((mediaId, idx) => ({ mediaId, index: idx + 1 })));
@@ -199,7 +206,9 @@ export class LibraryTables {
       records.push({ id, kind: "image", updatedAt: owner.row ? recordingOf(owner.row).millis : 0, value: { targetId: owner.id, role: "cover", dataUrl } });
     }
     const present = new Set(records.map(record => record.id));
-    for (const record of parts.other ?? []) if (!present.has(record.id) && (record.kind === "note" || record.kind === "text") && present.has(record.value.targetId)) records.push(record);
+    // A note or description of a list that an earlier version kept in the private file of the device stays until the next save puts it into the tables.
+    const inTables = new Set(records.flatMap(record => record.kind === "note" || record.kind === "text" && record.value.role === "description" ? [`${record.kind}\0${record.value.targetId}`] : []));
+    for (const record of parts.other ?? []) if (!present.has(record.id) && (record.kind === "note" || record.kind === "text") && present.has(record.value.targetId) && !inTables.has(`${record.kind}\0${record.value.targetId}`)) records.push(record);
     this.places = places;
     return { schemaVersion: 1, records };
   }
@@ -238,7 +247,7 @@ export class LibraryTables {
 
   /** Saves the difference between two states of the library in one transaction. `finish` runs before its end: the platform writes the new files there. The caller removes the old files after it. */
   save(before: Library, after: Library, finish?: (changes: LibraryChanges, mediaRow: (mediaId: string) => number | undefined) => void): LibraryChanges {
-    const { sql } = this, places: Places = { media: new Map(this.places.media), playlists: new Map(this.places.playlists), added: new Map(this.places.added), quotes: new Map(this.places.quotes), files: new Map(this.places.files) };
+    const { sql } = this, places: Places = { media: new Map(this.places.media), playlists: new Map(this.places.playlists), added: new Map(this.places.added), files: new Map(this.places.files) };
     const first = (library: Library) => { const map = new Map<string, LibraryRecord>(); for (const record of library.records) if (!map.has(record.id)) map.set(record.id, record); return map; };
     const old = first(before), now = first(after), records = [...now.values()];
     const changed = records.filter(record => { const saved = old.get(record.id); return !saved || !sameValue(saved, record); }), removed = [...old.values()].filter(record => !now.has(record.id));
@@ -255,6 +264,22 @@ export class LibraryTables {
     const keyOf = (row: number) => sql.all<Key>("SELECT media.provider, provider.code, media.ext FROM media JOIN provider ON provider.id = media.provider WHERE media.id = ?", row)[0];
     // The clocks of the devices can differ. A change of a row that another device made is always later than that row.
     const later = (millis: number, saved = 0) => Math.max(unixSeconds(millis), saved + 1);
+    /**
+     * Writes the note (`role` note) or the description of a list (`role` description) of one owner from its records. A removed note keeps its row with an empty text, so other devices remove it too.
+     * An unchanged text keeps its date, so a save without a change makes no conflict on other devices.
+     */
+    /** A change of the person: the text before it is the base of the next exchange, and a kept version equal to the new text was taken back (versions.ts). */
+    function keepBase(owner: string, before: string, next: string) { rememberBase(sql, owner, before); dropTextVersion(sql, owner, next); }
+    function writeMemo(column: "media" | "playlist", row: number, role: number, items: (RecordOf<"note"> | RecordOf<"text">)[]) {
+      const saved = sql.all<MemoRow>(`SELECT original, edited, changed FROM memo WHERE ${column} = ? AND role = ?`, row, role)[0];
+      let original = "", edited: string | null = null;
+      if (role === memoRoles.note) edited = joinNotes(items as RecordOf<"note">[]);
+      else if (items.length) ({ original, edited } = descriptionRow(items as RecordOf<"text">[]));
+      if (saved ? saved.original === original && saved.edited === edited : !items.length) return;
+      keepBase(`memo:${column}:${row}:${role}`, saved ? memoText(saved) : "", role === memoRoles.note ? edited ?? "" : edited ?? original);
+      const updatedAt = items.length ? Math.max(...items.map(item => item.updatedAt)) : Date.now();
+      sql.run(`INSERT INTO memo (${column}, role, original, edited, changed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (${column}, role) DO UPDATE SET original = excluded.original, edited = excluded.edited, changed = excluded.changed`, row, role, original, edited, later(updatedAt, saved?.changed));
+    }
     const remember = (provider: number | null, ext: string, what: number, changed: number) => sql.run("INSERT INTO deleted VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at", provider, ext, what, later(Date.now(), changed));
     const deletedAt = (provider: number | null, ext: string, what: number) => sql.all<{ at: number }>("SELECT at FROM deleted WHERE provider IS ? AND ext = ? AND what = ?", provider, ext, what)[0]?.at ?? 0;
     const forget = (provider: number | null, ext: string, what: number) => sql.run("DELETE FROM deleted WHERE provider IS ? AND ext = ? AND what = ?", provider, ext, what);
@@ -346,19 +371,9 @@ export class LibraryTables {
         }
         for (const { added, changed } of previous.values()) if (!used.has(added)) remember(provider, `${ext}@${added}`, deletedKinds.segment, changed);
       }
+      // One note for each recording (memo.ts). Several note records of one recording, for example from an import, become paragraphs of that note.
       const notes = of("note");
-      for (const mediaId of touched("note")) {
-        const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), used = new Set<number>(), previous = new Map(sql.all<{ time: number | null; text: string; added: number; changed: number }>("SELECT time, text, added, changed FROM note WHERE media = ?", row).map(item => [item.added, item]));
-        sql.run("DELETE FROM note WHERE media = ?", row);
-        for (const record of notes.get(mediaId) ?? []) {
-          let added = places.added.get(record.id) ?? unixSeconds(record.updatedAt);
-          while (used.has(added)) added++;
-          used.add(added); places.added.set(record.id, added);
-          const place = record.value.time ?? record.value.fragment?.start ?? null, time = place === null ? null : wholeSeconds(place), saved = previous.get(added);
-          sql.run("INSERT INTO note (media, time, text, quote, added, changed) VALUES (?, ?, ?, ?, ?, ?)", row, time, record.value.text, record.value.fragment?.quote ?? places.quotes.get(record.id) ?? null, added, saved && saved.time === time && saved.text === record.value.text ? saved.changed : later(record.updatedAt, saved?.changed));
-        }
-        for (const { added, changed } of previous.values()) if (!used.has(added)) remember(provider, `${ext}@${added}`, deletedKinds.note, changed);
-      }
+      for (const mediaId of touched("note")) writeMemo("media", places.media.get(mediaId)!, memoRoles.note, notes.get(mediaId) ?? []);
       const chapters = of("chapter");
       for (const mediaId of touched("chapter")) {
         const row = places.media.get(mediaId)!, { provider, ext } = keyOf(row), starts = new Set<number>(), previous = new Map(sql.all<{ start: number; title: string; changed: number }>("SELECT start, title, changed FROM chapter WHERE media = ?", row).map(item => [item.start, item]));
@@ -380,6 +395,7 @@ export class LibraryTables {
         sql.run("DELETE FROM description WHERE media = ?", row);
         if (descriptions.length) {
           const { original, edited } = descriptionRow(descriptions), updatedAt = Math.max(...descriptions.map(item => item.updatedAt));
+          if (oldDescription && (oldDescription.original !== original || oldDescription.edited !== edited)) keepBase(`description:${row}`, oldDescription.edited ?? oldDescription.original, edited ?? original);
           // 0 means the text of the site without an edit. It never replaces an edited text of another device.
           sql.run("INSERT INTO description VALUES (?, ?, ?, ?)", row, original, edited, oldDescription ? oldDescription.original === original && oldDescription.edited === edited ? oldDescription.changed : later(updatedAt, oldDescription.changed) : edited === null ? 0 : unixSeconds(updatedAt));
         }
@@ -437,6 +453,19 @@ export class LibraryTables {
         sql.run("INSERT INTO source (provider, ext, kind, title, flags, every, quality, playlist, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (provider, ext) DO UPDATE SET kind = excluded.kind, title = excluded.title, flags = excluded.flags, every = excluded.every, quality = excluded.quality, playlist = excluded.playlist, changed = excluded.changed", provider, ext, kindOf(source), source.value.title, flags, every, quality, feed ? places.playlists.get(feed.playlistId) ?? null : null, date);
         forget(provider, ext, deletedKinds.source);
       }
+      // The note and the description of a list (memo.ts). A followed list keeps them on its playlist, also when a record names its source.
+      const listOf = (target: string) => places.playlists.has(target) ? target : sources.get(target)?.value.feed?.playlistId;
+      const listText = (record: LibraryRecord): record is RecordOf<"note"> | RecordOf<"text"> => (record.kind === "note" || record.kind === "text" && record.value.role === "description") && recordingId(record.value.targetId) === undefined && places.playlists.has(listOf(record.value.targetId) ?? "");
+      for (const [role, kind] of [[memoRoles.note, "note"], [memoRoles.description, "text"]] as const) {
+        const items = grouped(records.filter(record => record.kind === kind && listText(record)) as (RecordOf<"note"> | RecordOf<"text">)[], record => listOf(record.value.targetId)!);
+        const touchedLists = new Set([...changed, ...removed].flatMap(record => record.kind === kind && (record.kind === "note" || record.kind === "text" && record.value.role === "description") ? [listOf(record.value.targetId) ?? ""] : []));
+        for (const id of new Set([...touchedLists, ...items.keys()])) {
+          const row = places.playlists.get(id);
+          // A list text of an earlier version from the private file of the device goes into the tables at the first save.
+          if (row === undefined || !touchedLists.has(id) && sql.all("SELECT 1 FROM memo WHERE playlist = ? AND role = ?", row, role).length) continue;
+          writeMemo("playlist", row, role, items.get(id) ?? []);
+        }
+      }
       for (const source of sources.values()) {
         const playlist = source.value.feed && playlists.find(item => item.id === source.value.feed!.playlistId);
         if (playlist && ownSource(source) && canonical(source.value.feed!.items) !== canonical(playlist.value.mediaIds.map((mediaId, idx) => ({ mediaId, index: idx + 1 })))) result.feedItems[source.id] = source.value.feed!.items;
@@ -452,12 +481,12 @@ export class LibraryTables {
         let files: ConvertedFile[];
         if (record.kind === "image") { const { type, data } = imageFile(record.value.dataUrl); files = [{ folder: "covers", name: coverFileName(itemCode(key.code, key.ext), type), data }]; }
         else files = subtitleFiles(record, key, name => names.has(name));
-        for (const file of files) names.add(file.name);
+        for (const file of files) { names.add(file.name); if (file.folder === "subs" && typeof file.data === "string") dropTextVersion(sql, subtitleOwner(file.name), file.data); }
         result.write.push(...files);
         places.files.set(record.id, files.map(({ folder, name }) => ({ folder, name })));
       }
       result.remove = result.remove.filter(file => !result.write.some(item => item.folder === file.folder && item.name === file.name));
-      result.other = homelessRecords(after, target => recordingId(target) !== undefined);
+      result.other = homelessRecords(after, target => recordingId(target) !== undefined).filter(record => !listText(record));
       finish?.(result, mediaId => places.media.get(mediaId));
     });
     this.places = places;
@@ -465,13 +494,19 @@ export class LibraryTables {
   }
 }
 
-/** Notes and texts that belong to a list and not to a recording. The tables have no place for them, so the device keeps them in a private file. */
+/** The text of one note from its records. One record without a time and a quote is the note as it is; other records, for example of an earlier archive, become paragraphs (memo.ts). */
+function joinNotes(items: RecordOf<"note">[]) {
+  if (items.length === 1 && items[0].value.time === null && !items[0].value.fragment) return items[0].value.text;
+  const place = (item: RecordOf<"note">) => item.value.time ?? item.value.fragment?.start ?? -1;
+  return [...items].sort((first, second) => place(first) - place(second) || first.id.localeCompare(second.id)).reduce((text, item) => appendParagraph(text, noteParagraph(place(item) < 0 ? null : place(item), item.value.fragment?.quote ?? null, item.value.text)), "");
+}
+/** Notes and texts that belong to a list and not to a recording, other than the note and the description of a list. The tables have no place for them, so the device keeps them in a private file. */
 export function homelessRecords(library: Library, recording: (target: string) => boolean) {
   return library.records.filter(record => (record.kind === "note" || record.kind === "text") && !recording(record.value.targetId));
 }
 /** Removes the contents of the library before another copy of it is converted into the tables. Recordings keep their rows, so the queue, the files and the recent list stay. */
 export function clearLibrary(sql: Sql) {
-  for (const table of ["bookmark", "segment", "note", "description", "comment", "chapter", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
+  for (const table of ["bookmark", "segment", "note", "description", "comment", "chapter", "memo", "memo_fold", "playlist", "source", "deleted", "renamed"]) sql.exec(`DELETE FROM ${table}`);
   // One statement in each call: the Android engine runs only the first statement of a line.
   sql.exec("DELETE FROM effect_chain WHERE name IS NULL");
   sql.exec("UPDATE listening SET heat = x''");
@@ -480,7 +515,7 @@ export function clearLibrary(sql: Sql) {
 
 /** Gives a restored library the present date, so an older state of another device does not replace it. The person chose this state, so no recording in it is `untouched`. */
 export function touchLibrary(sql: Sql, millis: number) {
-  for (const table of ["media", "playlist", "source", "bookmark", "segment", "note", "chapter", "comment"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
+  for (const table of ["media", "playlist", "source", "bookmark", "segment", "note", "chapter", "comment", "memo"]) sql.run(`UPDATE ${table} SET changed = max(changed + 1, ?) ${table === "media" ? "WHERE changed > 0" : ""}`, unixSeconds(millis));
   sql.run("UPDATE description SET changed = max(changed + 1, ?) WHERE edited IS NOT NULL", unixSeconds(millis));
   sql.run("UPDATE media SET flags = flags & ~?", mediaFlags.untouched);
 }

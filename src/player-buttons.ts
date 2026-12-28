@@ -1,7 +1,7 @@
 import { writable } from "svelte/store";
 
-/** The buttons that the person can put on view in the Player and the mini player (Settings, View, "Player buttons"). All others are in the More popup of the Player. The Editor button was removed with the Editor page (owner notes of 2026-12-28); a stored "editor" is skipped as an unknown name. */
-export const playerButtonIds = ["bookmark", "ab", "speed", "repeat", "shuffle", "queue", "sleep", "note", "open"] as const;
+/** The buttons that the person can put on view in the Player and the mini player (Settings, View, "Player buttons"). All others are in the More popup of the Player. The Editor button was removed with the Editor page and the Note button with notes at a time (owner notes of 2026-12-28); a stored "editor" or "note" is skipped as an unknown name. */
+export const playerButtonIds = ["bookmark", "ab", "speed", "repeat", "shuffle", "queue", "sleep", "open"] as const;
 export type PlayerButtonId = typeof playerButtonIds[number];
 /** "title": the row under the title; "side": beside Play, split evenly left and right; "mini": the mini player. */
 export type PlayerButtonPlace = "title" | "side" | "mini";
@@ -44,10 +44,10 @@ export function fittingSide(list: readonly PlayerButtonId[], perSide: number) {
   return { left: left.slice(Math.max(0, left.length - room)), right: right.slice(0, room), hidden: [...left.slice(0, Math.max(0, left.length - room)), ...right.slice(room)] };
 }
 
-const names: Record<PlayerButtonId, [string, string]> = { bookmark: ["Bookmark", "Закладка"], ab: ["A-B repeat", "Отрезок A-B"], speed: ["Speed", "Скорость"], repeat: ["Repeat", "Повтор"], shuffle: ["Shuffle", "Случайный порядок"], queue: ["Queue", "Очередь"], sleep: ["Sleep timer", "Таймер сна"], note: ["Note", "Заметка"], open: ["Open recording", "Открыть запись"] };
+const names: Record<PlayerButtonId, [string, string]> = { bookmark: ["Bookmark", "Закладка"], ab: ["A-B repeat", "Отрезок A-B"], speed: ["Speed", "Скорость"], repeat: ["Repeat", "Повтор"], shuffle: ["Shuffle", "Случайный порядок"], queue: ["Queue", "Очередь"], sleep: ["Sleep timer", "Таймер сна"], open: ["Open recording", "Открыть запись"] };
 export function playerButtonName(id: PlayerButtonId, russian: boolean) { return names[id][russian ? 1 : 0]; }
 /** The icon of a button in lists and in the More popup; speed shows its value instead. */
-export const playerButtonIcons = { bookmark: "bookmarkAdd", ab: "abLoop", speed: "clock", repeat: "repeat", shuffle: "shuffle", queue: "playlist", sleep: "moon", note: "note", open: "folderOpen" } as const satisfies Record<PlayerButtonId, string>;
+export const playerButtonIcons = { bookmark: "bookmarkAdd", ab: "abLoop", speed: "clock", repeat: "repeat", shuffle: "shuffle", queue: "playlist", sleep: "moon", open: "folderOpen" } as const satisfies Record<PlayerButtonId, string>;
 
 /** Moves a button one step in its list; it stays in place at an end. */
 export function moveButton(list: readonly PlayerButtonId[], id: PlayerButtonId, step: number) {

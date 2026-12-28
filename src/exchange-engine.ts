@@ -3,6 +3,8 @@ import { parseSubtitleFileName } from "./data/db/codes";
 import { readSettingsCopy, readSharedSettings, settingsCopyText, sharedSettingsText, type Config } from "./data/db/config";
 import { deviceNameExample, settingsDevice, settingsName, snapshotDevice, snapshotName, validDeviceName } from "./data/db/exchange";
 import type { ExchangeDevice, ExchangeFolder, IncomingFile } from "./exchange-device";
+import { limitProblem } from "./exchange-limits";
+import type { FileVersion } from "./data/db/versions";
 import { createExchangeKey } from "./exchange-key";
 import { completeDatabase, encryptedHead, finishReplacements, plainPath, readHead, removedMark, type FileKinds } from "./folder-file";
 import type { ExchangeCommand, ExchangeReply, ExchangeStatus } from "./library-exchange";
@@ -259,8 +261,8 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
 
   /** Makes `covers` and `subs` of this device and of the folder equal. The later change of a file wins. */
   async function exchangeFiles(shared: ExchangeFolder) {
-    const { live, renamed, deleted } = await device.fileCodes(), bad: string[] = [];
-    const incoming: { id: string; folder: typeof folders[number]; name: string; time: number; data: Uint8Array | null; local: string | null; shared: string }[] = [];
+    const { live, renamed, deleted } = await device.fileCodes(), bad: string[] = [], limited: { id: string; reason: "file" | "library" }[] = [], lost: FileVersion[] = [];
+    const incoming: { id: string; folder: typeof folders[number]; name: string; time: number; data: Uint8Array | null; local: string | null; shared: string; lost: FileVersion | null }[] = [];
     const moves: { folder: typeof folders[number]; name: string; to: string | null }[] = [], records: Record<string, FileRecord> = {}, kinds = kindsOf(shared);
     lockedFiles = 0;
     for (const folder of folders) {
@@ -303,7 +305,7 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         const local = here.get(file), other = there.get(file), localFact = local?.size ? local.fact : null, otherFact = other?.fact ?? null;
         const localChanged = localFact !== (record?.[0] ?? null), otherChanged = otherFact !== (record?.[1] ?? null);
         const upload = async () => { records[id] = [localFact, (await writeShared(shared, id, local?.time ?? Date.now(), local ? await device.file(id) : null)).fact]; };
-        if (Math.max(local?.size ?? 0, other?.size ?? 0) > fileLimit) { found.push(problem.large(id)); if (record) records[id] = record; continue; }
+        if (Math.max(local?.size ?? 0, other?.size ?? 0) > fileLimit) { limited.push({ id, reason: "file" }); if (record) records[id] = record; continue; }
         if (!other) { if (localFact) await upload(); continue; }
         if (!otherChanged) { if (localChanged) await upload(); else records[id] = record; continue; }
         let data: Uint8Array | null;
@@ -317,12 +319,14 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         }
         const own = localFact ? await device.file(id) : null;
         if (own === null && data === null || own && data && sameBytes(own, data)) { records[id] = [localFact, otherFact]; continue; }
-        if (localChanged && local && local.time > other.time) { await upload(); continue; }
-        incoming.push({ id, folder, name: file, time: other.time, data, local: localFact, shared: other.fact });
+        // Both devices changed this subtitle file: the later one wins, and the other one stays on this device as another version (data/db/versions.ts).
+        const conflict = folder === "subs" && localChanged && own !== null && data !== null;
+        if (localChanged && local && local.time > other.time) { if (conflict) lost.push({ id, text: new TextDecoder().decode(data!), changed: Math.floor(other.time / 1000) }); await upload(); continue; }
+        incoming.push({ id, folder, name: file, time: other.time, data, local: localFact, shared: other.fact, lost: conflict ? { id, text: new TextDecoder().decode(own!), changed: Math.floor((local?.time ?? 0) / 1000) } : null });
         if (record) records[id] = record;
       }
     }
-    if (incoming.length || moves.length) {
+    if (incoming.length || moves.length || lost.length) {
       const result = await device.join(library => {
         for (const { folder, name: file, to } of moves) library.move(folder, file, to);
         // A file that changed after the comparison waits for the next run.
@@ -330,14 +334,21 @@ export async function createExchangeEngine(device: ExchangeDevice, iterations?: 
         for (const file of ready) if (file.data === null) library.move(file.folder, file.name, null);
         const written = new Set(library.acceptFiles(ready.flatMap(({ folder, name: file, data, time }): IncomingFile[] => data ? [{ folder, name: file, data: folder === "subs" ? decoder.decode(data) : data, time }] : [])));
         const done = ready.filter(file => file.data === null || written.has(file.id));
-        bad.push(...ready.filter(file => !done.includes(file)).map(file => file.id));
+        // A complete file that the library did not take breaks a size limit of the library.
+        limited.push(...ready.filter(file => !done.includes(file)).map(file => ({ id: file.id, reason: "library" as const })));
         for (const file of done) records[file.id] = [file.data && library.fact(file.id), file.shared];
-        return { changed: moves.length + done.length > 0 };
+        const versions = [...lost, ...done.flatMap(file => file.lost ? [file.lost] : [])];
+        if (versions.length) library.keepVersions(versions);
+        return { changed: moves.length + done.length + versions.length > 0 };
       });
       if (!result) waitingForPause = true;
       else if (result.changed) merged++;
     }
     if (bad.length) found.push(problem.files(bad));
+    if (limited.length) {
+      const items = await device.media.recordings().then(result => result.items, () => []), titles = new Map(items.map(item => [item.code, item.title] as const));
+      for (const { id, reason } of limited) found.push(limitProblem(titles.get(ownerCode(id.slice(0, id.indexOf("/")), id.slice(id.indexOf("/") + 1)) ?? "") ?? null, id, reason));
+    }
     saved.files = records;
     await save();
   }

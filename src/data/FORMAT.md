@@ -15,7 +15,7 @@ The implemented archive is a UTF-8 JSON file. It contains library data and bound
 
 Canonical encoding recursively sorts object keys with JavaScript string ordering, preserves array order, uses JSON string/number encoding, and adds no whitespace. SHA-256 uses its UTF-8 bytes. The checksum detects altered content; it is not a signature. Object-field order and formatting outside strings do not affect validation.
 
-The archive limit is 16 MiB; the payload allows at most 20,000 record variants. String and collection limits are enforced by `model.ts`. Unknown fields and versions are rejected rather than discarded. References must resolve within the archive. A record ID cannot be shared by different kinds.
+The library limit is 16 MiB without subtitles and transcripts; these have their own limit of 96 MiB of text (16 MiB on Android, which reads them all at once), and the archive file can be 16 + 3 x 96 MiB (`MAX_ARCHIVE_BYTES`); the payload allows at most 20,000 record variants. String and collection limits are enforced by `model.ts`. Unknown fields and versions are rejected rather than discarded. References must resolve within the archive. A record ID cannot be shared by different kinds.
 
 ## Records
 
@@ -30,7 +30,7 @@ Desktop source and media IDs are `s-` and `m-` followed by the SHA-256 of the ca
 | `source` | `title`, `url`, `sourceType` (video/channel/playlist/site) | None; HTTP(S) URLs without embedded username/password |
 | `progress` | `mediaId`, `position`, `duration`, `completed` | Media |
 | `history` | `mediaId`, `startedAt`, `endedAt`, `from`, `to` | Media |
-| `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment` | Media, source or playlist (a note about a whole playlist or channel list); a fragment references a text record |
+| `note` | `targetId`, `text`, `time` (seconds or null), optional `fragment`, optional `versions` | Media, source or playlist. Since 2026-12-28 there is one note of each target with `time` null; times are written in the text. `versions` are texts that lost a conflict on this device |
 | `bookmark` | `mediaId`, `time`, `label` | Media |
 | `segment` | `mediaId`, `start`, `end` (larger than `start`), `label` | Media |
 | `text` | `targetId`, `role` (description/comment/subtitle/transcript), `language`, `original`, `edited` (text or null), `cues` | Media or source; each cue has start/end/text |
