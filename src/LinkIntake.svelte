@@ -5,7 +5,7 @@
   import BusyButton from "./BusyButton.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
-  import { linkInText, readClipboardLink } from "./source-clipboard";
+  import { linkInText, noLinkMessage, readSourceClipboard } from "./source-clipboard";
   import { sourceErrorText } from "./source-client";
 
   // The one link form of the Add popups. The paste button and a link pasted with the keyboard start the action at once, without a second press.
@@ -20,6 +20,8 @@
   const text = (english: string, translation: string) => russian ? translation : english;
   let input = $state<HTMLInputElement>();
   let failure = $state("");
+  // The app could not read the clipboard: the field of this popup asks for the link, without an error notice (owner request of 2026-12-28).
+  let askPaste = $state(false);
   const blocked = $derived(disabled || busy);
   async function submit(link: string) {
     failure = "";
@@ -29,10 +31,12 @@
   }
   async function pasteLink() {
     if (blocked) return;
-    failure = "";
-    let link: string;
-    try { link = await readClipboardLink(); }
-    catch (problem) { failure = sourceErrorText(problem); input?.focus(); return; }
+    failure = ""; askPaste = false;
+    let copied: string;
+    try { copied = await readSourceClipboard(); }
+    catch { askPaste = true; input?.focus(); return; }
+    const link = linkInText(copied);
+    if (!link) { failure = sourceErrorText(new Error(noLinkMessage)); input?.focus(); return; }
     await submit(link);
   }
   function pasted(event: ClipboardEvent) {
@@ -48,7 +52,7 @@
   {@render options?.()}
   <UiButton size="medium" class="link-paste" label={text("Take the link from the clipboard", "Взять ссылку из буфера обмена") + ": " + pasteText} text={pasteText} path={iconPaths.paste} tone="primary" disabled={blocked} onclick={pasteLink} />
   <div class="link-row">
-    <UiTextInput bind:input type="url" required maxlength={2048} aria-label={placeholder} {placeholder} bind:value={url} />
+    <UiTextInput bind:input type="url" required maxlength={2048} aria-label={placeholder} placeholder={askPaste ? text("Paste the link here", "Вставьте ссылку сюда") : placeholder} bind:value={url} />
     <BusyButton {busy} label={busyLabel}><UiButton size="medium" type="submit" variant="icon" label={submitLabel} path={submitPath} disabled={blocked || !url.trim()} /></BusyButton>
   </div>
 </form>
