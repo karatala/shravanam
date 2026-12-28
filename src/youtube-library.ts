@@ -118,7 +118,8 @@ export function importYouTubeRecords(library: Library, mediaId: string, payload:
   const coverId = `${prefix}-cover`;
   if (payload.thumbnail && !existing.has(coverId)) updates.push({ id: coverId, kind: "image", updatedAt: 0, value: { targetId: mediaId, role: "cover", dataUrl: payload.thumbnail } });
   const materialsId = `${prefix}-materials-${language.toLowerCase()}`;
-  if (!existing.has(materialsId)) updates.push({ id: materialsId, kind: "youtube-materials", updatedAt: 0, value: { mediaId, language } });
+  // Failed subtitles (for example YouTube answered HTTP 429 "Too Many Requests") are temporary: no marker, so the automatic import repeats under the attempt rule of material-attempts.ts. Missing subtitles are final.
+  if (!existing.has(materialsId) && payload.acquisition?.subtitles !== "failed") updates.push({ id: materialsId, kind: "youtube-materials", updatedAt: 0, value: { mediaId, language } });
   validateLibrary({ schemaVersion: 1, records: [...library.records, ...updates] });
   return updates;
 }

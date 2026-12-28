@@ -11,6 +11,8 @@
   import RecordingCard from "./RecordingCard.svelte";
   import DownloadGroupCard from "./DownloadGroupCard.svelte";
   import DownloadQueueSheet from "./DownloadQueueSheet.svelte";
+  import DownloadGroupHead from "./DownloadGroupHead.svelte";
+  import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import type { Snippet } from "svelte";
   import { downloadWork, groupDownloadRows, isDownloadGroup, mediaByAddress, type DownloadGroup, type DownloadMember } from "./download-groups";
   import { libraryPlaylistIndex } from "./library-playlists";
@@ -34,6 +36,12 @@
   const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
   /** A search shows separate recordings; without it all downloads of one playlist are one card. */
   const entries = $derived(query.trim() ? pendingJobs : groupDownloadRows(pendingJobs, memberships, job => job.request.type === "download" ? mediaFor(job.request.url) : undefined));
+  /** The Downloads page shows two groups (owner request of 2026-12-28): what transfers now, and what waits, is paused or failed. A playlist card goes to the first group while one of its downloads runs. */
+  const runningEntry = (entry: (typeof entries)[number]) => isDownloadGroup(entry) ? entry.rows.some(job => job.status === "running") : entry.status === "running";
+  const runningEntries = $derived(entries.filter(runningEntry));
+  const waitingEntries = $derived(entries.filter(entry => !runningEntry(entry)));
+  const waitingJobs = $derived(pendingJobs.filter(job => job.status !== "running"));
+  let clearOpen = $state(false);
   const jobPercent = (job: TransferJob) => percentFor?.(job) ?? (job.total > 0 ? job.bytes / job.total * 100 : undefined);
   function groupParts(group: DownloadGroup<TransferJob>): DownloadMember[] {
     const unfinished = new Set(group.rows.map(job => job.request.type === "download" ? mediaFor(job.request.url) : undefined));
@@ -117,15 +125,19 @@
 {#snippet transferProgress(job: TransferJob)}<span class="progress-label" role="status">{status(job)}{job.total ? ` · ${Math.floor(job.bytes / job.total * 100)}%` : ""}{job.bytes ? ` · ${(job.bytes / 1e6).toFixed(1)} MB` : ""}</span>{/snippet}
 
 <section class="queue" aria-label={text("Transfer queue", "Очередь передач")}>
-  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")} · {ordered.length}</strong>{#if queue.jobs.some(job => job.status === "running")}<InlineSpinner label={text("Transferring", "Передача")} />{/if}<span class="spacer"></span>{#if ordered.length > 1}<UiButton size="medium" path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={disabled || busy} onclick={() => { orderOpen = true; }} />{/if}<UiButton size="medium" variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton size="medium" variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton size="medium" variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
-  {#each entries.slice(0, shown) as entry (isDownloadGroup(entry) ? entry.key : entry.id)}
-    {#if isDownloadGroup(entry)}
-      <div class="job-card"><DownloadGroupCard playlist={entry.playlist} parts={groupParts(entry)} {cards} {russian} view={cardView} disabled={disabled || busy} onpause={() => pauseGroup(entry)} onresume={() => resumeGroup(entry)} actions={groupActions(entry)}>
-        {#snippet members(limit)}{#each entry.rows.slice(0, limit) as job (job.id)}{@render transferCard(job)}{/each}{@render savedMembers?.(entry.playlist.id)}{/snippet}
-      </DownloadGroupCard></div>
-    {:else}{@render transferCard(entry)}{/if}
-  {/each}
-  {#if entries.length > shown}<UiButton size="medium" text={text("More", "Ещё")} label={text("More transfers", "Ещё передачи")} onclick={() => { shown += 20; }} />{/if}
+  <div class="toolbar"><strong>{queue.paused ? text("Queue paused", "Очередь: пауза") : text("Queue", "Очередь")}</strong>{#if queue.jobs.some(job => job.status === "running")}<InlineSpinner label={text("Transferring", "Передача")} />{/if}<span class="spacer"></span>{#if ordered.length > 1}<UiButton size="medium" path={iconPaths.list} text={text("Order", "Порядок")} label={text("Change the download order", "Изменить порядок загрузок")} disabled={disabled || busy} onclick={() => { orderOpen = true; }} />{/if}<UiButton size="medium" variant="icon" path={iconPaths[queue.paused ? "play" : "pause"]} label={queue.paused ? text("Resume queue", "Продолжить очередь") : text("Pause queue", "Приостановить очередь")} disabled={disabled || busy} onclick={() => action({ type: queue.paused ? "resume-all" : "pause-all" })} />{#if queue.jobs.some(job => ["ready", "cancelled"].includes(job.status))}<UiButton size="medium" variant="icon" path={iconPaths.check} label={text("Clear completed queue entries, keep files", "Убрать завершённые задания, сохранив файлы")} disabled={disabled || busy} onclick={() => action({ type: "clear-completed" })} />{/if}<UiButton size="medium" variant="icon" path={iconPaths.settings} label={text("Transfer limits", "Ограничения передач")} disabled={disabled || busy} onclick={() => { if (!limitDraft || !saving) limitDraft = { ...queue.limits }; settingsOpen = true; }} /></div>
+  {#if runningEntries.length}<DownloadGroupHead caption={text("Downloading", "Скачивается")} count={pendingJobs.length - waitingJobs.length} />{/if}
+  {#each runningEntries as entry (isDownloadGroup(entry) ? entry.key : entry.id)}{@render queueEntry(entry)}{/each}
+  {#if waitingJobs.length}<DownloadGroupHead caption={text("In queue", "В очереди")} count={waitingJobs.length}>
+    {#snippet actions()}<UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={260} align="end">
+      {#snippet trigger(props)}<UiButton {...props} size="medium" variant="icon" path={iconPaths.delete} label={text("Clear queue: cancel waiting downloads, keep downloaded files", "Очистить очередь: отменить ожидающие загрузки, файлы останутся")} disabled={disabled || busy} />{/snippet}
+      <p class="confirm-text">{text(`Cancel and remove the waiting downloads (${waitingJobs.length})? The current download continues. Downloaded files stay.`, `Отменить и убрать ожидающие загрузки (${waitingJobs.length})? Текущая загрузка продолжится. Скачанные файлы останутся.`)}</p>
+      <div class="confirm-actions"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton size="medium" label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || busy} onclick={() => { clearOpen = false; void cancelJobs(waitingJobs); }} /></div>
+    </UiMiniPopup>{/snippet}
+  </DownloadGroupHead>{/if}
+  {#if waitingJobs.length && !waitingEntries.length}<p class="queue-note">{text("They wait in the playlist card above.", "Они ждут в карточке плейлиста выше.")}</p>{/if}
+  {#each waitingEntries.slice(0, shown) as entry (isDownloadGroup(entry) ? entry.key : entry.id)}{@render queueEntry(entry)}{/each}
+  {#if waitingEntries.length > shown}<UiButton size="medium" text={text("More", "Ещё")} label={text("More transfers", "Ещё передачи")} onclick={() => { shown += 20; }} />{/if}
   <ErrorNotice message={failure} action={failureRetry ? {label:text("Retry", "Повторить"),run:failureRetry} : undefined} />
 </section>
 
@@ -134,6 +146,14 @@
     describe={id => { const job = queue.jobs.find(item => item.id === id); return job ? jobCard(job) : { title: "", listenedSeconds: 0, resources: [] }; }}
     onmove={(id, beforeId) => action({ type: "move", id, beforeId })} oncancel={ids => cancelJobs(queue.jobs.filter(job => ids.includes(job.id)))} onclose={() => { orderOpen = false; }} />
 {/if}
+
+{#snippet queueEntry(entry: (typeof entries)[number])}
+    {#if isDownloadGroup(entry)}
+      <div class="job-card"><DownloadGroupCard playlist={entry.playlist} parts={groupParts(entry)} {cards} {russian} view={cardView} disabled={disabled || busy} onpause={() => pauseGroup(entry)} onresume={() => resumeGroup(entry)} actions={groupActions(entry)}>
+        {#snippet members(limit)}{#each entry.rows.slice(0, limit) as job (job.id)}{@render transferCard(job)}{/each}{@render savedMembers?.(entry.playlist.id)}{/snippet}
+      </DownloadGroupCard></div>
+    {:else}{@render transferCard(entry)}{/if}
+{/snippet}
 
 {#snippet transferCard(job: TransferJob)}
     {@const data = jobCard(job)}
@@ -162,5 +182,6 @@
 
 <style>
   .queue{min-width:0;margin:var(--app-space-2) 0}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:var(--app-space-1)}.spacer{flex:1}strong{font-size:var(--ui-font-normal);font-weight:400}.job-card{min-width:0;margin:var(--app-space-2) 0}.maintenance-job{padding:var(--app-space-2);background:var(--karatala-color-surface);border-radius:var(--app-radius-control)}small{font-size:var(--ui-font-small);color:var(--karatala-color-muted)}.progress-label{flex:1 1 130px;min-width:0;overflow-wrap:anywhere}.job-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--app-space-1);margin-left:auto}.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:var(--app-space-2);margin-top:var(--app-space-2)}.limits .limit-field{display:grid;gap:var(--app-space-1);min-width:0;font-size:var(--ui-font-normal)}.limits :global(.ui-number-stepper){width:100%}
+  .queue-note{margin:0;font-size:var(--ui-font-small);color:var(--karatala-color-muted)}.confirm-text{margin:0 0 var(--app-space-2);overflow-wrap:anywhere}.confirm-actions{display:flex;justify-content:flex-end;gap:var(--app-space-1)}
   .save-status{width:7ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.retry-slot{display:flex;width:26px;height:26px}.inactive{visibility:hidden}
 </style>

@@ -19,6 +19,7 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { downloadFailureText, downloadIssue, groupDownloads, removableDownloads, runningDownload, runningDownloadsFirst, validDownloadCommand } from "./offline-downloads";
   import TransferQueuePanel from "./TransferQueuePanel.svelte";
+  import DownloadGroupHead from "./DownloadGroupHead.svelte";
   import { previewDownloads, previewTransfer } from "./downloads-preview";
   import { backgroundWork, backgroundWorkAvailable, onBackgroundWorkChanged, type BackgroundWorkState } from "./background-client";
   import { canonicalTransferUrl, transferQueueBounds, type TransferJob, type TransferUserCommand } from "./transfer-queue";
@@ -294,6 +295,7 @@
     {#key capture.id}<ErrorNotice message={capture.message} action={{label:text("Retry", "Повторить"),run:() => retryDownloadJob(capture.id)}} />{/key}
   {/if}
   {#if loaded && !downloads.items.length}<p>{text("No downloads", "Загрузок пока нет")}</p>{/if}
+  {#if background?.supported && rows.length}<DownloadGroupHead caption={text("Downloaded", "Загружено")} count={rows.flatMap(row => isDownloadGroup(row) ? row.rows : [row]).flatMap(group => group.items).filter(item => item.status === "ready").length} />{/if}
   <div class="download-cards">
   {#each rows as row (isDownloadGroup(row) ? row.key : row.sourceId)}
     {#if isDownloadGroup(row)}
