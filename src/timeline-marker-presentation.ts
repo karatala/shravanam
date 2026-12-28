@@ -7,7 +7,7 @@ type SeekPoint = { id: string; kind: MarkerKind; time: number; end?: number; lab
 
 export const timelineMarkerIcons = {
   chapter: "chapter", bookmark: "bookmark", ab: "abLoop", note: "note", subtitle: "subtitles",
-  pause: "pause", rewind: "rewind", signal: "noise", sleep: "moon", returnPoint: "history",
+  pause: "pause", rewind: "rewind", signal: "moon", sleep: "moon", returnPoint: "history",
 } as const satisfies Record<MarkerKind, IconName>;
 
 const captions = {

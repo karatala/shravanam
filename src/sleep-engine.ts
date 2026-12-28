@@ -53,6 +53,11 @@ export class AdaptiveSleepTimer {
   private lastCounting: boolean;
   private waitingFor: SleepState["waitingFor"];
   private pauseSpeechPending: boolean;
+  /**
+   * The signals of the running sequence (owner decision of 2026-12-28). They become "signal" markers (probable sleep) only when the sequence ends with the sleep pause;
+   * a response, a stop or another recording drops them, so an interrupted sequence leaves no signal marker. They stay in memory: a restart of the process ends the sequence too.
+   */
+  private pendingSignals: { time: number; createdAt: number }[];
 
   constructor(settings = defaultSleepSettings, speech: StoredSpeechSettings = defaultSpeechSettings, markers: Record<string, SleepMarker> = {}, timelineMarkers: Record<string, SleepTimelineMarker[]> = {}) {
     this.settings = clone(normalizedSleepSettings(settings));
@@ -66,6 +71,7 @@ export class AdaptiveSleepTimer {
     this.lastCounting = false;
     this.waitingFor = undefined;
     this.pauseSpeechPending = false;
+    this.pendingSignals = [];
     this.phase = "idle";
     this.remainingSeconds = 0;
     this.repeatsDone = 0;
@@ -171,6 +177,7 @@ export class AdaptiveSleepTimer {
     this.lastPlaying = context.playing;
     this.signalActive = false;
     this.pauseSpeechPending = false;
+    this.pendingSignals = [];
     this.debugMinutes = Math.ceil(this.totalRemainingSeconds() / 60);
     this.lastScreenLocked = context.screenLocked;
     this.lastCounting = this.canCount(context);
@@ -190,6 +197,7 @@ export class AdaptiveSleepTimer {
     this.remainingSeconds = 0;
     this.signalActive = false;
     this.pauseSpeechPending = false;
+    this.pendingSignals = [];
     this.lastCounting = false;
     this.waitingFor = undefined;
     this.lastVolume = context.volume;
@@ -294,7 +302,7 @@ export class AdaptiveSleepTimer {
         const baseVolume = this.baseVolume;
         effects.push(...this.start({ ...context, volume: baseVolume }, now, wallDate), { type: "volume", value: baseVolume });
       }
-      else if (!context.mediaId) { this.phase = "idle"; this.remainingSeconds = 0; this.signalActive = false; this.mediaId = null; effects.push({ type: "signal-stop" }); }
+      else if (!context.mediaId) { this.phase = "idle"; this.remainingSeconds = 0; this.signalActive = false; this.pendingSignals = []; this.mediaId = null; effects.push({ type: "signal-stop" }); }
       else this.mediaId = context.mediaId;
       elapsed = 0;
     }
@@ -329,6 +337,9 @@ export class AdaptiveSleepTimer {
             this.phase = "paused";
             this.remainingSeconds = this.settings.responseMinutes * 60;
             this.markers[context.mediaId] = { ...this.markers[context.mediaId], mediaId: context.mediaId, pausedAt: context.time, resumePending: true };
+            // The sequence ended with sleep: its signals become probable sleep markers, then the stop marker follows.
+            for (const signal of this.pendingSignals) this.addMarker("signal", { ...context, time: signal.time }, signal.createdAt);
+            this.pendingSignals = [];
             this.addMarker("sleep", context, wallDate.getTime(), this.markers[context.mediaId].time);
             effects.push({ type: "speech-stop" }, { type: "pause" });
             const feedback = this.notify("sleep", wallDate);
@@ -342,7 +353,7 @@ export class AdaptiveSleepTimer {
             effects.push({ type: "volume", value: this.lastVolume });
           } else this.markers[context.mediaId] = { mediaId: context.mediaId, time: context.time, pausedAt: null };
           this.phase = "signal";
-          this.addMarker("signal", context, wallDate.getTime());
+          this.pendingSignals.push({ time: context.time, createdAt: wallDate.getTime() });
           this.remainingSeconds = this.settings.signalSeconds;
           this.signalActive = true;
           effects.push({ type: "speech-stop" }, ...this.notify("signal", wallDate, this.remainingSeconds));

@@ -5,15 +5,35 @@ function mergeWindow(value: number) { return Number.isInteger(value) && value >=
 
 export const markerKinds = ["pause", "rewind", "signal", "sleep", "bookmark"] as const;
 export function markerName(kind: SleepTimelineMarker["kind"], russian: boolean) {
-  const names = { pause: ["Pause", "Пауза"], rewind: ["Rewind", "Перемотка назад"], signal: ["Signal", "Сигнал сна"], sleep: ["Sleep pause", "Остановка по таймеру"], bookmark: ["Bookmark", "Закладка"], ab: ["Segment", "Отрезок"] };
+  // The two sleep kinds (owner decision of 2026-12-28): "signal" is a probable sleep (a signal of a sequence that ended with sleep), "sleep" is the stop by the timer. Their names are placeholders and are never stored.
+  const names = { pause: ["Pause", "Пауза"], rewind: ["Rewind", "Перемотка назад"], signal: ["Probable sleep", "Предположительный сон"], sleep: ["Sleep stop", "Остановка по сну"], bookmark: ["Bookmark", "Закладка"], ab: ["Segment", "Отрезок"] };
   return names[kind][russian ? 1 : 0];
 }
+/** Default names that earlier versions could keep as text: the row shows its placeholder instead. A name of the person stays. */
+const oldSleepNames = new Set(["Signal", "Сигнал сна", "Sleep pause", "Остановка по таймеру", "Sleep", "Сон"]);
+/**
+ * The signals that belong to a sequence that ended with sleep. A sequence starts at the signal at the "from" place of its sleep marker and ends at that marker.
+ * Earlier versions saved every signal; the signals of an interrupted sequence are not shown and not counted, and they stay in the saved data.
+ */
+export function confirmedSleepSignals(events: SleepTimelineMarker[]) {
+  const signals = events.filter(event => event.kind === "signal").sort((first, second) => first.createdAt - second.createdAt);
+  const stops = events.filter(event => event.kind === "sleep").sort((first, second) => first.createdAt - second.createdAt);
+  const confirmed = new Set<string>();
+  let previousStop = -Infinity;
+  for (const stop of stops) {
+    const before = signals.filter(signal => signal.createdAt <= stop.createdAt && signal.createdAt > previousStop);
+    const first = stop.from === undefined ? undefined : [...before].reverse().find(signal => Math.abs(signal.time - stop.from!) < 0.1);
+    for (const signal of first ? before.filter(item => item.createdAt >= first.createdAt) : []) confirmed.add(signal.id);
+    previousStop = stop.createdAt;
+  }
+  return confirmed;
+}
 export function combineTimeline(events: SleepTimelineMarker[], bookmarks: SleepTimelineMarker[]) {
-  const ids = new Set<string>(), eventIds = new Set(events.map(event => event.id)), marks: SleepTimelineMarker[] = [];
+  const ids = new Set<string>(), eventIds = new Set(events.map(event => event.id)), marks: SleepTimelineMarker[] = [], confirmed = confirmedSleepSignals(events);
   for (const event of events) {
-    if (ids.has(event.id)) continue;
+    if (ids.has(event.id) || event.kind === "signal" && !confirmed.has(event.id)) continue;
     ids.add(event.id);
-    const label = event.kind === "bookmark" ? event.label?.trim() || bookmarks.find(item => Math.abs(item.time - event.time) < 0.1 && item.label?.trim())?.label : event.label;
+    const label = event.kind === "bookmark" ? event.label?.trim() || bookmarks.find(item => Math.abs(item.time - event.time) < 0.1 && item.label?.trim())?.label : (event.kind === "signal" || event.kind === "sleep") && oldSleepNames.has(event.label?.trim() ?? "") ? undefined : event.label;
     marks.push(label === event.label ? event : { ...event, label });
   }
   for (const bookmark of bookmarks) {
