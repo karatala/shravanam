@@ -429,8 +429,6 @@
   const openingCard = $derived(openingMediaId && openingMediaId !== currentLibraryId && libraryCards.has(openingMediaId) ? queueRecording(openingMediaId) : undefined);
   const shownMediaId = $derived(openingCard && openingMediaId ? openingMediaId : currentLibraryId);
   const playerShown = $derived(!!current || !!openingCard);
-  const shownTime = $derived(openingCard ? 0 : displayedTime);
-  const shownDuration = $derived(openingCard ? openingCard.duration ?? 0 : playback.duration);
   const currentTitle = $derived(openingCard ? openingCard.title : currentRecord?.kind === "media" ? currentRecord.value.title : current?.name);
   const readerTargetId = $derived(readerMediaId ?? currentLibraryId);
   const readerTitle = $derived(savedLibrary?.records.find(record => record.kind === "media" && record.id === readerTargetId));
@@ -1373,7 +1371,7 @@
       {#if queuedCount > 0}<UiButton size="large" label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={shownTime} previewing={seekPending} duration={shownDuration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
       <div class="player-header is-wide" bind:clientWidth={controlsWidth}>
