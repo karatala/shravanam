@@ -71,7 +71,7 @@ function excerpt(content: string, words: string[]) {
   return `${start ? "…" : ""}${normalized.slice(start, start + 220)}${start + 220 < normalized.length ? "…" : ""}`;
 }
 
-function searchMatches(record: LibraryRecord, item: SavedItem, title: string, words: string[]): SavedMatch[] {
+function searchMatches(record: LibraryRecord, item: SavedItem, title: string, words: string[], limit: number): SavedMatch[] {
   const contentWords = words.filter(word => !`${title} ${item.language ?? ""}`.toLocaleLowerCase().includes(word));
   if (!contentWords.length) return [];
   if (record.kind === "text" && ["subtitle", "transcript"].includes(record.value.role)) {
@@ -81,7 +81,7 @@ function searchMatches(record: LibraryRecord, item: SavedItem, title: string, wo
     for (const cue of cues) {
       if (contentWords.length && !contentWords.some(word => cue.text.toLocaleLowerCase().includes(word))) continue;
       matches.push({ time: cue.start, preview: excerpt(cue.text, contentWords) });
-      if (matches.length === 8) break;
+      if (matches.length === limit) break;
     }
     if (matches.length) return matches;
   }
@@ -89,7 +89,8 @@ function searchMatches(record: LibraryRecord, item: SavedItem, title: string, wo
   return [{ preview: excerpt(content || item.preview, contentWords), ...(item.time === undefined ? {} : { time: item.time }) }];
 }
 
-export function savedItemGroups(library: Library, selected: readonly SavedKind[], query: string, includeTrashed = false): SavedGroup[] {
+/** contentOnly: words match the material itself, not the title of its recording (the Search page, search-results.ts). matchLimit: found subtitle lines of one track. */
+export function savedItemGroups(library: Library, selected: readonly SavedKind[], query: string, includeTrashed = false, contentOnly = false, matchLimit = 8): SavedGroup[] {
   const records = primaryRecords(library);
   const trashed = trashedRecordingIds(library);
   const media = records.filter((record): record is Extract<LibraryRecord, { kind: "media" }> => record.kind === "media" && (includeTrashed || !trashed.has(record.id)));
@@ -103,7 +104,7 @@ export function savedItemGroups(library: Library, selected: readonly SavedKind[]
     if (record.kind === "history") listened.set(record.value.mediaId, (listened.get(record.value.mediaId) ?? 0) + Math.max(0, record.value.endedAt - record.value.startedAt) / 1000);
   }
   const words = [...new Set(query.trim().slice(0, 300).toLocaleLowerCase().split(/\s+/).filter(Boolean))].slice(0, 32);
-  if (savedKinds.every(kind => selected.includes(kind))) for (const owner of media) {
+  if (!contentOnly && savedKinds.every(kind => selected.includes(kind))) for (const owner of media) {
     if (!words.every(word => owner.value.title.toLocaleLowerCase().includes(word))) continue;
     groups.set(owner.id, {mediaId:owner.id,title:owner.value.title,items:[],listenedSeconds:listened.get(owner.id) ?? 0,updatedAt:owner.updatedAt,cover:youtubeCover(library,owner.id),video:owner.value.mediaType === "video"});
     seenItems.set(owner.id,new Map());
@@ -115,8 +116,9 @@ export function savedItemGroups(library: Library, selected: readonly SavedKind[]
     const target = record.kind === "bookmark" || record.kind === "chapter" ? record.value.mediaId : record.kind === "note" || record.kind === "text" ? record.value.targetId : "";
     const owner = mediaById.get(target) ?? mediaById.get(sourceOwners.get(target) ?? "");
     if (!owner) continue;
-    if (!matchesWords(record, owner.value.title, item.language, words)) continue;
-    if (words.length) item.matches = searchMatches(record, item, owner.value.title, words);
+    const heading = contentOnly ? "" : owner.value.title;
+    if (!matchesWords(record, heading, item.language, words)) continue;
+    if (words.length) item.matches = searchMatches(record, item, heading, words, matchLimit);
     let group = groups.get(owner.id);
     if (!group) {
       group = { mediaId: owner.id, title: owner.value.title, items: [], listenedSeconds: listened.get(owner.id) ?? 0, updatedAt: 0, cover: youtubeCover(library, owner.id), video: owner.value.mediaType === "video" };

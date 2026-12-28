@@ -1,22 +1,23 @@
 import { writable } from "svelte/store";
 import type { IconName } from "./icon-paths";
 
-export const appPageIds = ["library", "player", "authors", "playlists", "history", "downloads", "trash", "settings"] as const;
+/** Search (owner request of 2026-12-28) searches the whole library; the Library field stays a filter of its own list. */
+export const appPageIds = ["library", "player", "search", "authors", "playlists", "history", "downloads", "trash", "settings"] as const;
 export type AppPageId = typeof appPageIds[number];
 export type AppPageTarget = { panel: string; savedView?: string };
 export type TabPreferences = { order: AppPageId[]; visible: AppPageId[] };
 
 const key = "shravanam-page-tabs";
-export const defaultTabs: TabPreferences = { order: [...appPageIds], visible: ["library", "player", "authors", "playlists"] };
+export const defaultTabs: TabPreferences = { order: [...appPageIds], visible: ["library", "player", "search", "authors", "playlists"] };
 
 export const appPageTargets: Record<AppPageId, AppPageTarget> = {
-  library: { panel: "saved", savedView: "materials" }, player: { panel: "player" }, authors: { panel: "saved", savedView: "authors" },
+  library: { panel: "saved", savedView: "materials" }, player: { panel: "player" }, search: { panel: "search" }, authors: { panel: "saved", savedView: "authors" },
   playlists: { panel: "saved", savedView: "feeds" }, history: { panel: "saved", savedView: "recent" }, downloads: { panel: "saved", savedView: "downloads" },
   trash: { panel: "saved", savedView: "trash" }, settings: { panel: "settings" },
 };
-export const appPageIcons: Record<AppPageId, IconName> = { library: "library", player: "play", authors: "account", playlists: "playlist", history: "history", downloads: "download", trash: "delete", settings: "settings" };
+export const appPageIcons: Record<AppPageId, IconName> = { library: "library", player: "play", search: "search", authors: "account", playlists: "playlist", history: "history", downloads: "download", trash: "delete", settings: "settings" };
 export function appPageLabel(page: AppPageId, russian: boolean) {
-  const labels: Record<AppPageId, [string, string]> = { library: ["Library", "Библиотека"], player: ["Player", "Плеер"], authors: ["Authors", "Авторы"], playlists: ["Playlists", "Плейлисты"], history: ["History", "История"], downloads: ["Downloads", "Загрузки"], trash: ["Trash", "Корзина"], settings: ["Settings", "Настройки"] };
+  const labels: Record<AppPageId, [string, string]> = { library: ["Library", "Библиотека"], search: ["Search", "Поиск"], player: ["Player", "Плеер"], authors: ["Authors", "Авторы"], playlists: ["Playlists", "Плейлисты"], history: ["History", "История"], downloads: ["Downloads", "Загрузки"], trash: ["Trash", "Корзина"], settings: ["Settings", "Настройки"] };
   return labels[page][russian ? 1 : 0];
 }
 /** Page that the panel and library view show, or undefined for pages without a tab (Editor). */
@@ -30,8 +31,10 @@ export function readTabPreferences(storage: Pick<Storage, "getItem"> | null): Ta
   try {
     const saved = JSON.parse(storage?.getItem(key) ?? "null");
     if (!uniquePages(saved?.order) || !uniquePages(saved?.visible)) return defaultTabs;
-    const order = [...saved.order as AppPageId[], ...appPageIds.filter(page => !saved.order.includes(page))];
-    return { order, visible: saved.visible as AppPageId[] };
+    // A page added in a later version joins the order; Search (2026-12-28) also joins the tabs, so a saved choice does not hide the new page.
+    const added = appPageIds.filter(page => !saved.order.includes(page));
+    const order = [...saved.order as AppPageId[], ...added];
+    return { order, visible: [...saved.visible as AppPageId[], ...added.filter(page => page === "search")] };
   } catch { return defaultTabs; }
 }
 function initialPreferences() { try { return readTabPreferences(localStorage); } catch { return defaultTabs; } }
