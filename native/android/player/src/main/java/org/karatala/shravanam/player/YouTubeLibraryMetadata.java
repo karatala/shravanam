@@ -152,8 +152,8 @@ final class YouTubeLibraryMetadata {
             try { extract(source, language, directory, processId, options, YouTubeRuntime.PRIMARY_CLIENT, false, limit, true); }
             catch (Exception failure) { if (Thread.currentThread().isInterrupted()) throw new InterruptedException(); captionFailed = true; PlaybackDiagnostics.record("metadata.subtitles.partial", "Description and chapters retained; optional captions unavailable", failure); }
             finally { captionDone.set(true); captionDeadline.cancel(); }
-            File track = new File(directory, "track." + language + ".vtt"); String subtitleLanguage = language;
-            if (!track.isFile() && !"en".equalsIgnoreCase(language)) { track = new File(directory, "track.en.vtt"); subtitleLanguage = "en"; }
+            File track = captionFile(directory, language); String subtitleLanguage = language;
+            if (!track.isFile() && !"en".equalsIgnoreCase(language)) { track = captionFile(directory, "en"); subtitleLanguage = "en"; }
             JSONArray chapters = info.optJSONArray("chapters");
             JSONArray clean = new JSONArray();
             if (chapters != null) {
@@ -186,6 +186,12 @@ final class YouTubeLibraryMetadata {
             if (files != null) for (File file : files) file.delete();
             directory.delete();
         }
+    }
+
+    /** The caption file of this language: SRT, or WebVTT when YouTube gave no SRT. */
+    static File captionFile(File directory, String language) {
+        File srt = new File(directory, "track." + language + ".srt");
+        return srt.isFile() ? srt : new File(directory, "track." + language + ".vtt");
     }
 
     private static String extract(YouTubeSource source, String language, File directory, String processId, JSONObject options, String client, boolean comments, int limit, boolean captions) throws Exception {

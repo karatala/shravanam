@@ -20,7 +20,9 @@
     <string name="shravanam_seek_forward">Вперёд на %1$d с</string>
     <string name="shravanam_bookmark">Закладка</string>
     <string name="shravanam_transfers_channel">Передачи и библиотека</string>
-    <string name="shravanam_transfers_waiting">Ожидание условий передачи</string>
+    <string name="shravanam_transfers_waiting">Ожидание сети, места или повтора</string>
+    <string name="shravanam_transfers_paused">Очередь на паузе</string>
+    <string name="shravanam_transfers_starting">Запуск…</string>
     <string name="shravanam_model_download">Загрузка модели распознавания</string>
     <string name="shravanam_model_download_waiting">Ожидание связи</string>
     <string name="shravanam_previous">Предыдущая запись</string>

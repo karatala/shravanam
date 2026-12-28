@@ -438,6 +438,31 @@ public final class SystemControlsTest {
         assertFalse(this.service.paused());
     }
 
+    @Test public void playWhileAnotherRecordingOpensDoesNotRestartThePreviousOne() throws Exception {
+        this.audio.setPosition(120000);
+        this.audio.play();
+        this.audio.setPlaybackState(Player.STATE_ENDED);
+        ReflectionHelpers.setField(this.service, "youtubeSelectionId", "b".repeat(64));
+        ReflectionHelpers.setField(this.service, "resolvingYouTube", true);
+        ReflectionHelpers.setField(this.service, "selectionAutoplay", true);
+        ReflectionHelpers.callInstanceMethod(this.controls, "refresh");
+        // The new recording opens and will play, so the button is Pause and nothing is audible.
+        assertFalse(this.service.paused());
+        assertEquals(Player.STATE_BUFFERING, this.controls.getPlaybackState());
+        this.controls.pause();
+        assertTrue(this.service.paused());
+        this.controls.play();
+        assertTrue((boolean) ReflectionHelpers.getField(this.service, "selectionAutoplay"));
+        assertEquals(120000, this.audio.getCurrentPosition());
+        assertFalse(this.audio.isPlaying());
+        // The same with a paused previous recording.
+        this.audio.setPlaybackState(Player.STATE_READY);
+        this.audio.pause();
+        this.controls.play();
+        assertFalse(this.audio.getPlayWhenReady());
+        assertFalse(this.service.paused());
+    }
+
     @Test public void pauseAndHeadphoneRemovalCancelAutoplayBeforeTheFirstFileLoads() {
         this.audio.setMediaItems(ImmutableList.of());
         this.audio.stop();

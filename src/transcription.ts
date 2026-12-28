@@ -10,7 +10,7 @@ export type TranscriptionJob = { id: number; mediaId: string; phase: "preparing"
 /** `download` is the last model download of this run; `downloaded` lists the catalog models that are on this device (src/model-catalog.ts). */
 /** custom lists the own models of the computer; probe is the answer to probe-model-url only. */
 /** waiting: the audio of this recording downloads first, and the transcription starts when the copy is ready (a start without a local copy, owner decision of 2026-12-28); percent is null while the size is unknown. audioFailed: that download failed or was cancelled, so the panel shows the reason and Retry. */
-export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null; download?: ModelDownload | null; downloaded?: string[]; custom?: CustomModel[]; probe?: ModelUrlProbe; waiting?: { mediaId: string; percent: number | null } | null; needsFile?: boolean; audioFailed?: "failed" | "cancelled" | null };
+export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null; download?: ModelDownload | null; downloaded?: string[]; custom?: CustomModel[]; probe?: ModelUrlProbe; waiting?: { mediaId: string; percent: number | null; /** The download or the download queue is paused. */ held?: boolean } | null; needsFile?: boolean; audioFailed?: "failed" | "cancelled" | null };
 /** The refusal of a start without a local file or downloaded copy; download-and-start is its one-press answer on Android. */
 export const transcriptionNeedsFile = "local-file";
 type QueueJob = { status: string; request: { type: string; url?: string; audioOnly?: boolean }; bytes: number; total: number };
@@ -19,13 +19,21 @@ type QueueJob = { status: string; request: { type: string; url?: string; audioOn
  * address is ready, or stop when the download failed, was cancelled or left the queue. Any ready download of the address (audio or video) gives a
  * local copy for the native start.
  */
-export function transcriptionWaitStep(jobs: readonly QueueJob[], url: string): { step: "wait"; percent: number | null } | { step: "start" } | { step: "stop"; reason: "failed" | "cancelled" | "missing" } {
+export function transcriptionWaitStep(jobs: readonly QueueJob[], url: string, queuePaused = false): { step: "wait"; percent: number | null; held?: true } | { step: "start" } | { step: "stop"; reason: "failed" | "cancelled" | "missing" } {
   const own = jobs.filter(job => job.request.type === "download" && job.request.url === url);
   if (own.some(job => job.status === "ready")) return { step: "start" };
   const active = own.find(job => !["failed", "cancelled"].includes(job.status));
-  if (active) return { step: "wait", percent: active.total > 0 ? Math.min(100, Math.floor(active.bytes * 100 / active.total)) : null };
+  // held: the download or the whole queue is paused, so nothing arrives until the person continues it.
+  if (active) return { step: "wait", percent: active.total > 0 ? Math.min(100, Math.floor(active.bytes * 100 / active.total)) : null, ...(active.status === "paused" || queuePaused && active.status !== "running" ? { held: true as const } : {}) };
   if (own.some(job => job.status === "failed")) return { step: "stop", reason: "failed" };
   return own.length ? { step: "stop", reason: "cancelled" } : { step: "stop", reason: "missing" };
+}
+/** Queue commands that put the audio download of a transcription before all other jobs and start it again when it was paused, failed, cancelled or interrupted. A running job is not stopped. */
+export function transcriptionAudioFirst(jobs: readonly { id: string; status: string }[], id: string): ({ type: "resume" | "retry"; id: string } | { type: "move"; id: string; beforeId: string })[] {
+  const own = jobs.find(job => job.id === id);
+  if (!own || own.status === "ready") return [];
+  const first = jobs.find(job => job.id !== id && job.status !== "ready" && job.status !== "cancelled") ?? jobs[0];
+  return [...(own.status === "paused" ? [{ type: "resume" as const, id }] : ["failed", "cancelled", "interrupted"].includes(own.status) ? [{ type: "retry" as const, id }] : []), ...(first && first.id !== id && jobs.indexOf(first) < jobs.indexOf(own) ? [{ type: "move" as const, id, beforeId: first.id }] : [])];
 }
 export const transcriptionDefaults: TranscriptionConfig = { executable: "", model: "", ffmpeg: "", language: "auto" };
 export const transcriptionLimits = { sourceBytes: 20 * 1024 ** 3, seconds: 6 * 60 * 60, outputBytes: 1000000, processOutputBytes: 2 * 1024 * 1024, prepareTimeoutMs: 30 * 60 * 1000, runTimeoutMs: 6 * 60 * 60 * 1000 };

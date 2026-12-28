@@ -45,7 +45,7 @@
   import type { UndoRecording } from "./notices";
   import { recordingStateCommand, tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, expiredTrash, type TrashTarget } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
-  import { androidMediaLibraryId, androidPurgedNativeIds } from "./android-library";
+  import { androidMediaLibraryId, androidPurgedNativeIds, resumeTranscriptionAudio } from "./android-library";
 
   import { iconPaths } from "./icon-paths";
   import { linkInText, noLinkMessage } from "./source-clipboard";
@@ -1585,7 +1585,7 @@
 <SelectionBar {russian} library={savedLibrary} trash={panel === "saved" && savedView === "trash"} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace}
   onqueue={queueSupported ? mediaIds => enqueue(mediaIds, false) : undefined} ontrash={trashSelected} onauthor={setAuthors} onrestore={restoreSelected} onpurge={purgeSelected} />
 <DownloadBanner progress={downloadProgress} bind:height={bannerHeight} bottomOffset={panel !== "player" && playerShown ? miniHeight + 4 : 0} {russian} onopen={() => navigate("saved", { savedView: "downloads" })} />
-{#if transcriptionAvailable}<TranscriptionBanner {russian} titleOf={transcriptionTitle} bind:height={transcriptionHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0)} onopen={openTranscriptionText} onopenrecord={openTranscript} />
+{#if transcriptionAvailable}<TranscriptionBanner {russian} titleOf={transcriptionTitle} bind:height={transcriptionHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0)} onopen={openTranscriptionText} onopenrecord={openTranscript} onresume={android ? async () => { await resumeTranscriptionAudio(); await androidDownloadsPanel?.refreshDownloads(); } : undefined} />
   {#if !$transcriptionPopups}<ErrorNotice message={$transcriptionFailure.split(" / ")[russian ? 1 : 0] ?? $transcriptionFailure} />{/if}{/if}
 {#if shownStatus}<StatusBanner text={shownStatus.text} facts={shownStatus.facts} busy={shownStatus.busy} action={shownStatus.action} closeLabel={text("Close", "Закрыть")} bind:height={statusHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0) + (transcriptionHeight ? transcriptionHeight + 6 : 0)} onclose={shownStatus.close} />{/if}
 <TrashUndo recording={lastTrashed} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />

@@ -43,3 +43,15 @@ test("missing captions are normal and an English fallback remains usable",async(
   const {payload}=await fixture("ready"); expect(payload.acquisition.subtitles).toBe("ready"); expect(payload.subtitleLanguage).toBe("en");
   const malformed=normalizeYouTubeMaterials({videoId,chapters:[],description:"Kept",subtitles:"invalid subtitle text",thumbnail:"private.invalid"}); expect(malformed.subtitles).toBe(null); expect(malformed.acquisition).toEqual({subtitles:"failed",cover:"missing"}); expect(malformed.description).toBe("Kept");
 });
+test("automatic captions are asked as SRT first and the SRT file is used", async()=>{
+  expect(metadataOptions.values["--sub-format"]).toBe("srt/vtt");
+  await mkdir(resolve("tmp"),{recursive:true}); const temporaryRoot=await mkdtemp(join(resolve("tmp"),"metadata-srt-"));
+  // The preferred language is saved before YouTube refuses the translated English track with HTTP 429.
+  const payload=normalizeYouTubeMaterials(await extractLibraryMetadata(url,"ru",undefined,{}, {temporaryRoot,findDownloader:async()=>"yt-dlp",fetchCover:async()=>null,execFile:(_executable:string,args:string[],_options:unknown,done:(problem:Error|null,output?:string,stderr?:string)=>void)=>{
+    if(!args.includes("--write-subs")) {done(null,JSON.stringify({id:videoId,description:"",chapters:[],duration:10}));return;}
+    void writeFile(join(args[args.indexOf("-P")+1],"track.ru.srt"),"1\n00:00:03,360 --> 00:00:08,400\nглава 3 текст\n\n2\n00:00:06,240 --> 00:00:12,440\n8\n").then(()=>done(new Error("Caption request failed"),"","HTTP 429"));
+  }}));
+  expect(payload.acquisition.subtitles).toBe("ready"); expect(payload.subtitleLanguage).toBe("ru");
+  const track=importYouTubeRecords(library,"media",payload,"ru").find(record=>record.kind==="text"&&record.value.role==="subtitle");
+  expect(track?.kind==="text"?track.value.cues.map(cue=>cue.text):[]).toEqual(["глава 3 текст","8"]);
+});

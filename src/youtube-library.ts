@@ -22,7 +22,8 @@ export const metadataOptions = {
   artwork: { maxBytes: MAX_IMAGE_BYTES, timeoutMs: 8000, urlTemplates: { normal: ["https://i.ytimg.com/vi/{id}/mqdefault.jpg"], "720": coverSizes.map(size => `https://i.ytimg.com/vi/{id}/${size}.jpg`), max: coverSizes.map(size => `https://i.ytimg.com/vi/{id}/${size}.jpg`) } as Record<CoverQuality, string[]> },
   flags: ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--no-check-formats", "--skip-download", "--ignore-no-formats-error", "--no-write-subs", "--no-write-auto-subs"],
   captionFlags: ["--write-subs", "--write-auto-subs", "--no-simulate"],
-  values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
+  // Automatic captions in WebVTT repeat each line and have lines of one space, which parseSubtitles does not read. The SRT form has each line one time and is about four times smaller.
+  values: { "--socket-timeout": "15", "--retries": "1", "--extractor-retries": "1", "--sub-format": "srt/vtt", "--print": "%(.{id,chapters,duration,description})j", "-o": "track.%(ext)s" },
   comments: { flags: ["--write-comments", "--no-write-info-json", "--no-write-subs", "--no-write-auto-subs"], print: "%(.{id,comments})j", limits: commentLimits, arguments: "comment_sort=top;max_comments={limit},{limit},0,0,1" }
 };
 export function commentExtractorArguments(limit: number, client?: string) {

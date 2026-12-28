@@ -534,6 +534,8 @@ public final class PlaybackService extends MediaSessionService {
             MediaItem shown = PlaybackService.this.player.getCurrentMediaItem();
             if (PlaybackService.this.covers.cover != null && shown != null && PlaybackService.this.covers.coverId.equals(shown.mediaId) && state.currentMetadata != null) result.setPlaylist(state.timeline, state.currentTracks, state.currentMetadata.buildUpon().setArtworkData(PlaybackService.this.covers.cover, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build());
             if (PlaybackService.this.pendingWithoutAudio() || PlaybackService.this.player.getPlaybackState() == STATE_ENDED || PlaybackService.this.player.getPlayerError() != null) result.setPlayWhenReady(!PlaybackService.this.paused(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
+            // The notification shows loading, not that the silent previous recording plays.
+            if (PlaybackService.this.openingInsteadOfSilent() && PlaybackService.this.player.getPlaybackState() != STATE_IDLE) result.setPlaybackState(STATE_BUFFERING);
             return result.setAvailableCommands(commands.build()).build();
         }
 
@@ -591,6 +593,7 @@ public final class PlaybackService extends MediaSessionService {
             if (PlaybackService.this.openingFile || PlaybackService.this.resolvingYouTube) PlaybackService.this.selectionAutoplay = ready;
             if (PlaybackService.this.current == null) return Futures.immediateVoidFuture();
             if (ready) {
+                if (PlaybackService.this.openingInsteadOfSilent()) return Futures.immediateVoidFuture();
                 if (PlaybackService.this.resolvingYouTube && PlaybackService.this.current.online() && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) return Futures.immediateVoidFuture();
                 if (PlaybackService.this.current.online() && !PlaybackService.this.resolvingYouTube && (PlaybackService.this.player.getPlayerError() != null || PlaybackService.this.player.getPlaybackState() == STATE_IDLE)) {
                     PlaybackService.this.reopenCurrentYouTube(true, Math.max(0, PlaybackService.this.player.getCurrentPosition()), null);
@@ -643,7 +646,13 @@ public final class PlaybackService extends MediaSessionService {
     }
 
     private boolean pendingWithoutAudio() {
-        return (this.openingFile || this.resolvingYouTube) && (this.current == null || this.player.getPlaybackState() == Player.STATE_IDLE || this.player.getPlayerError() != null);
+        return (this.openingFile || this.resolvingYouTube) && (this.current == null || this.player.getPlaybackState() == Player.STATE_IDLE || this.player.getPlayerError() != null || this.openingInsteadOfSilent());
+    }
+
+    /** Another recording opens and the previous one is ended or paused. Play and Pause then belong to the new recording and must not start the previous one again. */
+    private boolean openingInsteadOfSilent() {
+        if (!this.openingFile && !this.resolvingYouTube || this.current == null || this.current.id.equals(this.resolvingYouTube ? this.youtubeSelectionId : this.openingFileId)) return false;
+        return !this.player.getPlayWhenReady() || this.player.getPlaybackState() == Player.STATE_ENDED;
     }
 
     boolean paused() {

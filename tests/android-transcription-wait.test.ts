@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { modelErrors } from "../src/model-catalog";
-import { transcriptionWaitStep, validTranscriptionCommand } from "../src/transcription";
+import { transcriptionAudioFirst, transcriptionWaitStep, validTranscriptionCommand } from "../src/transcription";
 
 const url = "https://www.youtube.com/watch?v=galleryVid0";
 const job = (status: string, bytes = 0, total = 0, audioOnly = true, address = url) => ({ status, request: { type: "download", url: address, audioOnly }, bytes, total });
@@ -10,6 +10,17 @@ describe("transcription after an audio download", () => {
   test("waits with the share of a running download", () => {
     expect(transcriptionWaitStep([job("running", 25, 100)], url)).toEqual({ step: "wait", percent: 25 });
     expect(transcriptionWaitStep([job("queued")], url)).toEqual({ step: "wait", percent: null });
+  });
+  test("a paused download or a paused queue holds the wait", () => {
+    expect(transcriptionWaitStep([job("paused", 10, 100)], url)).toEqual({ step: "wait", percent: 10, held: true });
+    expect(transcriptionWaitStep([job("queued")], url, true)).toEqual({ step: "wait", percent: null, held: true });
+    expect(transcriptionWaitStep([job("running", 25, 100)], url, true)).toEqual({ step: "wait", percent: 25 });
+  });
+  test("the audio of a transcription goes before the other downloads", () => {
+    const jobs = [{ id: "t1", status: "ready" }, { id: "t2", status: "running" }, { id: "t3", status: "queued" }, { id: "t4", status: "paused" }];
+    expect(transcriptionAudioFirst(jobs, "t4")).toEqual([{ type: "resume", id: "t4" }, { type: "move", id: "t4", beforeId: "t2" }]);
+    expect(transcriptionAudioFirst([{ id: "t1", status: "failed" }, { id: "t2", status: "queued" }], "t1")).toEqual([{ type: "retry", id: "t1" }]);
+    expect(transcriptionAudioFirst([{ id: "t1", status: "queued" }, { id: "t2", status: "ready" }], "t2")).toEqual([]);
   });
   test("starts when any copy of the address is ready", () => {
     expect(transcriptionWaitStep([job("failed"), job("ready", 100, 100, false)], url)).toEqual({ step: "start" });

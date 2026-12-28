@@ -127,8 +127,8 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
     let captionFailed = false;
     try { await execute(true); } catch (problem) { if (signal?.aborted) throw problem; captionFailed = true; diagnostics.push("Subtitles: " + (problem.diagnostic || problem.message)); }
     let subtitles = null, subtitleLanguage = language;
-    for (const candidate of [...new Set([language, "en"])]) {
-      const path = join(directory, "track." + candidate + ".vtt");
+    for (const [candidate, extension] of [...new Set([language, "en"])].flatMap(code => [[code, "srt"], [code, "vtt"]])) {
+      const path = join(directory, "track." + candidate + "." + extension);
       try {
         if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed the 1 MB limit");
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;

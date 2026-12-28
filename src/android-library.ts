@@ -11,7 +11,7 @@ import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
 import { libraryFailure, validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
-import { transcriptionNeedsFile, transcriptionText, transcriptionWaitStep, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
+import { transcriptionAudioFirst, transcriptionNeedsFile, transcriptionText, transcriptionWaitStep, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
 import { backgroundWork } from "./background-client";
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeBookmarksById, validLibrarySave } from "./library";
@@ -370,8 +370,20 @@ function transcriptionAddress(mediaId: string) {
 async function queueTranscriptionAudio(mediaId: string) {
   const { url } = await transcriptionAddress(mediaId);
   if (!url) throw new Error("This recording has no web address to download. Open its file on this device in Library, then transcribe. / У этой записи нет адреса для загрузки. Откройте её файл на этом устройстве в библиотеке, затем распознайте.");
-  await backgroundWork.command({ type: "queue", command: { type: "enqueue", request: { type: "download", url, audioOnly: true, quality: 720 }, origin: "manual" } });
+  const queued = await backgroundWork.command({ type: "queue", command: { type: "enqueue", request: { type: "download", url, audioOnly: true, quality: 720 }, origin: "manual" } });
+  // The person waits for the text (owner request of 2026-12-28): this audio goes before all other downloads, and a stopped download of it starts again.
+  const jobs = queued.queue.jobs, own = jobs.find(job => job.request.type === "download" && job.request.url === url && job.request.audioOnly);
+  const commands = own ? transcriptionAudioFirst(jobs, own.id) : [];
+  if (commands.length) await backgroundWork.command({ type: "queue", command: { type: "batch", commands } });
   waitingTranscription = { mediaId, url };
+}
+/** The person continues the paused audio download that a transcription waits for: the queue runs again, and a paused download of this recording too. */
+export async function resumeTranscriptionAudio() {
+  const wait = waitingTranscription;
+  if (!wait) return;
+  const queue = (await backgroundWork.state()).queue;
+  for (const job of queue.jobs) if (job.status === "paused" && job.request.type === "download" && job.request.url === wait.url) await backgroundWork.command({ type: "queue", command: { type: "resume", id: job.id } });
+  if (queue.paused) await backgroundWork.command({ type: "queue", command: { type: "resume-all" } });
 }
 /** Starts native transcription; a recording without a local copy gives needsFile instead of an error, and the start then downloads its audio. */
 async function startTranscription(mediaId: string): Promise<{ next: AndroidTranscriptionState; needsFile: boolean }> {
@@ -412,8 +424,8 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   }
   let waiting: TranscriptionState["waiting"] = null;
   if (waitingTranscription) {
-    const wait = waitingTranscription, step = transcriptionWaitStep((await backgroundWork.state()).queue.jobs, wait.url);
-    if (step.step === "wait") waiting = { mediaId: wait.mediaId, percent: step.percent };
+    const wait = waitingTranscription, queue = (await backgroundWork.state()).queue, step = transcriptionWaitStep(queue.jobs, wait.url, queue.paused);
+    if (step.step === "wait") waiting = { mediaId: wait.mediaId, percent: step.percent, ...(step.held ? { held: true } : {}) };
     else {
       waitingTranscription = null;
       // A finished job may already be cleared from the queue: the start finds the ready copy, or the panel offers the download again.

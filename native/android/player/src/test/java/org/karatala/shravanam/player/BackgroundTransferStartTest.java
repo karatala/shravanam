@@ -15,6 +15,17 @@ public final class BackgroundTransferStartTest {
         BackgroundTransfers.startTransferWork(() -> calls.add("foreground"), () -> { calls.add("scheduled"); throw new IllegalStateException("Android job quota"); }, (route, failure) -> reports.add(route));
         assertEquals(Arrays.asList("foreground", "scheduled"), calls); assertEquals(Arrays.asList("scheduled"), reports);
     }
+    @Test public void notificationNamesAPausedQueueAndWaitingJobs() throws Exception {
+        org.json.JSONObject queue = new org.json.JSONObject().put("paused", true).put("jobs", new org.json.JSONArray().put(new org.json.JSONObject().put("status", "queued")));
+        assertEquals("paused", BackgroundTransferService.phase(new org.json.JSONObject().put("queue", queue)));
+        queue.put("paused", false);
+        assertEquals("starting", BackgroundTransferService.phase(new org.json.JSONObject().put("queue", queue)));
+        queue.getJSONArray("jobs").put(new org.json.JSONObject().put("status", "waiting"));
+        assertEquals("waiting", BackgroundTransferService.phase(new org.json.JSONObject().put("queue", queue)));
+        queue.getJSONArray("jobs").put(new org.json.JSONObject().put("status", "running"));
+        assertEquals("running", BackgroundTransferService.phase(new org.json.JSONObject().put("queue", queue)));
+        assertEquals("starting", BackgroundTransferService.phase(null));
+    }
     @Test public void scheduledWorkRetainsAnAcceptedJobWhenForegroundStartIsBlocked() throws Exception {
         ArrayList<String> calls = new ArrayList<>(), reports = new ArrayList<>();
         BackgroundTransfers.startTransferWork(() -> { calls.add("foreground"); throw new IllegalStateException("Foreground restricted"); }, () -> calls.add("scheduled"), (route, failure) -> reports.add(route));

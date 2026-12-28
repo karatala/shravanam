@@ -20,7 +20,9 @@
     <string name="shravanam_seek_forward">Forward %1$d seconds</string>
     <string name="shravanam_bookmark">Bookmark</string>
     <string name="shravanam_transfers_channel">Transfers and library</string>
-    <string name="shravanam_transfers_waiting">Waiting for transfer conditions</string>
+    <string name="shravanam_transfers_waiting">Waiting for network, space or a retry</string>
+    <string name="shravanam_transfers_paused">Queue paused</string>
+    <string name="shravanam_transfers_starting">Starting…</string>
     <string name="shravanam_model_download">Speech model download</string>
     <string name="shravanam_model_download_waiting">Waiting for the connection</string>
     <string name="shravanam_previous">Previous recording</string>

@@ -13,7 +13,7 @@ export type TranscriptionRequest = (command: TranscriptionCommand) => Promise<Tr
 export type TranscriptionOutcome = { stage: "model" | "audio" | "job"; kind: "complete" | "failed"; mediaId: string | null; recordId?: string; error?: string; retry?: TranscriptionCommand };
 /** The choices of the popup: they stay when the popup closes or another popup opens. dirty: the config differs from the host. */
 export type TranscriptionDraft = { config: TranscriptionConfig; dirty: boolean; query: string };
-export type TranscriptionBanner = { stage: "model" | "audio" | "preparing" | "transcribing" | "saving" | "complete" | "failed"; mediaId: string | null; title?: string; percent: number | null; more: number; error?: string; recordId?: string; retry?: TranscriptionCommand; cancel?: TranscriptionCommand };
+export type TranscriptionBanner = { stage: "model" | "audio" | "preparing" | "transcribing" | "saving" | "complete" | "failed"; mediaId: string | null; title?: string; percent: number | null; more: number; error?: string; recordId?: string; retry?: TranscriptionCommand; cancel?: TranscriptionCommand; /** The audio download is paused: the banner says so and offers Continue. */ held?: boolean };
 
 const runningPhases = ["preparing", "transcribing", "saving"];
 const modelPhases = ["downloading", "verifying", "retrying"];
@@ -33,7 +33,7 @@ export function transcriptionBanner(state: TranscriptionState | null, outcome: T
   const works: TranscriptionBanner[] = [];
   const job = state?.job;
   if (job && transcriptionRunning(state)) works.push({ stage: job.phase as "preparing" | "transcribing" | "saving", mediaId: job.mediaId, percent: job.phase === "transcribing" ? job.percent : null, more: 0, ...(job.phase === "saving" ? {} : { cancel: { type: "cancel" } }) });
-  if (state?.waiting) works.push({ stage: "audio", mediaId: state.waiting.mediaId, percent: state.waiting.percent, more: 0, cancel: { type: "cancel" } });
+  if (state?.waiting) works.push({ stage: "audio", mediaId: state.waiting.mediaId, percent: state.waiting.percent, more: 0, cancel: { type: "cancel" }, ...(state.waiting.held ? { held: true } : {}) });
   const download = state?.download;
   if (download && modelDownloading(state)) works.push({ stage: "model", mediaId: null, title: download.custom ? download.file : speechModelName(download.file), percent: download.total ? Math.floor(download.received * 100 / download.total) : null, more: 0, ...(download.phase === "verifying" ? {} : { cancel: { type: "cancel-model-download" } }) });
   if (works.length) return { ...works[0]!, more: works.length - 1 };
