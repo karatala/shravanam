@@ -24,7 +24,7 @@
 <SettingsGroup title={text("Look", "Оформление")}>
 <div class="setting-row"><span>{text("Theme", "Тема")}</span><UiThemeSelect label={text("Theme", "Тема")} selection={$appTheme} modes={themeModes(russian)} modeFor={palette => palette} list={themeList} {russian} onChange={setAppTheme} /></div>
 <div class="setting-row"><span>{text("Theme colors", "Цвета темы")}</span><UiButton size="medium" label={text("Theme editor…", "Редактор тем…")} text={text("Theme editor…", "Редактор тем…")} onclick={() => themeEditorOpen.set(true)} /></div>
-<div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
+<div class="setting-row"><span>{text("Interface scale", "Масштаб интерфейса")}</span><UiZoomSelect label={text("Interface scale", "Масштаб интерфейса")} hover="color" value={$uiScale} values={[80, 100, 115, 125, 150, 175]} onchange={setUiScale} /></div>
 <div class="setting-row"><span>{text("Mini player", "Мини-плеер")}</span><UiSelect label={text("Mini player", "Мини-плеер")} value={$miniPlayerLook} onchange={event => setMiniPlayerLook(event.currentTarget.value === "compact" ? "compact" : "detailed")}><option value="detailed">{text("Detailed", "Подробный")}</option><option value="compact">{text("Compact", "Компактный")}</option></UiSelect></div>
 </SettingsGroup>
 <PlayerButtonsSettings {russian} />

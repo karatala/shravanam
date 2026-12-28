@@ -93,6 +93,8 @@
   .mini-side :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-side :global(.ui-button.is-icon svg) { opacity: 1; }
   .mini-side :global(.ui-button.is-icon.is-active), .mini-side :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
+  /* Hover rule (owner decision of 2026-12-28): a button with a surface does not glow; only its surface gets lighter. */
+  .mini-side :global(.ui-button.ui-button.ui-button.ui-icon-button.ui-icon-button:is(.is-active, [aria-pressed="true"]):is(:hover:where([data-ui-hover="true"] *), :focus-visible):not(:disabled)) { filter: none; color: var(--app-on-cover); background: color-mix(in srgb, var(--mini-active) 80%, #fff); }
   .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; padding: 0; border-radius: var(--app-radius-control); background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
   .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
   /* A phone or a narrow window: the title, time and scale on top, then the row of the Player with Back, Play and Forward exactly in the middle. */

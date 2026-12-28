@@ -47,6 +47,8 @@
   .mini-buttons :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-buttons :global(.ui-button.is-icon svg) { opacity: 1; }
   .mini-buttons :global(.ui-button.is-icon.is-active) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
+  /* Hover rule (owner decision of 2026-12-28): a button with a surface does not glow; only its surface gets lighter. */
+  .mini-buttons :global(.ui-button.ui-button.ui-button.ui-icon-button.ui-icon-button.is-active:is(:hover:where([data-ui-hover="true"] *), :focus-visible):not(:disabled)) { filter: none; color: var(--app-on-cover); background: color-mix(in srgb, var(--karatala-color-accent) 70%, var(--karatala-color-background)); }
   .mini-buttons :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
   /* The thin progress bar along the bottom edge of the panel. */
   .mini-progress { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
