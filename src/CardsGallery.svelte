@@ -10,6 +10,9 @@
   import SegmentedControl from "./SegmentedControl.svelte";
   import InlineSpinner from "./InlineSpinner.svelte";
   import BusyButton from "./BusyButton.svelte";
+  import GalleryDetailsSample from "./GalleryDetailsSample.svelte";
+  import GalleryDownloadsSample from "./GalleryDownloadsSample.svelte";
+  import GalleryTranscriptionSample from "./GalleryTranscriptionSample.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import { iconPaths } from "./icon-paths";
   import { localization, setAppLanguage } from "./localization";
@@ -183,6 +186,24 @@
     </div>
   </header>
 
+  <section>
+    <h2>{text("Under the player: one page", "Под плеером: одна страница")}</h2>
+    <p class="hint">{text("Option 3: the tabs Markers, Text, Description and FX with the common More button under the real markers list. More turns the edit mode on and off: Delete and Edit buttons on marker rows, fields in Description. A note with a time is a red bookmark row with its text. Left: a filled recording. Right: a new recording without materials.", "Вариант 3: вкладки «Метки», «Текст», «Описание» и FX с общей кнопкой «⋮» над настоящим списком меток. «⋮» включает и выключает правку: кнопки удаления и правки у меток, поля в «Описании». Заметка со временем показана красной закладкой со своим текстом. Слева: заполненная запись. Справа: новая запись без материалов.")}</p>
+    <div class="details-samples"><GalleryDetailsSample {russian} full /><GalleryDetailsSample {russian} full={false} /></div>
+  </section>
+
+  <section>
+    <h2>{text("Downloads", "Загрузки")}</h2>
+    <p class="hint">{text("The real queue panel with a fake queue. Downloading: what transfers now. In queue: waiting and paused downloads; the bin at its heading cancels them after a confirmation and keeps downloaded files. Downloaded: ready files with their size. Right: the page without downloads.", "Настоящая панель очереди с выдуманной очередью. «Скачивается»: что передаётся сейчас. «В очереди»: ожидающие и приостановленные; корзина у заголовка отменяет их после подтверждения, скачанные файлы остаются. «Загружено»: готовые файлы с размером. Справа: страница без загрузок.")}</p>
+    <div class="details-samples"><GalleryDownloadsSample {russian} {view} cover={label => art[Number(label) % art.length]} /><GalleryDownloadsSample {russian} {view} empty /></div>
+  </section>
+
+  <section>
+    <h2>{text("Speech recognition: banner and popup", "Распознавание речи: баннер и попап")}</h2>
+    <p class="hint">{text("The banner shows the work on every page above the mini player; a click opens the Text tab of the recording. The popup keeps its choices when it closes; after a start it closes by itself.", "Баннер показывает работу на всех страницах над мини-плеером; нажатие открывает вкладку «Текст» записи. Попап сохраняет выбор при закрытии; после запуска закрывается сам.")}</p>
+    <GalleryTranscriptionSample {russian} />
+  </section>
+
   <section class="size-scale">
     <h2>{text("Sizes", "Размеры")}</h2>
     <p class="hint">{text("The one size scale of src/theme.css. Shared controls take size=\"small\", \"medium\" or \"large\"; the icon follows the control. tests/size-scale.test.ts refuses other raw sizes.", "Одна шкала размеров из src/theme.css. Общие элементы берут size=\"small\", \"medium\" или \"large\"; значок следует за размером. tests/size-scale.test.ts не пропускает другие «сырые» размеры.")}</p>
@@ -333,6 +354,7 @@
   .row { display: flex; flex-wrap: wrap; gap: var(--app-space-2); margin-bottom: var(--app-space-2); }
   .open-group.open { padding: var(--app-space-2); border-radius: var(--app-radius-panel); background: color-mix(in srgb, var(--karatala-color-background) 60%, var(--karatala-color-surface)); }
   .members { display: grid; gap: var(--app-space-2); margin-top: var(--app-space-2); }
+  .details-samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 420px)); gap: var(--app-space-3); }
   .queue-box { display: flex; height: 380px; max-width: 480px; }
   .icon-cell .status-line { display: inline-flex; align-items: center; gap: var(--app-space-1); min-width: 150px; color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   .scale-rows { display: grid; gap: var(--app-space-3); }

@@ -277,6 +277,8 @@
   }
 
   let clearOpen = $state(false), clearing = $state(false);
+  /** The hidden place of the Clear queue confirmation: the More menu opens it, so the popup gets its anchor here and not from a click on a trigger. */
+  let clearAnchor = $state<HTMLElement>();
   let queueMenu = $state<UiContextMenu>();
   /** Removes every upcoming entry, last first, so the lower indexes stay valid for the next removal. The current and earlier entries stay. */
   async function clearUpcoming() {
@@ -286,7 +288,7 @@
     try {
       if (onclear) await onclear();
       else for (const entry of entries) if (queue?.id !== queueId || !await onedit({ queueId, ...entry })) break;
-      announcement = text("Upcoming recordings removed from the queue", "Следующие записи убраны из очереди");
+      announcement = downloads ? text("Waiting downloads cancelled", "Ожидающие загрузки отменены") : text("Upcoming recordings removed from the queue", "Следующие записи убраны из очереди");
     } finally { clearing = false; }
   }
 
@@ -337,8 +339,8 @@
       {#if actions}{@render actions()}{/if}<h2>{title}{#if shuffled}<small title={text("The list shows the saved order. Recordings play in a random order.", "Список показывает сохранённый порядок. Записи играют в случайном порядке.")}> · {text("shuffled", "вперемешку")}</small>{/if}</h2>
       {#if current && !currentVisible}<UiButton size="medium" class="queue-locate" label={text("Show the current recording", "К текущей записи")} variant="icon" path={iconPaths.locate} onclick={showCurrent} />{/if}
       {#if editing && later.length}
-        <UiMiniPopup bind:open={clearOpen} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
-          {#snippet trigger(props)}<span {...props} class="clear-anchor" aria-hidden="true"></span>{/snippet}
+        <UiMiniPopup bind:open={clearOpen} anchorElement={clearAnchor} label={text("Clear queue", "Очистить очередь")} width={240} align="end">
+          {#snippet trigger(props)}<span {...props} bind:this={clearAnchor} class="clear-anchor" aria-hidden="true"></span>{/snippet}
           <p class="confirm-text">{downloads ? text(`Cancel all waiting downloads (${later.length})? The current download continues.`, `Отменить все ожидающие загрузки (${later.length})? Текущая загрузка продолжится.`) : text(`Remove all upcoming recordings (${later.length}) from the queue? The current recording keeps playing.`, `Убрать из очереди все следующие записи (${later.length})? Текущая запись продолжит играть.`)}</p>
           <div class="confirm-actions"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton size="medium" label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
         </UiMiniPopup>

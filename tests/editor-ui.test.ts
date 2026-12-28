@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { DraftHistory } from "../src/draft-history";
-import { editorPoints } from "../src/editor-timeline";
-import type { Library } from "../src/data/model";
 
 describe("recording editor draft history", () => {
   test("groups typing, supports redo and discards the redo branch after a new edit", () => {
@@ -24,18 +22,4 @@ describe("recording editor draft history", () => {
     expect(history.undo()).toBe("**word typed**"); expect(history.undo()).toBe("word typed"); expect(history.undo()).toBe("word");
     expect(history.redo()).toBe("word typed"); expect(history.redo()).toBe("**word typed**");
   });
-});
-
-test("editor timeline includes only the recording and selected subtitle track", () => {
-  const library: Library = { schemaVersion: 1, records: [
-    { id: "media-a", kind: "media", updatedAt: 1, value: { title: "A", file: null, mediaType: "audio", sourceId: null } },
-    { id: "bookmark-a", kind: "bookmark", updatedAt: 1, value: { mediaId: "media-a", time: 20, label: "mark" } },
-    { id: "bookmark-b", kind: "bookmark", updatedAt: 1, value: { mediaId: "media-b", time: 20, label: "other" } },
-    { id: "chapter-a", kind: "chapter", updatedAt: 1, value: { mediaId: "media-a", start: 10, end: 40, title: "chapter" } },
-    { id: "subtitle-a", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "subtitle", language: "ru", edited: null, original: "", cues: [{ start: 18, end: 22, text: "line" }] } },
-    { id: "subtitle-b", kind: "text", updatedAt: 1, value: { targetId: "media-a", role: "subtitle", language: "en", edited: null, original: "", cues: [{ start: 18, end: 22, text: "other language" }] } },
-  ] };
-  const points = editorPoints(library, "media-a", "subtitle-a");
-  expect(points.map(point => point.recordId)).toEqual(["chapter-a", "subtitle-a", "bookmark-a"]);
-  expect(editorPoints(library, "missing", "subtitle-a")).toEqual([]);
 });

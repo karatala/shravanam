@@ -5,7 +5,7 @@ import { basename, join, relative } from "node:path";
 // The size scale of src/theme.css: every raw size in the interface styles must be one of its steps. Use the scale variables for text, spacing and corners, and size="small" | "medium" | "large" for shared controls.
 const root = join(import.meta.dir, "..", "src");
 // Short list of exceptions: the timelines (also the small scale of the mini player) and the activity strip, covers and avatars, progress bars and rings, and the card design mockup page.
-const exceptionFiles = /^(PlaybackTimeline|TimelineTicks|ActivityHeatmap|EditorTimeline|CardsDemo)\.svelte$|^theme\.css$/;
+const exceptionFiles = /^(PlaybackTimeline|TimelineTicks|ActivityHeatmap|CardsDemo)\.svelte$|^theme\.css$/;
 const exceptionSelectors = /mini-(scale|track|fill|tick|knob|range)|listening-ring|ring-|cover|artwork|recording-art|avatar|progress/;
 const spacing = new Set([0, 1, 2, 4, 8, 12, 16]);
 const controlSizes = new Set([0, 1, 2, 14, 16, 20, 22, 26, 28, 32, 40, 42, 44]);

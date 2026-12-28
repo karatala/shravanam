@@ -50,7 +50,7 @@
     <div class="preview-grid"><span class="preview-row">{@render preview(side.left)}</span><span class="preview-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d={iconPaths.play} fill="currentColor" /></svg></span><span class="preview-row end">{@render preview(side.right)}</span></div>
     <div class="preview-grid mini"><span class="preview-row">{@render preview(mini.left)}</span><span class="preview-play small" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d={iconPaths.play} fill="currentColor" /></svg></span><span class="preview-row end">{@render preview(mini.right)}</span></div>
   </div>
-  <UiSegmentedGroup label={text("Place of the buttons", "Место кнопок")} class="place-group">
+  <UiSegmentedGroup label={text("Place of the buttons", "Место кнопок")} class="place-group" hover="color">
     {#each places as entry (entry[0])}<UiSegmentedButton label={russian ? entry[2] : entry[1]} text={russian ? entry[2] : entry[1]} labelMode="all" fillWidth active={place === entry[0]} onclick={() => place = entry[0]} />{/each}
   </UiSegmentedGroup>
   <div class="list-head"><span class="caption">{text("On view", "На виду")}</span><span class="count">{list.length} {text("of", "из")} {playerButtonLimits[place]}{#if full}, {text("no free place", "место занято")}{/if}</span></div>
@@ -72,8 +72,6 @@
 </div>
 
 <style>
-  /* Customize buttons scrolls here; the margin keeps the heading below the page navigation. */
-  #player-buttons-setting { scroll-margin-top: calc(var(--app-nav-height, 40px) + 56px); }
   .preview { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-background); }
   .preview-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-width: 0; }
   .preview-caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

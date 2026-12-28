@@ -1,17 +1,16 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { chooseDetailsTab, detailsCountText, linkedParts, type DetailsOption } from "../src/details-tabs";
+import { chooseDetailsTab, detailsCountText, detailsPanelViews, detailsTabForView, detailsTabIds, detailsTabNames, linkedParts, readMarkerFilter, saveMarkerFilter, type DetailsOption } from "../src/details-tabs";
 
 const options: DetailsOption[] = [
-  { value: "description", empty: true }, { value: "chapters", count: 3, empty: false }, { value: "comments", count: 0, empty: true }, { value: "notes", count: 2, empty: false },
+  { value: "marks", count: 3, empty: false }, { value: "text", count: 0, empty: true }, { value: "about", empty: false },
 ];
 
 test("the last chosen tab opens, an empty one gives the first tab with content", () => {
-  expect(chooseDetailsTab("notes", options)).toBe("notes");
-  expect(chooseDetailsTab("comments", options)).toBe("chapters");
-  expect(chooseDetailsTab("queue", options)).toBe("chapters");
-  expect(chooseDetailsTab("comments", options.map(option => ({ ...option, empty: true })))).toBe("comments");
-  expect(chooseDetailsTab("queue", [])).toBeUndefined();
+  expect(chooseDetailsTab("about", options)).toBe("about");
+  expect(chooseDetailsTab("text", options)).toBe("marks");
+  expect(chooseDetailsTab("text", options.map(option => ({ ...option, empty: true })))).toBe("text");
+  expect(chooseDetailsTab("text", [])).toBeUndefined();
 });
 
 test("a count shows nothing for zero and 99+ above 99", () => {
@@ -29,10 +28,59 @@ test("a text gives links and times that seek, other numbers stay text", () => {
   expect(linkedParts("score 3:75 and 10:00", 300)).toEqual([{ kind: "text", text: "score 3:75 and 10:00" }]);
 });
 
-test("details tabs fill the row with equal segments: a named icon size does not fix the width of a fill-width segment", () => {
-  const sizes = readFileSync(new URL("../vendor/shared/packages/ui/src/sizes.css", import.meta.url), "utf8");
-  const iconWidth = sizes.split("\n").find(line => line.includes(":is(.ui-icon-button, .is-circle)") && line.includes("max-width"));
-  expect(iconWidth).toContain(":not(.is-fill-width)");
-  const tabs = readFileSync(new URL("../src/DetailsTabs.svelte", import.meta.url), "utf8");
-  expect(tabs).toMatch(/<UiSegmentedButton[^>]*\bfillWidth\b/);
+test("the marker filter of the details row keeps a part of the kinds, every kind is an empty choice", () => {
+  const values = new Map<string, string>();
+  const storage = { getItem: (name: string) => values.get(name) ?? null, setItem: (name: string, value: string) => { values.set(name, value); }, removeItem: (name: string) => { values.delete(name); } };
+  expect(readMarkerFilter(storage)).toEqual([]);
+  expect(saveMarkerFilter(["chapter", "bookmark", "unknown"], storage)).toEqual(["bookmark", "chapter"]);
+  expect(readMarkerFilter(storage)).toEqual(["bookmark", "chapter"]);
+  expect(saveMarkerFilter(["bookmark", "ab", "chapter", "sleep", "signal", "pause", "rewind"], storage)).toEqual([]);
+  expect(values.size).toBe(0);
+});
+
+test("four tabs in order, Description instead of About, and FX for the effects", () => {
+  expect([...detailsTabIds]).toEqual(["marks", "text", "about", "fx"]);
+  expect(detailsTabNames.about).toEqual(["Description", "Описание"]);
+  expect(detailsPanelViews.fx).toBe("effects");
+  expect(detailsTabForView("effects")).toBe("fx");
+});
+
+test("the recording page replaces the Editor: tabs, common More, Play this recording, no Editor timeline and no Editor button", () => {
+  const player = readFileSync(new URL("../src/Player.svelte", import.meta.url), "utf8");
+  expect(player).toContain("recordingOptions");
+  expect(player).toContain("Играть эту запись");
+  expect(player).toContain("ownMarks");
+  const panel = readFileSync(new URL("../src/LibraryPanel.svelte", import.meta.url), "utf8");
+  expect(panel).not.toContain("EditorTimeline");
+  expect(panel).toContain("export function chapterMenuItems");
+  expect(panel).not.toContain("Open in the Editor");
+});
+
+test("a materials view opens the tab that holds it", () => {
+  expect(detailsTabForView("subtitles")).toBe("text");
+  expect(detailsTabForView("bookmarks")).toBe("marks");
+  expect(detailsTabForView("chapters")).toBe("marks");
+  expect(detailsTabForView("description")).toBe("about");
+  expect(detailsTabForView("notes")).toBe("about");
+});
+
+test("option 3: three text tabs under the player, the colored filter only on the Markers tab, the queue only beside the title", () => {
+  const stage = readFileSync(new URL("../src/PlayerStage.svelte", import.meta.url), "utf8");
+  expect(stage).toContain("<DetailsTabsBar");
+  expect(stage).not.toContain("DetailsRow");
+  const timeline = readFileSync(new URL("../src/PlaybackTimeline.svelte", import.meta.url), "utf8");
+  expect(timeline).toContain("<UiFilterSegments");
+  const player = readFileSync(new URL("../src/Player.svelte", import.meta.url), "utf8");
+  expect(player).not.toContain("add(\"queue\"");
+});
+
+test("the recording details tabs are a plain group whose chosen tab has a bottom line, and the line is opt-in (owner request of 2026-12-28)", () => {
+  const bar = readFileSync("src/DetailsTabsBar.svelte", "utf8");
+  expect(bar).toContain('appearance="plain" hover="color" indicator="line"');
+  for (const file of ["vendor/shared/packages/ui/src/UiSegmentedGroup.svelte", "node_modules/@karatala/ui/src/UiSegmentedGroup.svelte"]) {
+    const group = readFileSync(file, "utf8");
+    // Only the class of the prop turns the line on, so other groups do not change.
+    expect(group).toContain('${indicator === "line" ? "is-indicator-line" : ""}');
+    expect(group).toMatch(/\.is-plain\.is-indicator-line > :global\([^)]*\[aria-pressed="true"\]\) \{ background-image: linear-gradient\(var\(--karatala-color-accent\)/);
+  }
 });

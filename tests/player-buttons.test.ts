@@ -9,8 +9,9 @@ test("a broken value gives the default set and unknown names are skipped", () =>
 
 test("a button is never twice in the Player and every place keeps its limit", () => {
   const parsed = parsePlayerButtons({ title: ["queue", "shuffle", "sleep", "note", "editor", "open", "bookmark"], side: ["queue", "speed", "repeat", "ab", "bookmark", "sleep"], mini: ["queue"] });
-  expect(parsed.title).toEqual(["queue", "shuffle", "sleep", "note", "editor", "open"]);
-  expect(parsed.side).toEqual(["speed", "repeat", "ab", "bookmark"]);
+  // "editor" is a stored name of the removed Editor button: it is skipped as unknown.
+  expect(parsed.title).toEqual(["queue", "shuffle", "sleep", "note", "open", "bookmark"]);
+  expect(parsed.side).toEqual(["speed", "repeat", "ab"]);
   expect(parsed.mini).toEqual(["queue"]);
 });
 
