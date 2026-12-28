@@ -89,6 +89,17 @@ async function host(profile, addresses = []) {
   return { tables, media, downloads, library, record, folders: () => readdir(join(profile, "downloads")), async stop() { await downloads.close(); await media.close(); } };
 }
 
+/**
+ * Windows can hold a just written file for a short time (search indexer, antivirus), and then the purge keeps the file in Trash with its usual error.
+ * The test waits for that lock to end, at most 2 seconds, and checks every other error and the end result as before.
+ */
+async function purgeWithRetry(app, id) {
+  for (let attempt = 1; ; attempt++) {
+    try { await app.downloads.files("purge", [id]); return; }
+    catch (error) { if (attempt >= 10 || !String(error.message).includes("Cannot delete the file")) throw error; await Bun.sleep(200); }
+  }
+}
+
 test("a downloaded file goes to Trash, comes back, and is deleted only from Trash", async () => {
   const profile = await folder();
   let app = await host(profile, [url, other]);
@@ -119,7 +130,7 @@ test("a downloaded file goes to Trash, comes back, and is deleted only from Tras
     expect(app.downloads.snapshot().some(item => item.trashedAt)).toBe(false);
 
     await app.downloads.files("trash", [second.id]);
-    await app.downloads.files("purge", [second.id]);
+    await purgeWithRetry(app, second.id);
     expect(await app.folders()).toEqual([first.id]);
     expect(app.downloads.snapshot().map(item => item.id)).toEqual([first.id]);
     expect(await app.record(other)).toBeDefined();
