@@ -8,17 +8,20 @@
 
   /**
    * One row of a marker list: the name at the left, then optional actions, then the colored icon of the kind and the time in one even right column.
-   * The Player marker list and the Editor chapter and bookmark lists use this row, so the two lists look and work the same.
+   * The Player marker list, the Editor chapter and bookmark lists and the subtitle lines of the Text tab use this row, so the lists look and work the same.
    * A press on the time goes to the place. A press on the name opens the name field when `onrename` is given, otherwise it also goes to the place.
    */
-  let { color, icon, timeText, timeLabel, name, placeholder = "", current = false, strong = false, seekDisabled = false, onseek, editing = false, inputLabel = "", maxlength = 160, disabled = false, onrename, onnameinput, oncommit, oncancel, selecting = false, checked = false, checkLabel = "", checkDisabled = false, oncheck, extra, actions, input = $bindable(), ...rest }: {
-    color: string; icon: IconName; timeText: string; timeLabel: string;
+  let { color, icon, timeText, timeLabel, name, placeholder = "", current = false, strong = false, seekDisabled = false, onseek, editing = false, inputLabel = "", maxlength = 160, disabled = false, onrename, onnameinput, oncommit, oncancel, selecting = false, checked = false, checkLabel = "", checkDisabled = false, oncheck, detail = "", extra, actions, input = $bindable(), ...rest }: {
+    /** No icon: a subtitle line, which has no kind. */
+    color: string; icon?: IconName; timeText: string; timeLabel: string;
     /** The name of the person; empty shows the quiet placeholder. */
     name: string; placeholder?: string;
     current?: boolean; strong?: boolean; seekDisabled?: boolean; onseek: () => unknown;
     editing?: boolean; inputLabel?: string; maxlength?: number; disabled?: boolean;
     onrename?: () => unknown; onnameinput?: (value: string) => unknown; oncommit?: () => unknown; oncancel?: () => unknown;
     selecting?: boolean; checked?: boolean; checkLabel?: string; checkDisabled?: boolean; oncheck?: (value: boolean) => unknown;
+    /** A second line under the name, such as the text of a note; two lines at most. */
+    detail?: string;
     extra?: Snippet; actions?: Snippet; input?: HTMLInputElement;
   } & Omit<HTMLAttributes<HTMLElement>, "color"> = $props();
   // A row that starts editing takes the focus itself and comes into view, so the keyboard of a phone does not cover the field.
@@ -45,8 +48,9 @@
     {/if}
     {@render extra?.()}
     <div class="marker-actions">{@render actions?.()}</div>
-    <button type="button" class="row-time marker-time" aria-label={timeLabel} title={timeLabel} disabled={seekDisabled} onclick={() => onseek()}><Icon name={icon} size={16} /><span class="time-text">{timeText}</span></button>
+    <button type="button" class="row-time marker-time" aria-label={timeLabel} title={timeLabel} disabled={seekDisabled} onclick={() => onseek()}>{#if icon}<Icon name={icon} size={16} />{/if}<span class="time-text">{timeText}</span></button>
   </form>
+  {#if detail}<p class="marker-detail">{detail}</p>{/if}
 </article>
 
 <style>
@@ -72,5 +76,7 @@
   .marker-time { padding: var(--app-space-1) var(--app-space-half); border: none; border-radius: var(--app-radius-control); background: transparent; font: inherit; cursor: pointer; }
   .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: var(--karatala-color-text); background: color-mix(in srgb, var(--karatala-color-text) 12%, transparent); }
   .marker-row.current .marker-time:hover:where(:global([data-ui-hover="true"] *)):not(:disabled) { color: inherit; }
+  .marker-detail { display: -webkit-box; margin: 0; padding-inline: var(--app-space-2); overflow: hidden; color: var(--karatala-color-muted); font-size: var(--ui-font-small); overflow-wrap: anywhere; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .marker-row.current .marker-detail { color: inherit; }
   .marker-time:disabled { color: var(--karatala-color-on-disabled); cursor: not-allowed; }
 </style>

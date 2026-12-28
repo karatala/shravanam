@@ -22,6 +22,24 @@
   let input = $state<HTMLTextAreaElement>();
   let reader = $state<HTMLDivElement>();
   const rendered = $derived(readOnly && language === "markdown" && value ? renderMarkdown(value) : undefined);
+  /** Selects the text from `from` to `to` and brings it into view, for "Go to the current time" of the subtitle source. It does not change the text. */
+  export function reveal(from: number, to: number) {
+    if (disabled || readOnly) return;
+    if (!nativeSelection) { editor?.applyEdit(() => ({ start: from, end: from, text: "", selectionStart: from, selectionEnd: to })); editor?.focus(); return; }
+    const control = input;
+    if (!control) return;
+    control.focus({ preventScroll: true });
+    control.setSelectionRange(from, to);
+    // A hidden copy with the same font and width measures how high the text before the cue is; a textarea has no other way to tell it.
+    const mirror = document.createElement("div"), style = getComputedStyle(control);
+    Object.assign(mirror.style, { position: "fixed", left: "-10000px", top: "0", visibility: "hidden", width: `${control.clientWidth}px`, font: style.font, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing, padding: style.padding, boxSizing: "border-box", whiteSpace: "pre-wrap", overflowWrap: style.overflowWrap, wordBreak: style.wordBreak, tabSize: style.tabSize });
+    mirror.textContent = control.value.slice(0, from) + "\u200b";
+    document.body.append(mirror);
+    const height = mirror.scrollHeight;
+    mirror.remove();
+    control.scrollTop = Math.max(0, height - control.clientHeight / 3);
+    if (control.scrollHeight <= control.clientHeight) control.scrollIntoView({ block: "nearest" });
+  }
   export function focus() {
     if (disabled) return;
     if (readOnly) reader?.focus();
