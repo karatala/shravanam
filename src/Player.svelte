@@ -7,6 +7,8 @@
   import SystemControlsSettings from "./SystemControlsSettings.svelte";
   import CardSwipeSettings from "./CardSwipeSettings.svelte";
   import StorageSettings from "./StorageSettings.svelte";
+  import StorageUsageSettings from "./StorageUsageSettings.svelte";
+  import DownloadSettings from "./DownloadSettings.svelte";
   import NotificationButtonsSettings from "./NotificationButtonsSettings.svelte";
   import PlaybackModes from "./PlaybackModes.svelte";
   import PlayerStage from "./PlayerStage.svelte";
@@ -45,7 +47,7 @@
   import type { UndoRecording } from "./notices";
   import { recordingStateCommand, tombstonedRecordings, trashRecordingCommand, trashTargets, trashedRecordingIds, expiredTrash, type TrashTarget } from "./recording-trash";
   import { playbackCardAction } from "./playback-target";
-  import { androidMediaLibraryId, androidPurgedNativeIds, resumeTranscriptionAudio } from "./android-library";
+  import { androidMediaLibraryId, androidPurgedNativeIds, pauseTranscriptionAudio, resumeTranscriptionAudio } from "./android-library";
 
   import { iconPaths } from "./icon-paths";
   import { linkInText, noLinkMessage } from "./source-clipboard";
@@ -764,7 +766,7 @@
   // Local transcription is work of the application (src/transcription-work.ts): one poller and one banner, whatever page or popup is open.
   const { failure: transcriptionFailure, popups: transcriptionPopups } = transcriptionWork;
   const transcriptionAvailable = Boolean(window.shravanamDesktopHost || window.shravanamBunHost) || (Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamMediaTools"));
-  onMount(() => transcriptionAvailable ? transcriptionWork.connect(command => requestLibrary({ type: "transcription", command }), () => refreshLibrary()) : undefined);
+  onMount(() => transcriptionAvailable ? transcriptionWork.connect(command => requestLibrary({ type: "transcription", command }), () => refreshLibrary(), mediaId => ({ title: transcriptionTitle(mediaId), duration: libraryCards.get(mediaId)?.duration })) : undefined);
   /** The banner opens the Text tab of its recording: under the Player for the current one, on the recording page for another. A model download opens the current recording. */
   function openTranscriptionText(mediaId: string | null) {
     const target = mediaId ?? currentLibraryId;
@@ -1440,7 +1442,7 @@
     <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}>
       <AndroidDownloads preview library={previewLibrary} onopenplaylist={() => {}} bind:this={androidDownloadsPanel} sort={librarySort} cardView={libraryView} query={libraryQuery} sourceUrl={previewDownloadUrl} active={panel === "saved" && savedView === "downloads"} onplay={() => {}} />
     </div>
-  {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
+  {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} onsettings={() => navigate("settings", {settingsPage:"storage"})} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} onopenlink={openDetailsLink} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} ondownloadsqueued={() => downloadPanel?.refreshDownloads()} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} files={downloadPanel?.trashedFiles()} onfiles={(action, ids) => downloadPanel!.changeFiles(action, ids)} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
@@ -1507,7 +1509,9 @@
     {#if !nativeDesktop && !Capacitor.isNativePlatform()}<LibraryTools enabled={ready} beforeExport={async () => { await browserPlayer?.flush(); }} beforeChange={stopBrowser} afterChange={startBrowser} />{/if}
     </div>
     <div class="settings-section" data-settings-section="storage" data-notice-settings="storage" hidden={settingsShown !== "storage"}>
+    <StorageUsageSettings active={panel === "settings" && settingsShown === "storage"} {russian} library={savedLibrary} />
     <StorageSettings {playback} {russian} {command} />
+    {#if android && playback.downloadsSupported}<DownloadSettings active={panel === "settings" && settingsShown === "storage"} {russian} />{/if}
     <AppDataFolderSettings active={panel === "settings" && settingsShown === "storage"} />
     </div>
     <div class="settings-section" data-settings-section="more" data-notice-settings="more" hidden={settingsShown !== "more"}>
@@ -1583,7 +1587,7 @@
 <SelectionBar {russian} library={savedLibrary} trash={panel === "saved" && savedView === "trash"} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace}
   onqueue={queueSupported ? mediaIds => enqueue(mediaIds, false) : undefined} ontrash={trashSelected} onauthor={setAuthors} onrestore={restoreSelected} onpurge={purgeSelected} />
 <DownloadBanner progress={downloadProgress} bind:height={bannerHeight} bottomOffset={panel !== "player" && playerShown ? miniHeight + 4 : 0} {russian} onopen={() => navigate("saved", { savedView: "downloads" })} />
-{#if transcriptionAvailable}<TranscriptionBanner {russian} titleOf={transcriptionTitle} bind:height={transcriptionHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0)} onopen={openTranscriptionText} onopenrecord={openTranscript} onresume={android ? async () => { await resumeTranscriptionAudio(); await androidDownloadsPanel?.refreshDownloads(); } : undefined} />
+{#if transcriptionAvailable}<TranscriptionBanner {russian} titleOf={transcriptionTitle} bind:height={transcriptionHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0)} onopen={openTranscriptionText} onopenrecord={openTranscript} onresume={android ? async () => { await resumeTranscriptionAudio(); await androidDownloadsPanel?.refreshDownloads(); } : undefined} onpause={android ? async () => { await pauseTranscriptionAudio(); await androidDownloadsPanel?.refreshDownloads(); } : undefined} />
   {#if !$transcriptionPopups}<ErrorNotice message={$transcriptionFailure.split(" / ")[russian ? 1 : 0] ?? $transcriptionFailure} />{/if}{/if}
 {#if shownStatus}<StatusBanner text={shownStatus.text} facts={shownStatus.facts} busy={shownStatus.busy} action={shownStatus.action} closeLabel={text("Close", "Закрыть")} bind:height={statusHeight} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + (downloadProgress ? bannerHeight + 6 : 0) + (transcriptionHeight ? transcriptionHeight + 6 : 0)} onclose={shownStatus.close} />{/if}
 <TrashUndo recording={lastTrashed} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />

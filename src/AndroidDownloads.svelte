@@ -8,7 +8,6 @@
   import { recordingCards, recordingCardData, type RecordingCardAction } from "./recording-card";
   import type { Library } from "./data/model";
   import { iconPaths } from "./icon-paths";
-  import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { requestLibrary } from "./library-client";
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
@@ -29,7 +28,7 @@
   import { trashedRecordingIds } from "./recording-trash";
   import type { FileAction, TrashedFile } from "./storage-policy";
 
-  let { preview = false, sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist }: { onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; preview?: boolean; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
+  let { preview = false, sort = "default", sourceUrl, active, onplay, library = null, playback, onplaybackcommand, query = "", cardView = "compact", onread, onedit, onshare, onqueue, onlibraryrefresh, onplayplaylist, onopenplaylist, onsettings }: { onsettings?: () => unknown; onplayplaylist?: (playlistId: string, mediaId: string) => unknown; onopenplaylist?: (playlistId: string) => unknown; preview?: boolean; onqueue?: (mediaIds: string[], afterCurrent: boolean) => Promise<unknown>; onlibraryrefresh?: () => Promise<unknown>; sort?: LibrarySort; query?: string; library?: Library | null; sourceUrl: string; active: boolean; onplay: (state: PlaybackState) => void; playback?: PlaybackState; onplaybackcommand?: (command: PlaybackCommand) => Promise<unknown>; cardView?: LibraryView; onread?: (mediaId: string, recordId?: string) => unknown; onedit?: (mediaId: string) => unknown; onshare?: (mediaId: string) => unknown } = $props();
   const cards = $derived(recordingCards(library));
   const mediaFor = $derived(mediaByAddress(cards));
   const memberships = $derived(library ? libraryPlaylistIndex(library).memberships : undefined);
@@ -278,14 +277,14 @@
 
 <section data-ui-owner="AndroidDownloads" aria-label={text("Offline YouTube downloads", "Офлайн-загрузки YouTube")}>
 
-  {#if downloads.managementSupported}
+  {#if downloads.managementSupported && sourceUrl}
     <div class="management" bind:clientWidth={managementWidth}>
-      <UiCheckboxButton compact label={String(text("Save opened audio", "Сохранять аудио"))} checked={downloads.autoAudio ?? false} disabled={pending} onchange={checked => action({ type: "auto-audio", value: checked })} title={text("Save audio from opened YouTube links for fast seeking", "Сохранять аудио открываемых ссылок YouTube для быстрой перемотки")} />
+
       {#if sourceUrl}<UiButton size="medium" label={text("Download current audio", "Скачать аудио текущей записи")} variant={compactManagement ? "icon" : "control"} type="button" disabled={pending || !background && downloads.activeId !== null} onclick={() => action({ type: "start", url: sourceUrl, audioOnly: true, quality: 720 })} path={iconPaths.download} text={compactManagement ? undefined : text("Current audio", "Текущее аудио")} />{/if}
     </div>
   {/if}
 
-  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} {savedIds} percentFor={jobPercent} {onopenplaylist}>
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} {savedIds} percentFor={jobPercent} {onopenplaylist} {onsettings}>
     {#snippet savedMembers(playlistId)}{#each groups.filter(group => queuedPlaylists.get(playlistId)?.has(mediaFor(group.items[0]?.url ?? "") ?? "")) as group (group.sourceId)}{#each group.items as item (item.id)}{@render downloadCard(group, item)}{/each}{/each}{/snippet}
   </TransferQueuePanel>{/if}
 

@@ -3,13 +3,13 @@ export type TransferStatus = "queued" | "running" | "waiting" | "paused" | "read
 export type TransferReason = "network" | "wifi" | "storage" | "job-limit" | "metered-budget" | "retry" | "permission" | "validation" | "permanent" | "transient" | "interrupted";
 export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number; explicit?: true } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
 export type TransferLimits = { storageBytes: number; maxJobBytes: number; reserveBytes: number; wifiOnly: boolean; meteredBudgetBytes: number; maxRetries: number };
-export type TransferJob = { id: string; request: TransferRequest; origin: "manual" | "auto"; resumePolicy: "automatic" | "explicit"; requiresNetwork: boolean; status: TransferStatus; reason: TransferReason | null; bytes: number; total: number; transferred: number; generation: number; attempts: number; retries: number; retryAt: number; createdAt: number; updatedAt: number };
+export type TransferJob = { id: string; request: TransferRequest; origin: "manual" | "auto"; resumePolicy: "automatic" | "explicit"; requiresNetwork: boolean; status: TransferStatus; reason: TransferReason | null; bytes: number; total: number; transferred: number; generation: number; attempts: number; retries: number; retryAt: number; createdAt: number; updatedAt: number; /** The person waits for this job now (the audio of a transcription): it runs before the other jobs and also while the queue is paused. Pause of the queue or of the job, cancel and the end of the job remove the mark. */ urgent?: true };
 export type TransferQueue = { format: "shravanam-transfers"; version: 1; paused: boolean; nextId: number; limits: TransferLimits; budget: { day: number; bytes: number }; jobs: TransferJob[] };
 export type TransferContext = { now: number; connected: boolean; wifi: boolean; metered: boolean; storedBytes: number; freeBytes: number; resumableBytes?: Record<string, number> };
 export type TransferUserCommand =
   | { type: "enqueue"; request: TransferRequest; origin: "manual" | "auto"; resumePolicy?: "automatic" | "explicit"; requiresNetwork?: boolean; total?: number }
   | { type: "configure"; limits: TransferLimits }
-  | { type: "pause" | "resume" | "cancel" | "retry" | "remove"; id: string }
+  | { type: "pause" | "resume" | "cancel" | "retry" | "remove" | "urgent"; id: string }
   | { type: "move"; id: string; beforeId: string | null }
   | { type: "pause-all" | "resume-all" | "clear-completed" }
   | { type: "batch"; commands: Exclude<TransferUserCommand, { type: "batch" }>[] };
@@ -80,7 +80,7 @@ export function validTransferQueue(value: unknown): value is TransferQueue {
   const ids: string[] = [], keys: string[] = [];
   let running = 0;
   for (const job of value.jobs) {
-    if (!object(job) || !exact(job, ["id", "request", "origin", "resumePolicy", "requiresNetwork", "status", "reason", "bytes", "total", "transferred", "generation", "attempts", "retries", "retryAt", "createdAt", "updatedAt"]) || !jobId(job.id) || Number(job.id.slice(1)) >= value.nextId || ids.includes(job.id) || !["manual", "auto"].includes(job.origin as string) || !["automatic", "explicit"].includes(job.resumePolicy as string) || typeof job.requiresNetwork !== "boolean" || !statuses.includes(job.status as TransferStatus) || job.reason !== null && !reasons.includes(job.reason as TransferReason)) return false;
+    if (!object(job) || !exact(job, ["id", "request", "origin", "resumePolicy", "requiresNetwork", "status", "reason", "bytes", "total", "transferred", "generation", "attempts", "retries", "retryAt", "createdAt", "updatedAt"], ["urgent"]) || job.urgent !== undefined && job.urgent !== true || !jobId(job.id) || Number(job.id.slice(1)) >= value.nextId || ids.includes(job.id) || !["manual", "auto"].includes(job.origin as string) || !["automatic", "explicit"].includes(job.resumePolicy as string) || typeof job.requiresNetwork !== "boolean" || !statuses.includes(job.status as TransferStatus) || job.reason !== null && !reasons.includes(job.reason as TransferReason)) return false;
     for (const key of ["bytes", "total", "transferred", "generation", "attempts", "retries", "retryAt", "createdAt", "updatedAt"]) if (!integer(job[key], ["bytes", "total", "transferred"].includes(key) ? maxBytes : Number.MAX_SAFE_INTEGER)) return false;
     if ((job.total as number) > 0 && (job.bytes as number) > (job.total as number) || (job.retries as number) > 8 || (job.generation as number) !== job.attempts || job.status === "running" && !(job.generation as number)) return false;
     let request: TransferRequest;
@@ -121,7 +121,7 @@ export function validTransferCommand(command: unknown): command is TransferQueue
     try { return !["download", "feed"].includes(normalizeRequest(command.request).type) || command.requiresNetwork !== false; } catch { return false; }
   }
   if (!jobId(command.id)) return false;
-  if (["pause", "resume", "cancel", "retry", "remove", "start"].includes(command.type as string)) return exact(command, ["type", "id"]);
+  if (["pause", "resume", "cancel", "retry", "remove", "start", "urgent"].includes(command.type as string)) return exact(command, ["type", "id"]);
   if (command.type === "move") return exact(command, ["type", "id", "beforeId"]) && (command.beforeId === null || jobId(command.beforeId));
   if (!integer(command.generation) || !command.generation) return false;
   if (command.type === "progress" || command.type === "complete") return exact(command, ["type", "id", "generation", "bytes"], ["total", "transferred"]) && integer(command.bytes, maxBytes) && (command.total === undefined || integer(command.total, maxBytes)) && (command.transferred === undefined || integer(command.transferred, maxBytes));
@@ -151,7 +151,9 @@ function blocked(job: TransferJob, state: TransferQueue, context: TransferContex
 }
 export function selectTransferJob(state: TransferQueue, context: TransferContext): TransferJob | null {
   checkContext(context);
-  if (state.paused || state.jobs.some(job => job.status === "running")) return null;
+  if (state.jobs.some(job => job.status === "running")) return null;
+  for (const job of state.jobs) if (job.urgent && ["queued", "waiting"].includes(job.status) && !blocked(job, state, context)) return job;
+  if (state.paused) return null;
   for (const origin of ["manual", "auto"]) for (const job of state.jobs) if (job.origin === origin && ["queued", "waiting"].includes(job.status) && !blocked(job, state, context)) return job;
   return null;
 }
@@ -166,7 +168,7 @@ function reconcile(state: TransferQueue, context: TransferContext) {
   const day = Math.floor(context.now / 86400000);
   if (day > state.budget.day) state.budget = { day, bytes: 0 };
   for (const job of state.jobs) {
-    if (!["queued", "waiting", "running"].includes(job.status)) continue;
+    if (!["queued", "waiting", "running"].includes(job.status)) { delete job.urgent; continue; }
     const reason = blocked(job, state, context);
     if (reason) { job.status = "waiting"; job.reason = reason; }
     else if (job.status !== "running") { job.status = "queued"; job.reason = null; job.retryAt = 0; }
@@ -193,7 +195,7 @@ function applyTransferCommand(state: TransferQueue, command: Exclude<TransferQue
   else if (command.type === "clear-completed") state.jobs = state.jobs.filter(job => job.status !== "ready" && job.status !== "cancelled");
   else if (command.type === "pause-all") {
     state.paused = true;
-    for (const job of state.jobs) if (job.status === "running") { job.status = "queued"; job.reason = null; job.retryAt = 0; job.updatedAt = context.now; }
+    for (const job of state.jobs) { delete job.urgent; if (job.status === "running") { job.status = "queued"; job.reason = null; job.retryAt = 0; job.updatedAt = context.now; } }
   } else if (command.type === "resume-all") state.paused = false;
   else if (command.type === "recover") {
     for (const job of state.jobs) if (job.status === "running") retryFailure(job, state, context.now, "interrupted");
@@ -223,7 +225,8 @@ function applyTransferCommand(state: TransferQueue, command: Exclude<TransferQue
       } else if (command.type === "start") {
         reconcile(state, context);
         if (selectTransferJob(state, context)?.id === job.id) { job.status = "running"; job.reason = null; job.bytes = verifiedOffset(job, context); job.transferred = 0; job.generation++; job.attempts++; job.retryAt = 0; job.updatedAt = context.now; }
-      } else if (command.type === "pause" && ["queued", "running", "waiting", "interrupted"].includes(job.status)) { job.status = "paused"; job.reason = null; job.retryAt = 0; job.updatedAt = context.now; }
+      } else if (command.type === "urgent") { if (["queued", "running", "waiting"].includes(job.status)) job.urgent = true; }
+      else if (command.type === "pause" && ["queued", "running", "waiting", "interrupted"].includes(job.status)) { job.status = "paused"; job.reason = null; job.retryAt = 0; job.updatedAt = context.now; }
       else if (command.type === "cancel" && !["ready", "cancelled"].includes(job.status)) { job.status = "cancelled"; job.reason = null; job.retryAt = 0; job.updatedAt = context.now; }
       else if ((command.type === "resume" && ["paused", "interrupted"].includes(job.status)) || command.type === "retry" && ["failed", "interrupted", "cancelled"].includes(job.status)) { job.status = "queued"; job.reason = null; job.retries = 0; job.retryAt = 0; job.updatedAt = context.now; }
       else if ("generation" in command && job.status === "running" && command.generation === job.generation) {

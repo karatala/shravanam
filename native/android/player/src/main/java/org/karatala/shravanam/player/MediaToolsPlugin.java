@@ -41,6 +41,7 @@ public final class MediaToolsPlugin extends Plugin {
             this.timeout = () -> { if (this.reader == active) this.cancel(); }; this.handler.postDelayed(this.timeout, 15000);
         });
     }
+    @PluginMethod public void storageUsage(PluginCall call) { this.preferences.execute(() -> { try { call.resolve(StorageUsage.read(this.getContext())); } catch (Exception failure) { call.reject("Cannot measure the used space. Retry. / Не удалось измерить занятое место. Повторите.", failure); } }); }
     private boolean choosingModel;
     @PluginMethod public void transcriptionState(PluginCall call) { call.resolve(Transcriber.get(this.getContext()).state()); }
     @PluginMethod public void transcriptionConfigure(PluginCall call) { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.configure(call.getString("language", "")); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } }

@@ -9,7 +9,7 @@ import { commentLimits } from "./youtube-library";
 import { validTranscriptionCommand, type TranscriptionCommand } from "./transcription";
 
 export type LocalChapterRequest = { type: "local-chapters"; mediaId: string; requestId: string } | { type: "cancel-local-chapters"; requestId: string };
-export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "copy" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | ({ type: "join-file"; file: string } & JoinFileOptions) | { type: "youtube-comments"; mediaId: string; limit: number } | { type: "youtube-cover"; mediaId: string };
+export type LibraryRequest = { type: "register-offline-recordings" } | { type: "log"; command: "read" | "clear" } | { type: "feeds"; command: FeedCommand } | LocalChapterRequest | {type:"relink";command:{type:"choose";mediaId:string}|{type:"apply";token:string}} | {type:"transcription"; command:TranscriptionCommand} | {type:"resolve-conflict"; id:string; index:number; expected:string} | {type:"acknowledge"; changes:string[]} | { type: "state" | "export" | "copy" | "storage-usage" | "import" | "restore"; preferIncoming?: boolean; expected?: string; token?: string } | { type: "preview-import"; archive: string } | { type: "command"; command: LibraryCommand } | { type: "maintenance"; command: MaintenanceCommand } | { type: "restore-archive"; token: string } | ({ type: "join-file"; file: string } & JoinFileOptions) | { type: "youtube-comments"; mediaId: string; limit: number } | { type: "youtube-cover"; mediaId: string };
 export type NativeLibraryState = { sync?: {deviceId:string;pending:number}; library: Library; mediaId: string | null; recovery: { createdAt: number; library: Library } | null; playlistId: string | null; };
 export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
@@ -34,7 +34,7 @@ export function validLibraryRequest(input: unknown): input is LibraryRequest {
   if (request.type === "command") return fields("command") && validLibraryCommand(request.command);
   if (request.type === "restore") return fields("expected") && typeof request.expected === "string" && new TextEncoder().encode(request.expected).length <= MAX_BYTES;
   if (request.type === "import") return fields("preferIncoming", "token") && typeof request.token === "string" && /^[a-f0-9]{64}$/.test(request.token) && (request.preferIncoming === undefined || typeof request.preferIncoming === "boolean");
-  return ["state", "export", "copy"].includes(request.type) && fields();
+  return ["state", "export", "copy", "storage-usage"].includes(request.type) && fields();
 }
 export function libraryFailure(error: unknown): string {
   if (error instanceof DataError) {

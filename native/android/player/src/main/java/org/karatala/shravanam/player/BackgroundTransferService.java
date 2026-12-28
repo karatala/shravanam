@@ -67,6 +67,8 @@ public final class BackgroundTransferService extends Service {
         JSONArray jobs = state == null || state.optJSONObject("queue") == null ? new JSONArray() : state.optJSONObject("queue").optJSONArray("jobs");
         if (jobs != null) for (int idx = 0; idx < jobs.length(); idx++) if ("running".equals(jobs.optJSONObject(idx).optString("status"))) active = jobs.optJSONObject(idx);
         String phase = phase(state);
+        // An urgent job runs while the queue is paused: the button then is Pause, which stops this job too.
+        paused = paused && !"running".equals(phase);
         String detail = "paused".equals(phase) ? this.getString(R.string.shravanam_transfers_paused) : "waiting".equals(phase) ? this.getString(R.string.shravanam_transfers_waiting) : active == null ? this.getString(R.string.shravanam_transfers_starting) : active.optLong("total", 0) > 0 ? Math.min(100, active.optLong("bytes") * 100 / active.optLong("total")) + "%" : this.getString(R.string.shravanam_download_starting);
         PendingIntent toggle = PendingIntent.getService(this, NOTIFICATION, new Intent(this, BackgroundTransferService.class).setAction(paused ? "resume" : "pause"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent cancel = PendingIntent.getService(this, NOTIFICATION + 1, new Intent(this, BackgroundTransferService.class).setAction("cancel"), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

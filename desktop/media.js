@@ -26,6 +26,7 @@ import { maintainLibrary } from "../src/data/library-maintenance.ts";
 import { maintenanceStorage } from "./maintenance-storage.js";
 import { createLibraryFiles } from "./library-files.js";
 import { createTranscription } from "./transcription.js";
+import { storageUsage } from "./storage-usage.js";
 import { createRelinker } from "./relink.js";
 import { createConfigFile } from "./config-file.js";
 import { createSourceFeeds } from "./source-feeds.js";
@@ -741,6 +742,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (request.type === "feeds") return feeds.command(request.command);
       if (request.type === "relink") return relinker(request.command);
       if (request.type === "transcription") return transcription.command(request.command);
+      if (request.type === "storage-usage") return storageUsage(profile);
       if (request.type === "youtube-comments") {
         const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
         const extract = dependencies.extractLibraryMetadata ?? extractLibraryMetadata;

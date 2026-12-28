@@ -11,7 +11,8 @@
   import { looksLikeModelUrl, type ModelUrlFile } from "./model-url";
   import { subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
   import { validTranscriptionConfig, type TranscriptionCommand } from "./transcription";
-  import { audioFailureTexts, modelDownloading, transcriptionRunning, transcriptionWork, type TranscriptionWork } from "./transcription-work";
+  import { averageSpeed, formatSpeed } from "./transcription-speed";
+  import { audioFailureTexts, modelDownloading, transcriptionActiveMedia, transcriptionRunning, transcriptionWork, type TranscriptionWork } from "./transcription-work";
   /**
    * The content of the Recognize speech popup (TranscriptionPanel): models, the language and Recognize, the local paths of the computer. The work and the
    * choices belong to the application (src/transcription-work.ts), so a click outside the popup loses nothing. onclose closes the popup after a start;
@@ -22,7 +23,7 @@
   const half = (value: string) => value.split(" / ")[russian ? 1 : 0] ?? value;
   // Android keeps a private copy of the chosen model and has no executable paths.
   // svelte-ignore state_referenced_locally
-  const { state: workState, busy: workBusy, failure: workFailure, draft: workDraft } = work;
+  const { state: workState, busy: workBusy, failure: workFailure, draft: workDraft, queue: workQueue, speed: workSpeed } = work;
   const jobState = $derived($workState);
   const busy = $derived($workBusy);
   const draft = $derived($workDraft.config);
@@ -33,6 +34,9 @@
   const downloading = $derived(modelDownloading(jobState) ? jobState!.download! : null);
   const running = $derived(transcriptionRunning(jobState));
   const working = $derived(running || !!jobState?.waiting);
+  // One transcription at a time: Cancel belongs to the recording in work, and another recording joins the queue or leaves it.
+  const activeHere = $derived(working && transcriptionActiveMedia(jobState) === mediaId);
+  const queuedAt = $derived(mediaId ? $workQueue.indexOf(mediaId) : -1);
   let clock = $state(Date.now());
   const retryText = (download: { retryAt?: number }) => text(`No connection · again in ${Math.max(0, Math.ceil(((download.retryAt ?? 0) - clock) / 1000))} s`, `Нет связи · повтор через ${Math.max(0, Math.ceil(((download.retryAt ?? 0) - clock) / 1000))} с`);
   const downloadFailure = $derived(jobState?.download?.phase === "failed" ? half(jobState.download.error) : "");
@@ -43,6 +47,8 @@
   const noticeAction = $derived(!localFailure && !$workFailure && downloadFailure && lastDownload ? { label: text("Continue", "Продолжить"), run: () => command(lastDownload!) } : !localFailure && !$workFailure && !downloadFailure && audioFailed && mediaId ? { label: text("Retry", "Повторить"), run: () => command({ type: "start", mediaId: mediaId! }) } : undefined);
   const capitalized = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
   const megabytes = (bytes: number) => `${Math.round(bytes / 1048576)} ${text("MB", "МБ")}`;
+  /** The measured average speed of a model on this device, after its size. */
+  const paceOf = (file: string) => { const value = averageSpeed($workSpeed.totals, file); return value ? ` · ${formatSpeed(value)}` : ""; };
   const percentOf = (received: number, total: number) => total ? Math.floor(received * 100 / total) : null;
   // The speech language: Auto and the preferred subtitle languages; whisper.cpp takes a base code of two or three letters.
   const languages = $derived([...new Set(["auto", ...$subtitlePreferences.preferred.map(language => language.toLowerCase().split("-")[0]!), draft.language].filter(language => /^(?:auto|[a-z]{2,3})$/.test(language)))]);
@@ -103,11 +109,11 @@
         {#each shownModels as model (model.file)}
           {@const loading = downloading && !downloading.custom && downloading.file === model.file ? downloading : null}
           {@const present = jobState?.downloaded?.includes(model.file) ?? false}
-          {@render modelRow(speechModelName(model.file), megabytes(model.bytes), loading, present, selectedModel(model), () => command({ type: "download-model", file: model.file }), !android && present ? () => command({ type: "download-model", file: model.file }) : null, present ? () => command({ type: "delete-model", file: model.file }) : null)}
+          {@render modelRow(speechModelName(model.file), `${megabytes(model.bytes)}${paceOf(model.file)}`, loading, present, selectedModel(model), () => command({ type: "download-model", file: model.file }), !android && present ? () => command({ type: "download-model", file: model.file }) : null, present ? () => command({ type: "delete-model", file: model.file }) : null)}
         {:else}<p class="hint">{text("No model with this name.", "Нет модели с таким названием.")}</p>{/each}
         {#if !android && jobState?.custom?.length}
           {#each jobState.custom as model (model.file)}
-            {@render modelRow(model.file, megabytes(model.bytes), null, true, customSelected(model.file), () => {}, () => command({ type: "use-custom-model", file: model.file }), () => command({ type: "delete-custom-model", file: model.file }))}
+            {@render modelRow(model.file, `${megabytes(model.bytes)}${paceOf(model.file)}`, null, true, customSelected(model.file), () => {}, () => command({ type: "use-custom-model", file: model.file }), () => command({ type: "delete-custom-model", file: model.file }))}
           {/each}
         {/if}
         <!-- The chosen model when no row above shows it: an own file, or a catalog model outside the search. -->
@@ -126,11 +132,27 @@
       </div>
     {/if}
     {#if !chosenName && !downloading}<p class="hint">{android ? text("Download a model or choose your own file to start.", "Чтобы начать, скачайте модель или выберите свой файл.") : text("Download a model to start.", "Чтобы начать, скачайте модель.")}</p>{/if}
-    <form class="start" onsubmit={event => { event.preventDefault(); if (working) void command({ type: "cancel" }); else if (mediaId) void command({ type: "start", mediaId }); }}>
+    {#if $workQueue.length}
+      <div class="queue" role="list" aria-label={text("Transcription queue", "Очередь распознавания")}>
+        <span class="hint">{text("Transcription queue", "Очередь распознавания")}</span>
+        {#each $workQueue as id, idx (id)}
+          {@const name = work.recording(id).title ?? text("Recording", "Запись")}
+          <div class="queue-row" role="listitem">
+            <span class="queue-title" class:here={id === mediaId} title={name}>{idx + 1}. {name}</span>
+            <UiButton size="medium" variant="icon" label={text(`Move earlier: ${name}`, `Раньше: ${name}`)} path={iconPaths.arrowUp} disabled={idx === 0} onclick={() => work.move(id, -1)} />
+            <UiButton size="medium" variant="icon" label={text(`Move later: ${name}`, `Позже: ${name}`)} path={iconPaths.arrowDown} disabled={idx === $workQueue.length - 1} onclick={() => work.move(id, 1)} />
+            <UiButton size="medium" variant="icon" label={text(`Remove from the queue: ${name}`, `Убрать из очереди: ${name}`)} path={iconPaths.close} onclick={() => work.unqueue(id)} />
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <form class="start" onsubmit={event => { event.preventDefault(); if (activeHere) void command({ type: "cancel" }); else if (queuedAt >= 0 && mediaId) work.unqueue(mediaId); else if (mediaId) void command({ type: "start", mediaId }); }}>
       <UiSelect size="medium" label={text("Speech language", "Язык речи")} value={draft.language} disabled={working || busy} onchange={event => setConfig("language", event.currentTarget.value)}>
         {#each languages as language (language)}<option value={language}>{language === "auto" ? text("Language: auto", "Язык: авто") : capitalized(subtitleLanguageLabel(language, russian))}</option>{/each}
       </UiSelect>
-      {#if working}<UiButton size="medium" type="submit" label={text("Cancel transcription", "Отменить распознавание")} text={text("Cancel", "Отменить")} path={iconPaths.close} disabled={busy || jobState?.job?.phase === "saving"} />
+      {#if activeHere}<UiButton size="medium" type="submit" label={text("Cancel transcription", "Отменить распознавание")} text={text("Cancel", "Отменить")} path={iconPaths.close} disabled={busy || jobState?.job?.phase === "saving"} />
+      {:else if queuedAt >= 0}<UiButton size="medium" type="submit" label={text("Remove this recording from the transcription queue", "Убрать эту запись из очереди распознавания")} text={text("Remove", "Убрать")} path={iconPaths.close} />
+      {:else if working}<UiButton size="medium" tone="primary" type="submit" label={text("Add this recording to the transcription queue", "Добавить эту запись в очередь распознавания")} text={text("Add to queue", "В очередь")} path={iconPaths.microphone} disabled={startDisabled} />
       {:else}<UiButton size="medium" tone="primary" type="submit" label={chosenName ? text(`Recognize speech, model ${chosenName}`, `Распознать речь, модель ${chosenName}`) : text("Recognize speech", "Распознать речь")} text={text("Recognize", "Распознать")} path={iconPaths.microphone} disabled={startDisabled} />{/if}
     </form>
     {#if !android}
@@ -169,7 +191,10 @@
   .model-progress { grid-column: 1 / -1; }
   progress { width: 100%; height: 4px; }
   .start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--app-space-2); align-items: center; }
-  .status { display: grid; gap: var(--app-space-1); }
+  .status, .queue { display: grid; gap: var(--app-space-1); }
+  .queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; column-gap: var(--app-space-1); min-height: var(--karatala-row-single, 28px); }
+  .queue-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); }
+  .queue-title.here { color: var(--karatala-color-focus); }
   .status-line { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-height: var(--karatala-row-single, 28px); }
   .status-text { font-size: var(--ui-font-normal); font-variant-numeric: tabular-nums; }
   .transcription :global(.programs-toggle) { justify-self: start; color: var(--karatala-color-muted); }

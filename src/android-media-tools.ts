@@ -8,6 +8,8 @@ interface MediaTools {
   captionPreferences(options: { languages: string[] }): Promise<{ languages: string[] }>;
   chapterMetadata(options: { key: string; requestId: string }): Promise<{ key: string; file?: FileIdentity; chapters: LocalChapter[] }>;
   cancelChapterMetadata(options: { requestId: string }): Promise<void>;
+  /** Sizes of the application data, see storage-usage.ts. */
+  storageUsage(): Promise<unknown>;
   transcriptionState(): Promise<AndroidTranscriptionState>;
   transcriptionConfigure(options: { language: string }): Promise<AndroidTranscriptionState>;
   transcriptionChooseModel(): Promise<AndroidTranscriptionState>;

@@ -348,6 +348,7 @@ export function androidLibraryRequest(request: LibraryRequest) {
   if (request.type === "local-chapters") return localChapters(request.mediaId, request.requestId);
   if (request.type === "cancel-local-chapters") { if (chapterTask?.requestId === request.requestId) chapterTask.cancelled = true; return androidMediaTools.cancelChapterMetadata({ requestId: request.requestId }); }
   if (request.type === "transcription") return transcription(request.command);
+  if (request.type === "storage-usage") return androidMediaTools.storageUsage();
   return serialized(() => dispatch(request));
 }
 
@@ -373,17 +374,23 @@ async function queueTranscriptionAudio(mediaId: string) {
   const queued = await backgroundWork.command({ type: "queue", command: { type: "enqueue", request: { type: "download", url, audioOnly: true, quality: 720 }, origin: "manual" } });
   // The person waits for the text (owner request of 2026-12-28): this audio goes before all other downloads, and a stopped download of it starts again.
   const jobs = queued.queue.jobs, own = jobs.find(job => job.request.type === "download" && job.request.url === url && job.request.audioOnly);
-  const commands = own ? transcriptionAudioFirst(jobs, own.id) : [];
+  // It also downloads while the queue is paused (owner answer of 2026-12-28): the urgent mark lets only this job run then.
+  const commands = own && own.status !== "ready" ? [...transcriptionAudioFirst(jobs, own.id), { type: "urgent" as const, id: own.id }] : [];
   if (commands.length) await backgroundWork.command({ type: "queue", command: { type: "batch", commands } });
   waitingTranscription = { mediaId, url };
 }
-/** The person continues the paused audio download that a transcription waits for: the queue runs again, and a paused download of this recording too. */
+/** The person continues the paused audio download that a transcription waits for: only this download runs again, and a paused queue stays paused for the other jobs. */
 export async function resumeTranscriptionAudio() {
   const wait = waitingTranscription;
   if (!wait) return;
   const queue = (await backgroundWork.state()).queue;
-  for (const job of queue.jobs) if (job.status === "paused" && job.request.type === "download" && job.request.url === wait.url) await backgroundWork.command({ type: "queue", command: { type: "resume", id: job.id } });
-  if (queue.paused) await backgroundWork.command({ type: "queue", command: { type: "resume-all" } });
+  for (const job of queue.jobs) if (!["ready", "cancelled", "failed"].includes(job.status) && job.request.type === "download" && job.request.url === wait.url) await backgroundWork.command({ type: "queue", command: { type: "batch", commands: [...(["paused", "interrupted"].includes(job.status) ? [{ type: "resume" as const, id: job.id }] : []), { type: "urgent" as const, id: job.id }] } });
+}
+/** The person pauses the audio download that a transcription waits for; the transcription keeps its place and waits for Continue. */
+export async function pauseTranscriptionAudio() {
+  const wait = waitingTranscription;
+  if (!wait) return;
+  for (const job of (await backgroundWork.state()).queue.jobs) if (["queued", "running", "waiting"].includes(job.status) && job.request.type === "download" && job.request.url === wait.url) await backgroundWork.command({ type: "queue", command: { type: "pause", id: job.id } });
 }
 /** Starts native transcription; a recording without a local copy gives needsFile instead of an error, and the start then downloads its audio. */
 async function startTranscription(mediaId: string): Promise<{ next: AndroidTranscriptionState; needsFile: boolean }> {
@@ -424,7 +431,7 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   }
   let waiting: TranscriptionState["waiting"] = null;
   if (waitingTranscription) {
-    const wait = waitingTranscription, queue = (await backgroundWork.state()).queue, step = transcriptionWaitStep(queue.jobs, wait.url, queue.paused);
+    const wait = waitingTranscription, queue = (await backgroundWork.state()).queue, step = transcriptionWaitStep(queue.jobs, wait.url, queue.paused && !queue.jobs.some(job => job.urgent && job.request.type === "download" && job.request.url === wait.url));
     if (step.step === "wait") waiting = { mediaId: wait.mediaId, percent: step.percent, ...(step.held ? { held: true } : {}) };
     else {
       waitingTranscription = null;

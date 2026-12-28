@@ -272,3 +272,31 @@ test("a batch is one change: a playlist enters the queue at once or not at all",
   expect(validTransferUserCommand({ type: "batch", commands: [adding(1)] })).toBe(false);
   expect(validTransferUserCommand({ type: "batch", commands: [] })).toBe(false);
 });
+
+test("an urgent job runs first and also while the queue is paused; pause of the queue or of the job removes the mark", () => {
+  let state = enqueue(undefined, video);
+  state = enqueue(state, audio);
+  state = step(state, { type: "pause-all" });
+  expect(selectTransferJob(state, context)).toBeNull();
+  state = step(state, { type: "urgent", id: "t2" });
+  expect(state.paused).toBe(true);
+  expect(selectTransferJob(state, context)?.id).toBe("t2");
+  expect(readTransferQueue(writeTransferQueue(state)).jobs[1].urgent).toBe(true);
+  expect(validTransferQueue({ ...state, jobs: state.jobs.map(job => ({ ...job, urgent: false })) })).toBe(false);
+  expect(validTransferUserCommand({ type: "urgent", id: "t2" })).toBe(true);
+  state = start(state);
+  expect(current(state).id).toBe("t2");
+  // The other job stays held by the paused queue when the urgent one ends.
+  state = step(state, { type: "complete", id: "t2", generation: 1, bytes: 10 });
+  expect(state.jobs[1].urgent).toBeUndefined();
+  expect(selectTransferJob(state, context)).toBeNull();
+  state = step(state, { type: "urgent", id: "t1" });
+  state = step(state, { type: "pause", id: "t1" });
+  expect(state.jobs[0].urgent).toBeUndefined();
+  state = step(step(state, { type: "resume", id: "t1" }), { type: "urgent", id: "t1" });
+  state = start(state);
+  state = step(state, { type: "pause-all" });
+  expect(state.jobs[0]).toMatchObject({ status: "queued" });
+  expect(state.jobs[0].urgent).toBeUndefined();
+  expect(selectTransferJob(state, context)).toBeNull();
+});

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { get } from "svelte/store";
-import { createTranscriptionWork, transcriptionBanner } from "../src/transcription-work";
+import { createTranscriptionWork, readTranscriptionQueue, transcriptionBanner, transcriptionQueueKey } from "../src/transcription-work";
 import { transcriptionDefaults, type TranscriptionCommand, type TranscriptionState } from "../src/transcription";
 
 /** A fake host: the job goes on by itself on each state request, as Bun or the Android service do without the interface. */
@@ -98,4 +98,48 @@ test("a failed job, a failed audio download and a failed model download give the
 test("several works show as one line with the number of the others", () => {
   const state = { config: transcriptionDefaults, ...job("transcribing", 25), download: { file: "ggml-base-q5_1.bin", received: 1, total: 4, phase: "downloading" as const, error: "" } };
   expect(transcriptionBanner(state, null)).toMatchObject({ stage: "transcribing", percent: 25, more: 1 });
+});
+
+/** A host that does one transcription at a time: each state request moves the job one phase forward. */
+function oneJobHost() {
+  const starts: string[] = [];
+  const phases = ["preparing", "transcribing", "complete"] as const;
+  let id = 0, at = 0, media = "";
+  const snapshot = (): TranscriptionState => ({ config: { ...transcriptionDefaults, model: "C:\\models\\ggml-tiny-q5_1.bin" }, job: media ? { id, mediaId: media, phase: phases[at]!, percent: 0, error: "", ...(phases[at] === "complete" ? { recordId: `t-${id}` } : {}) } : null, download: null, downloaded: [], custom: [], waiting: null, audioFailed: null });
+  const request = async (command: TranscriptionCommand) => {
+    if (command.type === "start") { if (media && at < 2) throw new Error("busy"); starts.push(command.mediaId); id++; at = 0; media = command.mediaId; }
+    else if (command.type === "state" && media && at < 2) at++;
+    return snapshot();
+  };
+  return { request, starts };
+}
+
+test("a start during another transcription joins the queue, and the queue goes on in order after a reload", async () => {
+  const saved = new Map<string, string>();
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value); } };
+  const host = oneJobHost();
+  const work = createTranscriptionWork({ pollMs: 5, hidden: () => true, storage });
+  const end = work.connect(host.request);
+  await work.command({ type: "start", mediaId: "m-one" });
+  await work.command({ type: "start", mediaId: "m-two" });
+  await work.command({ type: "start", mediaId: "m-three" });
+  await work.command({ type: "start", mediaId: "m-two" });
+  await work.command({ type: "start", mediaId: "m-one" });
+  expect(host.starts).toEqual(["m-one"]);
+  expect(get(work.queue)).toEqual(["m-two", "m-three"]);
+  expect(transcriptionBanner(get(work.state), null, get(work.queue).length)).toMatchObject({ mediaId: "m-one", queued: 2 });
+  work.unqueue("m-two");
+  expect(JSON.parse(saved.get(transcriptionQueueKey)!)).toEqual(["m-three"]);
+  await work.command({ type: "start", mediaId: "m-two" });
+  end();
+  // A reload: a new work reads the saved queue and starts the next recording when the host is free.
+  const next = createTranscriptionWork({ pollMs: 5, hidden: () => false, storage });
+  expect(get(next.queue)).toEqual(["m-three", "m-two"]);
+  const stop = next.connect(host.request);
+  for (let attempt = 0; attempt < 200 && (host.starts.length < 3 || get(next.state)?.job?.phase !== "complete"); attempt++) await wait(5);
+  stop();
+  expect(host.starts).toEqual(["m-one", "m-three", "m-two"]);
+  expect(get(next.queue)).toEqual([]);
+  expect(readTranscriptionQueue('["m-one","m-one",5,"BAD ID"]')).toEqual(["m-one"]);
+  expect(readTranscriptionQueue("{")).toEqual([]);
 });
