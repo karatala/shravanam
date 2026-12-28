@@ -424,6 +424,20 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       }
       await media.openDownloaded(path, record.url, record.audioOnly, record.name);
     },
+    /** The checked path of a ready download of this address (audio or video), for transcription. @param {string} url */
+    async localCopy(url) {
+      const id = downloadSource(url).id;
+      for (const record of records.filter(entry => entry.status === "ready" && !entry.trashedAt && downloadSource(entry.url).id === id)) {
+        const path = await checkedDownloadPath(folderOf(record), record.filename).catch(() => null);
+        if (path) return path;
+      }
+      return null;
+    },
+    /** The downloads of this address in the shape of the shared transfer queue, for transcriptionWaitStep of src/transcription.ts. @param {string} url */
+    jobsOf(url) {
+      const id = downloadSource(url).id;
+      return records.filter(entry => downloadSource(entry.url).id === id).map(entry => ({ status: entry.trashedAt || entry.status === "interrupted" ? "cancelled" : entry.status, request: { type: "download", url }, bytes: Math.round(entry.percent ?? 0), total: 100 }));
+    },
     async close() { closing = true; clearInterval(cleaning); const job = active; cancel(); await enqueueWrites; await job?.done; await factsReady; },
     terminate() { stop(active, true); },
   };

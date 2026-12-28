@@ -53,6 +53,8 @@ export function saveSubtitlePreferences(value: SubtitlePreferences | null) {
 
 export function primarySubtitleLanguage(preferences: SubtitlePreferences, locale?: string) { return normalizeSubtitlePreferences(preferences, locale).preferred[0]; }
 export function subtitleLanguageLabel(language: string, russian = false) {
+  // A transcript of the "auto" language has the code und; browsers name it "root" or "und", which a person does not understand.
+  if (["und", "root"].includes(language.toLowerCase())) return russian ? "Язык не определён" : "Language not detected";
   try { return new Intl.DisplayNames(russian ? "ru" : "en", { type: "language" }).of(language) ?? language; }
   catch { return language; }
 }

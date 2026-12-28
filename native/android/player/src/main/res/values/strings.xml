@@ -21,6 +21,8 @@
     <string name="shravanam_bookmark">Bookmark</string>
     <string name="shravanam_transfers_channel">Transfers and library</string>
     <string name="shravanam_transfers_waiting">Waiting for transfer conditions</string>
+    <string name="shravanam_model_download">Speech model download</string>
+    <string name="shravanam_model_download_waiting">Waiting for the connection</string>
     <string name="shravanam_previous">Previous recording</string>
     <string name="shravanam_next">Next recording</string>
     <string name="shravanam_repeat_off">Repeat: off</string>

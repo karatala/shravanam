@@ -11,7 +11,8 @@ import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
 import { libraryFailure, validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
-import { transcriptionText, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
+import { transcriptionNeedsFile, transcriptionText, transcriptionWaitStep, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
+import { backgroundWork } from "./background-client";
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeBookmarksById, validLibrarySave } from "./library";
 import { androidMediaTools, type AndroidTranscriptionState } from "./android-media-tools";
@@ -351,11 +352,39 @@ export function androidLibraryRequest(request: LibraryRequest) {
 }
 
 let savingTranscript: number | null = null;
+/** A transcription that waits for the audio download of its recording (download-and-start): each state request checks the queue and starts it when the copy is ready. */
+let waitingTranscription: { mediaId: string; url: string } | null = null;
+/** The local file (key) or web address (url) by which native code finds a local copy of a recording. */
+function transcriptionAddress(mediaId: string) {
+  return serialized(async () => {
+    await load();
+    const media = store.library.records.find(record => record.id === mediaId && record.kind === "media");
+    if (media?.kind !== "media") throw new DataError("reference");
+    const source = media.value.sourceId ? store.library.records.find(record => record.id === media.value.sourceId) : undefined;
+    const preferred = store.preferred?.[mediaId], file = facts.files.find(file => file.id === preferred && store.bindings[file.id]?.mediaId === mediaId) ?? facts.files.find(file => store.bindings[file.id]?.mediaId === mediaId && !file.url);
+    const url = source?.kind === "source" ? (source.value.sourceType === "site" ? source.value.url : browserDownloadUrl(source.value.url)) : null;
+    return { ...(file ? { key: file.id } : {}), ...(url ? { url } : {}) };
+  });
+}
+/** The audio of a recording goes to the download queue (with its usual Wi-Fi and mobile data limits), and the transcription starts when the copy is ready. */
+async function queueTranscriptionAudio(mediaId: string) {
+  const { url } = await transcriptionAddress(mediaId);
+  if (!url) throw new Error("This recording has no web address to download. Open its file on this device in Library, then transcribe. / У этой записи нет адреса для загрузки. Откройте её файл на этом устройстве в библиотеке, затем распознайте.");
+  await backgroundWork.command({ type: "queue", command: { type: "enqueue", request: { type: "download", url, audioOnly: true, quality: 720 }, origin: "manual" } });
+  waitingTranscription = { mediaId, url };
+}
+/** Starts native transcription; a recording without a local copy gives needsFile instead of an error, and the start then downloads its audio. */
+async function startTranscription(mediaId: string): Promise<{ next: AndroidTranscriptionState; needsFile: boolean }> {
+  const address = await transcriptionAddress(mediaId);
+  try { return { next: await androidMediaTools.transcriptionStart({ mediaId, ...address }), needsFile: false }; }
+  catch (error) { if ((error as { code?: unknown } | null)?.code === transcriptionNeedsFile) return { next: await androidMediaTools.transcriptionState(), needsFile: true }; throw error; }
+}
 // The native service decodes and recognizes; this side saves the finished WebVTT text as a transcript record, as the desktop host does.
 async function transcription(command: TranscriptionCommand): Promise<TranscriptionState> {
-  let next: AndroidTranscriptionState;
+  let next: AndroidTranscriptionState, needsFile = false, audioFailed: TranscriptionState["audioFailed"] = null;
   if (command.type === "state") next = await androidMediaTools.transcriptionState();
-  else if (command.type === "cancel") next = await androidMediaTools.transcriptionCancel();
+  else if (command.type === "cancel") { waitingTranscription = null; next = await androidMediaTools.transcriptionCancel(); }
+  else if (command.type === "download-and-start") { await queueTranscriptionAudio(command.mediaId); next = await androidMediaTools.transcriptionState(); }
   else if (command.type === "choose-model") next = await androidMediaTools.transcriptionChooseModel();
   else if (command.type === "download-model") { const model = speechModel(command.file); if (!model) throw new DataError("format"); next = await androidMediaTools.transcriptionDownloadModel(model); }
   else if (command.type === "probe-model-url") {
@@ -377,17 +406,20 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   else if (command.type === "configure") next = await androidMediaTools.transcriptionConfigure({ language: command.config.language });
   else if (command.type !== "start") throw new DataError("format");
   else {
-    const mediaId = command.mediaId;
-    const address = await serialized(async () => {
-      await load();
-      const media = store.library.records.find(record => record.id === mediaId && record.kind === "media");
-      if (media?.kind !== "media") throw new DataError("reference");
-      const source = media.value.sourceId ? store.library.records.find(record => record.id === media.value.sourceId) : undefined;
-      const preferred = store.preferred?.[mediaId], file = facts.files.find(file => file.id === preferred && store.bindings[file.id]?.mediaId === mediaId) ?? facts.files.find(file => store.bindings[file.id]?.mediaId === mediaId && !file.url);
-      const url = source?.kind === "source" ? (source.value.sourceType === "site" ? source.value.url : browserDownloadUrl(source.value.url)) : null;
-      return { ...(file ? { key: file.id } : {}), ...(url ? { url } : {}) };
-    });
-    next = await androidMediaTools.transcriptionStart({ mediaId, ...address });
+    waitingTranscription = null; ({ next, needsFile } = await startTranscription(command.mediaId));
+    // The press on Transcribe is the consent to download the audio of this recording (owner decision of 2026-12-28): no copy on the device, so its audio goes to the queue at once.
+    if (needsFile) { await queueTranscriptionAudio(command.mediaId); needsFile = false; next = await androidMediaTools.transcriptionState(); }
+  }
+  let waiting: TranscriptionState["waiting"] = null;
+  if (waitingTranscription) {
+    const wait = waitingTranscription, step = transcriptionWaitStep((await backgroundWork.state()).queue.jobs, wait.url);
+    if (step.step === "wait") waiting = { mediaId: wait.mediaId, percent: step.percent };
+    else {
+      waitingTranscription = null;
+      // A finished job may already be cleared from the queue: the start finds the ready copy, or the panel offers the download again.
+      if (step.step === "start" || step.reason === "missing") ({ next, needsFile } = await startTranscription(wait.mediaId));
+      else audioFailed = step.reason;
+    }
   }
   const job = next.job;
   if (job?.phase === "saving" && typeof job.transcript === "string" && savingTranscript !== job.id) {
@@ -411,5 +443,5 @@ async function transcription(command: TranscriptionCommand): Promise<Transcripti
   const { transcript, language, ...visible } = next.job ?? {};
   // Android keeps one model: it counts as downloaded when its name and size are those of a catalog model.
   const model = next.model ?? null, known = model ? speechModel(model.name) : null;
-  return { config: next.config, model, job: next.job ? visible as TranscriptionJob : null, download: next.download ?? null, downloaded: known && model && known.bytes === model.bytes ? [known.file] : [] };
+  return { config: next.config, model, job: next.job ? visible as TranscriptionJob : null, download: next.download ?? null, downloaded: known && model && known.bytes === model.bytes ? [known.file] : [], waiting, needsFile, audioFailed };
 }

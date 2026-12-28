@@ -162,6 +162,18 @@ final class MediaCache {
         return streams;
     }
 
+    /** The key of a completely cached audio stream of this YouTube video, or null. Only when the cache is on: a closed cache is not opened for this. */
+    static String completeYouTube(Context context, String videoId) throws IOException {
+        if (!videoId.matches("[A-Za-z0-9_-]{11}") || !enabled(context)) return null;
+        SimpleCache store = get(context);
+        for (String key : store.getKeys()) {
+            if (!key.startsWith("yt:" + videoId + ":")) continue;
+            long length; try { length = Long.parseLong(key.substring(key.lastIndexOf(':') + 1)); } catch (NumberFormatException failure) { continue; }
+            if (length > 0 && store.isCached(key, 0, length)) return key;
+        }
+        return null;
+    }
+
     static void export(Context context, String key, long length, File target) throws IOException {
         SimpleCache store = get(context);
         if (!store.isCached(key, 0, length)) throw new IOException("The cached media is incomplete");

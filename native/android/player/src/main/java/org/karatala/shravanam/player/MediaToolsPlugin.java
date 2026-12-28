@@ -62,10 +62,33 @@ public final class MediaToolsPlugin extends Plugin {
                 try { for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.getContext()).readyCopies()) if (copy.url.equals(url) && copy.file.isFile()) { source = android.net.Uri.fromFile(copy.file); if (!copy.video) break; } }
                 catch (java.io.IOException failure) { PlaybackDiagnostics.record("transcription.source.failed", "Downloaded copies", failure); }
             }
-            if (source == null) { call.reject("Transcription needs a local file. Download this recording first or open its file on this device. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом устройстве."); return; }
+            if (source == null && url.matches("https://www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}")) { this.worker.execute(() -> this.startFromCache(call, mediaId, url.substring(url.length() - 11))); return; }
+            if (source == null) { call.reject("Transcription needs a local file. Download this recording first or open its file on this device. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом устройстве.", "local-file"); return; }
             android.net.Uri selected = source;
             this.worker.execute(() -> { try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.start(mediaId, selected); call.resolve(transcriber.state()); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); } });
         });
+    }
+    /**
+     * A recording that played completely from the stream cache: its audio goes to a private file and is transcribed from there. Without a complete stream
+     * the interface offers Download and transcribe (code local-file). The file is replaced at the next start and is never ready for other code.
+     */
+    private void startFromCache(PluginCall call, String mediaId, String videoId) {
+        Transcriber transcriber = Transcriber.get(this.getContext());
+        try {
+            if (transcriber.busy()) { call.reject("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените."); return; }
+            if (!transcriber.model().isFile()) { call.reject("Choose a whisper.cpp model file first, for example ggml-base.bin. / Сначала выберите файл модели whisper.cpp, например ggml-base.bin."); return; }
+            String key = MediaCache.completeYouTube(this.getContext(), videoId);
+            if (key == null) { call.reject("Transcription needs a local file. Download this recording first or open its file on this device. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом устройстве.", "local-file"); return; }
+            java.io.File target = new java.io.File(this.getContext().getNoBackupFilesDir(), "whisper/cached-audio");
+            MediaCache.export(this.getContext(), key, Long.parseLong(key.substring(key.lastIndexOf(':') + 1)), target);
+            transcriber.start(mediaId, android.net.Uri.fromFile(target));
+            call.resolve(transcriber.state());
+        } catch (java.io.IOException failure) {
+            String message = failure.getMessage();
+            if (message != null && message.contains(" / ")) { call.reject(message); return; }
+            PlaybackDiagnostics.record("transcription.source.failed", "Cached audio", failure);
+            call.reject("Transcription needs a local file. Download this recording first or open its file on this device. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом устройстве.", "local-file");
+        }
     }
     @PluginMethod public void transcriptionDownloadModel(PluginCall call) {
         String file = call.getString("file", ""), sha256 = call.getString("sha256", "");

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { automaticSubtitleLanguages, languageOptions, normalizeSubtitlePreferences, preferredSubtitleTracks, primarySubtitleLanguage } from "../src/subtitle-preferences";
+import { automaticSubtitleLanguages, languageOptions, normalizeSubtitlePreferences, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel } from "../src/subtitle-preferences";
 import { validLibraryCommand, validLibrarySave } from "../src/library";
 import { languagePreference, resolveAppLanguage } from "../src/app-language";
 import { defaultSettings, type Library } from "../src/data/model";
@@ -80,4 +80,10 @@ test("edited desktop titles and albums survive source refresh and a store restar
   const reopened = await openLibraryStore(directory);
   await reopened.bindSource({ ...source, title: "Fourth descriptor" });
   expect(reopened.snapshot().records.find(record => record.id === binding.mediaId)?.value).toMatchObject({ title: "My title", album: "My album" });
+});
+
+test("an undetected transcript language has a clear name instead of und or root", () => {
+  for (const code of ["und", "root", "UND"]) { expect(subtitleLanguageLabel(code, true)).toBe("Язык не определён"); expect(subtitleLanguageLabel(code)).toBe("Language not detected"); }
+  expect(languageOptions(["ru"], ["und"], true).map(option => option.label)).toContain("Язык не определён");
+  expect(subtitleLanguageLabel("en")).toBe("English");
 });

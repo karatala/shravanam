@@ -35,6 +35,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   const downloads = await createDownloads(profile, media, () => idRules);
   media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
   media.attachOwnedDownloads?.(urls => downloads.removeRecordings(urls));
+  // A transcription of a recording without a local copy downloads its audio first (owner decision of 2026-12-28).
+  media.attachTranscriptionDownloads?.({ download: url => downloads.download(url, true, 720), localCopy: url => downloads.localCopy(url), jobsOf: url => downloads.jobsOf(url) });
   let browser = null;
   let sourceWindow = null;
   let opening = null;

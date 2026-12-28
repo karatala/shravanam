@@ -7,7 +7,7 @@ import { createConfigFile } from "./config-file.js";
 import { createModelDownloads } from "./model-download.js";
 import { modelErrors } from "../src/model-catalog.ts";
 import { modelUrlErrors } from "../src/model-url.ts";
-import { mpvDecodeArguments, transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionReserveBytes, transcriptionWaveBytes, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
+import { transcriptionWaitStep, mpvDecodeArguments, transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionReserveBytes, transcriptionWaveBytes, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
 
 const activePhases = ["preparing", "transcribing", "saving"];
 function terminate(child) {
@@ -69,7 +69,39 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       if (job.phase === "interrupted") job.error = "Transcription was interrupted. Start it again when ready. / Расшифровка была прервана. Запустите её снова, когда будете готовы.";
     }
   } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
-  const snapshot = () => structuredClone({ config, job, download: models.state(), downloaded: models.downloaded(), custom: models.custom() });
+  /** The audio download that a start without a local copy waits for (src/transcription.ts, waiting and audioFailed). @type {{ mediaId: string, percent: number | null } | null} */
+  let waiting = null;
+  /** @type {"failed" | "cancelled" | null} */
+  let audioFailed = null;
+  const snapshot = () => structuredClone({ config, job, download: models.state(), downloaded: models.downloaded(), custom: models.custom(), waiting, audioFailed });
+  /** The local file of a recording: its own binding, else a ready download of its address. @param {string} mediaId */
+  async function localSource(mediaId) {
+    const bound = await owner.resolveMedia(mediaId);
+    if (bound?.path) return bound;
+    const copy = await owner.localCopy?.(mediaId);
+    return copy ? { ...(bound ?? {}), path: copy, file: bound?.file ?? null } : bound;
+  }
+  /**
+   * The press on Transcribe is the consent to download the audio of this recording (owner decision of 2026-12-28): the audio goes to the download
+   * queue of the computer (it reuses the stream cache), and the transcription goes on when the copy is ready.
+   * @param {{ mediaId: string, cancelled: boolean, abort: AbortController }} current
+   */
+  async function downloadFirst(current) {
+    const url = await owner.downloadAudio?.(current.mediaId);
+    if (!url) return undefined;
+    waiting = { mediaId: current.mediaId, percent: null };
+    try {
+      for (;;) {
+        if (current.cancelled || closed) throw new Error("cancelled");
+        const step = transcriptionWaitStep(owner.audioJobs(url), url);
+        if (step.step === "start") break;
+        if (step.step === "stop") { audioFailed = step.reason === "cancelled" ? "cancelled" : "failed"; throw new Error("The audio of this recording did not download. Check the connection and Downloads, then press Retry. / Аудио этой записи не скачалось. Проверьте соединение и «Загрузки», затем нажмите «Повторить»."); }
+        waiting.percent = step.percent;
+        await new Promise(resolveWait => { const timer = setTimeout(resolveWait, 1000); current.abort.signal.addEventListener("abort", () => { clearTimeout(timer); resolveWait(undefined); }, { once: true }); });
+      }
+    } finally { waiting = null; }
+    return localSource(current.mediaId);
+  }
   /** @type {AbortController | null} */
   let probing = null;
   const trialAbort = new AbortController();
@@ -117,15 +149,17 @@ export async function createTranscription(profile, owner, dependencies = {}) {
     let directory;
     try {
       await persist();
-      const source = await owner.resolveMedia(current.mediaId);
-      if (!source?.path || !isAbsolute(source.path)) throw new Error("Transcription needs a local file. Download this recording first or open its file on this computer. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом компьютере.");
-      const path = await realpath(source.path);
-      const original = await stat(path);
-      if (!original.isFile() || !original.size || original.size > transcriptionLimits.sourceBytes) throw new Error("Choose a readable recording below 20 GB. / Выберите доступную запись размером до 20 ГБ.");
+      // The program and the model are checked first, so a missing model never downloads the audio for nothing.
       const whisper = await executable(config.executable, "whisper-cli", "whisper-cli was not found. Install whisper.cpp and enter its executable path. / whisper-cli не найден. Установите whisper.cpp и укажите путь к программе.", bundledWhisper);
       const decoder = await chooseDecoder();
       try { if (!config.model || !(await stat(config.model)).isFile()) throw new Error(); await access(config.model, constants.R_OK); }
       catch { throw new Error("Download a model from the list or enter the path of a local whisper.cpp model (.bin). / Скачайте модель из списка или укажите путь к локальной модели whisper.cpp (.bin)."); }
+      let source = await localSource(current.mediaId);
+      if (!source?.path) source = await downloadFirst(current);
+      if (!source?.path || !isAbsolute(source.path)) throw new Error("Transcription needs a local file. Download this recording first or open its file on this computer. / Для расшифровки нужен локальный файл. Сначала скачайте запись или откройте её файл на этом компьютере.");
+      const path = await realpath(source.path);
+      const original = await stat(path);
+      if (!original.isFile() || !original.size || original.size > transcriptionLimits.sourceBytes) throw new Error("Choose a readable recording below 20 GB. / Выберите доступную запись размером до 20 ГБ.");
       const root = join(profile, "transcription-cache"); await mkdir(root, { recursive: true });
       if (await freeBytes(root).catch(() => Infinity) < transcriptionWaveBytes(original.size) + transcriptionReserveBytes) throw new Error(`Not enough free space for the temporary audio (about ${Math.ceil(transcriptionWaveBytes(original.size) / 1048576)} MB). Free some space and retry. / Недостаточно места для временного звука (около ${Math.ceil(transcriptionWaveBytes(original.size) / 1048576)} МБ). Освободите место и повторите.`);
       directory = await mkdtemp(join(root, "job-"));
@@ -148,7 +182,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       const produced = join(directory, "transcript.vtt");
       if ((await stat(produced)).size > transcriptionLimits.outputBytes) throw new Error("The transcript exceeds 1 MB. Transcribe a shorter recording. / Расшифровка превышает 1 МБ. Выберите более короткую запись.");
       const value = transcriptionText(await readFile(produced, "utf8"), current.mediaId, config.language);
-      const latest = await stat(path), binding = await owner.resolveMedia(current.mediaId);
+      const latest = await stat(path), binding = await localSource(current.mediaId);
       if (owner.generation() !== current.generation || binding?.path !== source.path || latest.size !== original.size || latest.mtimeMs !== original.mtimeMs) throw new Error("The library or source file changed during transcription. Review the file and start again. / Библиотека или исходный файл изменились во время распознавания. Проверьте файл и запустите заново.");
       job.phase = "saving"; await persist();
       const record = await owner.saveResult(current.mediaId, value, current.generation, {mediaId:current.mediaId,path:source.path,file:source.file??null});
@@ -200,7 +234,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       } else if (command.type === "start") {
         if (active) throw new Error("Another transcription is active. Wait or cancel it first. / Другая расшифровка ещё выполняется. Дождитесь её завершения или отмените.");
         const current = { id: ++sequence, mediaId: command.mediaId, generation: owner.generation(), abort: new AbortController(), cancelled: false, done: /** @type {Promise<void> | null} */ (null) };
-        job = { id: current.id, mediaId: current.mediaId, phase: "preparing", percent: 0, error: "" }; active = current;
+        job = { id: current.id, mediaId: current.mediaId, phase: "preparing", percent: 0, error: "" }; active = current; audioFailed = null;
         current.done = execute(current);
       } else if (command.type === "cancel" && active && job.phase !== "saving") { active.cancelled = true; active.abort.abort(); }
       return snapshot();

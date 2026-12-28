@@ -24,12 +24,17 @@ import org.json.JSONObject;
  * A model of a link of the person (startUrl, rules in `ModelLink`) uses the same state with `custom`: `<file>.part.json` keeps the address and facts, so
  * only the same file continues; the SHA-256 is checked when the server gave it, and a trial load of whisper.cpp follows. It replaces the one model of the
  * phone only after all checks; until then the earlier model stays.
+ * The download runs under `ModelDownloadService` (a foreground notification with progress and Cancel), because Android cuts the network of an app in the
+ * background a few seconds after the screen locks. A broken connection is tried again after 5, 10 and 20 seconds from the kept part (`retryDelay`, the
+ * same steps as queued downloads); only then the state is failed and the person continues with a press.
  */
 final class ModelDownloader {
     private static final String SOURCE = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
     private static final long RESERVE = 256L * 1024 * 1024;
     static final String SPACE = "Not enough free space for this model. Free some space or choose a smaller model. / Недостаточно места для этой модели. Освободите место или выберите модель меньше.";
-    static final String NETWORK = "Cannot download the model. Check the connection and press Download again; the downloaded part is kept. / Не удалось скачать модель. Проверьте соединение и снова нажмите «Скачать»: скачанная часть сохранится.";
+    static final String NETWORK = "The connection broke while the model downloaded. Press Continue: the downloaded part is kept. / Связь оборвалась во время загрузки модели. Нажмите «Продолжить»: скачанная часть сохранится.";
+    /** Waits before the automatic attempts after a broken connection (milliseconds). */
+    static final long[] RETRY_DELAYS = { 5000, 10000, 20000 };
     static final String CHECKSUM = "The downloaded model is damaged. Press Download to get it again. / Скачанная модель повреждена. Нажмите «Скачать», чтобы получить её заново.";
     private static ModelDownloader instance;
     private final Transcriber transcriber;
@@ -39,7 +44,7 @@ final class ModelDownloader {
     private boolean custom;
     /** Errors of a file that is not a usable model: its part is removed, because the next Download would fail the same way. */
     private static final Set<String> FILE_ERRORS = new HashSet<>(Arrays.asList(ModelLink.FORMAT, ModelLink.GGUF, ModelLink.ARCHIVE, ModelLink.HTML, ModelLink.LARGE, ModelLink.CHANGED, ModelLink.TRIAL, CHECKSUM));
-    private long received, total;
+    private long received, total, retryAt;
     private volatile boolean cancelled;
 
     static synchronized ModelDownloader get(Transcriber transcriber, File folder) {
@@ -50,17 +55,29 @@ final class ModelDownloader {
 
     synchronized JSObject state() {
         if (this.file.isEmpty()) return null;
-        return new JSObject().put("file", this.file).put("received", this.received).put("total", this.total).put("phase", this.phase).put("error", this.error).put("custom", this.custom);
+        return new JSObject().put("file", this.file).put("received", this.received).put("total", this.total).put("phase", this.phase).put("error", this.error).put("custom", this.custom).put("retryAt", this.retryAt);
     }
-    private synchronized boolean running() { return this.phase.equals("downloading") || this.phase.equals("verifying"); }
+    synchronized boolean running() { return this.phase.equals("downloading") || this.phase.equals("verifying") || this.phase.equals("retrying"); }
+    /** The part of the file that arrived, 0 to 100, or -1 when the size is not known. */
+    synchronized int percent() { return this.total > 0 ? (int) Math.min(100, this.received * 100 / this.total) : -1; }
+    /** The wait before the next automatic attempt, or -1: only a broken connection is tried again, and only RETRY_DELAYS.length times. */
+    static long retryDelay(int attempt, String message) { return NETWORK.equals(message) && attempt >= 0 && attempt < RETRY_DELAYS.length ? RETRY_DELAYS[attempt] : -1; }
+    /** Waits for the next attempt; false when the person cancelled meanwhile. */
+    private boolean pause(long delay, String message) throws InterruptedException {
+        synchronized (this) { this.phase = "retrying"; this.error = message; this.retryAt = System.currentTimeMillis() + delay; }
+        while (System.currentTimeMillis() < this.retryAt) { if (this.cancelled) return false; Thread.sleep(250); }
+        synchronized (this) { this.phase = "downloading"; this.error = ""; this.retryAt = 0; }
+        return !this.cancelled;
+    }
 
     void start(String name, long bytes, String sha256) throws IOException {
         if (name == null || !name.matches("ggml-[a-z0-9.-]+(-q[0-9]_[0-9])?\\.bin") || bytes <= 0 || bytes > Transcriber.MAX_MODEL_BYTES || sha256 == null || !sha256.matches("[a-f0-9]{64}")) throw new IOException("Choose a model from the list. / Выберите модель из списка.");
         synchronized (this) {
             if (this.running()) throw new IOException("Wait for the model download or cancel it first. / Дождитесь загрузки модели или сначала отмените её.");
-            this.file = name; this.total = bytes; this.received = 0; this.phase = "downloading"; this.error = ""; this.cancelled = false; this.custom = false;
+            this.file = name; this.total = bytes; this.received = 0; this.phase = "downloading"; this.error = ""; this.cancelled = false; this.custom = false; this.retryAt = 0;
         }
-        this.worker.execute(() -> this.run(name, bytes, sha256));
+        this.worker.execute(() -> { for (int attempt = 0; this.run(name, bytes, sha256, attempt); attempt++) { /* run waits before each new attempt */ } });
+        ModelDownloadService.start(this.transcriber.context());
     }
     void cancel() { this.cancelled = true; }
 
@@ -70,9 +87,10 @@ final class ModelDownloader {
         ModelLink.check(address, false);
         synchronized (this) {
             if (this.running()) throw new IOException("Wait for the model download or cancel it first. / Дождитесь загрузки модели или сначала отмените её.");
-            this.file = name; this.total = 0; this.received = 0; this.phase = "downloading"; this.error = ""; this.cancelled = false; this.custom = true;
+            this.file = name; this.total = 0; this.received = 0; this.phase = "downloading"; this.error = ""; this.cancelled = false; this.custom = true; this.retryAt = 0;
         }
-        this.worker.execute(() -> this.runUrl(address, name));
+        this.worker.execute(() -> { for (int attempt = 0; this.runUrl(address, name, attempt); attempt++) { /* runUrl waits before each new attempt */ } });
+        ModelDownloadService.start(this.transcriber.context());
     }
     /** Removes the unfinished part of a model of a link. */
     synchronized void removeUrlPart(String name) {
@@ -82,7 +100,8 @@ final class ModelDownloader {
         if (name.equals(this.file) && !this.running()) this.file = "";
     }
 
-    private void runUrl(String address, String name) {
+    /** One attempt; true when a broken connection waits for the next attempt. */
+    private boolean runUrl(String address, String name, int attempt) {
         File part = new File(this.folder, name + ".part"), facts = new File(this.folder, name + ".part.json");
         try {
             if (!this.folder.isDirectory() && !this.folder.mkdirs()) throw new IOException(NETWORK);
@@ -149,13 +168,22 @@ final class ModelDownloader {
         } catch (InterruptedException failure) {
             this.finish("cancelled", "");
         } catch (Exception failure) {
-            if (this.cancelled) { this.finish("cancelled", ""); return; }
+            if (this.cancelled) { this.finish("cancelled", ""); return false; }
             PlaybackDiagnostics.record("transcription.model.failed", "Model download by link", failure);
             String message = failure.getMessage();
             boolean known = message != null && message.contains(" / ");
             if (known && (FILE_ERRORS.contains(message) || message.startsWith("Not enough memory"))) for (File item : new File[] { part, facts }) if (item.exists() && !item.delete()) item.deleteOnExit();
-            this.finish("failed", known ? message : NETWORK);
+            return this.failed(attempt, known ? message : NETWORK);
         }
+        return false;
+    }
+    /** After a failed attempt: waits and asks for the next one, or shows the failure. */
+    private boolean failed(int attempt, String message) {
+        long delay = retryDelay(attempt, message);
+        try { if (delay >= 0) { if (this.pause(delay, message)) return true; this.finish("cancelled", ""); return false; } }
+        catch (InterruptedException stop) { this.finish("cancelled", ""); Thread.currentThread().interrupt(); return false; }
+        this.finish("failed", message);
+        return false;
     }
     /** Removes the unfinished part of a model; the installed model is removed by Transcriber. */
     synchronized void removePart(String name) {
@@ -167,9 +195,10 @@ final class ModelDownloader {
     }
 
     private synchronized void progress(long bytes) { this.received = bytes; }
-    private synchronized void finish(String nextPhase, String message) { this.phase = nextPhase; this.error = message; }
+    private synchronized void finish(String nextPhase, String message) { this.phase = nextPhase; this.error = message; this.retryAt = 0; }
 
-    private void run(String name, long bytes, String sha256) {
+    /** One attempt; true when a broken connection waits for the next attempt. */
+    private boolean run(String name, long bytes, String sha256, int attempt) {
         File part = new File(this.folder, name + ".part");
         try {
             if (!this.folder.isDirectory() && !this.folder.mkdirs()) throw new IOException(NETWORK);
@@ -216,10 +245,11 @@ final class ModelDownloader {
         } catch (InterruptedException failure) {
             this.finish("cancelled", "");
         } catch (Exception failure) {
-            if (this.cancelled) { this.finish("cancelled", ""); return; }
+            if (this.cancelled) { this.finish("cancelled", ""); return false; }
             PlaybackDiagnostics.record("transcription.model.failed", "Model download", failure);
             String message = failure.getMessage();
-            this.finish("failed", message != null && message.contains(" / ") ? message : NETWORK);
+            return this.failed(attempt, message != null && message.contains(" / ") ? message : NETWORK);
         }
+        return false;
     }
 }

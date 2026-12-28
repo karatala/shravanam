@@ -4,12 +4,29 @@ import type { Values } from "./data/model";
 import { speechModel, type ModelDownload } from "./model-catalog";
 
 export type TranscriptionConfig = { executable: string; model: string; ffmpeg: string; language: string };
-export type TranscriptionCommand = { type: "state" | "cancel" | "choose-model" | "cancel-model-download" } | { type: "configure"; config: TranscriptionConfig } | { type: "start"; mediaId: string } | { type: "download-model" | "delete-model"; file: string } | { type: "probe-model-url" | "download-model-url"; url: string } | { type: "use-custom-model" | "delete-custom-model"; file: string };
+export type TranscriptionCommand = { type: "state" | "cancel" | "choose-model" | "cancel-model-download" } | { type: "configure"; config: TranscriptionConfig } | { type: "start"; mediaId: string } | { type: "download-model" | "delete-model"; file: string } | { type: "probe-model-url" | "download-model-url"; url: string } | { type: "use-custom-model" | "delete-custom-model"; file: string } | { type: "download-and-start"; mediaId: string };
 export type TranscriptionJob = { id: number; mediaId: string; phase: "preparing" | "transcribing" | "saving" | "complete" | "cancelled" | "failed" | "interrupted"; percent: number; error: string; recordId?: string };
 /** Android keeps a private copy of the model that the person chose, so it shows its name instead of a path. */
 /** `download` is the last model download of this run; `downloaded` lists the catalog models that are on this device (src/model-catalog.ts). */
 /** custom lists the own models of the computer; probe is the answer to probe-model-url only. */
-export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null; download?: ModelDownload | null; downloaded?: string[]; custom?: CustomModel[]; probe?: ModelUrlProbe };
+/** waiting: the audio of this recording downloads first, and the transcription starts when the copy is ready (a start without a local copy, owner decision of 2026-12-28); percent is null while the size is unknown. audioFailed: that download failed or was cancelled, so the panel shows the reason and Retry. */
+export type TranscriptionState = { config: TranscriptionConfig; job: TranscriptionJob | null; model?: { name: string; bytes: number } | null; download?: ModelDownload | null; downloaded?: string[]; custom?: CustomModel[]; probe?: ModelUrlProbe; waiting?: { mediaId: string; percent: number | null } | null; needsFile?: boolean; audioFailed?: "failed" | "cancelled" | null };
+/** The refusal of a start without a local file or downloaded copy; download-and-start is its one-press answer on Android. */
+export const transcriptionNeedsFile = "local-file";
+type QueueJob = { status: string; request: { type: string; url?: string; audioOnly?: boolean }; bytes: number; total: number };
+/**
+ * The next step of a transcription that waits for the audio download of its recording: wait (with the share that arrived), start when a copy of this
+ * address is ready, or stop when the download failed, was cancelled or left the queue. Any ready download of the address (audio or video) gives a
+ * local copy for the native start.
+ */
+export function transcriptionWaitStep(jobs: readonly QueueJob[], url: string): { step: "wait"; percent: number | null } | { step: "start" } | { step: "stop"; reason: "failed" | "cancelled" | "missing" } {
+  const own = jobs.filter(job => job.request.type === "download" && job.request.url === url);
+  if (own.some(job => job.status === "ready")) return { step: "start" };
+  const active = own.find(job => !["failed", "cancelled"].includes(job.status));
+  if (active) return { step: "wait", percent: active.total > 0 ? Math.min(100, Math.floor(active.bytes * 100 / active.total)) : null };
+  if (own.some(job => job.status === "failed")) return { step: "stop", reason: "failed" };
+  return own.length ? { step: "stop", reason: "cancelled" } : { step: "stop", reason: "missing" };
+}
 export const transcriptionDefaults: TranscriptionConfig = { executable: "", model: "", ffmpeg: "", language: "auto" };
 export const transcriptionLimits = { sourceBytes: 20 * 1024 ** 3, seconds: 6 * 60 * 60, outputBytes: 1000000, processOutputBytes: 2 * 1024 * 1024, prepareTimeoutMs: 30 * 60 * 1000, runTimeoutMs: 6 * 60 * 60 * 1000 };
 /** Free space that the temporary 16 kHz mono WAV needs besides its own bytes. */
@@ -37,7 +54,7 @@ export function validTranscriptionCommand(value: unknown): value is Transcriptio
   if (command.type === "use-custom-model" || command.type === "delete-custom-model") return Object.keys(command).sort().join(",") === "file,type" && typeof command.file === "string" && safeModelFile(command.file) === command.file;
   if (command.type === "download-model" || command.type === "delete-model") return Object.keys(command).sort().join(",") === "file,type" && typeof command.file === "string" && speechModel(command.file) !== null;
   if (command.type === "configure") return Object.keys(command).sort().join(",") === "config,type" && validTranscriptionConfig(command.config);
-  return command.type === "start" && Object.keys(command).sort().join(",") === "mediaId,type" && typeof command.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(command.mediaId);
+  return (command.type === "start" || command.type === "download-and-start") && Object.keys(command).sort().join(",") === "mediaId,type" && typeof command.mediaId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(command.mediaId);
 }
 export function transcriptionArguments(config: TranscriptionConfig, input: string, output: string) {
   if (!validTranscriptionConfig(config) || !config.model) throw new Error("Choose a local whisper.cpp model file before starting. / Перед запуском выберите локальный файл модели whisper.cpp.");

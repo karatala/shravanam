@@ -85,7 +85,7 @@ final class Transcriber {
             this.preferences.edit().putString("job", saved.toString()).apply();
         } catch (Exception failure) { PlaybackDiagnostics.record("transcription.state.failed", "Cannot save the transcription state", failure); }
     }
-    private boolean busy() { return this.job != null && (this.job.active() || this.job.phase.equals("saving")); }
+    synchronized boolean busy() { return this.job != null && (this.job.active() || this.job.phase.equals("saving")); }
 
     synchronized void configure(String language) throws IOException {
         if (language == null || !language.matches("auto|[a-z]{2,3}")) throw new IOException("Use a language code such as ru, en or auto. / Укажите код языка, например ru, en или auto.");
@@ -128,6 +128,7 @@ final class Transcriber {
     }
 
     ModelDownloader downloads() { return ModelDownloader.get(this, this.model().getParentFile()); }
+    Context context() { return this.context; }
 
     /** A downloaded model with a checked SHA-256 replaces the current model. */
     synchronized void adoptModel(File verified, String name) throws IOException {

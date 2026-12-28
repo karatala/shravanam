@@ -127,7 +127,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const coverCache = createCoverCache(profile, dependencies.fetchCover ? { fetchCover: dependencies.fetchCover } : {});
-  const transcription = await createTranscription(profile, { resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
+  /** The download owner of source-browser.js, for transcription of a recording without a local copy. @type {{ download: (url: string) => Promise<unknown>, localCopy: (url: string) => Promise<string | null>, jobsOf: (url: string) => { status: string, request: { type: string, url: string }, bytes: number, total: number }[] } | null} */
+  let transcriptionDownloads = null;
+  /** The web address of a recording, for its audio download. @param {string} mediaId */
+  const recordingUrl = mediaId => { const records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media?.kind === "media" && media.value.sourceId ? records.find(record => record.id === media.value.sourceId && record.kind === "source") : undefined; return source?.kind === "source" ? source.value.url : null; };
+  const transcription = await createTranscription(profile, { localCopy: async mediaId => { const url = recordingUrl(mediaId); return url && transcriptionDownloads ? transcriptionDownloads.localCopy(url) : null; }, downloadAudio: async mediaId => { const url = recordingUrl(mediaId); if (!url || !transcriptionDownloads) return null; await transcriptionDownloads.download(url); return url; }, audioJobs: url => transcriptionDownloads?.jobsOf(url) ?? [], resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let trashDays = tables.config.read().Trash.KeepDays;
   /** `[Covers] Quality`, read once and changed only by its command, so a snapshot never reads config.ini. */
@@ -1047,6 +1051,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     attachFeedDownloads: callback => feeds.attachDownloads(callback),
     /** @param {(urls: string[]) => Promise<unknown>} callback */
     attachOwnedDownloads(callback) { removeDownloads = callback; },
+    attachTranscriptionDownloads(owner) { transcriptionDownloads = owner; },
     terminate() { feeds.terminate(); transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

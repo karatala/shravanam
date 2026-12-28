@@ -50,11 +50,14 @@ export function searchSpeechModels(query: string) {
 }
 
 /** total is 0 while the size of a link download is unknown; custom marks a model of a link of the person (src/model-url.ts). */
-export type ModelDownload = { file: string; received: number; total: number; phase: "downloading" | "verifying" | "complete" | "cancelled" | "failed"; error: string; custom?: boolean };
+/** retrying: Android waits before an automatic new attempt after a broken connection, until retryAt (epoch ms), and continues from the kept part. */
+export type ModelDownload = { file: string; received: number; total: number; phase: "downloading" | "verifying" | "retrying" | "complete" | "cancelled" | "failed"; error: string; custom?: boolean; retryAt?: number };
 export function enoughModelSpace(model: SpeechModel, received: number, freeBytes: number) { return freeBytes >= model.bytes - received + modelReserveBytes; }
 export const modelErrors = {
   space: "Not enough free space for this model. Free some space or choose a smaller model. / Недостаточно места для этой модели. Освободите место или выберите модель меньше.",
   network: "Cannot download the model. Check the connection and press Download again; the downloaded part is kept. / Не удалось скачать модель. Проверьте соединение и снова нажмите «Скачать»: скачанная часть сохранится.",
+  /** The Android text after the automatic attempts (ModelDownloader.NETWORK); tests/model-download.test.ts keeps both equal. */
+  connection: "The connection broke while the model downloaded. Press Continue: the downloaded part is kept. / Связь оборвалась во время загрузки модели. Нажмите «Продолжить»: скачанная часть сохранится.",
   checksum: "The downloaded model is damaged. Press Download to get it again. / Скачанная модель повреждена. Нажмите «Скачать», чтобы получить её заново.",
   busy: "Wait for transcription to finish or cancel it before changing the model. / Дождитесь завершения распознавания либо отмените его перед сменой модели.",
   save: "Cannot save the model. Check free space and folder access, then retry. / Не удалось сохранить модель. Проверьте свободное место и доступ к папке, затем повторите.",

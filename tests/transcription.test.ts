@@ -114,3 +114,41 @@ test("whisper-cli of the package is used when the person entered no path, and a 
     }
   } finally { await transcriber.close(); }
 });
+test("a recording without a local copy downloads its audio first, then transcribes it (owner decision of 2026-12-28)", async () => {
+  await fixture(async ({ transcriber, owner, source, saved, calls }) => {
+    const url = "https://www.youtube.com/watch?v=galleryVid0";
+    let status = "queued", downloads = 0;
+    owner.resolveMedia = () => undefined;
+    owner.localCopy = async () => status === "ready" ? source : null;
+    owner.downloadAudio = async () => { downloads++; return url; };
+    owner.audioJobs = () => [{ status, request: { type: "download", url }, bytes: status === "running" ? 40 : 0, total: 100 }];
+    await transcriber.command({ type: "start", mediaId: "media-web" });
+    await waitFor(() => transcriber.snapshot().waiting?.mediaId === "media-web");
+    expect(calls).toHaveLength(0);
+    status = "running"; await Bun.sleep(1100);
+    expect(transcriber.snapshot().waiting).toEqual({ mediaId: "media-web", percent: 40 });
+    status = "ready";
+    await waitFor(() => transcriber.snapshot().job.phase === "complete");
+    expect(downloads).toBe(1); expect(calls[0].args).toContain(source); expect(saved).toHaveLength(1);
+    expect(transcriber.snapshot()).toMatchObject({ waiting: null, audioFailed: null });
+  });
+});
+
+test("a failed audio download gives its reason and Retry starts the download again", async () => {
+  await fixture(async ({ transcriber, owner, calls }) => {
+    const url = "https://www.youtube.com/watch?v=galleryVid0";
+    let downloads = 0;
+    owner.resolveMedia = () => undefined;
+    owner.localCopy = async () => null;
+    owner.downloadAudio = async () => { downloads++; return url; };
+    owner.audioJobs = () => [{ status: "failed", request: { type: "download", url }, bytes: 0, total: 100 }];
+    await transcriber.command({ type: "start", mediaId: "media-web" });
+    await waitFor(() => transcriber.snapshot().job.phase === "failed");
+    expect(transcriber.snapshot()).toMatchObject({ waiting: null, audioFailed: "failed" });
+    expect(transcriber.snapshot().job.error).toContain("Повторить");
+    expect(calls).toHaveLength(0);
+    await Bun.sleep(50); // The job ends after its state is saved.
+    await transcriber.command({ type: "start", mediaId: "media-web" });
+    await waitFor(() => downloads === 2);
+  });
+});
