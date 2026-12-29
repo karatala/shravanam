@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { timedMethods } from "./timing-log";
 import { mount, unmount } from "svelte";
 import { writable } from "svelte/store";
 import { createSettingsStore, dataFolderRussian, openNativeProfile, type ProfileBridge, type ProfileQuestion, type ProfileLocation, type ProfileStatus, type SettingsStore } from "@karatala/karatala-ts/app-data-folder";
@@ -103,7 +104,7 @@ async function askLocation(question: ProfileQuestion): Promise<ProfileLocation> 
 /** Opens the saved data before the application reads its settings. Only Android has this. It asks for a folder only when the data of an earlier version is in a folder without access. */
 export async function openAppDataFolder(): Promise<void> {
   if (Capacitor.getPlatform() !== "android" || !Capacitor.isPluginAvailable("NativeProfile")) return;
-  bridge = registerPlugin<AppProfileBridge>("NativeProfile");
+  bridge = timedMethods("settings", registerPlugin<AppProfileBridge>("NativeProfile"));
   await openNativeProfile(bridge, askLocation);
   const native = bridge;
   await native.addListener("saveFailure", state => { libraryFailure = state.message; showFailure(); });

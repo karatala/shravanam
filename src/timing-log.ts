@@ -11,17 +11,42 @@ const blockedMs = 200, recentLimit = 300, notifyDelayMs = 250;
 const active = new Map<number, string>(), stats = new Map<string, TimingStat>(), listeners = new Set<() => void>();
 let recent: TimingEntry[] = [], nextId = 0, notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** The interface repeats these requests by itself. They have a line in the table, but the list of last actions would show only them. */
+const repeats = (name: string) => name !== "library.state" && /\.(state|activity|saveProgress|getDownloads|\w+State)$/.test(name);
+/** The time of a system window that waits for the person is not a time of the application. */
+const waitsForPerson = (name: string) => /\.(choose[\w-]*|\w+Choose\w*|saveCopy|saveArchive|saveDocument)$/.test(name);
+
 function notify() { if (listeners.size) notifyTimer ??= setTimeout(() => { notifyTimer = null; for (const listener of listeners) listener(); }, notifyDelayMs); }
 function store(name: string, ms: number, failed: boolean, { id, parent, depth }: Omit<Operation, "start">) {
   const time = Date.now(), stat = stats.get(name) ?? { name, count: 0, failed: 0, totalMs: 0, minMs: ms, maxMs: ms, lastMs: ms, lastTime: time };
   stats.set(name, { name, count: stat.count + 1, failed: stat.failed + Number(failed), totalMs: stat.totalMs + ms, minMs: Math.min(stat.minMs, ms), maxMs: Math.max(stat.maxMs, ms), lastMs: ms, lastTime: time });
-  recent = [...recent.slice(1 - recentLimit), { id, name, ms, time, failed, parent, depth }];
+  if (!repeats(name)) recent = [...recent.slice(1 - recentLimit), { id, name, ms, time, failed, parent, depth }];
   notify();
 }
+/** The name of a request: its kinds without its values, for example library.save.bookmark for { type: "command", command: { type: "save", kind: "bookmark" } }. */
+export function actionName(prefix: string, request?: unknown): string {
+  if (!request || typeof request !== "object") return prefix;
+  const { type, command, kind } = request as Record<string, unknown>, word = (value: unknown) => typeof value === "string" && /^[a-z][a-z-]{0,40}$/.test(value) ? `.${value}` : "";
+  const name = prefix + (type === "command" ? "" : word(type)) + (type === "save" ? word(kind) : "");
+  return typeof command === "string" ? name + word(command) : actionName(name, command);
+}
+/** Measures every method of a plugin, a host bridge or a store that answers with a promise. Listeners and methods that answer at once stay as they are. */
+export function timedMethods<Methods extends object>(prefix: string, methods: Methods): Methods {
+  return new Proxy({} as Methods, { get: (_empty, key) => {
+    const method = Reflect.get(methods, key);
+    if (typeof method !== "function" || typeof key !== "string" || /^(add|remove)\w*Listener/.test(key)) return method;
+    return (...values: unknown[]) => {
+      const start = performance.now(), answer = method.apply(methods, values);
+      return typeof answer?.then === "function" ? timed(actionName(`${prefix}.${key}`, values[0]), () => answer, start) : answer;
+    };
+  } });
+}
 /** Measures one action. A slow one is also written to the log. */
-export async function timed<Value>(name: string, run: () => Promise<Value> | Value): Promise<Value> {
-  const operation: Operation = { id: nextId++, parent: [...active.values()].at(-1) ?? null, depth: active.size, start: performance.now() };
-  active.set(operation.id, name); notify();
+export async function timed<Value>(name: string, run: () => Promise<Value> | Value, start = performance.now()): Promise<Value> {
+  if (waitsForPerson(name)) return run();
+  const operation: Operation = { id: nextId++, parent: [...active.values()].at(-1) ?? null, depth: active.size, start };
+  if (!repeats(name)) active.set(operation.id, name);
+  notify();
   let failed = true;
   try { const value = await run(); failed = false; return value; }
   finally {

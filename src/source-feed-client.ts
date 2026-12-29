@@ -1,11 +1,12 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { requestLibrary } from "./library-client";
 import { get } from "svelte/store";
+import { timedMethods } from "./timing-log";
 import { subtitlePreferences } from "./subtitle-preferences";
 import { feedTitleLanguage, validFeedCommand, type FeedCommand } from "./source-feeds";
 import type { FeedState } from "./source-feed-engine";
 
-const nativeFeeds = registerPlugin<{ command(options: { command: FeedCommand }): Promise<{ state: FeedState }> }>("ShravanamFeeds");
+const nativeFeeds = timedMethods("feeds", registerPlugin<{ command(options: { command: FeedCommand }): Promise<{ state: FeedState }> }>("ShravanamFeeds"));
 export const sourceFeedsAvailable = () => Boolean(window.shravanamDesktopHost || window.shravanamBunHost || Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamFeeds"));
 export async function androidFeedCommand(command: FeedCommand): Promise<FeedState> {
   if (!validFeedCommand(command)) throw new Error("format");

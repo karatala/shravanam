@@ -1,8 +1,10 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { actionName, timed } from "./timing-log";
 import type { DataFolderState, EarlierLibrary, FolderRequest } from "./data/folder-sync";
 import type { ExchangeCommand, ExchangeReply } from "./library-exchange";
 const androidFolder = registerPlugin<{ state(): Promise<DataFolderState>; choose(): Promise<DataFolderState>; dismissSetup(): Promise<DataFolderState>; disconnect(): Promise<DataFolderState>; earlier(): Promise<{ earlier: EarlierLibrary | null }>; earlierHere(): Promise<{ earlier: EarlierLibrary }>; answerEarlier(options: { take: number | null }): Promise<DataFolderState>; exchange(options: { command: ExchangeCommand }): Promise<ExchangeReply> }>("ShravanamFolder");
-async function request(request: FolderRequest): Promise<any> {
+const request = (body: FolderRequest): Promise<any> => timed(actionName("folder", body), () => sendRequest(body));
+async function sendRequest(request: FolderRequest): Promise<any> {
   if (Capacitor.getPlatform() === "android") {
     if (request.type === "dismiss") return androidFolder.dismissSetup();
     if (request.type === "exchange") return androidFolder.exchange({ command: request.command });

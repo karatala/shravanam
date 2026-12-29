@@ -1,11 +1,12 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { timedMethods } from "./timing-log";
 import type { TransferQueue, TransferUserCommand } from "./transfer-queue";
 import type { LogEntry } from "./local-log";
 
 export type BackgroundWorkState = { supported: boolean; intervalMinutes: number; lastRun: number | null; lastSuccess: number | null; lastError: string | null; running: boolean; queue: TransferQueue };
 export type BackgroundWorkCommand = { type: "queue"; command: TransferUserCommand } | { type: "configure"; intervalMinutes?: number } | { type: "run" };
 interface BackgroundPlugin { getState(): Promise<BackgroundWorkState>; command(options: { command: BackgroundWorkCommand }): Promise<BackgroundWorkState>; transferLog(options: { action: "read" | "clear" }): Promise<{ entries: LogEntry[] }> }
-const plugin = registerPlugin<BackgroundPlugin>("ShravanamBackground");
+const plugin = timedMethods("background", registerPlugin<BackgroundPlugin>("ShravanamBackground"));
 const changed = new Set<() => void>();
 export function onBackgroundWorkChanged(listener: () => void) { changed.add(listener); return () => { changed.delete(listener); }; }
 export const backgroundWork = { state: () => plugin.getState(), log: (action: "read" | "clear") => plugin.transferLog({ action }), async command(command: BackgroundWorkCommand) { const result = await plugin.command({ command }); for (const listener of changed) listener(); return result; } };

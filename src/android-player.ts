@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import { timedMethods } from "./timing-log";
 import type { PlaybackCommand, PlaybackState } from "./playback";
 import type { YouTubeLibraryMetadata } from "./youtube-library";
 import type { PlaybackQueueEdit } from "./playback-queue";
@@ -52,4 +53,4 @@ interface AndroidPlayerPlugin {
 /** enabled: Shravanam offers itself for YouTube links. selected: the user chose Shravanam in the system "Open by default" page; absent when Android cannot tell. */
 export type YouTubeLinksState = { supported: boolean; enabled: boolean; selected?: boolean | null };
 
-export const androidPlayer = registerPlugin<AndroidPlayerPlugin>("ShravanamPlayer");
+export const androidPlayer = timedMethods("android", registerPlugin<AndroidPlayerPlugin>("ShravanamPlayer"));

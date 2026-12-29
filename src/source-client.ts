@@ -5,6 +5,7 @@ import { androidPlayer } from "./android-player";
 import { parseSourceScriptMetadata } from "./source-script-policy";
 import { checkSiteConfig, siteConfigErrorText, SiteConfigError, type SiteConfig } from "./sites/config";
 import { useSiteConfigs } from "./sites";
+import { actionName, timed } from "./timing-log";
 
 export function sourceErrorText(error: unknown): string {
   const messages = sourceFailure(error).split(" / ");
@@ -36,9 +37,9 @@ function withSiteConfigs(state: SourceState): SourceState {
 
 export function sourceBridge(): SourceBridge | undefined {
   const bridge = selectedBridge();
-  return bridge && { getState: async () => withSiteConfigs(await bridge.getState()), command: async command => {
+  return bridge && { getState: async () => withSiteConfigs(await timed("sources.state", () => bridge.getState())), command: async command => {
     if (command.type === "import-site-config") checkedSiteConfigSource(command.source);
-    return withSiteConfigs(await bridge.command(command));
+    return withSiteConfigs(await timed(actionName("sources", command), () => bridge.command(command)));
   } };
 }
 

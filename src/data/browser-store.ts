@@ -1,5 +1,6 @@
 import { defaultAudioEffects, recordingAudioEffects, validAudioEffects, type AudioEffectsSettings } from "../audio-effects";
 import { recordLog } from "../app-log";
+import { timedMethods } from "../timing-log";
 import type { BrowserFileHandle } from "../browser-files";
 import { tapeCorrection } from "../playback";
 import { nextRecordingState, purgeRecordingData, recordingStateId, verifyTrashTargets, type RecordingStateChange, type TrashTarget } from "../recording-trash";
@@ -401,6 +402,6 @@ function joined(work: Session, sqlite: BrowserSqlite): JoinedLibrary {
 
 let connection: ReturnType<typeof connectBrowserLibrary> | undefined;
 export function browserLibrary() {
-  if (!connection) connection = connectBrowserLibrary().catch(error => { connection = undefined; throw error; });
+  if (!connection) connection = connectBrowserLibrary().then(library => timedMethods("browser", library)).catch(error => { connection = undefined; throw error; });
   return connection;
 }

@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import { timedMethods } from "./timing-log";
 import type { FileIdentity } from "./data/model";
 import type { LocalChapter } from "./local-chapters";
 import type { TranscriptionJob, TranscriptionState } from "./transcription";
@@ -23,4 +24,4 @@ interface MediaTools {
   transcriptionCancel(): Promise<AndroidTranscriptionState>;
   transcriptionFinish(options: { id: number; recordId?: string; error?: string }): Promise<AndroidTranscriptionState>;
 }
-export const androidMediaTools = registerPlugin<MediaTools>("ShravanamMediaTools");
+export const androidMediaTools = timedMethods("android", registerPlugin<MediaTools>("ShravanamMediaTools"));

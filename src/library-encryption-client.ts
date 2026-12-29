@@ -1,8 +1,10 @@
 import { mount, unmount } from "svelte";
+import { actionName, timed } from "./timing-log";
 import type { LibraryEncryptionRequest, LibraryEncryptionState } from "./library-encryption";
 
 /** The desktop host opens a library that an earlier version encrypted. Other platforms have no such library. */
-export async function requestLibraryEncryption(body: LibraryEncryptionRequest): Promise<LibraryEncryptionState> {
+export const requestLibraryEncryption = (body: LibraryEncryptionRequest): Promise<LibraryEncryptionState> => timed(actionName("encryption", body), () => sendRequest(body));
+async function sendRequest(body: LibraryEncryptionRequest): Promise<LibraryEncryptionState> {
   if (window.shravanamDesktop?.encryptionRequest) return window.shravanamDesktop.encryptionRequest(body);
   const response = await fetch("/__player", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${window.shravanamBunHost!.token}` }, body: JSON.stringify({ method: "encryption", request: body }), cache: "no-store" });
   const result = await response.json();

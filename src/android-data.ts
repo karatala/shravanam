@@ -2,7 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import type { FileIdentity, PlaybackSettings, Values } from "./data/model";
 import type { SleepTimelineMarker } from "./sleep";
 import type { JoinCounts } from "./data/db/join-file";
-import { recordTiming, timed } from "./timing-log";
+import { recordTiming, timed, timedMethods } from "./timing-log";
 
 export type NativeFile = { id: string; name: string; kind: "audio" | "video"; url?: string; file?: FileIdentity; position: number; duration: number; completed: boolean };
 export type ListeningSpan = { id: string; file: NativeFile; value: Values["history"] };
@@ -25,10 +25,11 @@ interface DataBridge {
   saveDocument(options: { text: string; filename: string; mime: "application/json" | "text/markdown" | "text/vtt" | "application/x-subrip" }): Promise<{ saved: boolean }>;
   sha256(options: { text: string }): Promise<{ hash: string }>;
 }
-export const androidData = registerPlugin<DataBridge>("ShravanamLibrary");
-export const readAndroidData = (name: string) => timed(`bridge.${name}.read`, () => androidData.read({ name }));
+const plugin = registerPlugin<DataBridge>("ShravanamLibrary");
+export const androidData = timedMethods("android", plugin);
+export const readAndroidData = (name: string) => timed(`android.read.${name}`, () => plugin.read({ name }));
 export const writeAndroidData = async (name: string, version: number, data: string, part: { change?: string; previous?: string } = {}) => {
-  const saved = await timed(`bridge.${name}.write`, () => androidData.write({ name, version, data, ...part }));
-  if (saved.savedMs !== undefined) recordTiming(`native.${name}.save`, saved.savedMs);
+  const saved = await timed(`android.write.${name}`, () => plugin.write({ name, version, data, ...part }));
+  if (saved.savedMs !== undefined) recordTiming(`native.save.${name}`, saved.savedMs);
   return saved.version;
 };

@@ -11,6 +11,7 @@ import { libraryChange } from "./data/android-change";
 import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
 import { recordLog } from "./app-log";
+import { timed } from "./timing-log";
 import { libraryFailure, validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
 import { transcriptionAudioFirst, transcriptionNeedsFile, transcriptionText, transcriptionWaitStep, type TranscriptionCommand, type TranscriptionJob, type TranscriptionState } from "./transcription";
 import { backgroundWork } from "./background-client";
@@ -90,7 +91,8 @@ async function localChapters(mediaId: string, requestId: string) {
 }
 let importPreview: { token: string; library: Library } | null = null;
 
-async function persist(local = true, unchangedSinceRead = false) {
+const persist = (local = true, unchangedSinceRead = false) => timed("step.library-save", () => persistOnce(local, unchangedSinceRead));
+async function persistOnce(local: boolean, unchangedSinceRead: boolean) {
   // Reads compare one serialization with the stored text before the full change stamp and validation.
   if (unchangedSinceRead && store.sync && persisted && JSON.stringify(store) === persisted) return;
   const before = persisted ? JSON.parse(persisted) as AndroidRecords : null, previous = before?.library ?? {schemaVersion:1 as const,records:[]}, known = !!store.sync;
@@ -122,7 +124,8 @@ async function load() {
   catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await loadOnce(); }
 }
 /** `collected`: the playback facts stay in memory for the save of the caller, which then acknowledges them, so one action makes one save. */
-async function loadOnce(collected = false) {
+const loadOnce = (collected = false) => timed("step.library-load", () => loadFacts(collected));
+async function loadFacts(collected: boolean): Promise<Record<string, number>> {
   const doc = await readAndroidData("library");
   version = doc.version;
   // The text of the previous read or save passed validation; persisted changes only after a successful read or save.

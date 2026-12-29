@@ -33,6 +33,8 @@ import org.mozilla.javascript.typedarrays.NativeTypedArrayView;
  */
 final class LibraryDatabase implements AutoCloseable {
     private static final long DEADLINE_MS = 10 * 60 * 1000;
+    /** A longer step goes to the diagnostics with its time (slowOperationMs in src/timing-log.ts). */
+    private static final long SLOW_MS = 500;
     private long deadline;
     private final ContextFactory factory = new ContextFactory() {
         @Override protected Context makeContext() { Context runtime = super.makeContext(); runtime.setOptimizationLevel(-1); runtime.setLanguageVersion(Context.VERSION_ES6); runtime.setInstructionObserverThreshold(100000); runtime.setClassShutter(name -> false); return runtime; }
@@ -75,7 +77,11 @@ final class LibraryDatabase implements AutoCloseable {
 
     // Each saved change is in the file when the answer returns.
     synchronized JSONObject call(JSONObject request) throws Exception {
-        this.deadline = android.os.SystemClock.elapsedRealtime() + DEADLINE_MS;
+        long started = android.os.SystemClock.elapsedRealtime(); this.deadline = started + DEADLINE_MS;
+        try { return this.run(request); }
+        finally { long took = android.os.SystemClock.elapsedRealtime() - started; if (took >= SLOW_MS) PlaybackDiagnostics.record("library.slow", request.optString("type") + ": " + took + " ms"); }
+    }
+    private JSONObject run(JSONObject request) throws Exception {
         String result = this.factory.call(runtime -> Context.toString(((Function) ScriptableObject.getProperty(this.scope, "shravanamLibrary")).call(runtime, this.scope, this.scope, new Object[] { request.toString(), this.host })));
         return new JSONObject(result);
     }
