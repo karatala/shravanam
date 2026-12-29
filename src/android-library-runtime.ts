@@ -26,6 +26,7 @@ export type LibraryRequest = { settings: PlaybackSettings } & (
   | { type: "open"; saved: TableState | null; deviceId: string; moved?: string | null }
   | { type: "convert"; store: string; sleeps: Record<string, number[]>; tapeRates: Record<string, number> }
   | { type: "save"; store: string }
+  | { type: "save-change"; change: string }
   | { type: "files"; files: DeviceFile[] }
   | { type: "snapshot" }
   | { type: "merge"; devices: string[]; open: string | null; revision?: string }
@@ -63,6 +64,7 @@ function answer(raw: string, host: LibraryHost): string {
     case "open": { const restored = request.moved ? tables.restoreMovedTimes(request.moved) : null; return JSON.stringify({ store: tables.open(request.saved, request.deviceId, settings), restored }); }
     case "convert": return JSON.stringify(tables.convert(request.store, request, settings));
     case "save": return JSON.stringify(tables.save(request.store));
+    case "save-change": return JSON.stringify(tables.saveChange(request.change));
     case "files": tables.saveFiles(request.files); return "{}";
     case "snapshot": tables.snapshot(); return "{}";
     case "merge": return JSON.stringify(tables.merge(request.devices.map((device, idx) => ({ device, open: () => { host.openSnapshot(idx); return connection(host, 1); }, close: () => host.closeSnapshot() })), request.open, settings, request.revision));

@@ -1,5 +1,6 @@
 import { validTapeRate } from "../playback";
 import { newSyncState } from "./causal";
+import type { LibraryChange } from "./android-change";
 import { playerChanges, readAndroidRecords, type AndroidRecords, type PlayerValues } from "./android-records";
 import { codeFileName, identityKey, itemCode, originalFile, itemUrl } from "./db/codes";
 import { convertLibrary, type ConvertedFile } from "./db/convert";
@@ -149,14 +150,22 @@ export class AndroidTables {
   }
 
   /** Saves the difference to the last saved state. */
-  save(text: string): TableState {
-    const store = JSON.parse(text) as StoredRecords, saved = new Map(this.library.records.map(record => [record.id, record])), rowOf = (mediaId: string) => this.tables.mediaRow(mediaId);
-    const played = store.library.records.filter(record => record.kind === "progress" && canonical(saved.get(record.id)?.value ?? null) !== canonical(record.value));
+  save(text: string): TableState { this.store(JSON.parse(text) as StoredRecords); return this.saved(); }
+  /** Saves only the named records, so one new bookmark does not read and compare the complete library. The kept records are the state before the change (libraryChange in android-change.ts). The caller writes a changed recovery copy itself. */
+  saveChange(text: string): Pick<TableState, "state"> {
+    const { records, removed, ...facts } = JSON.parse(text) as LibraryChange, next = new Map(records.map(record => [record.id, record])), gone = new Set(removed), kept: LibraryRecord[] = [];
+    for (const record of this.library.records) { if (gone.has(record.id)) continue; kept.push(next.get(record.id) ?? record); next.delete(record.id); }
+    this.store({ ...facts, library: { ...this.library, records: [...kept, ...next.values()] } } as StoredRecords);
+    this.previous = undefined;
+    return { state: JSON.stringify(this.state) };
+  }
+  private store(store: StoredRecords) {
+    const saved = new Map(this.library.records.map(record => [record.id, record])), rowOf = (mediaId: string) => this.tables.mediaRow(mediaId);
+    const played = store.library.records.filter(record => record.kind === "progress" && saved.get(record.id) !== record && canonical(saved.get(record.id)?.value ?? null) !== canonical(record.value));
     const changes = this.tables.save(this.library, store.library, (result, mediaRow) => { this.write(result.write); this.savePlayed(played, mediaRow); });
     for (const { folder, name } of changes.remove) this.files.remove(folder, name);
     this.remember(store, rowOf, changes.feedItems, changes.other);
     this.keep(store);
-    return this.saved();
   }
 
   /**

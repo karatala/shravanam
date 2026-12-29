@@ -4,7 +4,7 @@ import { appLog } from "./app-log";
 import { requestLibrary } from "./library-client";
 import { androidPlayer } from "./android-player";
 import { backgroundWork } from "./background-client";
-import { boundedLog, formatLogReport, redactDiagnosticText, type LogEntry } from "./local-log";
+import { boundedLog, formatLogReport, logTime, redactDiagnosticText, type LogEntry } from "./local-log";
 import type { AppNotice } from "./notices";
 
 /** A copied report keeps only what is near the error: log entries of the 10 minutes before it (and 1 minute after), at most 40, and a shortened native report. Settings Log still shows the full history. */
@@ -18,7 +18,7 @@ function shortNative(report: string) {
   return `${report.slice(0, noticeReportLimits.nativeHead)}\n[...]\n${report.slice(report.length - (noticeReportLimits.native - noticeReportLimits.nativeHead))}`;
 }
 export function formatNoticeReport(notice: Pick<AppNotice, "message" | "details" | "createdAt">, entries: LogEntry[], native = "", unavailable: string[] = []) {
-  return redactDiagnosticText(["Shravanam diagnostic report", new Date(notice.createdAt).toISOString(), notice.details || notice.message, formatLogReport(noticeLogEntries(entries, notice.createdAt)), shortNative(native), ...unavailable].filter(Boolean).join("\n\n"), noticeReportLimits.total);
+  return redactDiagnosticText(["Shravanam diagnostic report", logTime(notice.createdAt), notice.details || notice.message, formatLogReport(noticeLogEntries(entries, notice.createdAt)), shortNative(native), ...unavailable].filter(Boolean).join("\n\n"), noticeReportLimits.total);
 }
 async function boundedRead<Value>(operation: Promise<Value>): Promise<Value> {
   let timer: ReturnType<typeof setTimeout>;

@@ -1,5 +1,6 @@
 package org.karatala.shravanam.player;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import java.io.IOException;
@@ -42,6 +43,12 @@ public final class DiagnosticLogTest {
         assertTrue(log.report().contains("attempt=99\n"));
         for (int idx = 0; idx < 100; idx++) log.add("failed", "detail ".repeat(3000), null);
         assertTrue(log.report().length() <= 48000);
+    }
+
+    @Test
+    public void timesAreLocalWithTheirOffset() {
+        assertEquals("2026-12-29 03:31:48.123 +03:00", DiagnosticLog.timestamp(1798504308123L, java.util.TimeZone.getTimeZone("GMT+3")));
+        assertEquals("2026-12-29 00:31:48.123 +00:00", DiagnosticLog.timestamp(1798504308123L, java.util.TimeZone.getTimeZone("UTC")));
     }
 
     @Test

@@ -98,6 +98,24 @@ public final class ProfileDataTest {
         this.restart(); assertEquals("New title", firstTitle(this.library()).getString("title"));
     }
 
+    private static JSONObject bookmark(String id, String mediaId) throws Exception { return new JSONObject().put("id", id).put("kind", "bookmark").put("updatedAt", 1700000000000L).put("value", new JSONObject().put("mediaId", mediaId).put("time", id.length()).put("label", id)); }
+    private static JSONObject change(JSONObject store, JSONObject record) throws Exception { JSONObject change = new JSONObject(store.toString()); change.remove("library"); change.remove("previous"); return change.put("records", new JSONArray().put(record)).put("removed", new JSONArray()); }
+    /** The tables keep a bookmark by its place, so after a restart it has a new ID and the same name. */
+    private boolean hasBookmark(String label) throws Exception { JSONArray records = this.library().getJSONObject("library").getJSONArray("records"); for (int idx = 0; idx < records.length(); idx++) if (label.equals(records.getJSONObject(idx).getJSONObject("value").optString("label"))) return true; return false; }
+
+    @Test public void aSmallChangeIsSavedAndAWrongOneIsReplacedByTheCompleteText() throws Exception {
+        ProfileData.open(this.context, earlier(), "profile-1");
+        for (String id : new String[] { "r-good", "r-wrong" }) {
+            boolean good = id.equals("r-good"); JSONObject store = this.library(), before = new JSONObject(store.toString()), mark = bookmark(id, store.getJSONObject("bindings").getJSONObject(KEY).getString("mediaId")); store.getJSONObject("library").getJSONArray("records").put(mark);
+            String previous = new JSONObject().put("createdAt", 5).put("library", before.getJSONObject("library")).toString();
+            LibraryPlugin.writeDocument(this.context, "library", LibraryPlugin.documentVersion(this.context, "library"), store.toString(), new ProfileData.LibraryChange(good ? change(before, mark).toString() : "{", good ? previous : null));
+            ProfileData.ask(this.context, new JSONObject().put("type", "pending"));
+            if (good) assertEquals(5, new JSONObject(this.privateText("state/previous.json")).getInt("createdAt"));
+            this.restart(); assertTrue(id, this.hasBookmark(id));
+        }
+        assertTrue(this.hasBookmark("r-good"));
+    }
+
     @Test public void aFolderWithoutAccessOrWithADamagedLibraryIsNotOpenedAsAnEmptyOne() throws Exception {
         EarlierFolder folder = earlier(); folder.offline = true;
         assertThrows(Exception.class, () -> ProfileData.open(this.context, folder, "profile-1"));

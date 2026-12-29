@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { recordException } from "./app-log";
+import { timed } from "./timing-log";
 import { validFeedCommand, type FeedCommand } from "./source-feeds";
 import { DataError, MAX_BYTES, type Library } from "./data/model";
 import { validLibraryCommand, type LibraryCommand } from "./library";
@@ -47,8 +48,15 @@ export function libraryFailure(error: unknown): string {
   return error instanceof Error && error.message.includes(" / ") ? error.message : "Cannot read or save library data. Check the connection and free space, then retry. / Не удалось прочитать или сохранить библиотеку. Проверьте соединение и свободное место, затем повторите попытку.";
 }
 export async function requestLibrary(request: LibraryRequest): Promise<any> {
-  try { return await sendLibraryRequest(request); }
+  const name = timingName(request);
+  try { return await (name ? timed(name, () => sendLibraryRequest(request)) : sendLibraryRequest(request)); }
   catch (problem) { if (request.type !== "log") recordException(`library.${request.type}`, problem); throw problem; }
+}
+/** The kind of the action without its values. Null: the interface repeats this request by itself, so its times would hide the actions of the person. */
+function timingName(request: LibraryRequest) {
+  if (request.type === "log" || request.type === "transcription" && request.command.type === "state") return null;
+  if (request.type === "command" && request.command.type === "save") return `library.save.${request.command.kind}`;
+  return "command" in request && typeof request.command === "object" ? `library.${request.type === "command" ? "" : `${request.type}.`}${request.command.type}` : `library.${request.type}`;
 }
 async function sendLibraryRequest(request: LibraryRequest): Promise<any> {
   if (request.type === "log" && Capacitor.getPlatform() === "android") return {entries: []};

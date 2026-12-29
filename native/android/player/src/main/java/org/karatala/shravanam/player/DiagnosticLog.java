@@ -21,10 +21,12 @@ final class DiagnosticLog {
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private int length;
 
-    static String timestamp(long time) {
-        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT);
-        format.setTimeZone(TimeZone.getTimeZone("UTC"));
-        return format.format(new Date(time));
+    /** The time of this device with its offset, for example 2026-12-29 03:31:48.123 +03:00 (logTime in src/local-log.ts has the same form). */
+    static String timestamp(long time) { return timestamp(time, TimeZone.getDefault()); }
+    static String timestamp(long time, TimeZone zone) {
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS XXX", Locale.ROOT);
+        format.setTimeZone(zone);
+        return format.format(new Date(time)).replace(" Z", " +00:00");
     }
 
     static String redact(String value) {

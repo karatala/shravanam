@@ -250,7 +250,7 @@ export class LibraryTables {
     const { sql } = this, places: Places = { media: new Map(this.places.media), playlists: new Map(this.places.playlists), added: new Map(this.places.added), files: new Map(this.places.files) };
     const first = (library: Library) => { const map = new Map<string, LibraryRecord>(); for (const record of library.records) if (!map.has(record.id)) map.set(record.id, record); return map; };
     const old = first(before), now = first(after), records = [...now.values()];
-    const changed = records.filter(record => { const saved = old.get(record.id); return !saved || !sameValue(saved, record); }), removed = [...old.values()].filter(record => !now.has(record.id));
+    const changed = records.filter(record => { const saved = old.get(record.id); return saved !== record && (!saved || !sameValue(saved, record)); }), removed = [...old.values()].filter(record => !now.has(record.id));
     const result: LibraryChanges = { write: [], remove: [], feedItems: {}, other: [] };
     const ofKind = <Kind extends RecordKind>(kind: Kind) => records.filter((record): record is RecordOf<Kind> => record.kind === kind);
     const rowId = () => sql.all<{ id: number }>("SELECT last_insert_rowid() AS id")[0].id;

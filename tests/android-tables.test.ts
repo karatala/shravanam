@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { AndroidTables, type StoredRecords, type TableFiles, type TableFolder } from "../src/data/android-tables";
+import { libraryChange } from "../src/data/android-change";
 import { collectPlaybackSync, newAndroidRecords } from "../src/data/android-records";
 import type { NativeFile, PlaybackFacts } from "../src/android-data";
 import type { Sql, SqlValue } from "../src/data/db/schema";
@@ -54,6 +55,30 @@ test("A bookmark of the player is taken one time, also after a restart and after
   const saved = phone.tables.save(JSON.stringify(store)), opened = JSON.parse(new AndroidTables(phone.sql, phone.files, hash).open(saved, deviceId, settings)) as StoredRecords;
   collectPlaybackSync(opened, facts([youtube, local]), 1700000003000, hash);
   expect(kinds(opened, "bookmark")).toHaveLength(0);
+});
+
+test("A saved change gives the same tables as the complete text", () => {
+  const full = device(), small = device(), old = JSON.stringify(oldLibrary()), before = JSON.parse(full.tables.convert(old, { sleeps: {}, tapeRates: {} }, settings).store) as StoredRecords;
+  small.tables.convert(old, { sleeps: {}, tapeRates: {} }, settings); small.tables.rest();
+  const mediaId = before.bindings[local.id].mediaId, dump = (phone: ReturnType<typeof device>) => ["bookmark", "note", "media", "listening", "recent", "deleted"].map(table => phone.database.query(`SELECT * FROM ${table}`).all().map(row => JSON.stringify(row)).sort());
+  const step = (from: StoredRecords, change: (next: StoredRecords) => void) => {
+    const next = structuredClone(from); change(next);
+    const difference = libraryChange(from, next)!, state = full.tables.save(JSON.stringify(next)).state;
+    expect(small.tables.saveChange(JSON.stringify(difference)).state).toBe(state); expect(dump(small)).toEqual(dump(full));
+    return { next, difference };
+  };
+  const added = step(before, next => next.library.records.push({ id: "r-1", kind: "bookmark", updatedAt: 1700000005000, value: { mediaId, time: 77, label: "Mine" } }));
+  expect(added.difference.records.map(record => record.id)).toEqual(["r-1"]); expect(JSON.stringify(added.difference)).not.toContain("base64");
+  const renamed = step(added.next, next => { const record = next.library.records.find(item => item.id === "r-1")!; if (record.kind === "bookmark") record.value.label = "Renamed"; const position = kinds(next, "progress")[0]; if (position.kind === "progress") position.value.position += 5; });
+  const removed = step(renamed.next, next => { next.library.records = next.library.records.filter(record => record.id !== "r-1"); });
+  expect(removed.difference.removed).toEqual(["r-1"]); expect(small.saved.has("covers/yt-dQw4w9WgXcQ.png")).toBe(true);
+});
+
+test("A change of a recording is saved with the complete text", () => {
+  const before = oldLibrary(), next = structuredClone(before), media = kinds(next, "media")[0];
+  if (media.kind === "media") media.value.title = "Renamed";
+  expect(libraryChange(before, next)).toBeNull(); expect(libraryChange(before, structuredClone(before))).toMatchObject({ records: [], removed: [] });
+  next.library.records = [...before.library.records, before.library.records[0]]; expect(libraryChange(before, next)).toBeNull();
 });
 
 test("A recording that the person removed for all time does not return from the list of opened files", () => {

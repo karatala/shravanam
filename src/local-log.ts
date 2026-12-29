@@ -27,7 +27,12 @@ export function diagnosticErrorLines(problem: unknown) {
   }
   return lines;
 }
-export function formatLogReport(entries: LogEntry[]) { return boundedLog(entries).map(entry => `${new Date(entry.at).toISOString()} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"); }
+/** The time of this device with its offset, for example 2026-12-29 03:31:48.123 +03:00, so a report is clear on a device of another time zone too. `offset`: minutes east of UTC. */
+export function logTime(at: number, offset = -new Date(at).getTimezoneOffset()) {
+  const local = new Date(Math.min(8640000000000000, at + offset * 60000)).toISOString(), minutes = Math.abs(offset), two = (value: number) => String(value).padStart(2, "0");
+  return `${local.slice(0, 10)} ${local.slice(11, 23)} ${offset < 0 ? "-" : "+"}${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
+}
+export function formatLogReport(entries: LogEntry[]) { return boundedLog(entries).map(entry => `${logTime(entry.at)} ${entry.source} ${entry.level.toUpperCase()} ${entry.event}${entry.repeats > 1 ? ` ×${entry.repeats}` : ""}\n${entry.message}`).join("\n\n"); }
 export function groupLogEntries(entries: readonly LogEntry[]): LogEntry[] {
   const grouped = new Map<string, LogEntry>();
   for (const entry of entries) {

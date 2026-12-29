@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {appendLog, boundedLog, createSessionLog, groupLogEntries, logLimits, redactLog} from "../src/local-log";
+import {appendLog, boundedLog, createSessionLog, formatLogReport, groupLogEntries, logLimits, logTime, redactLog} from "../src/local-log";
 import {allowMaterialAttempt, materialRetryDelay, rememberMaterialAttempt} from "../src/material-attempts";
 import {validLibraryRequest} from "../src/library-client";
 test("local logs remove addresses paths and credentials before retention or display", () => {
@@ -21,6 +21,11 @@ test("local log coalesces repeats and enforces count byte and message bounds", (
   const extreme = boundedLog([{...entries[0],at:1e300,firstAt:1e300}])[0]; expect(() => new Date(extreme.at).toISOString()).not.toThrow();
   const host = createSessionLog("host"); host.add("info", "one", "First"); const copy = host.read(); copy[0].message = "Changed"; expect(host.read()[0].message).toBe("First"); host.clear(); expect(host.read()).toEqual([]);
   expect(validLibraryRequest({type:"log",command:"read"})).toBe(true); expect(validLibraryRequest({type:"log",command:"clear",path:"/private"})).toBe(false);
+});
+test("log times are local with their offset", () => {
+  const at = Date.UTC(2026, 11, 29, 0, 31, 48, 123);
+  expect(logTime(at, 180)).toBe("2026-12-29 03:31:48.123 +03:00"); expect(logTime(at, -210)).toBe("2026-12-28 21:01:48.123 -03:30"); expect(logTime(at, 0)).toBe("2026-12-29 00:31:48.123 +00:00");
+  expect(formatLogReport(appendLog([], "info", "event", "Text", "interface", at))).toStartWith(`${logTime(at)} interface INFO event`); expect(() => logTime(8640000000000000, 180)).not.toThrow();
 });
 test("automatic material attempts survive reload cooldown while explicit callers can still retry", () => {
   const values = new Map<string,string>(), storage = {getItem:(key:string) => values.get(key) ?? null,setItem:(key:string,value:string) => {values.set(key,value);}};

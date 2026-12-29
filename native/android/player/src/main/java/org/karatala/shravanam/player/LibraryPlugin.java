@@ -60,10 +60,11 @@ public final class LibraryPlugin extends Plugin {
     private static String checked(String name) throws IOException { if (!ProfileData.documents.contains(name)) throw new IOException("Unknown library file"); return name; }
     static long documentVersion(android.content.Context context, String name) throws Exception { return ProfileData.version(context, checked(name)); }
     static JSObject readDocument(android.content.Context context, String name) throws Exception { return ProfileData.read(context, checked(name)); }
-    static long writeDocument(android.content.Context context, String name, long expected, String data) throws Exception {
+    static long writeDocument(android.content.Context context, String name, long expected, String data) throws Exception { return writeDocument(context, name, expected, data, null); }
+    static long writeDocument(android.content.Context context, String name, long expected, String data, ProfileData.LibraryChange change) throws Exception {
         byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_STORE) throw new IOException("Data too large");
-        synchronized (fileLock) { return ProfileData.write(context, checked(name), expected, bytes); }
+        synchronized (fileLock) { return ProfileData.write(context, checked(name), expected, bytes, change); }
     }
 
     @PluginMethod
@@ -78,10 +79,10 @@ public final class LibraryPlugin extends Plugin {
     public void write(PluginCall call) {
         this.documents.execute(() -> {
             try {
-                String name = call.getString("name", "");
-                long version = writeDocument(this.getContext(), name, call.getData().optLong("version", -1), call.getString("data", ""));
+                String name = call.getString("name", ""), change = call.getString("change"); long started = android.os.SystemClock.elapsedRealtime();
+                long version = writeDocument(this.getContext(), name, call.getData().optLong("version", -1), call.getString("data", ""), change == null ? null : new ProfileData.LibraryChange(change, call.getString("previous")));
                 // The answer comes after the write, so "saved" in the interface means saved on the device.
-                ProfileData.afterWrite(name, () -> call.resolve(new JSObject().put("version", version)));
+                ProfileData.afterWrite(name, () -> call.resolve(new JSObject().put("version", version).put("savedMs", android.os.SystemClock.elapsedRealtime() - started)));
             } catch (LibraryChanged changed) { call.reject("Library changed", "changed"); }
             catch (Exception failure) { PlaybackDiagnostics.record("library.write.failed", "Cannot save the library", failure); call.reject("Cannot save library file", "storage"); }
         });

@@ -44,6 +44,13 @@ final class ProfileData {
         Map<String, Object> values;
         long version;
         boolean unsaved;
+        /** The small difference between the saved library and `bytes`. Null: save the complete text. */
+        LibraryChange change;
+    }
+    /** A part of a library save. `previous` is the new recovery copy, or null when it did not change. */
+    static final class LibraryChange {
+        final String records, previous;
+        LibraryChange(String records, String previous) { this.records = records; this.previous = previous; }
     }
     static final List<String> documents = Arrays.asList("library", "webdav", "backup", "schedule");
     static final List<String> stores = Arrays.asList("shravanam.playback", "shravanam.listening", "shravanam.queue", "shravanam.sleep", "shravanam-interface", "video-captions", "site-configs");
@@ -307,7 +314,8 @@ final class ProfileData {
         synchronized (lock) { return entries.get(name).version; }
     }
     /** While changes of other devices are joined, a change of the library waits and is then refused, so the caller makes it again in the new state. */
-    static long write(Context context, String name, long expected, byte[] bytes) throws Exception {
+    static long write(Context context, String name, long expected, byte[] bytes) throws Exception { return write(context, name, expected, bytes, null); }
+    static long write(Context context, String name, long expected, byte[] bytes, LibraryChange change) throws Exception {
         if (!configured(context)) throw new IllegalStateException("Open Shravanam once to prepare its data");
         require(context); boolean library = name.equals("library"); if (library) waitForLibrary();
         long version;
@@ -315,6 +323,8 @@ final class ProfileData {
             while (library && exclusive) lock.wait();
             Entry entry = entries.get(name);
             if (entry.version != expected) throw new LibraryChanged("Library changed");
+            // A difference is correct only for the state that the tables already have.
+            entry.change = entry.unsaved ? null : change;
             entry.bytes = bytes; entry.version = version = ++versions; entry.unsaved = true; if (library) useLibrary();
         }
         if (library) libraryWorker.execute(ProfileData::saveLibrary); else flushSoon();
@@ -409,14 +419,21 @@ final class ProfileData {
     }
     /** Runs on the library thread. Changes that came together are saved in one step. */
     private static void saveLibrary() {
-        Entry entry; byte[] bytes; LibraryDatabase target;
-        synchronized (lock) { if (entries == null || database == null || closed) return; entry = entries.get("library"); if (!entry.unsaved) return; entry.unsaved = false; bytes = entry.bytes; target = database; }
-        try { saveFacts(target.call(new JSONObject().put("type", "save").put("store", new String(bytes, StandardCharsets.UTF_8)).put("settings", playerSettings()))); report(null, ""); }
+        Entry entry; byte[] bytes; LibraryChange change; LibraryDatabase target;
+        synchronized (lock) { if (entries == null || database == null || closed) return; entry = entries.get("library"); if (!entry.unsaved) return; entry.unsaved = false; bytes = entry.bytes; change = entry.change; entry.change = null; target = database; }
+        try { saveFacts(saved(target, bytes, change)); report(null, ""); }
         catch (Exception error) {
-            synchronized (lock) { entry.unsaved = true; }
+            synchronized (lock) { entry.unsaved = true; entry.change = null; }
             PlaybackDiagnostics.record("profile.library.failed", "Cannot save the library", error);
             report(null, "Cannot save your data on this device. Free some space and try again."); retryLater();
         }
+    }
+    private static JSONObject saved(LibraryDatabase target, byte[] bytes, LibraryChange change) throws Exception {
+        if (change != null) try {
+            JSONObject result = target.call(new JSONObject().put("type", "save-change").put("change", change.records).put("settings", playerSettings()));
+            return change.previous == null ? result : result.put("previous", change.previous);
+        } catch (Exception failure) { PlaybackDiagnostics.record("library.change.failed", "The complete library is saved instead of the change", failure); }
+        return target.call(new JSONObject().put("type", "save").put("store", new String(bytes, StandardCharsets.UTF_8)).put("settings", playerSettings()));
     }
     private static void saveFacts(JSONObject result) throws Exception {
         File folder; synchronized (lock) { folder = home; }
