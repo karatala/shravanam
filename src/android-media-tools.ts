@@ -3,6 +3,9 @@ import { timedMethods } from "./timing-log";
 import type { FileIdentity } from "./data/model";
 import type { LocalChapter } from "./local-chapters";
 import type { TranscriptionJob, TranscriptionState } from "./transcription";
+import type { ClipState, ClipWaveform } from "./clip";
+/** How native code finds the local audio of a recording: the opened file or its web address. */
+type LocalAudio = { key?: string; url?: string };
 /** A finished job has its WebVTT text until the interface saves it and calls transcriptionFinish. */
 export type AndroidTranscriptionState = TranscriptionState & { job: (TranscriptionJob & { transcript?: string; language?: string }) | null };
 interface MediaTools {
@@ -22,6 +25,11 @@ interface MediaTools {
   transcriptionDeleteModel(options: { file: string }): Promise<AndroidTranscriptionState>;
   transcriptionStart(options: { mediaId: string; key?: string; url?: string }): Promise<AndroidTranscriptionState>;
   transcriptionCancel(): Promise<AndroidTranscriptionState>;
+  clipState(): Promise<ClipState>;
+  clipCancel(): Promise<ClipState>;
+  clipWaveform(options: LocalAudio & { start: number; end: number }): Promise<ClipWaveform>;
+  /** Opens the system save window, then starts the clip. cancelled: the person closed that window. */
+  clipStart(options: LocalAudio & { mediaId: string; start: number; seconds: number; filter: string; metadata: string; cover: string; coverMime: string; encoder: string[]; filename: string; mime: string }): Promise<ClipState & { cancelled?: boolean }>;
   transcriptionFinish(options: { id: number; recordId?: string; error?: string }): Promise<AndroidTranscriptionState>;
 }
 export const androidMediaTools = timedMethods("android", registerPlugin<MediaTools>("ShravanamMediaTools"));

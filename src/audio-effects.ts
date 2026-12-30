@@ -70,7 +70,8 @@ export class PcmAudioEffects {
   flush() { const tail = Array.from({ length: this.spectral.input.length }, () => new Float32Array(this.spectral.tail)); this.process(tail, true); return tail; }
 }
 PcmAudioEffects.Spectral = SpectralDenoiser;
-export function mpvAudioEffectsFilter(settings: AudioEffectsSettings) {
+/** The effects as a chain of ffmpeg filters, without the tape correction; empty when all effects are off. mpv and the clip export use it. */
+export function audioEffectsFilters(settings: AudioEffectsSettings) {
   const filters: string[] = [];
   if (settings.noise.enabled && settings.noise.reductionDb > 0) {
     const profile = settings.noise.profile;
@@ -90,7 +91,11 @@ export function mpvAudioEffectsFilter(settings: AudioEffectsSettings) {
   if (settings.equalizer.enabled) for (const [idx, frequency] of [125, 1000, 8000].entries()) filters.push(`equalizer=f=${frequency}:t=q:w=0.7:g=${[settings.equalizer.low, settings.equalizer.mid, settings.equalizer.high][idx]}`);
   if (settings.compressor.enabled) filters.push(`acompressor=threshold=${Math.pow(10, settings.compressor.thresholdDb / 20)}:ratio=${settings.compressor.ratio}:attack=${settings.compressor.attackMs}:release=${settings.compressor.releaseMs}:makeup=1`);
   if (settings.limiter.enabled) filters.push(`alimiter=limit=${Math.pow(10, settings.limiter.ceilingDb / 20)}:level=false`);
-  return filters.length ? `@shravanam-effects:lavfi=[${filters.join(",")}]` : "";
+  return filters.join(",");
+}
+export function mpvAudioEffectsFilter(settings: AudioEffectsSettings) {
+  const filters = audioEffectsFilters(settings);
+  return filters ? `@shravanam-effects:lavfi=[${filters}]` : "";
 }
 import { SpectralDenoiser, spectralConfig, validNoiseProfile, type NoiseProfile, type SpectralConfig } from "./spectral-denoise";
 export { validNoiseProfile, type NoiseProfile } from "./spectral-denoise";

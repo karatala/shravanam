@@ -274,7 +274,7 @@ public final class PlaybackService extends MediaSessionService {
         });
         this.buttons.updateButtons();
         this.sampleSystemActivity(false);
-        try { this.sleepTimer = new ServiceSleepTimer(this, this.player, this::sleepContext); }
+        try { this.sleepTimer = new ServiceSleepTimer(this, this.loops.withoutFade(this.player), this::sleepContext); }
         catch (Exception failure) { PlaybackDiagnostics.record("sleep.init.failed", "Cannot load the packaged timer", failure); }
         // Also cancel pending autoplay before the first file/URL has reached ExoPlayer.
         ContextCompat.registerReceiver(this, this.noisy, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -314,7 +314,7 @@ public final class PlaybackService extends MediaSessionService {
                 if (PlaybackService.this.sleepTimer != null && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_VOLUME_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) PlaybackService.this.sleepTimer.tick();
                 if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.getPlaybackState() == Player.STATE_ENDED && player.getPlayWhenReady()) PlaybackService.this.handler.post(PlaybackService.this.queue::playbackEnded);
                 if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) PlaybackService.this.loops.abPrevious = player.getCurrentPosition();
-                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) PlaybackService.this.loops.scheduleAbLoop();
+                if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) { PlaybackService.this.loops.scheduleAbLoop(); PlaybackService.this.loops.scheduleFade(); }
                 PlaybackService.this.finishResumeNotification();
                 PlaybackService.this.covers.updateCover();
             }
@@ -686,7 +686,7 @@ public final class PlaybackService extends MediaSessionService {
     void applyAudioRate() {
         JSONObject effects = this.audioEffects(this.current);
         String owner = this.current == null ? "" : this.current.id;
-        if (!owner.equals(this.effectsOwner)) { this.loops.finishNoisePreview(false); this.loops.audioLoopStart = null; this.loops.audioLoopEnd = null; this.handler.removeCallbacks(this.loops.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; this.loops.clearAbLoop(); }
+        if (!owner.equals(this.effectsOwner)) { this.loops.finishNoisePreview(false); this.loops.audioLoopStart = null; this.loops.audioLoopEnd = null; this.handler.removeCallbacks(this.loops.audioLoopPoll); this.recordingEffects.cancelLearning(); this.effectsOwner = owner; this.loops.clearAbLoop(); this.loops.setFade(null); }
         try { this.recordingEffects.setSettings(effects); } catch (Exception failure) { PlaybackDiagnostics.record("audio.effects.failed", "Cannot apply saved recording effects", failure); }
         float factor = (float) (effects == null ? this.tapeRate(this.current) : effects.optInt("tapeRate", this.tapeRate(this.current))) / TapeCorrection.NEUTRAL;
         this.player.setPlaybackParameters(new PlaybackParameters(this.listeningSpeed * factor, factor));
@@ -1245,6 +1245,12 @@ public final class PlaybackService extends MediaSessionService {
             case "ab-loop-set":
                 if (this.current != null && this.current.id.equals(command.getString("id", ""))) this.loops.setAbLoop(PlaybackService.number(command, "start", 0, 10000000), PlaybackService.number(command, "end", 0.1, 10000030));
                 break;
+            case "clip-fade":
+                if (this.current != null && this.current.id.equals(command.getString("id", ""))) {
+                    JSONObject fade = command.optJSONObject("value");
+                    this.loops.setFade(fade == null ? null : new double[] { fade.optDouble("start", 0), fade.optDouble("end", 0), fade.optDouble("fadeIn", 0), fade.optDouble("fadeOut", 0) });
+                }
+                break;
             case "notification-buttons": {
                 Object value = this.mode(new JSObject().put("type", "buttons").put("value", command.opt("value")));
                 if (!(value instanceof JSONObject)) throw new IllegalArgumentException("Invalid notification buttons");
@@ -1356,7 +1362,7 @@ public final class PlaybackService extends MediaSessionService {
         MediaFile owner = this.resuming != null ? this.resuming : this.current;
         JSObject context = new JSObject().put("mediaId", owner == null ? JSONObject.NULL : owner.id)
             .put("time", (this.resuming != null ? this.resumePosition : Math.max(0, this.player.getCurrentPosition())) / 1000.0).put("playing", this.resuming == null && this.player.isPlaying())
-            .put("volume", this.player.getVolume() * 100).put("available", this.resuming == null && !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
+            .put("volume", this.loops.volume() * 100).put("available", this.resuming == null && !this.openingMedia() && this.player.getPlaybackState() == Player.STATE_READY);
         if (this.systemScreenLocked != null) context.put("screenLocked", this.systemScreenLocked);
         return context;
     }
@@ -1383,7 +1389,7 @@ public final class PlaybackService extends MediaSessionService {
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", PlaybackService.steppedSpeed(this.listeningSpeed)).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
             .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preload.preloadNext)
-            .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("notificationButtons", this.buttons.notificationButtons())
+            .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("clipFadeSupported", true).put("notificationButtons", this.buttons.notificationButtons())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }
 

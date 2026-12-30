@@ -749,7 +749,7 @@
   }
   async function command(action: PlaybackCommand) {
     if (!validPlaybackCommand(action)) return;
-    if (action.type === "seek") { seekTo(action.time); return; }
+    if (action.type === "seek") { seekTo(action.time, action.resume); return; }
     if ((action.type === "pause" || action.type === "toggle") && seekPreview) seekPreview.resume = false;
     const replacesMedia = action.type === "select" || action.type === "recent" || action.type === "open-youtube";
     const finish = replacesMedia ? beginMediaChange() : undefined;

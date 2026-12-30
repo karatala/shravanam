@@ -42,7 +42,7 @@ function selectedText(library: Library, selectedIds: readonly string[]) {
   return selected.length === 1 && selected[0].kind === "text" && ["subtitle", "transcript"].includes(selected[0].value.role) ? selected[0] : null;
 }
 
-function textCues(record: Extract<LibraryRecord, { kind: "text" }>): SubtitleCue[] {
+export function textCues(record: Extract<LibraryRecord, { kind: "text" }>): SubtitleCue[] {
   if (record.value.edited !== null) return parseSubtitles(record.value.edited);
   if (record.value.cues.length) return record.value.cues;
   return parseSubtitles(record.value.original);

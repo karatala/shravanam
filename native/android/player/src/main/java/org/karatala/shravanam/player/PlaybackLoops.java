@@ -48,6 +48,37 @@ final class PlaybackLoops {
             PlaybackLoops.this.service.handler.postDelayed(this, 30);
         }
     };
+    /** The smooth start and end of the clip that the person listens to: start, end, fade in and fade out in seconds; null is none. Sleep and the interface see only the volume without the fade. */
+    private double[] fade;
+    private float volume = 1;
+    private final Runnable fadePoll = this::scheduleFade;
+    /** The same rule as clipFadeGain in src/clip.ts. */
+    static double fadeGain(double[] fade, double time) {
+        if (time < fade[0] || time > fade[1]) return 1;
+        return Math.min(1, fade[2] > 0 ? (time - fade[0]) / fade[2] : 1) * Math.min(1, fade[3] > 0 ? (fade[1] - time) / fade[3] : 1);
+    }
+    float volume() { return this.fade == null ? this.service.player.getVolume() : this.volume; }
+    void setVolume(float value) { this.volume = value; if (this.fade == null) this.service.player.setVolume(value); else this.scheduleFade(); }
+    /** The player for the sleep timer: its volume is the one without the fade. */
+    Player withoutFade(Player player) {
+        return new androidx.media3.common.ForwardingPlayer(player) {
+            @Override public float getVolume() { return PlaybackLoops.this.volume(); }
+            @Override public void setVolume(float value) { PlaybackLoops.this.setVolume(value); }
+        };
+    }
+    void setFade(double[] next) {
+        if (this.fade == null) { if (next == null) return; this.volume = this.service.player.getVolume(); }
+        this.fade = next;
+        this.service.handler.removeCallbacks(this.fadePoll);
+        if (next == null) this.service.player.setVolume(this.volume); else this.scheduleFade();
+    }
+    /** Follows the player position 50 times each second while it plays. A pause, a seek and a start call it again. */
+    void scheduleFade() {
+        this.service.handler.removeCallbacks(this.fadePoll);
+        if (this.fade == null || this.service.destroyed) return;
+        this.service.player.setVolume((float) (this.volume * fadeGain(this.fade, this.service.player.getCurrentPosition() / 1000.0)));
+        if (this.service.player.isPlaying()) this.service.handler.postDelayed(this.fadePoll, 20);
+    }
     /** Loop between two points of the current recording, in seconds; it is not saved. */
     Double abStart, abEnd;
     /** The last position that playback reached; a seek past B must not count as reaching it. */

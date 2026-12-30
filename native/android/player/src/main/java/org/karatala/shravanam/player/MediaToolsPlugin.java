@@ -139,6 +139,78 @@ public final class MediaToolsPlugin extends Plugin {
             try { Transcriber transcriber = Transcriber.get(this.getContext()); transcriber.installModel(uri, name); call.resolve(transcriber.state()); }
             catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
         });
-    }    @PluginMethod public void cancelChapterMetadata(PluginCall call) { String request = call.getString("requestId", ""); this.handler.post(() -> { if (request.equals(this.requestId)) this.cancel(); call.resolve(); }); }
+    }
+    private static final String CLIP_FILE = "The audio of this recording is not on this device. Download the recording or open its file, then save the clip. / Звука этой записи нет на устройстве. Скачайте запись или откройте её файл, затем сохраните клип.";
+    /** The complete stream of a recording that played from the cache, exported once for the clip window. */
+    private String clipCached = "";
+    private boolean choosingClip;
+    /** Finds the local audio of a recording: its opened file, a ready download or a complete cached stream. Null when it is not on the device. */
+    private void clipSource(PluginCall call, java.util.function.Consumer<android.net.Uri> found) {
+        String key = call.getString("key", ""), url = call.getString("url", "");
+        this.handler.post(() -> {
+            android.net.Uri source = null;
+            if (key.matches("[a-f0-9]{64}") && PlaybackService.instance != null) { MediaFile file = PlaybackService.instance.localMetadataFile(key); if (file != null) source = file.uri; }
+            android.net.Uri opened = source;
+            this.worker.execute(() -> {
+                android.net.Uri result = opened;
+                try {
+                    if (result == null && url.startsWith("https://")) for (OfflineDownloads.Copy copy : OfflineDownloads.get(this.getContext()).readyCopies()) if (copy.url.equals(url) && copy.file.isFile()) { result = android.net.Uri.fromFile(copy.file); if (!copy.video) break; }
+                    if (result == null && url.matches("https://www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}")) {
+                        String cached = MediaCache.completeYouTube(this.getContext(), url.substring(url.length() - 11));
+                        java.io.File target = new java.io.File(this.getContext().getCacheDir(), "clip-source");
+                        if (cached != null && (!cached.equals(this.clipCached) || !target.isFile()) && !ClipMaker.get(this.getContext()).busy()) { this.clipCached = ""; MediaCache.export(this.getContext(), cached, Long.parseLong(cached.substring(cached.lastIndexOf(':') + 1)), target); this.clipCached = cached; }
+                        if (cached != null && cached.equals(this.clipCached) && target.isFile()) result = android.net.Uri.fromFile(target);
+                    }
+                } catch (java.io.IOException failure) { PlaybackDiagnostics.record("clip.source.failed", "Local audio", failure); }
+                found.accept(result);
+            });
+        });
+    }
+    @PluginMethod public void clipState(PluginCall call) { call.resolve(ClipMaker.get(this.getContext()).state()); }
+    @PluginMethod public void clipCancel(PluginCall call) { ClipMaker clips = ClipMaker.get(this.getContext()); clips.cancel(); call.resolve(clips.state()); }
+    @PluginMethod public void clipWaveform(PluginCall call) {
+        double start = call.getDouble("start", -1.0), end = call.getDouble("end", -1.0);
+        if (!ClipMaker.validRange(start, end - start, 1800)) { call.reject("Invalid clip request"); return; }
+        this.clipSource(call, source -> {
+            if (source == null) { call.resolve(new JSObject().put("local", false).put("peaks", new com.getcapacitor.JSArray())); return; }
+            ClipMaker.get(this.getContext()).waveform(source, start, end - start, peaks -> call.resolve(new JSObject().put("local", true).put("peaks", peaks)));
+        });
+    }
+    private static ClipMaker.Request clipRequest(PluginCall call) throws java.io.IOException {
+        java.util.List<String> encoder = new java.util.ArrayList<>();
+        com.getcapacitor.JSArray options = call.getArray("encoder", new com.getcapacitor.JSArray());
+        for (int idx = 0; idx < options.length(); idx++) encoder.add(options.optString(idx));
+        return new ClipMaker.Request(call.getString("mediaId", ""), call.getDouble("start", -1.0), call.getDouble("seconds", -1.0), call.getString("filter", ""), call.getString("metadata", ""), call.getString("cover", ""), call.getString("coverMime", ""), encoder);
+    }
+    /** Asks for the place with the system window, then makes the clip on a worker thread; clipState tells its progress. */
+    @PluginMethod public void clipStart(PluginCall call) {
+        if (this.choosingClip) { call.reject("Finish the open file selection first / Сначала завершите выбор файла"); return; }
+        try { clipRequest(call); } catch (java.io.IOException failure) { call.reject(failure.getMessage()); return; }
+        this.choosingClip = true;
+        this.clipSource(call, source -> this.handler.post(() -> {
+            if (source == null) { this.choosingClip = false; call.reject(CLIP_FILE, "local-file"); return; }
+            android.content.Intent picker = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(call.getString("mime", "audio/mp4")).putExtra(android.content.Intent.EXTRA_TITLE, call.getString("filename", "clip"));
+            try { this.startActivityForResult(call, picker, "clipPlaceSelected"); }
+            catch (Exception failure) { this.choosingClip = false; call.reject("Cannot open the file picker / Не удалось открыть выбор файла"); }
+        }));
+    }
+    @ActivityCallback private void clipPlaceSelected(PluginCall call, ActivityResult result) {
+        this.choosingClip = false;
+        if (call == null) return;
+        android.net.Uri target = result.getData() == null ? null : result.getData().getData();
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || target == null) { call.resolve(new JSObject().put("job", JSONObject.NULL).put("cancelled", true)); return; }
+        this.clipSource(call, source -> {
+            try {
+                if (source == null) throw new java.io.IOException(CLIP_FILE);
+                String name = call.getString("filename", "clip");
+                try (android.database.Cursor cursor = this.getContext().getContentResolver().query(target, new String[]{ android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) { if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) name = cursor.getString(0); }
+                catch (RuntimeException failure) { /* The provider gives no name; the offered name stays. */ }
+                ClipMaker clips = ClipMaker.get(this.getContext());
+                clips.start(clipRequest(call), source, target, name);
+                call.resolve(clips.state());
+            } catch (java.io.IOException failure) { call.reject(failure.getMessage()); }
+        });
+    }
+    @PluginMethod public void cancelChapterMetadata(PluginCall call) { String request = call.getString("requestId", ""); this.handler.post(() -> { if (request.equals(this.requestId)) this.cancel(); call.resolve(); }); }
     @Override protected void handleOnDestroy() { this.handler.post(this::cancel); this.worker.shutdownNow(); this.preferences.shutdownNow(); super.handleOnDestroy(); }
 }

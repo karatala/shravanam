@@ -28,6 +28,7 @@ import { createLibraryFiles } from "./library-files.js";
 import { createTranscription } from "./transcription.js";
 import { storageUsage } from "./storage-usage.js";
 import { createRelinker } from "./relink.js";
+import { createClipper } from "./clip.js";
 import { createConfigFile } from "./config-file.js";
 import { createSourceFeeds } from "./source-feeds.js";
 import { resolveSite } from "./site-media.js";
@@ -132,7 +133,10 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   let transcriptionDownloads = null;
   /** The web address of a recording, for its audio download. @param {string} mediaId */
   const recordingUrl = mediaId => { const records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media?.kind === "media" && media.value.sourceId ? records.find(record => record.id === media.value.sourceId && record.kind === "source") : undefined; return source?.kind === "source" ? source.value.url : null; };
-  const transcription = await createTranscription(profile, { localCopy: async mediaId => { const url = recordingUrl(mediaId); return url && transcriptionDownloads ? transcriptionDownloads.localCopy(url) : null; }, downloadAudio: async mediaId => { const url = recordingUrl(mediaId); if (!url || !transcriptionDownloads) return null; await transcriptionDownloads.download(url); return url; }, audioJobs: url => transcriptionDownloads?.jobsOf(url) ?? [], resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;}, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
+  /** How a job finds the local audio of a recording, or downloads it first: transcription and clips. */
+  const recordingAudio = { localCopy: async mediaId => { const url = recordingUrl(mediaId); return url && transcriptionDownloads ? transcriptionDownloads.localCopy(url) : null; }, downloadAudio: async mediaId => { const url = recordingUrl(mediaId); if (!url || !transcriptionDownloads) return null; await transcriptionDownloads.download(url); return url; }, audioJobs: url => transcriptionDownloads?.jobsOf(url) ?? [], resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;} };
+  const clipper = await createClipper(profile, { ...recordingAudio, library: () => library.snapshot() }, dependencies.clip);
+  const transcription = await createTranscription(profile, { ...recordingAudio, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
   let trashDays = tables.config.read().Trash.KeepDays;
   /** `[Covers] Quality`, read once and changed only by its command, so a snapshot never reads config.ini. */
@@ -178,7 +182,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       ...state, ...(currentId ? player.state : {}),
       speed: currentId && correction === tapeCorrection.neutral ? player.state.speed : state.speed,
       effectiveSpeed: player.state.speed, tapeRate: correction, tapeIndependent: player.independentPitch !== false,
-      audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects, audioLoop, repeat, shuffle, abLoop, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
+      audioEffectsSupported: true, audioAuditionReady: player.loaded, audioEffects, audioLoop, repeat, shuffle, abLoop, clipFadeSupported: true, noiseLearning, noiseLearnedDb, noiseLearnedProfile, audioEffectsError,
       openingMediaId: opening ? opening.mediaId ?? library.binding(opening.source.id)?.mediaId ?? null : null, preloadNext,
       loading: Boolean(opening) || player.state.loading, opening: Boolean(opening && player.loaded && !player.state.loading && !player.ended), videoLoading, videoError, videoWindowOpen: player.loaded && !player.audioOnly && player.videoWindowOpen === true,
       currentId, libraryMediaId: library.binding(currentId)?.mediaId ?? null, offline: Boolean(currentId && sourceBindings[currentId]),
@@ -743,6 +747,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (request.type === "feeds") return feeds.command(request.command);
       if (request.type === "relink") return relinker(request.command);
       if (request.type === "transcription") return transcription.command(request.command);
+      if (request.type === "clip") return clipper.command(request.command);
       if (request.type === "storage-usage") return storageUsage(profile);
       if (request.type === "youtube-comments") {
         const url = youtubeLibraryUrl(library.snapshot(), request.mediaId);
@@ -1010,6 +1015,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
             history.reset(); await player.request(["seek", abLoop.start, "absolute+exact"]); player.state.time = abLoop.start;
           }
         }
+        if (command.type === "clip-fade" && command.id === currentId && player.loaded) await player.setClipFade(command.value);
         if (command.type === "intervals") { state.backward = command.backward; state.forward = command.forward; await saveSettings(); }
         if (command.type === "audio-only") {
           if (opening) opening.audioOnly = command.value;
@@ -1030,6 +1036,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       closing = true;
       await feeds.close();
       await transcription.close();
+      await clipper.close();
       resolverAbort.abort();
       cancelVideo();
       clearInterval(interval);
@@ -1055,6 +1062,6 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     /** @param {(urls: string[]) => Promise<unknown>} callback */
     attachOwnedDownloads(callback) { removeDownloads = callback; },
     attachTranscriptionDownloads(owner) { transcriptionDownloads = owner; },
-    terminate() { feeds.terminate(); transcription.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
+    terminate() { feeds.terminate(); transcription.terminate(); clipper.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };
 }

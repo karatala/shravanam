@@ -11,6 +11,7 @@
   import { timestampChapters } from "./timestamp-import";
   import AudioEffects from "./AudioEffects.svelte";
   import TranscriptionPanel from "./TranscriptionPanel.svelte";
+  import ClipDialog from "./ClipDialog.svelte";
   import MarkerRow from "./MarkerRow.svelte";
   import FloatingAction from "./FloatingAction.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
@@ -712,7 +713,7 @@ import LinkedText from "./LinkedText.svelte";
       } });
   }
   /**
-   * The edit row of the Markers tab (owner choice of 2026-12-29, variant 1): [+ Chapter] [Auto search] [Paste icon], then Undo and Redo. Auto search reads the description, the top comments and the chapters of an own file.
+   * The edit row of the Markers tab (owner choice of 2026-12-29, variant 1): [+ Chapter] [Auto search] [Clip] [Paste icon], then Undo and Redo. Clip opens the clip window (owner choice of 2026-12-30) where the host can save a file. Auto search reads the description, the top comments and the chapters of an own file.
    * Chapter adds a chapter at the current place and opens its name field in the shown list (open); a chapter that already starts there opens its name. A recording that does not play opens the chapter form with its times.
    */
   export function markEditActions(open?: (id: string) => void): RowAction[] {
@@ -721,9 +722,13 @@ import LinkedText from "./LinkedText.svelte";
     return [
       { label: ownMarks && !playingHere ? text("New chapter", "Новая глава") : text("Chapter", "Глава"), path: iconPaths.plus, run: () => { if (ownMarks && !playingHere) newChapter(); else void action(() => addChapterHere(openName)); } },
       chapterImport ? { label: text("Cancel chapter import", "Отменить импорт глав"), path: iconPaths.close, run: () => { void cancelChapterImport(); } } : { label: text("Auto search", "Автопоиск"), path: iconPaths.autoSearch, run: () => { void action(() => recorded("marks", searchChapters)); } },
+      ...(transcriptionSupported ? [{ label: text("Clip", "Клип"), path: iconPaths.clip, run: () => { clipFor = currentMediaId; } }] : []),
       { label: text("Paste markers", "Вставить метки"), path: iconPaths.paste, iconOnly: true, run: () => { void action(pasteAny); } },
     ];
   }
+  /** The recording of the open clip window; another recording closes it. */
+  let clipFor = $state<string | null>(null);
+  $effect(() => { if (clipFor && clipFor !== currentMediaId) clipFor = null; });
   async function addChapterHere(open: (id: string) => void) {
     const mediaId = currentMediaId;
     if (!mediaId) return;
@@ -1317,6 +1322,8 @@ import LinkedText from "./LinkedText.svelte";
   {/if}
   {#if !currentMediaId}<p>{text("Open a recording", "Откройте запись")}</p>{/if}
 </section>
+
+{#if clipFor && clipFor === currentMediaId}<ClipDialog {library} mediaId={clipFor} {time} {duration} playback={playingHere ? playbackState : undefined} track={subtitle ? { id: subtitle.id, label: subtitleLanguageLabel(subtitle.value.language, russian) } : undefined} {russian} {onplaybackcommand} onclose={() => { clipFor = null; }} />{/if}
 
 {#snippet transcription(triggerText?: string)}<TranscriptionPanel bind:this={transcriptionPanel} {triggerText} mediaId={currentMediaId} active={active && view === "subtitles"} {russian} onopen={recordId => { subtitleId = recordId; view = "subtitles"; }} />{/snippet}
 

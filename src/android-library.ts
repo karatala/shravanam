@@ -18,6 +18,7 @@ import { backgroundWork } from "./background-client";
 import { editPlaybackQueue, enqueuePlayback, noPlayableQueueEntries, queuedRecording } from "./playback-queue";
 import { removeBookmarksById, validLibrarySave, type LibraryCommand } from "./library";
 import { androidMediaTools, type AndroidTranscriptionState } from "./android-media-tools";
+import { clipErrors, prepareClip, type ClipCommand, type ClipJob, type ClipRequest, type ClipState, type ClipWaveform } from "./clip";
 import { speechModel } from "./model-catalog";
 import { folderModelFiles, modelUrlErrors, modelUrlLimits, parseModelLink } from "./model-url";
 import { importLocalChapterRecords } from "./local-chapters";
@@ -385,6 +386,7 @@ export function androidLibraryRequest(request: LibraryRequest) {
   if (request.type === "local-chapters") return localChapters(request.mediaId, request.requestId);
   if (request.type === "cancel-local-chapters") { if (chapterTask?.requestId === request.requestId) chapterTask.cancelled = true; return androidMediaTools.cancelChapterMetadata({ requestId: request.requestId }); }
   if (request.type === "transcription") return transcription(request.command);
+  if (request.type === "clip") return clip(request.command);
   if (request.type === "storage-usage") return androidMediaTools.storageUsage();
   if (request.type === "youtube-comments") return youtubeSerialized(() => youtubeComments(request.mediaId, request.limit));
   if (request.type === "youtube-cover") return youtubeAddress(request.mediaId).then(url => androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "", limitBytes: coverCacheLimitBytes }));
@@ -408,16 +410,60 @@ function transcriptionAddress(mediaId: string) {
   });
 }
 /** The audio of a recording goes to the download queue (with its usual Wi-Fi and mobile data limits), and the transcription starts when the copy is ready. */
-async function queueTranscriptionAudio(mediaId: string) {
+async function queueTranscriptionAudio(mediaId: string) { waitingTranscription = { mediaId, url: await queueRecordingAudio(mediaId) }; }
+async function queueRecordingAudio(mediaId: string) {
   const { url } = await transcriptionAddress(mediaId);
-  if (!url) throw new Error("This recording has no web address to download. Open its file on this device in Library, then transcribe. / У этой записи нет адреса для загрузки. Откройте её файл на этом устройстве в библиотеке, затем распознайте.");
+  if (!url) throw new Error("This recording has no web address to download. Open its file on this device in Library, then retry. / У этой записи нет адреса для загрузки. Откройте её файл на этом устройстве в библиотеке, затем повторите.");
   const queued = await backgroundWork.command({ type: "queue", command: { type: "enqueue", request: { type: "download", url, audioOnly: true, quality: 720 }, origin: "manual" } });
   // The person waits for the text (owner request of 2026-12-28): this audio goes before all other downloads, and a stopped download of it starts again.
   const jobs = queued.queue.jobs, own = jobs.find(job => job.request.type === "download" && job.request.url === url && job.request.audioOnly);
   // It also downloads while the queue is paused (owner answer of 2026-12-28): the urgent mark lets only this job run then.
   const commands = own && own.status !== "ready" ? [...transcriptionAudioFirst(jobs, own.id), { type: "urgent" as const, id: own.id }] : [];
   if (commands.length) await backgroundWork.command({ type: "queue", command: { type: "batch", commands } });
-  waitingTranscription = { mediaId, url };
+  return url;
+}
+/** The clip that waits for the audio of its recording or for the system save window; native code owns the rest. Each state request checks the wait. */
+let pendingClip: { job: ClipJob; clip: ClipRequest; url: string | null } | null = null;
+let clipSequence = 0;
+/** Native ids start again with the process of the service, so the interface counts the clips itself. */
+let clipIds: { native: number; own: number } | null = null;
+function clipFailure(pending: NonNullable<typeof pendingClip>, message: string) { pending.job = { ...pending.job, phase: "failed", percent: null, error: message }; }
+async function saveClip(pending: NonNullable<typeof pendingClip>) {
+  const { clip } = pending;
+  pending.url = null; pending.job = { ...pending.job, phase: "choosing", percent: null };
+  try {
+    const address = await transcriptionAddress(clip.mediaId), { cover, start, seconds, filter, metadata, filename, mime, encoder } = await serialized(async () => { await load(); return prepareClip(store.library, clip); });
+    const next = await androidMediaTools.clipStart({ ...address, mediaId: clip.mediaId, start, seconds, filter, metadata, filename, mime, encoder, cover: cover?.base64 ?? "", coverMime: cover?.mime ?? "" });
+    if (next.cancelled || !next.job) { pending.job = { ...pending.job, phase: "cancelled" }; return; }
+    clipIds = { native: next.job.id, own: pending.job.id };
+    if (pendingClip === pending) pendingClip = null;
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "UNIMPLEMENTED") clipFailure(pending, "This installed version cannot save clips. Install the new version of the application. / Установленная версия не умеет сохранять клипы. Установите новую версию приложения.");
+    else if (code !== "local-file") clipFailure(pending, error instanceof Error && error.message.includes(" / ") ? error.message : clipErrors.encode);
+    // The press on Save is the consent to download the audio, as for transcription.
+    else try { pending.url = await queueRecordingAudio(clip.mediaId); pending.job = { ...pending.job, phase: "downloading" }; }
+    catch (problem) { clipFailure(pending, problem instanceof Error && problem.message.includes(" / ") ? problem.message : clipErrors.download); }
+  }
+}
+async function clip(command: ClipCommand): Promise<ClipState | ClipWaveform> {
+  if (command.type === "waveform") return androidMediaTools.clipWaveform({ ...await transcriptionAddress(command.mediaId), start: command.start, end: command.end });
+  const waiting = pendingClip && ["choosing", "downloading"].includes(pendingClip.job.phase);
+  if (command.type === "start") {
+    if (waiting) throw new Error(clipErrors.busy);
+    pendingClip = { job: { id: ++clipSequence, mediaId: command.clip.mediaId, phase: "choosing", percent: null, error: "", name: "" }, clip: command.clip, url: null };
+    void saveClip(pendingClip);
+  } else if (pendingClip?.url) {
+    const queue = (await backgroundWork.state()).queue, pending = pendingClip, step = pending?.url ? transcriptionWaitStep(queue.jobs, pending.url) : null;
+    if (command.type === "cancel") pending.job = { ...pending.job, phase: "cancelled" };
+    else if (step?.step === "wait") pending.job = { ...pending.job, percent: step.percent };
+    else if (step?.step === "start") void saveClip(pending);
+    else if (step) clipFailure(pending, clipErrors.download);
+    if (pending.job.phase !== "downloading") pending.url = null;
+  }
+  if (pendingClip) return { job: { ...pendingClip.job } };
+  const next = command.type === "cancel" ? await androidMediaTools.clipCancel() : await androidMediaTools.clipState();
+  return { job: next.job ? { ...next.job, id: clipIds?.native === next.job.id ? clipIds.own : next.job.id } : null };
 }
 /** The person continues the paused audio download that a transcription waits for: only this download runs again, and a paused queue stays paused for the other jobs. */
 export async function resumeTranscriptionAudio() {

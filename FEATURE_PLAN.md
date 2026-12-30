@@ -500,3 +500,12 @@ These references identify specific platform constraints; they do not select a co
 - ✅ Put notification details into per-event mini popups and group the Voice/time controls. Prevent caption clicks from activating a stepper or popup and enforce that rule across the interface.
 - ✅ Reduce the browser download split action and arrange its anchored popup into explicit rows with equal segments. Keep the selected caption stable after enqueue.
 - [ ] Check the same layouts with the Android keyboard, real touch and native browser in an updated APK; browser rendering does not prove OS WebView placement or hardware behavior.
+
+## [ ] Clips: save a part of a recording
+
+- ✅ Clip button in the Markers edit row with a window: part, sound picture with handles, exact times, format, effects, facts for the file and Listen. Shared rules and the desktop job with installed ffmpeg.
+- ✅ Android source: decoding of the part, packaged ffmpeg, system save window and download of missing audio.
+- ✅ Listening cursor apart from the borders, border at the cursor, zoom around one border, and fades in the saved file.
+- ✅ The player plays the fades during listening in the clip window (`clip-fade` command).
+- [ ] Check a clip on an Android device with a new APK: an opened file, a downloaded copy, a cached stream, cancel, and the sound of the effects.
+- [ ] Check the real save window on desktop.

@@ -69,6 +69,8 @@ export type PlaybackState = {
   repeat?: RepeatMode;
   shuffle?: boolean;
   abLoop?: AbLoop | null;
+  /** The host can play the smooth start and end of a clip (the clip-fade command). An older Android package leaves this out. */
+  clipFadeSupported?: boolean;
   /** Android: buttons around Play/Pause in the notification. */
   notificationButtons?: NotificationButtons;
   noiseLearning?: boolean;
@@ -92,7 +94,9 @@ export type PlaybackState = {
   sleep?: import("./sleep").SleepState;
   error: PlaybackError | null;
 };
-export type PlaybackCommand = { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "cover-quality"; value: import("./youtube-library").CoverQuality } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+/** The smooth start and end of the clip that the person listens to, in seconds of the recording. Outside start..end the sound stays as it is. */
+export type ClipFade = { start: number; end: number; fadeIn: number; fadeOut: number };
+export type PlaybackCommand = { type: "clip-fade"; id: string; value: ClipFade | null } | { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "cover-quality"; value: import("./youtube-library").CoverQuality } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number; /** Only between panels of the interface: play after the player has arrived. Hosts do not get it. */ resume?: boolean } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -134,6 +138,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "speed") return Number.isFinite(command.value) && command.value >= 0.25 && command.value <= 3;
   if (command.type === "audio-effects") return typeof command.id === "string" && validAudioEffects(command.value);
   if (command.type === "audio-loop" || command.type === "audio-noise-learn") return typeof command.id === "string" && Number.isFinite(command.start) && Number.isFinite(command.end) && command.start >= 0 && command.end - command.start >= 0.099 && command.end - command.start <= 30 && (command.type !== "audio-loop" || typeof command.enabled === "boolean");
+  if (command.type === "clip-fade") return typeof command.id === "string" && (command.value === null || !!command.value && [command.value.start, command.value.end, command.value.fadeIn, command.value.fadeOut].every(value => Number.isFinite(value) && value >= 0) && command.value.end > command.value.start && command.value.end <= maxMediaDuration && command.value.fadeIn + command.value.fadeOut <= command.value.end - command.value.start + 0.001);
   if (command.type === "tape-rate") return typeof command.id === "string" && validTapeRate(command.value);
   if (command.type === "intervals") return [command.backward, command.forward].every(value => Number.isInteger(value) && value >= 1 && value <= 600);
   return false;

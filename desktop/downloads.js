@@ -59,7 +59,7 @@ async function inspectDownloadFacts(path, saved = {}, probe = true) {
   return facts;
 }
 
-async function findFfmpeg() {
+export async function findFfmpeg() {
   const binary = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
   for (const candidate of [join(dirname(process.execPath), binary), Bun.which(binary), "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].filter(candidate => candidate !== null)) {
     try { await access(candidate, constants.X_OK); return candidate; }

@@ -4,7 +4,8 @@
 import { validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { descriptionRecordId, noteRecordId } from "./data/note-text";
 import type { LibraryCommand } from "./library";
-import type { PlaybackCommand, PlaybackState } from "./playback";
+import type { ClipFade, PlaybackCommand, PlaybackState } from "./playback";
+import { clipFadeGain } from "./clip";
 
 const day = Date.UTC(2026, 11, 29), seconds = 180;
 const media = [
@@ -74,10 +75,12 @@ export function installDemoHost() {
   const source = (mediaId: string) => { if (!sources.has(mediaId)) sources.set(mediaId, toneUrl(330 + 110 * media.findIndex(item => item.id === mediaId))); return sources.get(mediaId)!; };
   audio.preload = "auto"; audio.src = source(currentMedia); audio.currentTime = 30;
   audio.addEventListener("timeupdate", () => { if (abLoop?.end !== undefined && audio.currentTime >= abLoop.end) audio.currentTime = abLoop.start; });
+  let fade: ClipFade | null = null;
+  setInterval(() => { audio.volume = fade ? clipFadeGain(fade, audio.currentTime) : 1; }, 30);
   const item = (mediaId: string) => ({ id: `demo-${mediaId}`, name: media.find(entry => entry.id === mediaId)?.title ?? mediaId, kind: "audio" as const, libraryMediaId: mediaId });
   const state = (): PlaybackState => ({
     items: media.map(entry => item(entry.id)), recent: [], currentId: `demo-${currentMedia}`, libraryMediaId: currentMedia, time: audio.currentTime, duration: Number.isFinite(audio.duration) ? audio.duration : seconds,
-    paused: audio.paused, loading: false, speed, backward: 15, forward: 30, error, librarySupported: true, repeat, shuffle, abLoop, audioAuditionReady: true, manualQueueSupported: false,
+    paused: audio.paused, loading: false, speed, backward: 15, forward: 30, error, librarySupported: true, repeat, shuffle, abLoop, clipFadeSupported: true, audioAuditionReady: true, manualQueueSupported: false,
   });
   async function open(mediaId: string, time = 0) { currentMedia = mediaId; abLoop = null; audio.src = source(mediaId); audio.currentTime = time; await audio.play().catch(() => {}); }
   async function playback(command: PlaybackCommand) {
@@ -87,6 +90,7 @@ export function installDemoHost() {
     else if (command.type === "speed") { speed = command.value; audio.playbackRate = speed; }
     else if (command.type === "repeat") repeat = command.value;
     else if (command.type === "shuffle") shuffle = command.value;
+    else if (command.type === "clip-fade") fade = command.value;
     else if (command.type === "ab-loop") abLoop = !abLoop ? { start: audio.currentTime } : abLoop.end === undefined ? { start: abLoop.start, end: Math.max(abLoop.start + 1, audio.currentTime) } : null;
     else if (command.type === "select" || command.type === "recent") await open(command.id.replace(/^demo-/, ""));
     return state();
@@ -116,6 +120,8 @@ export function installDemoHost() {
       if (request.type === "youtube-cover") return { thumbnail: null };
       if (request.type === "storage-usage") return { items: [] };
       if (request.type === "maintenance") return { settings: { backup: 0, count: 7, days: 30 }, checkedAt: day, backups: [] };
+      // The clip window with a made-up sound picture; the demo saves nothing.
+      if (request.type === "clip") return (request.command as { type: string }).type === "waveform" ? { local: true, peaks: Array.from({ length: 240 }, (_, idx) => 0.2 + 0.6 * Math.abs(Math.sin(idx / 5) * Math.cos(idx / 17))) } : { job: null };
       if (request.type === "transcription") return { config: { executable: "", model: "", ffmpeg: "", language: "" }, job: null };
     }
     throw new Error("demo");

@@ -1,5 +1,6 @@
 import { measureRecordingNoise } from "./noise-measurement.js";
 import { defaultAudioEffects, mpvAudioEffectsFilter } from "../src/audio-effects.ts";
+import { mpvClipFadeFilter } from "../src/clip.ts";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -360,6 +361,10 @@ export class MpvPlayer {
     try { await this.request(["af", "remove", "@shravanam-effects"]); } catch { /* No previous recording filter. */ }
     if (filter) await this.request(["af", "add", filter]);
   }
+  async setClipFade(fade) {
+    try { await this.request(["af", "remove", "@shravanam-clip-fade"]); } catch { /* No previous fade. */ }
+    if (fade) await this.request(["af", "add", mpvClipFadeFilter(fade)]);
+  }
   async setAudioLoop(loop) {
     await this.request(["set_property", "ab-loop-a", loop ? loop.start : "no"]);
     await this.request(["set_property", "ab-loop-b", loop ? loop.end : "no"]);
@@ -416,6 +421,7 @@ export class MpvPlayer {
       if (this.backend === "iina") await this.request(["set_property", "mute", true]);
       await this.request(["set_property", "pause", true]);
       await this.setAudioLoop(null);
+      await this.setClipFade(null);
       try { await this.request(["af", "remove", "@shravanam-learn"]); } catch { /* New source has no learning filter. */ }
       await this.request(["set_property", "force-media-title", stream?.title ?? ""]);
       await this.request(["set_property", "http-header-fields", stream?.headers ?? []]);
