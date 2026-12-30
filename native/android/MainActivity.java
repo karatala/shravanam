@@ -20,7 +20,7 @@ public class MainActivity extends BridgeActivity {
         this.registerPlugin(org.karatala.shravanam.player.SourceFeedsPlugin.class);
         this.config = DevelopmentServer.configuration(this);
         super.onCreate(savedInstanceState);
-        // The system Back button first asks the interface (an open settings section goes back to the list); else Android does its usual Back.
+        // The system Back button first asks the interface (one step back: a popup, a mode or a page); on the Library page Android does its usual Back.
         this.getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 OnBackPressedCallback callback = this;

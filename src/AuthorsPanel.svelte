@@ -23,6 +23,8 @@
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let openAuthor = $state<string | null>(null);
+  /** Returns to the list of authors; false when the list is already shown. */
+  export function closeAuthor(): boolean { if (!shown) return false; openAuthor = null; return true; }
   const cards = $derived(recordingCards(library));
   const words = $derived(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean));
   const matches = (value: string) => words.every(word => value.toLocaleLowerCase().includes(word));

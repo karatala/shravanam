@@ -143,6 +143,7 @@
   import PageTabsDialog from "./PageTabsDialog.svelte";
   import SelectionBar from "./SelectionBar.svelte";
   import AuthorsPanel from "./AuthorsPanel.svelte";
+  import { closeTopOverlay } from "./system-back";
   import { clearRecordingSelection, recordingSelection, setRecordingCardContext } from "./recording-selection";
 
   let { connectionStatus = "", online = true }: { connectionStatus?: string; online?: boolean } = $props();
@@ -352,8 +353,8 @@
     if (previous?.panel === "settings" && previous.settingsPage === parent) goBack(); else navigate("settings", { settingsPage: parent });
     if (keyboard) void tick().then(() => focusSettingsRow(closed));
   }
-  // The Android system Back button closes an open settings section; on other pages it keeps its usual action.
-  onMount(() => { window.shravanamBack = () => { if (panel !== "settings" || !settingsPage) return false; closeSettingsSection(); return true; }; return () => { delete window.shravanamBack; }; });
+  // MainActivity asks here first and leaves the application only on false.
+  onMount(() => { window.shravanamBack = systemBack; return () => { delete window.shravanamBack; }; });
   let addingBookmark = $state(false);
   let bookmarkError = $state("");
   let savedView = $state(androidDownloadsPreview ? "downloads" : rememberedView?.savedView || "materials");
@@ -391,7 +392,7 @@
   // The status check runs only on the Player page.
   let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
-  let playlistsPanel = $state<SourceFeedsPanel>();
+  let playlistsPanel = $state<SourceFeedsPanel>(), authorsPanel = $state<AuthorsPanel>();
   let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let libraryPanel = $state<LibraryPanel>();
@@ -1015,6 +1016,24 @@
     settingsPage = previous.settingsPage;
     showPanel(previous.panel, previous.scroll);
   }
+  /** The Android system Back button (owner request of 2026-12-30): one press takes back one visible step. The order: the top popup or window, the queue, a selection, the edit mode, the search or the open author, then the page before. Without a page before it goes to the Library, and only the Library leaves the application. */
+  function systemBack(): boolean {
+    if (closeTopOverlay()) return true;
+    if (queueOpen && !(panel === "player" && stageWide)) { closeQueue(); return true; }
+    if ($recordingSelection.active) { clearRecordingSelection(); return true; }
+    if (panel === "player" && markerSelection && detailsTab === "marks") { (markerEditor as unknown as { clearSelection: () => void }).clearSelection(); return true; }
+    if (panel === "player" && detailsEditing) { toggleDetailsEdit(); return true; }
+    if (panel === "editor" && pageMarkSelection && recordingTab === "marks") { libraryPanel?.clearRowSelection(); return true; }
+    if (panel === "editor" && readerMode === "edit" && libraryPanel) { libraryPanel.setEditing(false); return true; }
+    if (panel === "saved" && librarySearching) { libraryQuery = ""; librarySearching = false; return true; }
+    if (panel === "saved" && savedView === "authors" && authorsPanel?.closeAuthor()) return true;
+    if (navigationHistory.length) { goBack(); return true; }
+    // After a start there is no page before. These steps add no history entry, so the next press goes on and does not return here.
+    if (panel === "settings" && settingsPage) { settingsPage = settingsParent(settingsShown); showPanel("settings", 0); return true; }
+    if (panel === "saved" && savedView === "materials") return false;
+    savedView = "materials"; showPanel("saved", 0);
+    return true;
+  }
   function openNoticeSource(event: Event) {
     if (!(event.target instanceof HTMLElement)) return;
     const source = event.target.closest<HTMLElement>("[data-notice-page]");
@@ -1532,7 +1551,7 @@
     </div>
   {:else if android && playback.downloadsSupported}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "downloads"}><AndroidDownloads bind:this={androidDownloadsPanel} onsettings={() => navigate("settings", {settingsPage:"storage"})} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={playback.librarySupported ? refreshLibrary : undefined} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} sourceUrl={playback.sourceUrl ?? ""} active={panel === "saved" && savedView === "downloads"} onplay={state => { playback = state; interfaceError = null; navigate("player"); }} /></div>{/if}
   {#if feedsSupported || savedLibrary?.records.some(record => record.kind === "playlist")}<div class="workspace-panel" hidden={panel !== "saved" || savedView !== "feeds"}><SourceFeedsPanel sort={librarySort} onopenlink={openDetailsLink} ontrash={trashRecording} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} bind:this={playlistsPanel} library={savedLibrary} active={panel === "saved" && savedView === "feeds"} {russian} supported={feedsSupported} playlistPlayback={nativeDesktop || playback.playlistQueueSupported} ondownloadplaylist={android && playback.backgroundWorkSupported ? queueAndroidPlaylist : undefined} ondownloadsqueued={() => downloadPanel?.refreshDownloads()} currentMediaId={currentLibraryId} oncommand={nativePlayer ? action => libraryCommand(action, false) : undefined} onrefresh={refreshLibrary} onqueue={queueSupported ? enqueue : undefined} onplay={(mediaId, playlistId, time) => nativePlayer ? libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) }) : openSaved(mediaId, time)} /></div>{/if}
-  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
+  <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "authors"}><AuthorsPanel bind:this={authorsPanel} library={savedLibrary} {russian} query={libraryQuery} sort={librarySort} cardView={libraryView} playback={cardPlayback} onopen={mediaId => openSaved(mediaId)} onqueue={queueSupported ? enqueue : undefined} onread={readSaved} onedit={editSaved} onshare={shareSaved} /></div>
   <div class="workspace-panel" hidden={panel !== "saved" || savedView !== "trash"}>{#if savedLibrary}<TrashPanel bind:this={trashPanel} sort={librarySort} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} library={savedLibrary} query={libraryQuery} {russian} currentMediaId={currentLibraryId} files={downloadPanel?.trashedFiles()} onfiles={(action, ids) => downloadPanel!.changeFiles(action, ids)} onrestore={restoreRecording} onpurge={purgeRecordings} />{/if}</div>
   {#if panel === "saved" && savedView !== "trash"}
     <LibraryAddPopup label={savedView === "downloads" ? text("Download by link", "Скачать по ссылке") : savedView === "feeds" ? text("Add playlist", "Добавить плейлист") : text("Add to library", "Добавить в библиотеку")} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} pending={openingLink} bind:open={libraryAdding}>
