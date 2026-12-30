@@ -108,8 +108,10 @@ test("standard Android preparation includes runtime server settings and the debu
   await copyFile("scripts/prepare-video.js", join(directory, "scripts/prepare-video.js"));
   await copyFile("scripts/prepare-android.js", join(directory, "scripts/prepare-android.js"));
   await copyFile("scripts/native-profile.js", join(directory, "scripts/native-profile.js"));
+  await copyFile("scripts/android-manifest.js", join(directory, "scripts/android-manifest.js"));
+  await mkdir(join(directory, "android/app/src/main"), { recursive: true });
+  await writeFile(join(directory, "android/app/src/main/AndroidManifest.xml"), '<application android:allowBackup="true"></application>');
   await writeFile(join(directory, "android/settings.gradle"), "// fixture settings\n");
-  await mkdir(join(directory, "android/app"));
   await mkdir(join(directory, "android/app/src/main/res/mipmap-mdpi"), { recursive: true });
   await writeFile(join(directory, "android/app/src/main/res/mipmap-mdpi/ic_launcher.png"), "template");
   await writeFile(join(directory, "android/app/build.gradle"), "// fixture app\n");
@@ -118,6 +120,7 @@ test("standard Android preparation includes runtime server settings and the debu
   await writeFile(join(directory, "android/app/src/main/res/values/styles.xml"), '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n        <item name="android:background">@drawable/splash</item>\n    </style>\n</resources>\n');
   const result = await run(directory, prepareArgs());
   expect(result.code).toBe(0);
+  expect(await readFile(join(directory, "android/app/src/main/AndroidManifest.xml"), "utf8")).toContain('android:allowBackup="false"');
   const styles = await readFile(join(directory, "android/app/src/main/res/values/styles.xml"), "utf8");
   expect(styles).not.toContain("@drawable/splash");
   expect(styles).toContain('<item name="windowSplashScreenBackground">#000000</item>');
