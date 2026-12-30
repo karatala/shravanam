@@ -248,8 +248,8 @@ export async function createLibraryStore(tables) {
     deviceId: () => store.identity.prefix,
     revision: () => store.identity.revision,
     recovery: () => clone(store.previous),
-    /** @param {string} key */
-    binding: key => { const binding = activeBinding(store, key); return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
+    /** @param {string | null} key */
+    binding: key => { const binding = key ? activeBinding(store, key) : undefined; return binding ? { mediaId: binding.mediaId, progressId: binding.progressId, generation: binding.generation } : undefined; },
     purgedBindingKeys() {
       const live = new Set(store.library.records.flatMap(record => record.kind === "media" ? [record.id] : []));
       return new Set(Object.keys(store.bindings).filter(key => !live.has(store.bindings[key].mediaId)));

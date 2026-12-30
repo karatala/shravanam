@@ -89,6 +89,45 @@ export type DownloadMedia = {
   cacheAudio?: (url: string, destinationFor: (extension: string, title?: string) => string, signal: AbortSignal, onProgress: (filled: number, total: number) => void) => Promise<string | null>;
   fillSiteDownload?: (source: any, stream: any, destination: string, signal: AbortSignal, onProgress: (filled: number, total: number) => void) => Promise<boolean>;
 };
+/** The address of a recording on YouTube or another site. A YouTube link has `videoId` and can have `start`; a link of another site has `site`. */
+export type LinkSource = { id: string; url: string; videoId?: string; start?: number; site?: boolean; mediaType?: MediaKind };
+/** A file that the person opened. */
+export type RecentFile = { id: string; path: string; name: string; title?: string; kind: MediaKind; file?: FileIdentity };
+/** A link that is being opened. The person can change `autoplay`, `position` and `audioOnly` until it plays. */
+export type OpeningLink = {
+  source: LinkSource;
+  mediaId: string | null;
+  autoplay: boolean;
+  position: number | undefined;
+  audioOnly: boolean | undefined;
+  explicit: boolean;
+  automatic: boolean;
+  gap: boolean;
+  abort: AbortController;
+  fail: ((error: unknown) => void) | null;
+  restoreQueue: (() => void) | null;
+  done: Promise<void> | null;
+};
+/** Parts of the player host that main.js or a test can replace. */
+export type MediaDependencies = {
+  tables?: import("./library-tables.js").OpenTables;
+  resolveYouTube?: (source: any, audioOnly: boolean, signal?: AbortSignal) => Promise<any>;
+  resolveYouTubeVideo?: (source: any, signal?: AbortSignal) => Promise<any>;
+  resolveSite?: (source: any, signal?: AbortSignal, tools?: PageTools) => Promise<any>;
+  resolveSiteFallback?: PageTools["fallback"];
+  autosave?: { interval?: number; libraryInterval?: number };
+  sourceFeeds?: Partial<Parameters<typeof import("./source-feeds.js").createSourceFeeds>[0]>;
+  mediaCache?: Awaited<ReturnType<typeof import("./media-cache.js").createMediaCache>> | null;
+  Player?: typeof import("./mpv.js").MpvPlayer;
+  chooseRelink?: Parameters<typeof import("./relink.js").createRelinker>[1];
+  fetchCover?: typeof import("./youtube.js").fetchYouTubeCover;
+  extractLibraryMetadata?: typeof import("./youtube.js").extractLibraryMetadata;
+  clip?: Parameters<typeof import("./clip.js").createClipper>[2];
+  transcription?: Parameters<typeof import("./transcription.js").createTranscription>[2];
+  speech?: ProcessOptions;
+  notificationAudio?: ProcessOptions;
+  screenLocked?: () => boolean | undefined;
+};
 export type MediaKind = "audio" | "video";
 /** The link of a key of this device (a file or an address) to a recording. */
 export type StoreBinding = { mediaId: string; progressId: string; path?: string; source?: string };

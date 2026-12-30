@@ -399,7 +399,7 @@ export class MpvPlayer {
     try { await this.request(["af", "remove", "@shravanam-clip-fade"]); } catch { /* No previous fade. */ }
     if (fade) await this.request(["af", "add", mpvClipFadeFilter(fade)]);
   }
-  async setAudioLoop(/** @type {{ start: number, end: number } | null} */ loop) {
+  async setAudioLoop(/** @type {{ start: number, end?: number } | null} */ loop) {
     await this.request(["set_property", "ab-loop-a", loop ? loop.start : "no"]);
     await this.request(["set_property", "ab-loop-b", loop ? loop.end : "no"]);
   }
@@ -433,7 +433,7 @@ export class MpvPlayer {
   }
 
   /** @typedef {{ title?: string, headers?: string[], hasVideo?: boolean, audio?: { url: string, headers: string[] } }} MpvStream A network stream that the player opens in place of a local file. */
-  async load(/** @type {string} */ path, /** @type {number} */ speed, position = 0, autoplay = true, stream = /** @type {MpvStream | null} */ (null), tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
+  async load(/** @type {string} */ path, /** @type {number} */ speed, position = 0, autoplay = true, stream = /** @type {MpvStream | null} */ (null), tapeRate = /** @type {number} */ (tapeCorrection.neutral), effects = defaultAudioEffects) {
     await this.cancelNoiseMeasurement();
     this.mediaGeneration++;
     this.videoGeneration++;
