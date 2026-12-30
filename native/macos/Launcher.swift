@@ -30,10 +30,11 @@ final class DocumentLauncher: NSObject, NSApplicationDelegate {
         self.pending.removeAll()
     }
 
-    func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        if self.started { self.runHost(filenames, primary: false) }
-        else { self.pending.append(contentsOf: filenames) }
-        sender.reply(toOpenOrPrint: .success)
+    // Files and shravanam: links come here together. The host tells them apart.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let items = urls.map { $0.isFileURL ? $0.path : $0.absoluteString }
+        if self.started { self.runHost(items, primary: false) }
+        else { self.pending.append(contentsOf: items) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

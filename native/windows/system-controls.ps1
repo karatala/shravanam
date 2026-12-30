@@ -14,6 +14,72 @@ using System.Windows.Forms;
 using Windows.Media;
 using Windows.Media.Playback;
 
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] internal class AudioDevices { }
+[ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface IAudioDevice {
+    [PreserveSig] int Activate(ref Guid type, int context, IntPtr parameters, out IntPtr created);
+    [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+    [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    [PreserveSig] int GetState(out int state);
+}
+[StructLayout(LayoutKind.Sequential)] public struct AudioPropertyKey { public Guid Group; public int Id; }
+[ComVisible(true), Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] public interface IAudioDeviceEvents {
+    [PreserveSig] int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string id, int state);
+    [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string id);
+    [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string id);
+    [PreserveSig] int OnDefaultDeviceChanged(int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string id);
+    [PreserveSig] int OnPropertyValueChanged([MarshalAs(UnmanagedType.LPWStr)] string id, AudioPropertyKey key);
+}
+[ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] internal interface IAudioDevices {
+    [PreserveSig] int EnumAudioEndpoints(int flow, int states, out IntPtr devices);
+    [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IAudioDevice device);
+    [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IAudioDevice device);
+    [PreserveSig] int RegisterEndpointNotificationCallback(IAudioDeviceEvents events);
+    [PreserveSig] int UnregisterEndpointNotificationCallback(IAudioDeviceEvents events);
+}
+
+/** Reports that the output device in use was unplugged. A device that the person only switches away from is still active and is not reported. */
+[ComVisible(true)] public sealed class AudioOutputWatch : IAudioDeviceEvents {
+    private readonly IAudioDevices devices = (IAudioDevices)new AudioDevices();
+    private readonly Action changed;
+    private string output;
+    private string earlier;
+    private DateTime earlierAt;
+    // The system calls these methods on its own thread and does not allow device calls there: the owner checks on its thread.
+    public AudioOutputWatch(Action changed) { this.changed = changed; this.output = this.DefaultOutput(); Marshal.ThrowExceptionForHR(this.devices.RegisterEndpointNotificationCallback(this)); }
+    public int OnDeviceStateChanged(string id, int state) { this.changed(); return 0; }
+    public int OnDeviceAdded(string id) { return 0; }
+    public int OnDeviceRemoved(string id) { this.changed(); return 0; }
+    public int OnDefaultDeviceChanged(int flow, int role, string id) { if (flow == 0 && role == 1) this.changed(); return 0; }
+    public int OnPropertyValueChanged(string id, AudioPropertyKey key) { return 0; }
+    public void Close() { this.devices.UnregisterEndpointNotificationCallback(this); }
+    private string DefaultOutput() {
+        IAudioDevice device; string id;
+        return this.devices.GetDefaultAudioEndpoint(0, 1, out device) == 0 && device != null && device.GetId(out id) == 0 ? id : null;
+    }
+    private bool Active(string id) {
+        IAudioDevice device; int state;
+        return this.devices.GetDevice(id, out device) == 0 && device != null && device.GetState(out state) == 0 && state == 1;
+    }
+    /** Some drivers switch the speakers off when headphones are plugged in: then nothing became loud. */
+    private static bool Headphones(string id) {
+        int dot = id == null ? -1 : id.LastIndexOf('.');
+        if (dot < 0) return false;
+        try {
+            object form = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\" + id.Substring(dot + 1) + @"\Properties", "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},0", null);
+            return form is int && ((int)form == 3 || (int)form == 5);
+        } catch (Exception) { return false; }
+    }
+    /** True one time for each unplugged output. The default device can change shortly before the old one is reported as absent. */
+    public bool Removed() {
+        string current = this.DefaultOutput();
+        if (current != this.output) { this.earlier = this.output; this.earlierAt = DateTime.UtcNow; this.output = current; }
+        else if (current != null && !this.Active(current)) { this.earlier = current; this.earlierAt = DateTime.UtcNow; }
+        if (this.earlier == null || (DateTime.UtcNow - this.earlierAt).TotalSeconds > 3 || this.Active(this.earlier)) return false;
+        this.earlier = null;
+        return !Headphones(current);
+    }
+}
+
 public sealed class ShravanamSystemControls : Form {
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(IntPtr window, int id);
@@ -60,6 +126,7 @@ public sealed class ShravanamSystemControls : Form {
     private bool? displayOff = null;
     private bool sessionNotificationsRegistered = false;
     private IntPtr displayNotification = IntPtr.Zero;
+    private AudioOutputWatch audioOutput = null;
 
     private static void Emit(object message) {
         lock (outputLock) { Console.WriteLine(new JavaScriptSerializer().Serialize(message)); Console.Out.Flush(); }
@@ -91,6 +158,8 @@ public sealed class ShravanamSystemControls : Form {
         this.displayNotification = RegisterPowerSettingNotification(windowHandle, ref displaySetting, 0);
         this.sessionLocked = ReadSessionLocked();
         this.PublishDevice(false);
+        try { this.audioOutput = new AudioOutputWatch(() => { try { this.BeginInvoke(new Action(this.CheckAudioOutput)); } catch (InvalidOperationException) { } }); }
+        catch (Exception) { this.audioOutput = null; } // Without an audio service nothing can play or be unplugged.
         this.FormClosed += (sender, args) => this.Release();
         var inputThread = new Thread(this.ReadInput);
         inputThread.IsBackground = true;
@@ -117,6 +186,8 @@ public sealed class ShravanamSystemControls : Form {
     private void PublishDevice(bool activity) {
         Emit(new { type = "device", sessionLocked = this.sessionLocked, displayOff = this.displayOff, activity = activity });
     }
+
+    private void CheckAudioOutput() { if (!this.disposing && this.audioOutput != null && this.audioOutput.Removed()) Emit(new { type = "output-removed" }); }
 
     private void RefreshSessionLocked() {
         bool? current = ReadSessionLocked();
@@ -242,6 +313,7 @@ public sealed class ShravanamSystemControls : Form {
     private void Release() {
         if (this.disposing) return;
         this.disposing = true;
+        if (this.audioOutput != null) this.audioOutput.Close();
         if (this.sessionNotificationsRegistered) WTSUnRegisterSessionNotification(this.Handle);
         if (this.displayNotification != IntPtr.Zero) UnregisterPowerSettingNotification(this.displayNotification);
         foreach (int id in this.shortcuts.Keys) UnregisterHotKey(this.Handle, id);

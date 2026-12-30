@@ -19,6 +19,8 @@ final class PlaybackCache {
     String cacheFillId;
     volatile String cacheKey;
     boolean cacheWriting;
+    /** The opened stream has only its cached part: its site did not answer. */
+    private boolean savedOnly;
     private String audioSaveVideoId = "";
     private long audioSaveListenedMs;
     private long audioSaveCheckedAt;
@@ -34,12 +36,25 @@ final class PlaybackCache {
         this.cacheFillId = fillId;
         this.cacheKey = key;
         this.cacheWriting = false;
+        this.savedOnly = false;
         if (key != null) {
             try { this.cacheWriting = !MediaCache.filling(fillId); upstream = MediaCache.factory(this.service, upstream, this.cacheWriting); }
             catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.open.failed", "Streaming without the shared cache", failure); this.cacheKey = null; this.cacheWriting = false; }
         }
         return new DefaultMediaSourceFactory(this.service).setDataSourceFactory(upstream).createMediaSource(item);
     }
+
+    /** Plays cached audio without its site. A missing part ends playback with an error at that position, and Play then asks the site again. */
+    androidx.media3.exoplayer.source.MediaSource savedAudioSource(MediaItem item, String key, String fillId) throws java.io.IOException {
+        this.cacheHeaders = null;
+        this.cacheFillId = fillId;
+        this.cacheKey = key;
+        this.cacheWriting = false;
+        this.savedOnly = true;
+        return new DefaultMediaSourceFactory(this.service).setDataSourceFactory(MediaCache.factory(this.service, androidx.media3.datasource.PlaceholderDataSource.FACTORY, false)).createMediaSource(item);
+    }
+    /** Playback stopped because the next part is not in the cache. */
+    boolean stoppedAtGap() { return this.savedOnly && this.cacheKey != null; }
 
     String cacheKey() { return this.cacheKey; }
     boolean readingCache(String key) { return key.equals(this.cacheKey); }

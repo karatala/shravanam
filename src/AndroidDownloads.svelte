@@ -163,9 +163,10 @@
   /** The playlist that is being written to the queue now, so the banner answers before the phone does. */
   let adding = $state.raw<{ title: string; count: number } | null>(null);
   export function downloadProgress(): DownloadProgress | undefined {
+    // Automatic downloads that wait for Wi-Fi can wait for days, so they are only in the list and not in the banner.
     if (adding) return { state: "adding", title: adding.title, remaining: adding.count };
     const entries = background?.supported
-      ? background.queue.paused ? [] : pendingJobs.flatMap(job => ["running", "queued", "waiting"].includes(job.status) && job.request.type === "download" ? [{ status: job.status, url: job.request.url, title: queueTitle(job), percent: jobPercent(job) }] : [])
+      ? background.queue.paused ? [] : pendingJobs.flatMap(job => ["running", "queued", "waiting"].includes(job.status) && job.request.type === "download" && !(job.reason === "wifi" && job.origin === "auto") ? [{ status: job.status, url: job.request.url, title: queueTitle(job), percent: jobPercent(job) }] : [])
       : unfinished.map(item => ({ status: item.id === downloads.activeId ? "running" : item.status, url: item.url, title: item.title, percent: item.total > 0 ? item.percent : undefined }));
     const entry = entries.find(item => downloadWork(item.status) === "active") ?? entries.find(item => item.status === "queued") ?? entries[0];
     if (!entry) return undefined;
@@ -262,6 +263,19 @@
     catch (cause) { error = failure(cause); failureRetry = () => open(id,audioOnly); }
     finally { pending = false; }
   }
+  /** Play for a recording that is not downloaded yet: the saved part plays from this device, the rest comes from the network. */
+  function playJob(job: TransferJob): RecordingCardAction | undefined {
+    if (job.request.type !== "download" || !onplaybackcommand) return undefined;
+    const { url } = job.request, operation = playbackCardAction(playback, { url }, library);
+    const run = async () => {
+      if (pending || preview) return;
+      pending = true; error = "";
+      try { await onplaybackcommand!(operation === "open" ? { type: "open-youtube", url, audioOnly: true } : { type: "pause", value: operation === "pause" }); }
+      catch (cause) { error = failure(cause); failureRetry = run; }
+      finally { pending = false; }
+    };
+    return { label: operation === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"), path: iconPaths[operation === "pause" ? "pause" : "play"], disabled: preview || pending, run };
+  }
   onMount(() => {
     if (preview) {
       ({ downloads, background } = previewDownloads());
@@ -287,7 +301,7 @@
     </div>
   {/if}
 
-  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} {savedIds} percentFor={jobPercent} {onopenplaylist} {onsettings}>
+  {#if background?.supported}<TransferQueuePanel queue={background.queue} {russian} {library} {query} {cardView} {onread} {onedit} {onshare} oncommand={queueAction} titleFor={queueTitle} playFor={playJob} issueFor={job => queueIssue(job)?.label ?? ""} disabled={pending} {savedIds} percentFor={jobPercent} {onopenplaylist} {onsettings}>
     {#snippet savedMembers(playlistId)}{#each groups.filter(group => queuedPlaylists.get(playlistId)?.has(mediaFor(group.items[0]?.url ?? "") ?? "")) as group (group.sourceId)}{#each group.items as item (item.id)}{@render downloadCard(group, item)}{/each}{/each}{/snippet}
   </TransferQueuePanel>{/if}
 

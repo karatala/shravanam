@@ -10,7 +10,7 @@ import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
-import { contentRange, isSiteSource, resolveSite, siteSource } from "./site-media.js";
+import { contentRange, fileVersion, isSiteSource, resolveSite, siteSource } from "./site-media.js";
 import { siteMediaExtension } from "../src/sites/resolve.ts";
 import { keptLongEnough } from "../src/storage-policy.ts";
 
@@ -312,14 +312,27 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
     if (stream.insecure) record.insecure = true; else delete record.insecure;
     const partPath = join(directory, "media.part"), partFactsPath = join(directory, "media.part.json");
+    if (stream.size > maxSiteDownloadBytes) throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ.");
     let offset = 0, saved = {};
     try { offset = (await stat(partPath)).size; } catch { /* A new download starts at zero. */ }
+    // Playback and this download use the same stored bytes. An older .part file, or a site without a file size, continues below.
+    if (!offset && stream.size && media.fillSiteDownload) {
+      const destination = join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${stream.extension ?? (stream.mediaType === "video" ? "mp4" : "mp3")}`);
+      let filled;
+      try { filled = await media.fillSiteDownload(source, stream, destination, job.abort.signal, (bytes, total) => { record.percent = Math.min(99, bytes / total * 100); }); }
+      catch (error) {
+        if (job.cancelled || error.code === "ENOSPC" || error.message.includes(" / ") || String(error.code).startsWith("site-")) throw error;
+        console.warn("Site download stopped", error.code ?? error.name);
+        throw new Error("Download stopped before the end. Check the connection, then retry; finished bytes are kept. / Загрузка прервалась. Проверьте подключение и повторите; скачанная часть сохранена.");
+      }
+      if (filled || job.cancelled) return filled ? destination : null;
+    }
     try { saved = JSON.parse(await readFile(partFactsPath, "utf8")) ?? {}; } catch { /* An older part has no saved facts. */ }
     const headers = { "user-agent": "Mozilla/5.0 Shravanam", "accept-encoding": "identity" };
     for (const line of stream.headers) { const split = line.indexOf(":"); headers[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim(); }
     // The resolver already followed redirects; a new one could carry the cookie to another host, so it fails here.
     const request = extra => fetch(stream.url, { signal: job.abort.signal, headers: { ...headers, ...extra }, redirect: "manual" });
-    const versionOf = answer => { const etag = answer.headers.get("etag"); return etag && !etag.startsWith("W/") ? etag : answer.headers.get("last-modified"); };
+    const versionOf = answer => fileVersion(answer.headers);
     let response = await request(offset > 0 ? { range: `bytes=${offset}-`, ...(typeof saved.version === "string" ? { "if-range": saved.version } : {}) } : {});
     let range = response.status === 206 ? contentRange(response.headers.get("content-range")) : null;
     // Continue only when the site sends exactly the next bytes of the same file. Otherwise download it again from the start.
@@ -396,6 +409,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       return next.finally(pump);
     },
     files,
+    /** This recording has a download that is not finished, so its stored part must stay. @param {string} sourceId */
+    unfinished: sourceId => records.some(record => !record.trashedAt && record.status !== "ready" && downloadSource(record.url).id === sourceId),
     /** The recordings of these addresses were deleted for ever, so their files go too. @param {string[]} urls */
     removeRecordings: urls => change(async () => {
       const ids = new Set(urls.map(url => downloadSource(url).id)), chosen = records.filter(record => ids.has(downloadSource(record.url).id)), job = active;

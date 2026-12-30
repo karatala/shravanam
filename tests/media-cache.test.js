@@ -26,7 +26,7 @@ function upstream(bytes) {
 
 async function store(limitBytes = 1024 ** 3) {
   const profile = await mkdtemp(join(tmpdir(), "shravanam-cache-"));
-  const cache = await createMediaCache(profile, { limitBytes });
+  const cache = await createMediaCache(profile, { limitBytes, retryWaits: [10, 10] });
   cleanup.push(async () => { await cache.close(); await rm(profile, { recursive: true, force: true }); });
   return { cache, profile };
 }
@@ -83,6 +83,52 @@ test("an audio download reuses played bytes, renews an expired address and keeps
   expect(source.requests.filter(request => request.path === "/old").length).toBe(1);
   expect(progress.at(-1)).toEqual([bytes.length, bytes.length]);
   expect(cache.state().usedBytes).toBe(0);
+});
+
+test("a stored part plays without its site after a restart, and a missing part is reported as a gap", async () => {
+  const chunk = mediaCacheBounds.chunkBytes, bytes = content(chunk + 400_000), siteId = "a".repeat(64), page = "https://example.org/talk";
+  const source = upstream(bytes);
+  const { cache, profile } = await store();
+  const file = { url: `${source.base}/old`, headers: ["Cookie: secret=1"], formatId: "0123456789abcdef", size: bytes.length, extension: "mp3", title: "Talk", mediaType: "audio" };
+  const stream = await cache.playable(siteId, file, async () => file, page);
+  await (await fetch(stream.url, { headers: { range: "bytes=0-299999" } })).arrayBuffer();
+  expect(cache.streams()).toMatchObject([{ url: page, bytes: chunk, total: bytes.length }]);
+  await cache.close();
+  const index = await readFile(join(profile, "media-cache", "index.json"), "utf8");
+  expect(index).not.toContain("secret");
+  expect(index).not.toContain(source.base);
+  const later = await createMediaCache(profile, { limitBytes: 1024 ** 3, retryWaits: [] });
+  cleanup.push(() => later.close());
+  const offline = async () => { throw new Error("No network"); };
+  expect(later.stored(siteId, offline)).toBeNull();
+  expect(later.stored(siteId, offline, 0.99)).toBeNull();
+  const saved = later.stored(siteId, offline, 0.5);
+  expect(saved).toMatchObject({ title: "Talk", mediaType: "audio", extension: "mp3", headers: [] });
+  expect(new Uint8Array(await (await fetch(saved.url, { headers: { range: "bytes=1000-99999" } })).arrayBuffer())).toEqual(bytes.slice(1000, 100_000));
+  expect(later.broken(saved.cacheKey)).toBe(false);
+  await expect((async () => (await fetch(saved.url, { headers: { range: `bytes=${chunk - 1000}-` } })).arrayBuffer())()).rejects.toThrow();
+  expect(later.broken(saved.cacheKey)).toBe(true);
+  // The network is back: only the missing part is transferred, and then the copy is complete.
+  source.requests.length = 0;
+  const again = later.stored(siteId, async () => file, 0.5);
+  expect(new Uint8Array(await (await fetch(again.url, { headers: { range: `bytes=${chunk - 1000}-` } })).arrayBuffer())).toEqual(bytes.slice(chunk - 1000));
+  expect(source.requests.map(request => request.range)).toEqual([[chunk, bytes.length - 1]]);
+  expect(later.stored(siteId, offline)).toMatchObject({ title: "Talk" });
+});
+
+test("a new version of a site file never continues the stored one, and an unfinished download stays in the store", async () => {
+  const chunk = mediaCacheBounds.chunkBytes, bytes = content(chunk + 50_000), siteId = "b".repeat(64);
+  const source = upstream(bytes);
+  const { cache } = await store(1);
+  cache.keepUnfinished(id => id === siteId);
+  const file = { url: `${source.base}/old`, headers: [], formatId: "0123456789abcdef", size: bytes.length, title: "Talk" };
+  const stream = await cache.playable(siteId, file, async () => ({ ...file, url: `${source.base}/new`, formatId: "fedcba9876543210" }), "https://example.org/talk");
+  await (await fetch(stream.url, { headers: { range: "bytes=0-49999" } })).arrayBuffer();
+  await Bun.sleep(20);
+  expect(cache.state().usedBytes).toBe(chunk);
+  source.expire();
+  await expect((async () => (await fetch(stream.url)).arrayBuffer())()).rejects.toThrow();
+  expect(source.requests.some(request => request.path === "/new")).toBe(false);
 });
 
 test("the limit removes the oldest unused entries, and 0 turns the cache off", async () => {

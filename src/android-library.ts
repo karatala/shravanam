@@ -10,6 +10,7 @@ import { collectPlayback, newAndroidRecords, playerChanges, putPrimary, reconcil
 import { libraryChange } from "./data/android-change";
 import { currentAndroidRecords } from "./data/android-records-read";
 import { importYouTubeRecords, youtubeLibraryUrl, youtubeCommentPreview, normalizeYouTubeMaterials } from "./youtube-library";
+import { importSiteTexts, siteItemUrl } from "./sites/materials";
 import { recordLog } from "./app-log";
 import { timed } from "./timing-log";
 import { libraryFailure, validLibraryRequest, type LibraryRequest, type NativeLibraryState } from "./library-client";
@@ -192,6 +193,13 @@ async function importYouTube(mediaId: string, language: string) {
     recordLog(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
     return { ...state(), materials: payload.acquisition };
   });
+}
+/** Desktop saves these texts when it opens the recording; on Android the page was read by native code. */
+async function importSite(mediaId: string) {
+  await load();
+  const texts = await androidPlayer.siteTexts({ url: siteItemUrl(store.library, mediaId) });
+  if (importSiteTexts(store.library, mediaId, texts).length) await changeLibrary(() => { store.library.records.push(...importSiteTexts(store.library, mediaId, texts)); });
+  return state();
 }
 async function youtubeComments(mediaId: string, limit: number) {
   const url = await youtubeAddress(mediaId), payload = await androidPlayer.youtubeLibraryMetadata({ url, language: "en", comments: true, limit });
@@ -391,6 +399,7 @@ export function androidLibraryRequest(request: LibraryRequest) {
   if (request.type === "youtube-comments") return youtubeSerialized(() => youtubeComments(request.mediaId, request.limit));
   if (request.type === "youtube-cover") return youtubeAddress(request.mediaId).then(url => androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "", limitBytes: coverCacheLimitBytes }));
   if (request.type === "command" && request.command.type === "import-youtube") { const { mediaId, language } = request.command; return youtubeSerialized(() => importYouTube(mediaId, language)); }
+  if (request.type === "command" && request.command.type === "import-site") { const { mediaId } = request.command; return serialized(() => importSite(mediaId)); }
   return serialized(() => dispatch(request));
 }
 

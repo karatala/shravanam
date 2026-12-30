@@ -19,6 +19,7 @@ final class SystemControls {
     private var timer: Timer?
     private var previousDisplay: Bool?
     private var audioDevice: AudioObjectID = 0
+    private var outputSource: UInt32 = 0
     private var volumeListeners: [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     init() {
@@ -117,6 +118,24 @@ final class SystemControls {
             self.volumeListeners.append((object, address, callback))
         }
     }
+    private func alive(_ device: AudioObjectID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsAlive, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var value = UInt32(0)
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr && value != 0
+    }
+    // A Mac with one device for the speakers and the socket changes only the source: 'hdpn' is headphones.
+    private func readSource() -> UInt32 {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        var value = UInt32(0)
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(self.audioDevice, &address, 0, nil, &size, &value) == noErr ? value : 0
+    }
+    private func sourceChanged() {
+        let previous = self.outputSource
+        self.outputSource = self.readSource()
+        if previous == 0x6864706E && self.outputSource != previous { self.emit(["type": "output-removed"]) }
+    }
     private func observeOutput() {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         var device = AudioObjectID(0)
@@ -124,7 +143,13 @@ final class SystemControls {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr, device != self.audioDevice else { return }
         for (object, original, callback) in self.volumeListeners where object != AudioObjectID(kAudioObjectSystemObject) { var value = original; AudioObjectRemovePropertyListenerBlock(object, &value, .main, callback) }
         self.volumeListeners.removeAll { $0.0 != AudioObjectID(kAudioObjectSystemObject) }
+        let previous = self.audioDevice
         self.audioDevice = device
+        self.outputSource = self.readSource()
+        // The system can choose the next device a moment before it reports the unplugged one as absent.
+        if previous != 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in if let helper = self, !helper.closed, !helper.alive(previous) { helper.emit(["type": "output-removed"]) } } }
+        var source = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDataSource, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        self.listen(device, &source) { [weak self] _, _ in self?.sourceChanged() }
         for element in [kAudioObjectPropertyElementMain, AudioObjectPropertyElement(1), AudioObjectPropertyElement(2)] {
             for selector in [kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute] {
                 var value = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeOutput, mElement: element)

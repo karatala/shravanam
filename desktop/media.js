@@ -33,6 +33,8 @@ import { createConfigFile } from "./config-file.js";
 import { createSourceFeeds } from "./source-feeds.js";
 import { resolveSite } from "./site-media.js";
 import { importSiteMaterials } from "../src/sites/materials.ts";
+import { incomingLink } from "./app-links.js";
+import { createVideoCaptions } from "./video-captions.js";
 import { typedRecordingUrl } from "../src/source-feeds.ts";
 import { siteConfigStore } from "./site-configs.js";
 import { siteSessionStore } from "./site-sessions.js";
@@ -124,8 +126,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       attachDownloads() {}, async close() {}, terminate() {},
     };
   });
-  // One private byte store serves YouTube audio playback and audio downloads. Test hosts with a fake player pass their own store or none.
-  const cacheInUse = videoId => { const { id } = youtubeSource(`https://www.youtube.com/watch?v=${videoId}`); return [currentId, opening?.source.id, preload.sourceId()].includes(id); };
+  // One private byte store serves the playback and the audio downloads of links. Test hosts with a fake player pass their own store or none.
+  const cacheInUse = recordingId => { const id = recordingId.length === 11 ? youtubeSource(`https://www.youtube.com/watch?v=${recordingId}`).id : recordingId; return [currentId, opening?.source.id, preload.sourceId()].includes(id); };
   const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const coverCache = createCoverCache(profile, dependencies.fetchCover ? { fetchCover: dependencies.fetchCover } : {});
@@ -156,11 +158,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const player = new (dependencies.Player ?? MpvPlayer)(profile, code => {
     rememberPosition();
     if (code && code !== "player-stopped" && code !== "stream-closed") state.error = { code, name: state.items.find(item => item.id === currentId)?.name };
-    if (code === "player-closed" || code === "player-stopped" || code === "stream-closed") {
+    if (["player-closed", "player-stopped", "stream-closed", "stream-gap"].includes(code)) {
       cancelVideo();
       void queue(saveSettings);
     }
+    if (code === "stream-gap" && player.gapPlaying) continueAfterGap();
   });
+  player.streamBroken = () => Boolean(streamCache?.broken?.(streamKey));
   player.state.speed = state.speed;
   player.audioOnly = audioOnly;
   player.executablePath = mpvPath;
@@ -279,10 +283,24 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (closing) return;
       const before = opening;
       await action();
-      if (opening && opening !== before) { started = opening; started.fail = error => reportFailure(error, started.automatic ? "play" : undefined); }
+      if (opening && opening !== before) { started = opening; started.fail = error => reportFailure(error, started.gap ? "stream-gap" : started.automatic ? "play" : undefined); }
     }).catch(error => reportFailure(error));
     serial = next;
     return report ? next.then(() => started ? started.done.then(snapshot) : snapshot()) : next;
+  }
+  /** The key of the open stream in the shared cache. @type {string | undefined} */
+  let streamKey;
+  let gap = { id: "", time: -Infinity };
+  /** The network was lost while the player read ahead. It can be back when playback reaches that place, so open the recording there one time; a second stop at the same place shows the error. */
+  function continueAfterGap() {
+    const time = player.state.time, source = links.get(currentId), again = gap.id === currentId && Math.abs(time - gap.time) < 5;
+    gap = { id: currentId, time };
+    if (!source || again) return;
+    void queue(async () => {
+      if (opening || player.loaded || currentId !== source.id) return;
+      selectLink(source, true, time);
+      if (opening) opening.gap = true;
+    }, false);
   }
   function cancelOpening() {
     opening?.abort.abort();
@@ -331,6 +349,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     endedHandled = false;
     abLoop = null;
     audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
+    streamKey = undefined;
     await player.load(path, state.speed, position ?? library.position(binding), autoplay, null, tapeRate(), effects());
     lastId = id;
     await readChapters(binding.mediaId);
@@ -349,7 +368,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     cancelVideo();
     state.error = null;
     state.insecureSource = false;
-    const request = { source, mediaId, autoplay, position, audioOnly, explicit, automatic: false, abort: new AbortController(), fail: /** @type {((error: unknown) => void) | null} */ (null), restoreQueue: /** @type {(() => void) | null} */ (null), done: /** @type {Promise<void> | null} */ (null) };
+    const request = { source, mediaId, autoplay, position, audioOnly, explicit, automatic: false, gap: false, abort: new AbortController(), fail: /** @type {((error: unknown) => void) | null} */ (null), restoreQueue: /** @type {(() => void) | null} */ (null), done: /** @type {Promise<void> | null} */ (null) };
     opening = request;
     const signal = AbortSignal.any([resolverAbort.signal, request.abort.signal]);
     const stopped = new Promise(resolve => signal.addEventListener("abort", () => resolve(null), { once: true }));
@@ -375,13 +394,31 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }, mediaId => {
       const records = primaryRecords(library.snapshot()), record = recordOf(records, "media", mediaId), saved = record?.value.sourceId ? recordOf(records, "source", record.value.sourceId) : undefined;
       return saved && !library.resolve(mediaId)?.path ? linkSource(saved.value.url) : null;
-    }, (source, signal) => resolveLink({ source, explicit: false }, AbortSignal.any([resolverAbort.signal, signal])));
+    }, (source, signal) => resolveLink({ source, explicit: false, position: 0 }, AbortSignal.any([resolverAbort.signal, signal])));
   }
-  async function resolveLink({ source, explicit }, signal) {
+  /** The place where a link starts, as a part of the whole recording. */
+  function startShare(source, position) {
+    const binding = library.binding(source.id), duration = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value.duration ?? 0 : 0;
+    return duration > 0 ? Math.min(1, (position ?? library.position(binding)) / duration) : position ? null : 0;
+  }
+  async function resolveLink({ source, explicit, position }, signal) {
+    const cache = streamCache && tables.config.read().Downloads.AudioCache ? streamCache : null, recordingId = source.site ? source.id : source.videoId;
     // Only a link that the person opens or plays may ask yt-dlp as a last attempt; queue advance never does.
-    const stream = source.site ? await resolveSiteStream(source, signal, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback: explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined }) : await resolveSource(source, true, signal);
-    // mpv reads YouTube audio through the shared stream cache; a cache failure keeps the direct address.
-    return streamCache && tables.config.read().Downloads.AudioCache && !source.site && !signal.aborted ? streamCache.playable(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? resolverAbort.signal)).catch(() => stream) : stream;
+    const resolve = (active, fallback) => source.site ? resolveSiteStream(source, active, { typed: typedRecordingUrl(library.snapshot(), source.url), fallback }) : resolveSource(source, true, active);
+    const renew = renewSignal => resolve(renewSignal ?? resolverAbort.signal);
+    // A complete copy plays at once and without a network.
+    const complete = cache?.stored(recordingId, renew);
+    if (complete) return complete;
+    let stream;
+    try { stream = await resolve(signal, explicit ? dependencies.resolveSiteFallback ?? resolveSiteFallback : undefined); }
+    catch (error) {
+      // Without a network the stored part still plays when it has the beginning of the file and the start position.
+      const share = signal.aborted ? null : startShare(source, position), part = share === null ? null : cache?.stored(recordingId, renew, share);
+      if (!part) throw error;
+      return part;
+    }
+    // mpv reads the audio through the shared stream cache; a cache failure keeps the direct address.
+    return cache && !signal.aborted ? cache.playable(recordingId, stream, renew, source.url).catch(() => stream) : stream;
   }
   async function loadLink(request, stream) {
     const { source } = request;
@@ -406,6 +443,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     endedHandled = false;
     abLoop = null;
     audioLoop = null; noiseLearnedDb = undefined; noiseLearnedProfile = undefined; noiseLearning = false; noiseMeasurement++;
+    streamKey = stream.cacheKey;
     await player.load(stream.url, state.speed, start, request.autoplay, stream, tapeRate(), effects());
     lastId = source.id;
     // A site that answers only over plain HTTP plays, and the interface shows a short warning.
@@ -559,7 +597,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (opening) Object.assign(opening, { automatic: true, restoreQueue() { if (activePlaylist === next) activePlaylist = previous; } });
     } catch (error) { console.error(error); state.error = { code: "play" }; }
   }
+  const captions = createVideoCaptions({ player, library, mediaId: () => library.binding(currentId)?.mediaId });
   const queueInterval = setInterval(() => {
+    if (!closing) void captions.refresh();
     if (closing || advancing) return;
     advancing = true;
     // The next tick does not wait for a link to open, only for this action.
@@ -838,6 +878,13 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (progress?.completed) endedHandled = true;
       }
     }); },
+    /** A link from another program. It plays as a pasted link does. @param {string} text */
+    openLink(text) {
+      openedExplicitly = true;
+      const link = incomingLink(text);
+      if ("url" in link) return this.command({ type: "open-youtube", url: link.url });
+      return queue(async () => { throw Object.assign(new Error("Cannot open the link of another program"), { code: link.code, mediaName: link.name }); });
+    },
     openPaths(incoming) {
       if (incoming.length) openedExplicitly = true;
       return queue(async () => {
@@ -880,7 +927,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!validPlaybackCommand(command)) return Promise.resolve(snapshot());
       if (["select", "recent", "open-youtube"].includes(command.type)) openedExplicitly = true;
       return queue(async () => {
-        if (!["toggle", "pause", "seek"].includes(command.type)) await sleepActivity("button");
+        if (!["toggle", "pause", "seek", "caption-languages"].includes(command.type)) await sleepActivity("button");
         if (["select", "recent", "open-youtube"].includes(command.type)) activePlaylist = null;
         if (noiseLearning && ["select", "recent", "open-youtube", "seek", "toggle", "pause", "audio-loop", "speed", "tape-rate", "audio-effects"].includes(command.type)) { noiseMeasurement++; noiseLearning = false; audioLoop = null; await player.cancelNoiseMeasurement(); }
         if (command.type === "stream-cache") {
@@ -888,6 +935,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
           await streamCache.setLimit(command.value);
         }
         if (command.type === "cache-days") { await tables.config.save({ Cache: { KeepDays: command.value } }); await streamCache?.setKeepDays(command.value); }
+        if (command.type === "caption-languages") captions.setLanguages(command.value);
         if (command.type === "clear-cache") await streamCache?.clear();
         if (command.type === "trash-days") { await tables.config.save({ Trash: { KeepDays: command.value } }); trashDays = command.value; }
         if (command.type === "cover-quality") { await tables.config.save({ Covers: { Quality: command.value } }); coverQuality = command.value; }
@@ -1058,9 +1106,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const destination = destinationFor(stream.extension ?? "m4a", stream.title);
       return await streamCache.fill(source.videoId, stream, renewSignal => resolveSource(source, true, renewSignal ?? signal), destination, signal, onProgress) ? destination : null;
     },
+    /** Fills a resolved site recording through the shared stream cache, so bytes that already played are reused. False: the stream has no stable cache key. */
+    async fillSiteDownload(source, stream, destination, signal, onProgress) {
+      const renew = renewSignal => resolveSiteStream(source, renewSignal ?? signal, { typed: typedRecordingUrl(library.snapshot(), source.url) });
+      return await streamCache?.fill(source.id, stream, renew, destination, signal, onProgress, source.url) ?? false;
+    },
     attachFeedDownloads: callback => feeds.attachDownloads(callback),
-    /** @param {(urls: string[]) => Promise<unknown>} callback */
-    attachOwnedDownloads(callback) { removeDownloads = callback; },
+    /** @param {(urls: string[]) => Promise<unknown>} callback @param {(sourceId: string) => boolean} unfinished */
+    attachOwnedDownloads(callback, unfinished) { removeDownloads = callback; streamCache?.keepUnfinished(recordingId => unfinished(recordingId.length === 11 ? youtubeSource(`https://www.youtube.com/watch?v=${recordingId}`).id : recordingId)); },
     attachTranscriptionDownloads(owner) { transcriptionDownloads = owner; },
     terminate() { feeds.terminate(); transcription.terminate(); clipper.terminate(); resolverAbort.abort(); cancelVideo(); speech.close(); notificationAudio.close(); player.process?.kill(); },
   };

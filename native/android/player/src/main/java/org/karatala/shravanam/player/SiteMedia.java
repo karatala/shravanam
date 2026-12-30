@@ -17,6 +17,15 @@ import org.json.JSONObject;
 final class SiteMedia {
     private SiteMedia() {}
     private static BackgroundRuntime runtime;
+    /** Texts of the pages that were read in this process, by recording ID. The interface saves them in the library; the page is not read again for them. */
+    private static final java.util.Map<String, JSONObject> texts = new java.util.LinkedHashMap<>();
+    private static synchronized void rememberTexts(String id, JSONObject found) throws Exception {
+        if (!found.has("item") && !found.has("description")) return;
+        texts.remove(id); texts.put(id, new JSONObject().put("item", found.opt("item")).put("description", found.opt("description")));
+        while (texts.size() > 20) texts.remove(texts.keySet().iterator().next());
+    }
+    /** The description and the timed transcript of the page of this recording, or an empty object when the page was not read yet. */
+    static synchronized JSONObject texts(String url) throws Exception { JSONObject found = storedUrl(url) ? texts.get(id(url)) : null; return found == null ? new JSONObject() : found; }
 
     static final class Source {
         final String id, url, provider, auth;
@@ -96,6 +105,7 @@ final class SiteMedia {
                     if (found.has("error") && fallback && "missing".equals(found.getString("error")) && "generic".equals(source.provider)) return extract(context, source.url, stopped);
                     if (found.has("error")) throw new Failure(found.getString("error"));
                     media = found.getJSONObject("media").getString("url"); auth = found.getJSONObject("media").getString("auth"); title = found.optString("title", null);
+                    rememberTexts(source.id, found);
                 }
             }
             JSONObject limits = policy.decide(new JSONObject().put("type", "limits"));

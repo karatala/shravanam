@@ -11,6 +11,7 @@ import { libraryFailure, validLibraryRequest } from "../src/library-client.ts";
 import { createSystemControls } from "./system-controls.js";
 import { createDataFolder } from "./data-folder.js";
 import { createThemeFiles } from "./theme-files.js";
+import { createAppLinks, isLink } from "./app-links.js";
 import { createLibraryEncryption } from "./library-encryption.js";
 import { createDeviceSecrets } from "./device-secret.js";
 import { createLibraryExchange } from "./library-exchange.js";
@@ -25,7 +26,7 @@ export async function runDesktop(assets, { development = false } = {}) {
   const origin = "http://127.0.0.1:47870";
   const profile = desktopProfile();
   const sessionPath = join(profile, "open-session.json");
-  const launchPaths = Bun.argv.slice(2).filter(argument => argument !== "--").map(path => resolve(path));
+  const launchPaths = Bun.argv.slice(2).filter(argument => argument !== "--").map(argument => isLink(argument) ? argument : resolve(argument));
   async function forwardToRunningInstance() {
     try {
       const session = JSON.parse(await readFile(sessionPath, "utf8"));
@@ -178,6 +179,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       },
       async dataFolderRequest(request) { if (!["profile", "open-profile"].includes(request?.type)) await exchangeReady; return folder.request(request); },
       themeRequest: createThemeFiles(profile),
+      appLinksRequest: createAppLinks(profile).request,
       encryptionRequest: request => encryption.request(request),
     };
     function createContent() {
@@ -225,7 +227,8 @@ export async function runDesktop(assets, { development = false } = {}) {
       if (embedded && paths.length) {
         try { sources?.closeBrowser(); } catch (error) { console.error("Could not close the source browser", error); }
       }
-      void mediaReady.then(media => media.openPaths(paths)).catch(error => console.error("Could not open media", error));
+      const files = paths.filter(path => !isLink(path)), link = paths.find(isLink);
+      void mediaReady.then(async media => { if (files.length) await media.openPaths(files); if (link) await media.openLink(link); }).catch(error => console.error("Could not open media", error));
     };
     tray = createDesktopTray({ app, icon: Buffer.from(icon), getPlaybackState: async () => (await mediaReady).snapshot(), command: async command => (await mediaReady).command(command), openWindow: focusWindow, quit: requestWindowClose, onUnavailable: () => { if (!closing && !content) focusWindow(); } });
     createContent();

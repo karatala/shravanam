@@ -40,7 +40,7 @@ export function androidSitePolicy(input: SitePolicyInput) {
     // The source is checked again here, so a damaged native value cannot select another site or address.
     const source = siteSource(input.source?.url);
     if (!source || source.provider !== input.source.provider) return { error: "format" };
-    try { const found = siteMediaFromPage(source, input.html); return { media: found.media, title: found.title, mediaType: found.mediaType }; }
+    try { const found = siteMediaFromPage(source, input.html); return { media: found.media, title: found.title, mediaType: found.mediaType, ...(found.item ? { item: found.item } : {}), ...(found.description ? { description: found.description } : {}) }; }
     // ES5 output loses Error subclass prototypes, so the code field identifies the failure.
     catch (error) { const code = (error as SiteMediaError | null)?.code; return { error: code === "auth" || code === "missing" ? code : "format" }; }
   }

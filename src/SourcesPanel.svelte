@@ -171,8 +171,14 @@
     earlierFailures = new Set([...earlierFailures].filter(entry => entry !== id));
     await action({ type: "retry-download", id });
   }
+  /** A download that is not finished plays from its saved part, and the missing part comes from the network. */
   async function playDownload(item: SourceState["downloads"][number]) {
     const operation = playbackCardAction(playback, {url:item.url}, library);
+    if (operation === "open" && item.status !== "ready" && onplaybackcommand) {
+      busy = true; failure = "";
+      try { await onplaybackcommand({type:"open-youtube",url:item.url,audioOnly:true}); } catch (problem) { failure = sourceErrorText(problem); failureRetry = () => playDownload(item); } finally { busy = false; }
+      return;
+    }
     if (operation === "open" || !onplaybackcommand) { await action({type:"open-download",id:item.id}); return; }
     busy = true; failure = "";
     try { await onplaybackcommand({type:"pause",value:operation === "pause"}); } catch (problem) { failure = sourceErrorText(problem); failureRetry = () => playDownload(item); } finally { busy = false; }
@@ -209,7 +215,7 @@
           { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => control("cancel", [item]) }] : item.status === "downloading" || item.status === "queued"
         ? [{ label:text("Pause download", "Приостановить загрузку"), path:iconPaths.pause, disabled:busy, run:() => control("pause", [item]) }, { label:text("Cancel download", "Отменить загрузку"), path:iconPaths.close, disabled:busy, run:() => action({type:"cancel-download", id:item.id}) }]
         : [{ label:text("Retry download", "Повторить загрузку"), path:iconPaths.refresh, disabled:busy, run:() => retryDownload(item.id) }]}
-      primary={item.status === "ready" ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy,run:() => playDownload(item)} : undefined}
+      primary={item.status === "ready" || onplaybackcommand ? {label:playbackCardAction(playback,{url:item.url},library) === "pause" ? text("Pause", "Пауза") : text("Play", "Воспроизвести"),path:iconPaths[playbackCardAction(playback,{url:item.url},library) === "pause" ? "pause" : "play"],disabled:busy,run:() => playDownload(item)} : undefined}
       edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:busy,run:() => onedit?.(data.mediaId!)} : undefined}
       share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:busy,run:() => onshare?.(data.mediaId!)} : undefined}>
       {#snippet footer()}{#if item.status !== "ready"}<span title={item.error ? sourceErrorText(new Error(item.error)) : undefined}>{item.audioOnly ? text("Audio", "Аудио") : `≤${item.quality}p`} · {item.status === "downloading" && item.percent >= 100 ? text("Finishing", "Завершение") : status(item.status)}{item.status === "downloading" && item.percent < 100 ? ` ${Math.floor(item.percent)}%` : ""}</span>{/if}{#if item.insecure}<span title={text("The site has no HTTPS, so this file came without encryption", "У сайта нет HTTPS, поэтому файл получен без шифрования")}> · {text("HTTP, no encryption", "HTTP, без шифрования")}</span>{/if}{/snippet}

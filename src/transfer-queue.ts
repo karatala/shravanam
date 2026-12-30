@@ -2,7 +2,7 @@ import { youtubeAddress } from "./youtube-address";
 export type TransferStatus = "queued" | "running" | "waiting" | "paused" | "ready" | "cancelled" | "failed" | "interrupted";
 export type TransferReason = "network" | "wifi" | "storage" | "job-limit" | "metered-budget" | "retry" | "permission" | "validation" | "permanent" | "transient" | "interrupted";
 export type TransferRequest = { type: "download"; url: string; audioOnly: boolean; quality: number; explicit?: true } | { type: "media"; mediaId: string; direction: "copy" | "restore"; manifest?: string; expected?: string; sourceRevision?: string } | { type: "folder-sync" } | { type: "feed"; operationId: number; title: string };
-export type TransferLimits = { storageBytes: number; maxJobBytes: number; reserveBytes: number; wifiOnly: boolean; meteredBudgetBytes: number; maxRetries: number };
+export type TransferLimits = { storageBytes: number; maxJobBytes: number; reserveBytes: number; wifiOnly: boolean; /** Downloads that the application starts by itself wait for Wi-Fi. Downloads that the person starts and other transfers follow only wifiOnly. */ autoWifiOnly: boolean; meteredBudgetBytes: number; maxRetries: number };
 export type TransferJob = { id: string; request: TransferRequest; origin: "manual" | "auto"; resumePolicy: "automatic" | "explicit"; requiresNetwork: boolean; status: TransferStatus; reason: TransferReason | null; bytes: number; total: number; transferred: number; generation: number; attempts: number; retries: number; retryAt: number; createdAt: number; updatedAt: number; /** The person waits for this job now (the audio of a transcription): it runs before the other jobs and also while the queue is paused. Pause of the queue or of the job, cancel and the end of the job remove the mark. */ urgent?: true };
 export type TransferQueue = { format: "shravanam-transfers"; version: 1; paused: boolean; nextId: number; limits: TransferLimits; budget: { day: number; bytes: number }; jobs: TransferJob[] };
 export type TransferContext = { now: number; connected: boolean; wifi: boolean; metered: boolean; storedBytes: number; freeBytes: number; resumableBytes?: Record<string, number> };
@@ -24,7 +24,7 @@ const statuses: TransferStatus[] = ["queued", "running", "waiting", "paused", "r
 const reasons: TransferReason[] = ["network", "wifi", "storage", "job-limit", "metered-budget", "retry", "permission", "validation", "permanent", "transient", "interrupted"];
 const maxBytes = 1024 * 1024 * 1024 * 1024 * 1024;
 export const transferQueueBounds = { jobs: 256, batch: 512, jsonChars: 1024 * 1024, maxJobBytes: 20 * 1024 * 1024 * 1024, retryBaseMs: 5000, retryMaxMs: 30 * 60 * 1000 };
-export const defaultTransferLimits: TransferLimits = { storageBytes: 0, maxJobBytes: transferQueueBounds.maxJobBytes, reserveBytes: 64 * 1024 * 1024, wifiOnly: false, meteredBudgetBytes: 0, maxRetries: 3 };
+export const defaultTransferLimits: TransferLimits = { storageBytes: 0, maxJobBytes: transferQueueBounds.maxJobBytes, reserveBytes: 64 * 1024 * 1024, wifiOnly: false, autoWifiOnly: true, meteredBudgetBytes: 0, maxRetries: 3 };
 const integer = (value: unknown, maximum = Number.MAX_SAFE_INTEGER): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const exact = (value: Record<string, unknown>, required: string[], optional: string[] = []) => required.every(key => Object.prototype.hasOwnProperty.call(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -69,7 +69,7 @@ export function transferKey(request: TransferRequest): string {
   return value.type === "download" ? `download:${value.url}:${value.audioOnly ? "audio" : `video:${value.quality}`}` : value.type === "media" ? `media:${value.mediaId}:${value.direction}:${value.sourceRevision || value.manifest || ""}` : "folder-sync";
 }
 export function validTransferLimits(value: unknown): value is TransferLimits {
-  return object(value) && exact(value, ["storageBytes", "maxJobBytes", "reserveBytes", "wifiOnly", "meteredBudgetBytes", "maxRetries"]) && integer(value.storageBytes, maxBytes) && integer(value.maxJobBytes, transferQueueBounds.maxJobBytes) && value.maxJobBytes > 0 && integer(value.reserveBytes, maxBytes) && typeof value.wifiOnly === "boolean" && integer(value.meteredBudgetBytes, maxBytes) && integer(value.maxRetries, 8);
+  return object(value) && exact(value, ["storageBytes", "maxJobBytes", "reserveBytes", "wifiOnly", "autoWifiOnly", "meteredBudgetBytes", "maxRetries"]) && integer(value.storageBytes, maxBytes) && integer(value.maxJobBytes, transferQueueBounds.maxJobBytes) && value.maxJobBytes > 0 && integer(value.reserveBytes, maxBytes) && typeof value.wifiOnly === "boolean" && typeof value.autoWifiOnly === "boolean" && integer(value.meteredBudgetBytes, maxBytes) && integer(value.maxRetries, 8);
 }
 export function createTransferQueue(limits: TransferLimits = defaultTransferLimits): TransferQueue {
   if (!validTransferLimits(limits)) throw fail();
@@ -98,6 +98,8 @@ export function readTransferQueue(text: string): TransferQueue {
   if (typeof text !== "string" || text.length > transferQueueBounds.jsonChars) throw fail();
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw fail(); }
+  // A queue saved before the separate rule for automatic downloads gets its default, so its jobs stay.
+  if (object(value) && object(value.limits) && value.limits.autoWifiOnly === undefined) value.limits.autoWifiOnly = defaultTransferLimits.autoWifiOnly;
   if (!validTransferQueue(value)) throw fail();
   return value;
 }
@@ -136,10 +138,12 @@ function verifiedOffset(job: TransferJob, context: TransferContext): number {
   const offset = context.resumableBytes && Object.prototype.hasOwnProperty.call(context.resumableBytes, job.id) ? context.resumableBytes[job.id] : 0;
   return job.total ? Math.min(job.total, offset) : offset;
 }
+/** An automatic download that nobody waits for. The audio of a transcription is urgent, so it does not wait. */
+export function waitsForWifi(job: TransferJob, limits: TransferLimits): boolean { return limits.autoWifiOnly && job.origin === "auto" && job.request.type === "download" && !job.urgent; }
 function blocked(job: TransferJob, state: TransferQueue, context: TransferContext): TransferReason | null {
   if (job.retryAt > context.now) return "retry";
   if (job.requiresNetwork && !context.connected) return "network";
-  if (job.requiresNetwork && state.limits.wifiOnly && !context.wifi) return "wifi";
+  if (job.requiresNetwork && !context.wifi && (state.limits.wifiOnly || waitsForWifi(job, state.limits))) return "wifi";
   const completed = job.status === "running" ? job.bytes : verifiedOffset(job, context);
   if (Math.max(job.total, completed) > state.limits.maxJobBytes) return "job-limit";
   const remaining = job.total ? Math.max(0, job.total - completed) : 0;

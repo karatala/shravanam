@@ -212,6 +212,7 @@ final class DownloadTransfer {
         String key = MediaCache.key(videoId, stream);
         if (key == null || stream.extension.isEmpty()) throw new Uncacheable("The audio stream has no known length or container");
         MediaCache.remember(videoId, stream);
+        MediaCache.describe(this.context, key, stream.title);
         return new Part("audio", stream, key);
     }
 
@@ -332,6 +333,7 @@ final class DownloadTransfer {
         if (stream.title != null && !stream.title.isEmpty()) this.store.title(this.jobId, stream.title);
         String key = MediaCache.siteKey(source.id);
         if (key == null) throw new IOException("Invalid site recording key");
+        MediaCache.describe(this.context, key, stream.title);
         File previousPart = new File(directory, "media.part");
         if (previousPart.exists() && !previousPart.delete()) PlaybackDiagnostics.record("download.site.cleanup.failed", "Cannot remove the partial file of an earlier version");
         MediaCache.filling(source.id, true);

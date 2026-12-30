@@ -172,6 +172,8 @@ final class BackgroundTransfers {
         if (source.site && !automatic) request.put("explicit", true);
         this.enqueue(request, automatic ? "auto" : "manual");
         if (!automatic) this.retryDownload(downloadId(source, audioOnly, quality));
+        // An automatic download that must wait, for example for Wi-Fi, only gets a scheduled job: the foreground service would show its notification and end at once.
+        if (automatic && this.worker == null && this.dispatch(new JSONObject().put("type", "tick")).isNull("next")) { this.schedule(); return; }
         this.startQueuedWork();
     }
     private boolean retryDownload(String id) throws Exception {
@@ -217,6 +219,8 @@ final class BackgroundTransfers {
         return snapshot;
     }
     void folderChanged() throws Exception { synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); JSONArray ids = new JSONArray(); for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx); if (java.util.Arrays.asList("media", "folder-sync").contains(job.getJSONObject("request").optString("type"))) ids.put(job.getString("id")); } for (int idx = 0; idx < ids.length(); idx++) { this.dispatch(new JSONObject().put("type", "cancel").put("id", ids.getString(idx))); this.dispatch(new JSONObject().put("type", "remove").put("id", ids.getString(idx))); } } }
+    /** The same rule as in src/transfer-queue.ts, so Android does not wake the app on mobile data for work that waits for Wi-Fi. */
+    static boolean waitsForWifi(JSONObject job, JSONObject limits) { return limits.optBoolean("wifiOnly") || limits.optBoolean("autoWifiOnly", true) && "auto".equals(job.optString("origin")) && !job.optBoolean("urgent") && job.optJSONObject("request") != null && "download".equals(job.optJSONObject("request").optString("type")); }
     void schedule() throws Exception {
         JobScheduler scheduler = this.context.getSystemService(JobScheduler.class); if (scheduler == null) throw new IllegalStateException("Android background scheduling is unavailable"); JSONObject snapshot; synchronized (this.lock) { snapshot = new JSONObject(this.state.toString()); }
         ComponentName service = new ComponentName(this.context, BackgroundJobService.class);
@@ -233,11 +237,11 @@ final class BackgroundTransfers {
             } else scheduler.cancel(PERIODIC);
         }
         if (BackgroundJobService.running(ONCE)) return;
-        JSONArray jobs = snapshot.getJSONObject("queue").getJSONArray("jobs"); boolean pending = false, onlyNetwork = true; long delay = 30000;
-        for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx); if (!"queued".equals(job.optString("status")) && !"waiting".equals(job.optString("status"))) continue; pending = true; onlyNetwork &= job.getBoolean("requiresNetwork"); if (job.optLong("retryAt", 0) > System.currentTimeMillis()) delay = Math.min(delay, Math.max(1000, job.getLong("retryAt") - System.currentTimeMillis())); }
+        JSONArray jobs = snapshot.getJSONObject("queue").getJSONArray("jobs"); boolean pending = false, onlyNetwork = true, onlyWifi = true; long delay = 30000; JSONObject limits = snapshot.getJSONObject("queue").getJSONObject("limits");
+        for (int idx = 0; idx < jobs.length(); idx++) { JSONObject job = jobs.getJSONObject(idx); if (!"queued".equals(job.optString("status")) && !"waiting".equals(job.optString("status"))) continue; pending = true; onlyNetwork &= job.getBoolean("requiresNetwork"); onlyWifi &= waitsForWifi(job, limits); if (job.optLong("retryAt", 0) > System.currentTimeMillis()) delay = Math.min(delay, Math.max(1000, job.getLong("retryAt") - System.currentTimeMillis())); }
         if (!pending || snapshot.getJSONObject("queue").getBoolean("paused")) { scheduler.cancel(ONCE); return; }
         JobInfo.Builder once = new JobInfo.Builder(ONCE, service).setPersisted(true).setRequiresStorageNotLow(true).setMinimumLatency(delay).setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL);
-        if (onlyNetwork) once.setRequiredNetworkType(snapshot.getJSONObject("queue").getJSONObject("limits").getBoolean("wifiOnly") ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY);
+        if (onlyNetwork) once.setRequiredNetworkType(onlyWifi ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY);
         JobInfo job = once.build(), current = scheduler.getPendingJob(ONCE);
         if (current != null && current.getNetworkType() == job.getNetworkType() && current.getMinLatencyMillis() <= delay) return;
         if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) throw new IllegalStateException("Android did not accept the transfer job");

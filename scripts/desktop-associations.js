@@ -4,6 +4,9 @@ import { mediaExtensions } from "../src/playback.ts";
 
 export const macDocumentTypes = `<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Audio and video</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeExtensions</key><array>${mediaExtensions.map(extension => `<string>${extension}</string>`).join("")}</array></dict></array>`;
 
+/** Other programs send links as shravanam:<address>. */
+export const macLinkTypes = "<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>org.karatala.shravanam.links</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>shravanam</string></array></dict></array>";
+
 export async function writeDesktopAssociations(output) {
   if (process.platform === "win32") {
     const extensions = mediaExtensions.map(extension => `'.${extension}'`).join(", ");

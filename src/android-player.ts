@@ -39,6 +39,8 @@ interface AndroidPlayerPlugin {
   youtubeLibraryMetadata(options: { url: string; language: string; comments?: boolean; limit?: number }): Promise<YouTubeLibraryMetadata>;
   /** The large cover of the chosen quality from the cover cache of this device (src/cover-cache.ts); an older APK rejects it. */
   youtubeCover(options: { videoId: string; limitBytes: number }): Promise<{ thumbnail: string | null }>;
+  /** Texts of a site page that native code read to open the recording; empty when it read no page. An older APK rejects it. */
+  siteTexts(options: { url: string }): Promise<import("./sites/materials").SitePageTexts>;
   getDownloads(): Promise<AndroidDownloadsState>;
   downloadCommand(options: { command: AndroidDownloadCommand }): Promise<AndroidDownloadsState>;
   /** Deletes downloads, cached audio and files from the library folder of deleted recordings. `keys`: the player IDs of these recordings. */

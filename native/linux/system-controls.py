@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import subprocess
 import sys
 import threading
 
@@ -176,6 +177,67 @@ class X11:
             self.lib.XCloseDisplay(self.display)
             self.display = None
 
+def output_removed(previous, current, names):
+    """previous and current are (sink name, active port). True when the sink is gone or its headphones were unplugged."""
+    if not previous or not previous[0]:
+        return False
+    if previous[0] not in names:
+        return True
+    headphones = lambda port: "headphone" in (port or "").lower() or "headset" in (port or "").lower()
+    return current is not None and current[0] == previous[0] and headphones(previous[1]) and not headphones(current[1])
+
+class AudioOutput:
+    """Watches PulseAudio or PipeWire through pactl. Without pactl the player does not learn about unplugged headphones."""
+    def __init__(self, removed):
+        self.removed = removed
+        self.output = None
+        self.process = None
+        self.pending = False
+        try:
+            self.output = self.read()[0]
+            self.process = Gio.Subprocess.new(["pactl", "subscribe"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+            self.lines = Gio.DataInputStream.new(self.process.get_stdout_pipe())
+            self.wait()
+        except (GLib.Error, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            self.close()
+
+    def read(self):
+        ask = lambda *command: json.loads(subprocess.run(["pactl", "--format=json"] + list(command), capture_output=True, check=True, timeout=2).stdout)
+        name = ask("info").get("default_sink_name")
+        ports = {sink["name"]: sink.get("active_port") for sink in ask("list", "sinks")}
+        return (name, ports.get(name)), ports
+
+    def wait(self):
+        self.lines.read_line_async(GLib.PRIORITY_DEFAULT, None, self.line)
+
+    def line(self, stream, result, *unused):
+        try:
+            value = stream.read_line_finish_utf8(result)[0]
+        except GLib.Error:
+            value = None
+        if value is None or not self.process:
+            return
+        if not self.pending and any(word in value for word in [" on sink #", " on server", " on card #"]):
+            self.pending = True
+            GLib.timeout_add(150, self.check)
+        self.wait()
+
+    def check(self):
+        self.pending = False
+        try:
+            current, ports = self.read()
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            return False
+        if output_removed(self.output, current, ports):
+            self.removed()
+        self.output = current
+        return False
+
+    def close(self):
+        process, self.process = self.process, None
+        if process:
+            process.force_exit()
+
 class Helper:
     def __init__(self):
         self.loop = GLib.MainLoop()
@@ -208,6 +270,7 @@ class Helper:
                 self.display_proxy = Gio.DBusProxy.new_sync(self.connection, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig", None)
             except GLib.Error:
                 pass
+        self.audio_output = AudioOutput(lambda: emit({"type": "output-removed"}))
         GLib.timeout_add(25, self.poll_keys)
         GLib.timeout_add_seconds(1, self.device)
         emit({"type": "ready", "capabilities": self.capabilities})
@@ -466,6 +529,7 @@ class Helper:
             return False
         self.closed = True
         self.close_portal()
+        self.audio_output.close()
         self.x11.close()
         if self.name:
             Gio.bus_unown_name(self.name)

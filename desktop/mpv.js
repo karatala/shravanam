@@ -36,9 +36,16 @@ export class MpvPlayer {
     this.videoTrackId = null;
     this.videoTracks = [];
     this.audioMaster = false;
+    /** The subtitles of the library that lie over the video now. */
+    this.captionText = null;
     this.independentPitch = undefined;
     this.videoAdding = Promise.resolve();
     this.audioHeaders = [];
+    /** True when a part of the open stream did not arrive. media.js sets it. */
+    this.streamBroken = () => false;
+    /** The recording played when its stream stopped at a missing part. */
+    this.gapPlaying = false;
+    this.pausedAt = 0;
   }
 
   async setSystemMediaOwner(active, platform = process.platform) {
@@ -200,9 +207,15 @@ export class MpvPlayer {
       if (!this.loaded && !this.waitForLoad) return;
       if (message.name === "time-pos" && Number.isFinite(message.data)) this.state.time = Math.max(0, message.data);
       if (message.name === "duration" && Number.isFinite(message.data)) this.state.duration = Math.max(0, message.data);
-      if (message.name === "pause" && typeof message.data === "boolean") this.state.paused = message.data;
+      if (message.name === "pause" && typeof message.data === "boolean") { if (message.data && !this.state.paused) this.pausedAt = performance.now(); this.state.paused = message.data; }
       if (message.name === "speed" && Number.isFinite(message.data)) this.state.speed = message.data;
       if (message.name === "volume" && Number.isFinite(message.data)) this.state.volume = Math.max(0, Math.min(100, message.data));
+      if (message.name === "eof-reached" && message.data === true && this.loaded && this.streamBroken() && this.state.duration - this.state.time > 2) {
+        // The network was lost, so the stream stopped before the end. mpv pauses at such a stop by itself. Keep the position: this is not a completed recording.
+        this.gapPlaying = !this.state.paused || performance.now() - this.pausedAt < 500;
+        this.unload("stream-gap");
+        return;
+      }
       if (message.name === "eof-reached" && typeof message.data === "boolean") this.ended = message.data;
       if (message.name === "vo-configured") this.videoWindowOpen = message.data === true;
       // Late position and pause updates must not erase a completed file.
@@ -356,6 +369,20 @@ export class MpvPlayer {
     }
   }
 
+  /** Puts WebVTT text over the video, or removes the earlier one. mpv reads one private file, which the next subtitles replace; key V in the video window hides them. */
+  async setCaptions(text) {
+    if (text === this.captionText) return;
+    const mediaGeneration = this.mediaGeneration, path = join(this.profile, "mpv", "subtitles.vtt");
+    const own = async () => (await this.request(["get_property", "track-list"])).filter(track => track.type === "sub" && track.external && track["external-filename"] === path);
+    for (const track of await own()) await this.request(["sub-remove", track.id]);
+    if (text !== null) {
+      await writeFile(path, text, { mode: 0o600 });
+      if (mediaGeneration !== this.mediaGeneration) return;
+      await this.request(["sub-add", path, "select", "Shravanam"]);
+    }
+    if (mediaGeneration === this.mediaGeneration) this.captionText = text;
+  }
+
   async setAudioEffects(settings) {
     const filter = mpvAudioEffectsFilter(settings);
     try { await this.request(["af", "remove", "@shravanam-effects"]); } catch { /* No previous recording filter. */ }
@@ -406,6 +433,7 @@ export class MpvPlayer {
     this.videoTrackId = null;
     this.videoTracks = [];
     this.videoWindowOpen = false;
+    this.captionText = null;
     this.audioMaster = Boolean(stream && !stream.audio && !stream.hasVideo);
     this.audioHeaders = stream?.headers ?? [];
     this.audioSource = stream?.audio?.url ?? path; this.audioSourceHeaders = stream?.audio?.headers ?? stream?.headers ?? [];

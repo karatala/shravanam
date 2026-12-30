@@ -85,6 +85,20 @@ test("constraints wait without deleting files or changing unrelated jobs", () =>
   expect(state.jobs[0].status).toBe("queued");
 });
 
+test("automatic downloads wait for Wi-Fi, work of the person and other transfers do not", () => {
+  const mobile = { wifi: false, metered: true };
+  const automatic = step(enqueue(undefined, audio, "auto"), { type: "tick" }, mobile);
+  expect(automatic.jobs[0]).toMatchObject({ status: "waiting", reason: "wifi" });
+  expect(step(automatic, { type: "tick" }).jobs[0].status).toBe("queued");
+  expect(selectTransferJob(step(automatic, { type: "urgent", id: "t1" }, mobile), { ...context, ...mobile })?.id).toBe("t1");
+  expect(selectTransferJob(enqueue(automatic, audio), { ...context, ...mobile })?.id).toBe("t1");
+  for (const [request, origin] of [[audio, "manual"], [{ type: "folder-sync" }, "auto"]] as [TransferRequest, "manual" | "auto"][]) expect(selectTransferJob(enqueue(undefined, request, origin), { ...context, ...mobile })?.id).toBe("t1");
+  expect(selectTransferJob(enqueue(createTransferQueue({ ...defaultTransferLimits, autoWifiOnly: false }), audio, "auto"), { ...context, ...mobile })?.id).toBe("t1");
+  const { autoWifiOnly, ...older } = defaultTransferLimits;
+  expect(autoWifiOnly).toBe(true);
+  expect(readTransferQueue(JSON.stringify({ ...automatic, limits: older })).limits).toEqual(defaultTransferLimits);
+});
+
 test("resume reserves only verified remaining bytes and meters new bytes rather than cached parts", () => {
   const limits = { ...defaultTransferLimits, storageBytes: 1200, maxJobBytes: 1000, reserveBytes: 100, meteredBudgetBytes: 300 };
   let state = enqueue(createTransferQueue(limits), audio, "manual", 1000);

@@ -45,6 +45,23 @@ test("helper device messages reset on display wake and clear stale eligibility o
   } finally { controls.terminate(); }
 });
 
+test("removed headphones pause a playing recording and never start a paused one", async () => {
+  const helper = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
+  helper.kill = () => { helper.exitCode = 0; helper.emit("exit", 0); return true; };
+  const commands = [];
+  let paused = false;
+  const controls = createSystemControls({ getPlaybackState: () => ({ ...state, paused, items: [] }), command: command => { commands.push(command); }, onScreenActivity: () => {} }, { platform: "win32", spawnProcess: () => helper });
+  const receive = message => helper.stdout.write(JSON.stringify(message) + "\n");
+  try {
+    receive({ type: "ready" }); receive({ type: "configured", shortcuts: [] });
+    expect(await controls.ready()).toBe(true);
+    receive({ type: "output-removed" }); await Bun.sleep(20);
+    expect(commands).toEqual([{ type: "pause", value: true }]);
+    paused = true; receive({ type: "output-removed" }); await Bun.sleep(20);
+    expect(commands).toHaveLength(1);
+  } finally { controls.terminate(); }
+});
+
 test("system media Play, Pause, and Stop use idempotent commands", () => {
   expect(systemActionCommand("play", state)).toEqual({ type: "pause", value: false });
   expect(systemActionCommand("pause", state)).toEqual({ type: "pause", value: true });

@@ -11,9 +11,27 @@ import { defaultFeedSubscription } from "../src/source-feed-types";
 import { androidSitePolicy, androidSourceFeeds } from "../src/android-source-feeds-runtime";
 import type { Library } from "../src/data/model";
 import { useSiteConfigs } from "../src/sites/index";
+import { importSiteTexts, type SitePageTexts } from "../src/sites/materials";
+import { validLibraryCommand } from "../src/library";
+import { siteSource } from "../src/sites/resolve";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dir, "fixtures", "sites", name), "utf8").replace(/\r\n/g, "\n");
 const union = "https://audioveda.ru/unions/123";
+
+test("Android saves the description and the transcript of the page that it read to play the recording", () => {
+  const url = "https://audioveda.ru/audios/1762";
+  const html = fixture("audioveda-item-guest.html").replace("href=\"/audios/auth\"", "href=\"/uploads/store/67e883cb63d44114048a29c7a73f974a.mp3\"").replace(/<div class="coolalert">[\s\S]*?<\/div>/, "");
+  const page = JSON.parse(JSON.stringify(androidSitePolicy({ type: "media", source: siteSource(url)!, html }))) as SitePageTexts & { media: unknown };
+  expect(page.media).toBeTruthy();
+  const library: Library = { schemaVersion: 1, records: [{ id: "s-1", kind: "source", updatedAt: 1, value: { title: "Talk", url, sourceType: "site" } }, { id: "m-1", kind: "media", updatedAt: 1, value: { title: "Talk", mediaType: "audio", file: null, sourceId: "s-1" } }] };
+  const added = importSiteTexts(library, "m-1", page), texts = added.flatMap(record => record.kind === "text" ? [[record.value.role, record.value.cues.length]] : []);
+  expect(texts).toEqual([["description", 0], ["transcript", 3]]);
+  expect(importSiteTexts({ ...library, records: [...library.records, ...added] }, "m-1", page)).toEqual([]);
+  // A site without its own parser gives only the description.
+  expect(importSiteTexts(library, "m-1", { description: " About the talk " })).toMatchObject([{ kind: "text", value: { role: "description", original: "About the talk" } }]);
+  expect(validLibraryCommand({ type: "import-site", mediaId: "m-1" })).toBe(true);
+  expect(validLibraryCommand({ type: "import-site", mediaId: "m-1", url })).toBe(false);
+});
 
 test("audioveda guest pages give metadata, a timed transcript and no media", () => {
   const item = parseSiteItem(audiovedaConfig, fixture("audioveda-item-guest.html"), "https://audioveda.com/audios/1762");

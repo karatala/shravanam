@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { siteSource as sharedSiteSource, siteMediaFromPage, SiteMediaError } from "../src/sites/resolve.ts";
+import { siteSource as sharedSiteSource, siteMediaExtension, siteMediaFromPage, SiteMediaError } from "../src/sites/resolve.ts";
 import { mediaRedirect, siteFetchPolicy, siteSessionAllowed } from "../src/sites/fetch-policy.ts";
 import { fetchSitePage, fetchWithHttpFallback, localAddressGuard } from "./site-fetch.js";
 import { httpsUpgrade } from "../src/sites/https.ts";
@@ -28,6 +28,8 @@ export function contentRange(value) {
   return end >= start && (total === undefined || end < total) ? { start, total } : null;
 }
 
+/** The version of a media file from its headers, or undefined. A weak etag does not promise equal bytes. @param {Headers} headers */
+export function fileVersion(headers) { const etag = headers.get("etag"); return etag && !etag.startsWith("W/") ? etag : headers.get("last-modified") ?? undefined; }
 /** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
 async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure, guard) {
   // An address that came over the HTTP fallback is tried over HTTPS first again.
@@ -51,7 +53,8 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsec
     }
     if (response.status === 401 || response.status === 403) throw failure(auth === "site-session" ? "auth" : "network", url);
     if (!response.ok) throw failure("network", url);
-    return { url: current, size: contentRange(response.headers.get("content-range"))?.total };
+    // formatId names this version of the file in the shared stream cache (media-cache.js), so parts of two versions are never joined.
+    return { url: current, size: contentRange(response.headers.get("content-range"))?.total, formatId: createHash("sha256").update(fileVersion(response.headers) ?? "").digest("hex").slice(0, 16), extension: siteMediaExtension(current, response.headers.get("content-type")) };
   }
 }
 
@@ -83,10 +86,10 @@ export async function resolveSite(source, signal, dependencies = {}) {
       }
       else media = { url: page.media, auth: source.auth };
     }
-    const { url, size } = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure, guard);
+    const { url, size, formatId, extension } = await finalMediaUrl(media.url, media.auth, abort, fetchPage, cookieHeader, onInsecure, guard);
     const cookie = siteSessionAllowed(url, media.auth) ? await cookieHeader(url) : null;
     const title = found?.title ?? decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() || hostName(url)).slice(0, 4096);
-    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:"), ...(size ? { size } : {}) };
+    return { url, title, headers: cookie ? [`Cookie: ${cookie}`] : [], description: found?.description, duration: found?.duration, mediaType: found?.mediaType ?? source.mediaType, site: found, insecure: insecure || url.startsWith("http:"), ...(extension ? { extension } : {}), ...(size ? { size, formatId } : {}) };
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SiteMediaError) throw failure(error.code, source.url);

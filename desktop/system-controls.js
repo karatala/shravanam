@@ -96,6 +96,14 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       }
     } catch (failure) { console.warn("System media action failed", failure); }
   }
+  /** The headphones or another output in use were unplugged: pause as Android does, so the sound does not continue on the speakers. */
+  async function outputRemoved() {
+    try {
+      if ((await getPlaybackState()).paused) return;
+      await command({ type: "pause", value: true });
+      await update();
+    } catch (failure) { console.warn("Cannot pause after the audio output was unplugged", failure); }
+  }
   function receive(message) {
     if (disposed || failed || !message || typeof message !== "object") return;
     if (message.type === "ready") { available = true; capabilities = systemCapabilities(message.capabilities) ?? { media: true, shortcuts: "native", screenLock: platform === "win32", displayPower: platform === "win32", activity: platform === "win32" }; configureHelper(); }
@@ -109,7 +117,8 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       const previous = screenLocked;
       screenLocked = systemScreenLocked(message);
       if (message.activity === true || (previous !== undefined && previous !== screenLocked)) void Promise.resolve().then(onScreenActivity).catch(failure => console.warn("Cannot reset the timer after a screen change", failure));
-    } else if (message.type === "action") void action(message);
+    } else if (message.type === "output-removed") void outputRemoved();
+    else if (message.type === "action") void action(message);
     else if (message.type === "error") fail(message.error);
   }
   if (!supported) finishReady(false);

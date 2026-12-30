@@ -59,7 +59,36 @@ final class MediaCache {
         }
     }
 
+    /** Audio in the cache that plays without its site. */
+    static final class Saved { final String key, title; Saved(String key, String title) { this.key = key; this.title = title; } }
+    private static final String TITLE = androidx.media3.datasource.cache.ContentMetadata.KEY_CUSTOM_PREFIX + "title";
+    /** The beginning of a file that must be present: the player reads the format there. */
+    private static final long HEAD_BYTES = 64 * 1024;
+
     private MediaCache() {}
+    /** Keeps the title with an audio stream, so it can open later without a network. A video track gets no title and is never opened as audio. */
+    static void describe(Context context, String key, String title) {
+        if (key == null || title == null || title.isEmpty()) return;
+        try { get(context).applyContentMetadataMutations(key, new androidx.media3.datasource.cache.ContentMetadataMutations().set(TITLE, title)); }
+        catch (IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.describe.failed", "This recording will need the network to open", failure); }
+    }
+    /** The best cached audio of a recording: a complete one, or one with the beginning of the file. Null: open it from its site. */
+    static Saved saved(Context context, String recordingId, boolean complete) {
+        try {
+            if (!enabled(context)) return null;
+            SimpleCache store = get(context); Saved best = null; long most = 0;
+            for (String key : store.getKeys()) {
+                if (!belongs(key, recordingId)) continue;
+                androidx.media3.datasource.cache.ContentMetadata facts = store.getContentMetadata(key); String title = facts.get(TITLE, "");
+                long length = key.startsWith("yt:") ? Long.parseLong(key.substring(key.lastIndexOf(':') + 1)) : androidx.media3.datasource.cache.ContentMetadata.getContentLength(facts);
+                if (title == null || title.isEmpty() || length <= 0) continue;
+                long bytes = store.getCachedBytes(key, 0, length);
+                if (complete ? bytes < length : !store.isCached(key, 0, Math.min(length, HEAD_BYTES))) continue;
+                if (bytes > most) { most = bytes; best = new Saved(key, title); }
+            }
+            return best;
+        } catch (IOException | RuntimeException failure) { PlaybackDiagnostics.record("cache.saved.failed", "Opening the recording from its site", failure); return null; }
+    }
     static boolean belongs(String key, String recordingId) { return key.startsWith("yt:" + recordingId + ":") || key.equals("site:" + recordingId); }
     private static boolean filled(String key) { for (String recordingId : filling) if (belongs(key, recordingId)) return true; return false; }
     static void limit(long bytes) { limitBytes = bytes; }

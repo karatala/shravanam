@@ -35,7 +35,7 @@ async function fixture(check, dependencies = {}) {
 }
 
 test("a link, a card and the next recording use the cache, and the off switch stops it", async () => {
-  const cached = [], mediaCache = { state: () => ({ bytes: 0, limitBytes: 1 }), streams: () => [], remove: async () => {}, close: async () => {}, playable: async (videoId, stream) => { cached.push(videoId); return stream; } };
+  const cached = [], mediaCache = { state: () => ({ bytes: 0, limitBytes: 1 }), stored: () => null, streams: () => [], remove: async () => {}, close: async () => {}, playable: async (videoId, stream) => { cached.push(videoId); return stream; } };
   const home = await mkdtemp(join(tmpdir(), "shravanam-open-link-")), tables = await openLibraryTables(home);
   try {
     await fixture(async ({ media, engine, requests, play }) => {

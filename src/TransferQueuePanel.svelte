@@ -20,7 +20,7 @@
   import type { TransferQueue, TransferUserCommand, TransferJob } from "./transfer-queue";
   import type { Library } from "./data/model";
 
-  let { queue, oncommand, russian = false, library = null, titleFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare, savedIds, savedMembers, percentFor, onopenplaylist, onsettings }: { /** Opens the download settings (Settings, Storage). */ onsettings?: () => unknown; /** Recordings with a finished download, so a playlist card counts them. */ savedIds?: ReadonlySet<string>; savedMembers?: Snippet<[string]>; percentFor?: (job: TransferJob) => number | undefined; onopenplaylist?: (playlistId: string) => unknown; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
+  let { queue, oncommand, russian = false, library = null, titleFor, playFor, issueFor, disabled = false, query = "", cardView = "compact", onread, onedit, onshare, savedIds, savedMembers, percentFor, onopenplaylist, onsettings }: { /** Opens the download settings (Settings, Storage). */ onsettings?: () => unknown; /** Recordings with a finished download, so a playlist card counts them. */ savedIds?: ReadonlySet<string>; savedMembers?: Snippet<[string]>; percentFor?: (job: TransferJob) => number | undefined; onopenplaylist?: (playlistId: string) => unknown; cardView?: LibraryView; onread?: (mediaId:string,recordId?:string) => unknown; onedit?: (mediaId:string) => unknown; onshare?: (mediaId:string) => unknown; query?: string; queue: TransferQueue; oncommand: (command: TransferUserCommand) => Promise<unknown>; russian?: boolean; library?: Library | null; titleFor?: (job: TransferJob) => string; /** Play for a recording of this transfer; undefined for other jobs. */ playFor?: (job: TransferJob) => RecordingCardAction | undefined; issueFor?: (job: TransferJob) => string; disabled?: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   const cards = $derived(recordingCards(library));
   let failureRetry = $state<() => Promise<void>>();
@@ -75,6 +75,7 @@
   function jobCard(job: TransferJob) { const data = recordingCardData(cards,library,job.request.type === "download" ? {url:job.request.url,title:title(job)} : job.request.type === "media" ? {mediaId:job.request.mediaId,title:title(job)} : {title:title(job)}); return {...data,video:data.video ?? (job.request.type === "download" ? !job.request.audioOnly : undefined)}; }
   /** The whole queue is paused, so this job waits for the person and not for its turn. */
   const heldByQueue = (job: TransferJob) => queue.paused && !job.urgent && ["queued", "waiting"].includes(job.status);
+  /** The button that pauses, continues or repeats this transfer. A recording that can play has it in the menu, because its main button is Play. */
   function transferPrimary(job: TransferJob): RecordingCardAction {
     if (heldByQueue(job)) return {label:text("Resume queue", "Продолжить очередь"),path:iconPaths.download,disabled:disabled || busy,run:() => action({type:"resume-all"})};
     const running = ["queued","running","waiting"].includes(job.status), command: TransferUserCommand = {type:running ? "pause" : job.status === "paused" ? "resume" : "retry",id:job.id};
@@ -152,8 +153,9 @@
 {#snippet transferCard(job: TransferJob)}
     {@const data = jobCard(job)}
     {@const primary = transferPrimary(job)}
+    {@const play = playFor?.(job)}
     <div class="job-card">{#if job.request.type === "download" || job.request.type === "media"}
-      <RecordingCard {data} transfer={job.request.type === "download" ? downloadTransfer({ status: heldByQueue(job) ? "paused" : job.status, percent: jobPercent(job) }) : undefined} view={cardView} {russian} {query} {primary} menuActions={transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
+      <RecordingCard {data} transfer={job.request.type === "download" ? downloadTransfer({ status: heldByQueue(job) ? "paused" : job.status, percent: jobPercent(job) }) : undefined} view={cardView} {russian} {query} primary={play ?? primary} menuActions={play ? [primary, ...transferActions(job)] : transferActions(job)} onread={onread ? (target,record) => recordingAction(() => onread!(target,record)) : undefined}
         edit={onedit && data.mediaId ? {label:text("Edit recording", "Редактировать запись"),path:iconPaths.edit,disabled:disabled || busy,run:() => recordingAction(() => onedit!(data.mediaId!))} : undefined}
         share={onshare && data.mediaId ? {label:text("Share texts and links", "Поделиться текстами и ссылками"),path:iconPaths.share,disabled:disabled || busy,run:() => recordingAction(() => onshare!(data.mediaId!))} : undefined}>
         {#snippet footer()}<span>{job.request.type === "download" ? job.request.audioOnly ? text("Audio", "Аудио") : `≤${job.request.quality}p` : job.request.type === "media" ? job.request.direction === "copy" ? text("To folder", "В папку") : text("From folder", "Из папки") : ""}{job.origin === "auto" ? ` · ${text("Auto", "Авто")}` : ""}</span> · {@render transferProgress(job)}{/snippet}

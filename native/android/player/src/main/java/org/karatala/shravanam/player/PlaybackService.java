@@ -296,7 +296,7 @@ public final class PlaybackService extends MediaSessionService {
                 PlaybackDiagnostics.record("audio.player.failed", "source=" + (PlaybackService.this.current != null && PlaybackService.this.current.online() ? "youtube" : "local"), failure);
                 if (PlaybackService.this.current != null && PlaybackService.this.current.online()) Log.e("Shravanam", "YouTube playback failed: " + failure.errorCode);
                 else Log.e("Shravanam", "Android playback failed: " + failure.errorCode);
-                String code = failure.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ? "audio-processing" : failure.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ? "access" : "play";
+                String code = failure.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ? "audio-processing" : failure.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION ? "access" : PlaybackService.this.current != null && PlaybackService.this.current.online() && PlaybackService.this.caching.stoppedAtGap() ? "stream-gap" : "play";
                 PlaybackService.this.error = PlaybackService.failure(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
                 if (PlaybackService.this.current != null && PlaybackService.this.current.online()) PlaybackService.this.settings.edit().putLong("position." + PlaybackService.this.current.id, Math.max(0, PlaybackService.this.player.getCurrentPosition())).apply();
                 PlaybackService.this.failResumption(code, PlaybackService.this.current == null ? null : PlaybackService.this.current.name);
@@ -970,14 +970,21 @@ public final class PlaybackService extends MediaSessionService {
                 catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
                 if (preferredDownload != null && foundCopy == null) throw new SiteMedia.Failure("missing");
                 final OfflineDownloads.Copy local = foundCopy;
-                SiteMedia.Stream stream = local == null ? SiteMedia.resolve(this, found, () -> Thread.currentThread().isInterrupted(), fallback) : null;
+                MediaCache.Saved complete = local == null ? MediaCache.saved(this, found.id, true) : null, part = null;
+                SiteMedia.Stream resolved = null;
+                if (local == null && complete == null) {
+                    try { resolved = SiteMedia.resolve(this, found, () -> Thread.currentThread().isInterrupted(), fallback); MediaCache.describe(this, MediaCache.siteKey(found.id), resolved.title); }
+                    catch (Exception failure) { part = failure instanceof InterruptedException ? null : MediaCache.saved(this, found.id, false); if (part == null) throw failure; PlaybackDiagnostics.record("site.audio.saved", processId + " plays the cached part", failure); }
+                }
+                final MediaCache.Saved saved = complete != null ? complete : part;
+                final SiteMedia.Stream stream = resolved;
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
                     Long requestedSeek = this.youtubeSeekPosition;
                     this.cancelYouTube();
                     MediaFile previous = this.files.get(found.id);
-                    MediaFile file = MediaFile.site(found, previous != null ? previous.name : local != null ? local.title : stream.title, "audio");
+                    MediaFile file = MediaFile.site(found, previous != null ? previous.name : local != null ? local.title : saved != null ? saved.title : stream.title, "audio");
                     this.insecureSourceId = stream != null && stream.insecure ? file.id : null;
                     try {
                         this.saveProgress();
@@ -989,9 +996,10 @@ public final class PlaybackService extends MediaSessionService {
                         this.files.put(file.id, file);
                         // Site audio uses the same shared cache as YouTube: a download of this recording fills the key that playback reads.
                         String key = local == null ? MediaCache.siteKey(found.id) : null;
-                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
+                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local != null ? Uri.fromFile(local.file) : saved != null ? Uri.parse("shravanam-cache://" + file.id) : Uri.parse(stream.url)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = requestedSeek != null ? requestedSeek : resume != null ? resume : Math.max(0, this.settings.getLong("position." + file.id, 0));
                         if (local != null) this.player.setMediaItem(item, start);
+                        else if (saved != null) ((ExoPlayer) this.player).setMediaSource(this.caching.savedAudioSource(item, key, found.id), start);
                         else {
                             ((ExoPlayer) this.player).setMediaSource(this.caching.cachedAudioSource(item, stream.headers, "site.audio", key, found.id), start);
                         }
@@ -1003,7 +1011,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.remember(java.util.Collections.singletonList(file));
                         if (play) this.player.play();
                         this.acceptedResumption(file);
-                    } catch (RuntimeException failure) { PlaybackDiagnostics.record("site.audio.prepare.failed", processId, failure); this.error = PlaybackService.failure("site-format", Uri.parse(found.url).getHost()); this.failResumption("site-format", Uri.parse(found.url).getHost()); }
+                    } catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("site.audio.prepare.failed", processId, failure); this.error = PlaybackService.failure("site-format", Uri.parse(found.url).getHost()); this.failResumption("site-format", Uri.parse(found.url).getHost()); }
                     finally { this.changingMedia = false; this.finishResumeNotification(); }
                 });
             } catch (Exception failure) {
@@ -1061,15 +1069,21 @@ public final class PlaybackService extends MediaSessionService {
                 catch (java.io.IOException failure) { if (preferredDownload != null) throw failure; PlaybackDiagnostics.record("offline.index.failed", "Streaming remains available", failure); }
                 final OfflineDownloads.Copy local = found;
                 if (preferredDownload != null && local == null) throw new java.io.IOException("The offline file is missing. Download it again.");
-                YouTubeResolver.Stream prepared = this.preload.takePrepared(source.id);
-                YouTubeResolver.Stream stream = local != null ? null : prepared != null ? prepared : YouTubeResolver.resolve(this, source, processId);
+                MediaCache.Saved complete = local == null ? MediaCache.saved(this, source.videoId, true) : null, part = null;
+                YouTubeResolver.Stream resolved = complete != null ? null : this.preload.takePrepared(source.id);
+                if (local == null && complete == null) {
+                    try { if (resolved == null) resolved = YouTubeResolver.resolve(this, source, processId); MediaCache.describe(this, MediaCache.key(source.videoId, resolved), resolved.title); }
+                    catch (Exception failure) { part = failure instanceof InterruptedException ? null : MediaCache.saved(this, source.videoId, false); if (part == null) throw failure; PlaybackDiagnostics.record("youtube.audio.saved", processId + " plays the cached part", failure); }
+                }
+                final MediaCache.Saved saved = complete != null ? complete : part;
+                final YouTubeResolver.Stream stream = resolved;
                 this.handler.post(() -> {
                     if (this.destroyed || version != this.selectionVersion) return;
                     boolean play = this.selectionAutoplay;
                     Long requestedSeek = this.youtubeSeekPosition;
                     this.cancelYouTube();
                     this.preload.cancelPreload();
-                    MediaFile file = MediaFile.youtube(source, local == null ? stream.title : local.title);
+                    MediaFile file = MediaFile.youtube(source, local != null ? local.title : saved != null ? saved.title : stream.title);
                     try {
                         this.saveProgress();
                         this.changingMedia = true;
@@ -1077,11 +1091,12 @@ public final class PlaybackService extends MediaSessionService {
                         this.current = file;
                         this.openedDownload(local);
                         this.files.put(file.id, file);
-                        String key = local == null ? MediaCache.key(source.videoId, stream) : null;
-                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local == null ? Uri.parse(stream.url) : Uri.fromFile(local.file)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
+                        String key = local != null ? null : saved != null ? saved.key : MediaCache.key(source.videoId, stream);
+                        MediaItem item = new MediaItem.Builder().setMediaId(file.id).setUri(local != null ? Uri.fromFile(local.file) : saved != null ? Uri.parse("shravanam-cache://" + file.id) : Uri.parse(stream.url)).setCustomCacheKey(key).setMediaMetadata(this.metadata(file)).build();
                         long start = followCurrentClock ? Math.max(0, this.player.getCurrentPosition()) : position;
                         if (requestedSeek != null) start = requestedSeek;
                         if (local != null) { this.caching.cacheHeaders = null; this.caching.cacheFillId = null; this.caching.cacheKey = null; this.caching.cacheWriting = false; this.player.setMediaItem(item, start); }
+                        else if (saved != null) ((ExoPlayer) this.player).setMediaSource(this.caching.savedAudioSource(item, key, source.videoId), start);
                         else {
                             MediaCache.remember(source.videoId, stream);
                             ((ExoPlayer) this.player).setMediaSource(this.caching.cachedAudioSource(item, stream.headers, "youtube.audio", key, source.videoId), start);
@@ -1094,7 +1109,7 @@ public final class PlaybackService extends MediaSessionService {
                         this.remember(java.util.Collections.singletonList(file));
                         if (play) this.player.play();
                         this.acceptedResumption(file);
-                    } catch (RuntimeException failure) { PlaybackDiagnostics.record("youtube.audio.prepare.failed", processId, failure); this.error = PlaybackService.failure("youtube", source.url); this.failResumption("youtube", source.url); }
+                    } catch (java.io.IOException | RuntimeException failure) { PlaybackDiagnostics.record("youtube.audio.prepare.failed", processId, failure); this.error = PlaybackService.failure("youtube", source.url); this.failResumption("youtube", source.url); }
                     finally { this.changingMedia = false; this.finishResumeNotification(); }
                 });
             } catch (Exception failure) {

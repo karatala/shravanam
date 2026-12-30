@@ -13,6 +13,8 @@ export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kin
   | { type: "queue-play"; mediaId: string; index: number }
   | ({ type: "queue-edit" } & PlaybackQueueEdit)
   | { type: "import-youtube"; mediaId: string; language: string }
+  /** Android: saves the description and the transcript of the site page that was read to open this recording. */
+  | { type: "import-site"; mediaId: string }
   | { type: "save-marks"; marks: NewMark[] }
   | { type: "remove-bookmarks"; ids: string[] }
   | { type: "purge-recordings"; targets: TrashTarget[] };
@@ -38,6 +40,7 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
     && command.marks.every(mark => !!mark && Object.keys(mark).every(key => ["kind", "value"].includes(key)) && ["chapter", "bookmark"].includes(mark.kind) && validLibraryCommand({ type: "save", ...mark }));
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
+  if (command.type === "import-site") return Object.keys(command).every(key => ["type", "mediaId"].includes(key)) && validId(command.mediaId);
   if (command.type === "queue") return Object.keys(command).every(key => ["type", "mediaIds", "afterCurrent"].includes(key)) && typeof command.afterCurrent === "boolean" && Array.isArray(command.mediaIds) && command.mediaIds.length > 0 && command.mediaIds.length <= playbackQueueLimit && command.mediaIds.every(validId);
   const validIndex = (index: number) => Number.isInteger(index) && index >= 0 && index < playbackQueueLimit;
   if (command.type === "queue-play") return Object.keys(command).every(key => ["type", "mediaId", "index"].includes(key)) && validId(command.mediaId) && validIndex(command.index);

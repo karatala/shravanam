@@ -35,6 +35,16 @@ export function shouldAutoLoadSiteMaterials(library: Library, mediaId: string) {
   return !library.records.some(record => record.kind === "youtube-materials" && record.value.mediaId === mediaId);
 }
 
+/** What one page read found for the library. item is absent for a site without its own parser. */
+export type SitePageTexts = { item?: SiteItem | null; description?: string | null };
+/** New library records for the texts of a site page; a page without a parser has only a description. */
+export function importSiteTexts(library: Library, mediaId: string, texts: SitePageTexts): LibraryRecord[] {
+  if (texts.item) return importSiteMaterials(library, mediaId, texts.item, null);
+  const id = `site-${digest(siteItemUrl(library, mediaId)).slice(0, 24)}-description`, original = texts.description?.trim().slice(0, 1000000);
+  if (!original || library.records.some(record => record.id === id || record.kind === "text" && record.value.targetId === mediaId && record.value.role === "description")) return [];
+  return [{ id, kind: "text", updatedAt: 0, value: { targetId: mediaId, role: "description", language: "", original, edited: null, cues: [] } }];
+}
+
 /** New library records for a parsed site page. Existing and edited records stay unchanged. */
 export function importSiteMaterials(library: Library, mediaId: string, item: SiteItem, cover: string | null): LibraryRecord[] {
   const url = siteItemUrl(library, mediaId);

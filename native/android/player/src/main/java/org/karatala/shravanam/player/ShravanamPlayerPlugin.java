@@ -165,6 +165,12 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void siteTexts(PluginCall call) {
+        try { call.resolve(JSObject.fromJSONObject(SiteMedia.texts(call.getString("url")))); }
+        catch (Exception failure) { call.reject("Cannot read the texts of this page. / Не удалось прочитать тексты этой страницы."); }
+    }
+
+    @PluginMethod
     public void youtubeLibraryMetadata(PluginCall call) {
         if (!this.readingMetadata.compareAndSet(false, true)) { call.reject("Finish the current YouTube import first. / Дождитесь завершения текущего импорта YouTube."); return; }
         String processId = "shravanam-text-" + java.util.UUID.randomUUID();

@@ -36,6 +36,14 @@ public final class TransferQueueWaitTest {
     @Before public void prepare() throws Exception { this.context = RuntimeEnvironment.getApplication(); this.clear(); }
     @After public void finish() throws Exception { this.clear(); this.threads.shutdownNow(); }
 
+    @Test public void onlyAutomaticAudioWaitsForWifi() throws Exception {
+        org.json.JSONObject limits = new org.json.JSONObject(), download = new org.json.JSONObject().put("type", "download"), automatic = new org.json.JSONObject().put("origin", "auto").put("request", download), manual = new org.json.JSONObject().put("origin", "manual").put("request", download);
+        assertTrue(BackgroundTransfers.waitsForWifi(automatic, limits));
+        assertEquals(false, BackgroundTransfers.waitsForWifi(manual, limits));
+        assertEquals(false, BackgroundTransfers.waitsForWifi(automatic, limits.put("autoWifiOnly", false)));
+        assertTrue(BackgroundTransfers.waitsForWifi(manual, limits.put("wifiOnly", true)));
+    }
+
     @Test public void theQueueAnswersWhileTheLibraryIsStillOpening() throws Exception {
         CountDownLatch opened = new CountDownLatch(1);
         ProfileData.afterWrite("library", () -> { try { opened.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); } });
