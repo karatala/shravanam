@@ -1265,7 +1265,9 @@
       finally { polling = false; }
     };
     void poll();
-    const interval = nativePlayer ? setInterval(() => void poll(), 500) : undefined;
+    // A paused recording changes only by a command, which answers with the new state, or by a headset or notification button, so Android reads it every two seconds.
+    let polledAt = 0;
+    const interval = nativePlayer ? setInterval(() => { if (android && ready && playback.paused && !playback.loading && performance.now() - polledAt < 1900) return; polledAt = performance.now(); void poll(); }, 500) : undefined;
     const trashClock = setInterval(emptyOldTrash, 60_000);
     const visibilityChanged = () => { if (!document.hidden) void poll(); };
     document.addEventListener("visibilitychange", visibilityChanged);

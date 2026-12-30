@@ -64,7 +64,10 @@
   }
   const saveSettings = () => { if (current && (device !== current.device || minutes !== current.minutes)) void action({ type: "settings", device: device.trim(), minutes }); };
   const refresh = () => send({ type: "state" }).catch(() => { /* The next check tries again. */ });
-  onMount(() => { const timer = setInterval(() => { if (!document.hidden && !busy) void refresh(); }, 5000); return () => clearInterval(timer); });
+  // The open section and a running exchange show each step; a hidden section only needs the result.
+  let refreshedAt = 0;
+  onMount(() => { const timer = setInterval(() => { if (document.hidden || busy || !active && !current?.running && Date.now() - refreshedAt < 60000) return; refreshedAt = Date.now(); void refresh(); }, 5000); return () => clearInterval(timer); });
+  $effect(() => { if (active) void refresh(); });
   $effect(() => { void folder; void refresh(); });
 
   /** Encryption on this device, or encrypted files in the folder, need a key that is not here. */

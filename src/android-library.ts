@@ -38,6 +38,8 @@ let store: AndroidRecords;
 let facts: PlaybackFacts;
 let version = 0;
 let persisted = "";
+/** The version of `persisted`: the phone then answers a read of the same version without the complete text. */
+let persistedVersion = 0;
 export function androidMediaLibraryId(nativeId: string) { return boundPlaybackMediaId(nativeId,store?.bindings,store?.library); }
 export function androidPurgedNativeIds(library: Library) {
   const purged = tombstonedRecordings(library);
@@ -61,6 +63,14 @@ async function projectEffects() {
 let serial: Promise<unknown> = Promise.resolve();
 let chapterTask: { requestId: string; cancelled: boolean } | null = null;
 function serialized<Value>(work: () => Promise<Value>) { const result = serial.then(work); serial = result.catch(() => {}); return result; }
+/** YouTube answers in 5 to 15 seconds. These requests have their own order, so a bookmark or a note does not wait for them. The phone reads one YouTube page at a time. */
+let youtubeSerial: Promise<unknown> = Promise.resolve();
+function youtubeSerialized<Value>(work: () => Promise<Value>) { const result = youtubeSerial.then(work); youtubeSerial = result.catch(() => {}); return result; }
+/** The YouTube address of a recording from the records in memory, or after a read when they do not have it. */
+async function youtubeAddress(mediaId: string) {
+  if (store) try { return youtubeLibraryUrl(store.library, mediaId); } catch { /* Another device or the player can have added this recording after the last read. */ }
+  return serialized(async () => { await load(); return youtubeLibraryUrl(store.library, mediaId); });
+}
 
 async function localChapters(mediaId: string, requestId: string) {
   const previous = chapterTask, task = { requestId, cancelled: false }; chapterTask = task;
@@ -105,7 +115,7 @@ async function persistOnce(local: boolean, unchangedSinceRead: boolean) {
   // The tables get only the changed records. The first save of a library and a change of recordings use the complete text.
   const change = before && known ? libraryChange(before, store) : null, recovery = JSON.stringify(store.previous);
   version = await writeAndroidData("library", version, text, change ? { change: JSON.stringify(change), ...(recovery === JSON.stringify(before!.previous) ? {} : { previous: recovery }) } : {});
-  persisted = text;
+  persisted = text; persistedVersion = version;
 }
 
 async function projectPlayback() {
@@ -126,11 +136,11 @@ async function load() {
 /** `collected`: the playback facts stay in memory for the save of the caller, which then acknowledges them, so one action makes one save. */
 const loadOnce = (collected = false) => timed("step.library-load", () => loadFacts(collected));
 async function loadFacts(collected: boolean): Promise<Record<string, number>> {
-  const doc = await readAndroidData("library");
+  const doc = await readAndroidData("library", persisted ? persistedVersion : undefined), data = doc.same ? persisted : doc.data;
   version = doc.version;
   // The text of the previous read or save passed validation; persisted changes only after a successful read or save.
-  store = doc.data === null ? newAndroidRecords() : currentAndroidRecords(doc.data, persisted);
-  persisted = doc.data ?? "";
+  store = data === null ? newAndroidRecords() : currentAndroidRecords(data, persisted);
+  persisted = data ?? ""; persistedVersion = version;
   await projectPlayback();
   facts = await androidPlayer.libraryFacts();
   reconcilePending(store, facts);
@@ -142,25 +152,46 @@ async function loadFacts(collected: boolean): Promise<Record<string, number>> {
   return {};
 }
 async function acknowledge(ack: Record<string, number>) { if (Object.keys(ack).length) await androidPlayer.acknowledgeHistory({ records: ack }); }
-/** A new, changed or removed bookmark: the person waits for it, so it has one save and no other work before the answer. */
-async function bookmarkCommand(command: LibraryCommand & { type: "save" | "remove-bookmarks" }) {
-  const ack = await loadOnce(true);
+/** A change with one read and one save. Another writer can change the library between them; then the change is made again in the new state. */
+async function changeLibrary(change: () => void) {
+  const once = async () => { const ack = await loadOnce(true); change(); await persist(); await acknowledge(ack); };
+  try { await once(); }
+  catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await once(); }
+}
+/** A saved or removed record: the person waits for it, so it has one save and no other work before the answer. */
+async function recordCommand(command: LibraryCommand & { type: "save" | "remove-bookmarks" }) {
   let added: Values["bookmark"] | null = null;
-  if (command.type === "remove-bookmarks") {
-    const next = removeBookmarksById(store.library, command.ids);
-    if (next.records.length !== store.library.records.length) {
+  await changeLibrary(() => {
+    if (command.type === "remove-bookmarks") {
+      const next = removeBookmarksById(store.library, command.ids);
+      if (next.records.length === store.library.records.length) return;
       store.previous = { createdAt: Date.now(), library: store.library };
       store.library = next;
+      return;
     }
-  } else {
-    if (command.kind !== "bookmark" || !validLibrarySave(store.library, command)) throw new DataError("changed");
-    if (!store.library.records.some(record => record.kind === "bookmark" && record.id === command.id)) added = command.value;
-    putPrimary(store.library, { id: command.id ?? newRecordId(), kind: "bookmark", updatedAt: Date.now(), value: command.value });
-  }
-  await persist();
-  await acknowledge(ack);
-  if (added && facts.currentId && store.bindings[facts.currentId]?.mediaId === added.mediaId) void bookmarkSignal(facts.currentId, added.time);
+    if (!validLibrarySave(store.library, command)) throw new DataError("changed");
+    added = command.kind === "bookmark" && !store.library.records.some(record => record.kind === "bookmark" && record.id === command.id) ? command.value : null;
+    putPrimary(store.library, { id: command.id ?? newRecordId(), kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);
+  });
+  const bookmark = added as Values["bookmark"] | null;
+  if (bookmark && facts.currentId && store.bindings[facts.currentId]?.mediaId === bookmark.mediaId) void bookmarkSignal(facts.currentId, bookmark.time);
+  if (command.type === "save" && command.kind === "audio-effects") await projectEffects();
   return state();
+}
+/** Reads the texts and the cover from YouTube first, and only then holds the library for one save. */
+async function importYouTube(mediaId: string, language: string) {
+  const url = await youtubeAddress(mediaId), payload = normalizeYouTubeMaterials(await androidPlayer.youtubeLibraryMetadata({ url, language }));
+  if (!validImageDataUrl(payload.thumbnail)) payload.thumbnail = null;
+  return serialized(async () => {
+    await changeLibrary(() => { store.library.records.push(...importYouTubeRecords(store.library, mediaId, payload, language)); });
+    recordLog(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
+    return { ...state(), materials: payload.acquisition };
+  });
+}
+async function youtubeComments(mediaId: string, limit: number) {
+  const url = await youtubeAddress(mediaId), payload = await androidPlayer.youtubeLibraryMetadata({ url, language: "en", comments: true, limit });
+  if (youtubeLibraryUrl(store.library, mediaId) !== url) throw new DataError("changed");
+  return youtubeCommentPreview(payload, limit);
 }
 /** The sound or speech of a new bookmark. The bookmark is saved already, so nobody waits for it. */
 async function bookmarkSignal(mediaId: string, time: number) {
@@ -188,11 +219,7 @@ function state(): NativeLibraryState {
 
 async function dispatch(request: LibraryRequest) {
   if (!validLibraryRequest(request)) throw new DataError("format");
-  if (request.type === "command" && (request.command.type === "remove-bookmarks" || request.command.type === "save" && request.command.kind === "bookmark")) {
-    const { command } = request;
-    try { return await bookmarkCommand(command); }
-    catch (error) { if ((error as { code?: string }).code !== "changed") throw error; return bookmarkCommand(command); }
-  }
+  if (request.type === "command" && (request.command.type === "remove-bookmarks" || request.command.type === "save")) return recordCommand(request.command);
   await load();
   switch (request.type) {
     case "state": break;
@@ -256,16 +283,6 @@ async function dispatch(request: LibraryRequest) {
       if (settings) { store.pending = { ...(store.pending ?? { positions: {} }), settings, ...(facts.revision ? { expectedRevision: facts.revision } : {}) }; putPrimary(store.library, { id: "playback-settings", kind: "settings", updatedAt: Date.now(), value: settings }); await persist(); await projectPlayback(); }
       return { changed, counts };
     }
-    case "youtube-comments": {
-      const url = youtubeLibraryUrl(store.library, request.mediaId);
-      const payload = await androidPlayer.youtubeLibraryMetadata({ url, language: "en", comments: true, limit: request.limit });
-      if (youtubeLibraryUrl(store.library, request.mediaId) !== url) throw new DataError("changed");
-      return youtubeCommentPreview(payload, request.limit);
-    }
-    case "youtube-cover": {
-      const url = youtubeLibraryUrl(store.library, request.mediaId);
-      return androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "", limitBytes: coverCacheLimitBytes });
-    }
     case "preview-import": {
       const archive = await decodeArchive(request.archive);
       const { added, conflicts, duplicates } = await addArchive(archive.payload, true, true);
@@ -287,13 +304,7 @@ async function dispatch(request: LibraryRequest) {
       break;
     case "command": {
       const command = request.command;
-      if (command.type === "save") {
-        if (!validLibrarySave(store.library, command)) throw new DataError("changed");
-        const id = command.id ?? newRecordId();
-        putPrimary(store.library, { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord);
-        await persist();
-        if (command.kind === "audio-effects") await projectEffects();
-      } else if (command.type === "purge-recordings") {
+      if (command.type === "purge-recordings") {
         const ids = verifyTrashTargets(store.library, command.targets, facts.currentId ? store.bindings[facts.currentId]?.mediaId : null);
         const sources = new Map(store.library.records.flatMap(record => record.kind === "source" && record.value.url ? [[record.id, record.value.url] as const] : []));
         const urls = store.library.records.flatMap(record => { const url = record.kind === "media" && ids.has(record.id) && record.value.sourceId ? sources.get(record.value.sourceId) : undefined; return url ? [url] : []; });
@@ -309,15 +320,6 @@ async function dispatch(request: LibraryRequest) {
         await persist();
         // The records are gone already. A file that could not be deleted stays in Downloads, where the person can delete it.
         await androidPlayer.removeRecordingFiles({ urls, keys }).catch(failure => recordLog("warning", "storage.purge", failure instanceof Error ? failure.message : "Cannot delete the files of deleted recordings"));
-      } else if (command.type === "import-youtube") {
-        const url = youtubeLibraryUrl(store.library, command.mediaId);
-        const payload = normalizeYouTubeMaterials(await androidPlayer.youtubeLibraryMetadata({ url, language: command.language }));
-        if (!validImageDataUrl(payload.thumbnail)) payload.thumbnail = null;
-        await load();
-        store.library.records.push(...importYouTubeRecords(store.library, command.mediaId, payload, command.language));
-        await persist();
-        recordLog(payload.acquisition.subtitles === "failed" ? "warning" : "info", "materials.acquire", `Metadata imported; subtitles=${payload.acquisition.subtitles}; cover=${payload.acquisition.cover}`);
-        return {...state(), materials: payload.acquisition};
       } else {
         const records = new Map(store.library.records.map(record => [record.id, record]));
         const currentFiles = new Map(facts.files.map(file => [file.id, file]));
@@ -380,6 +382,9 @@ export function androidLibraryRequest(request: LibraryRequest) {
   if (request.type === "cancel-local-chapters") { if (chapterTask?.requestId === request.requestId) chapterTask.cancelled = true; return androidMediaTools.cancelChapterMetadata({ requestId: request.requestId }); }
   if (request.type === "transcription") return transcription(request.command);
   if (request.type === "storage-usage") return androidMediaTools.storageUsage();
+  if (request.type === "youtube-comments") return youtubeSerialized(() => youtubeComments(request.mediaId, request.limit));
+  if (request.type === "youtube-cover") return youtubeAddress(request.mediaId).then(url => androidPlayer.youtubeCover({ videoId: new URL(url).searchParams.get("v") ?? "", limitBytes: coverCacheLimitBytes }));
+  if (request.type === "command" && request.command.type === "import-youtube") { const { mediaId, language } = request.command; return youtubeSerialized(() => importYouTube(mediaId, language)); }
   return serialized(() => dispatch(request));
 }
 

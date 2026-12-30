@@ -13,7 +13,7 @@
   import { browserDownloadUrl, type DownloadChoice } from "./download-choice";
   import { downloadTransfer, type TransferItem } from "./recording-transfer";
   import { playbackCardAction } from "./playback-target";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { androidPlayer, type AndroidDownload, type AndroidDownloadsState, type AndroidDownloadCommand } from "./android-player";
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { downloadFailureText, downloadIssue, groupDownloads, removableDownloads, runningDownload, runningDownloadsFirst, validDownloadCommand } from "./offline-downloads";
@@ -107,10 +107,10 @@
     return actions;
   }
   const failure = (problem: unknown) => downloadFailureText(problem, russian);
-  // A hidden panel still reads the list every five seconds, so cards show automatic downloads.
+  // A hidden panel still reads the list every 20 seconds, so cards show automatic downloads. A new recording or a finished copy of the open one is read at once.
   let refreshedAt = 0;
   async function refresh(initial = false) {
-    if (disposed || refreshing || pending || (!initial && (!active && !working && Date.now() - refreshedAt < 5000 || document.visibilityState === "hidden"))) return;
+    if (disposed || refreshing || pending || (!initial && (!active && !working && Date.now() - refreshedAt < 20000 || document.visibilityState === "hidden"))) return;
     refreshing = true;
     refreshedAt = Date.now();
     const currentVersion = version;
@@ -122,6 +122,9 @@
     finally { refreshing = false; }
   }
   async function retryRefresh() { error = ""; await refresh(true); }
+  const openCopy = $derived(`${playback?.currentId ?? ""} ${playback?.offline ?? false}`);
+  $effect(() => { void openCopy; if (!preview) untrack(() => void refresh(true)); });
+  $effect(() => { if (active && !preview) untrack(() => void refresh(true)); });
   /** notify: false leaves the error message to the caller. */
   async function queueAction(command: TransferUserCommand, notify = true) {
     if (pending) return;

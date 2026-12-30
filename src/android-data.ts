@@ -7,11 +7,12 @@ import { recordTiming, timed, timedMethods } from "./timing-log";
 export type NativeFile = { id: string; name: string; kind: "audio" | "video"; url?: string; file?: FileIdentity; position: number; duration: number; completed: boolean };
 export type ListeningSpan = { id: string; file: NativeFile; value: Values["history"] };
 export type PlaybackFacts = { revision?: string; currentId: string | null; files: NativeFile[]; history: ListeningSpan[]; settings: PlaybackSettings; bookmarks?: { file: NativeFile; marker: SleepTimelineMarker }[] };
-type Document = { version: number; data: string | null };
+type Document = { version: number; data: string | null; same?: boolean };
 interface DataBridge {
   pickRelink(): Promise<{cancelled?:boolean; token:string; key:string; kind:"audio"|"video"; file:FileIdentity}>;
   acceptRelink(options:{token:string}): Promise<{saved:boolean}>;
-  read(options: { name: string }): Promise<Document>;
+  /** `known`: the version that this window already has. The phone then answers `same` without the text. An older application ignores it and gives the text. */
+  read(options: { name: string; known?: number }): Promise<Document>;
   /** `change`: the small difference to the state of `version`, so the tables do not read the complete text. `previous`: the new recovery copy, when it changed. An older application ignores both. `savedMs`: the time of the native save. */
   write(options: { name: string; version: number; data: string; change?: string; previous?: string }): Promise<{ version: number; savedMs?: number }>;
   /** Adds the records of an archive to the tables. `check` only counts them. */
@@ -27,7 +28,7 @@ interface DataBridge {
 }
 const plugin = registerPlugin<DataBridge>("ShravanamLibrary");
 export const androidData = timedMethods("android", plugin);
-export const readAndroidData = (name: string) => timed(`android.read.${name}`, () => plugin.read({ name }));
+export const readAndroidData = (name: string, known?: number) => timed(`android.read.${name}`, () => plugin.read({ name, ...(known === undefined ? {} : { known }) }));
 export const writeAndroidData = async (name: string, version: number, data: string, part: { change?: string; previous?: string } = {}) => {
   const saved = await timed(`android.write.${name}`, () => plugin.write({ name, version, data, ...part }));
   if (saved.savedMs !== undefined) recordTiming(`native.save.${name}`, saved.savedMs);

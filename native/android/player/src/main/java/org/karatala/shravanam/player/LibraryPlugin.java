@@ -70,7 +70,11 @@ public final class LibraryPlugin extends Plugin {
     @PluginMethod
     public void read(PluginCall call) {
         this.documents.execute(() -> {
-            try { call.resolve(readDocument(this.getContext(), call.getString("name", ""))); }
+            try {
+                String name = call.getString("name", ""); long known = call.getData().optLong("known", -1);
+                // The page already has the text of this version, so the large text does not go through the bridge again.
+                call.resolve(known > 0 && documentVersion(this.getContext(), name) == known ? new JSObject().put("version", known).put("same", true) : readDocument(this.getContext(), name));
+            }
             catch (Exception failure) { PlaybackDiagnostics.record("library.read.failed", "Cannot read the library", failure); call.reject("Cannot read library file", "storage"); }
         });
     }

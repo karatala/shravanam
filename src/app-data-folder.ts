@@ -8,6 +8,7 @@ import { recordLog } from "./app-log";
 type Values = Record<string, string>;
 interface AppProfileBridge extends ProfileBridge<ProfileStatus> { saveState(): Promise<{ failure: string; notMoved?: number }>; saveNow(): Promise<void>; readSettings(): Promise<{ values: Values | null }>; writeSettings(options: { values: Values }): Promise<unknown>; addListener(event: "saveFailure", changed: (state: { message: string }) => void): Promise<unknown> }
 
+const settingsPauseMs = 1500;
 // Present while the last settings change is not saved. Then this browser storage is newer than config.ini.
 const unsavedKey = "shravanam-profile-unsaved";
 // The number of records that did not move, after the person saw it.
@@ -117,9 +118,12 @@ export async function openAppDataFolder(): Promise<void> {
   if (saved && !unsaved && applySettings(localStorage, saved)) { location.reload(); await new Promise(() => {}); }
   settings = createSettingsStore({ values: saved ?? {}, write: values => native.writeSettings({ values }), onerror: () => {}, delayMs: 0 });
   const save = () => { void saveSettings().catch(() => {}); };
-  let queued = false;
-  // Changes made together in one step give one write.
-  watchSettings(localStorage, Storage.prototype, () => { settingsChanges++; localStorage.setItem(unsavedKey, "1"); if (!queued) { queued = true; queueMicrotask(() => { queued = false; save(); }); } });
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const saveWaiting = () => { if (waiting === undefined) return; clearTimeout(waiting); waiting = undefined; save(); };
+  // Changes made close together, for example several tabs opened one after another, give one write. Leaving the application writes at once, and unsavedKey keeps a change of a stopped application.
+  watchSettings(localStorage, Storage.prototype, () => { settingsChanges++; localStorage.setItem(unsavedKey, "1"); clearTimeout(waiting); waiting = setTimeout(saveWaiting, settingsPauseMs); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveWaiting(); });
+  window.addEventListener("pagehide", saveWaiting);
   setInterval(() => { if (settingsFailed) save(); }, 60000);
   save();
 }

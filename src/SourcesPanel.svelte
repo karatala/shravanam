@@ -15,6 +15,7 @@
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import { onMount, onDestroy } from "svelte";
+  import { Capacitor } from "@capacitor/core";
   import { sourceBridge, sourceErrorText, checkedSiteConfigSource } from "./source-client";
   import { builtinSiteConfigs } from "./sites/builtin";
   import type { SourceCommand, SourceState } from "./sources";
@@ -107,13 +108,14 @@
   let scriptInput: HTMLInputElement;
   let mounted = false;
   let polling = false;
-  // A hidden panel still reads the list every five seconds, so cards show downloads that another window started.
+  // A hidden panel still reads the list every five seconds, so cards show downloads that another window started. Android has no downloads here (AndroidDownloads.svelte has them), so its hidden panel reads only once.
+  const readsHidden = Capacitor.getPlatform() !== "android";
   let refreshedAt = 0;
   // A failure from an earlier run stays on its card. Only a new failure opens a notice.
   let earlierFailures = $state.raw<ReadonlySet<string>>(new Set());
   async function refresh(force = false) {
     const bridge = sourceBridge();
-    if (!mounted || !force && !active && !unfinished.length && Date.now() - refreshedAt < 5000 || !bridge || polling || document.hidden) return;
+    if (!mounted || !force && !active && !unfinished.length && (!readsHidden || Date.now() - refreshedAt < 5000) || !bridge || polling || document.hidden) return;
     polling = true;
     refreshedAt = Date.now();
     try { const next = await bridge.getState(); if (mounted) { if (!ready) earlierFailures = new Set(next.downloads.filter(item => item.error).map(item => item.id)); sources = next; ready = true; } }

@@ -67,7 +67,7 @@
   onMount(() => {
     mounted = true;
     void run(() => update({ type: "state" })).then(tick);
-    const interval = setInterval(tick, 30000);
+    const interval = setInterval(tick, 120000);
     document.addEventListener("visibilitychange", tick);
     return () => { mounted = false; clearInterval(interval); document.removeEventListener("visibilitychange", tick); };
   });

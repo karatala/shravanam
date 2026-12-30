@@ -73,7 +73,7 @@
         if (!disposed) checking = false;
         if (!disposed) {
           if (refreshRequested) { refreshRequested = false; void refresh(); }
-          else timer = setTimeout(refresh, download === "pending" ? 1000 : 5000);
+          else timer = setTimeout(refresh, download === "pending" ? 1000 : platform === "android" ? 20000 : 5000);
         }
       }
     }
