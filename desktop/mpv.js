@@ -10,12 +10,16 @@ import { homedir, tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { playbackAudioRate, tapeCorrection } from "../src/playback.ts";
 import { errorFacts } from "./error-facts.js";
+/** @import { VideoTrack } from "./types.d.ts" */
+/** @import { AudioEffectsSettings } from "../src/audio-effects.ts" */
+/** @import { ClipFade } from "../src/playback.ts" */
 
 export class MpvPlayer {
-  constructor(profile, onChange) {
+  constructor(/** @type {string} */ profile, /** @type {(event?: string) => void} */ onChange) {
     this.profile = profile;
     this.onChange = onChange;
     this.state = { time: 0, duration: 0, paused: true, speed: 1, loading: false, volume: 100 };
+    /** @type {Map<number, { resolve: (value: any) => void, reject: (reason: unknown) => void, timer: ReturnType<typeof setTimeout> | undefined }>} */
     this.pending = new Map();
     this.sequence = 0;
     this.socket = null;
@@ -35,13 +39,16 @@ export class MpvPlayer {
     this.mediaGeneration = 0;
     this.videoGeneration = 0;
     this.videoTrackId = null;
+    /** @type {VideoTrack[]} */
     this.videoTracks = [];
     this.audioMaster = false;
-    /** The subtitles of the library that lie over the video now. */
+    /** The subtitles of the library that lie over the video now. @type {string | null} */
     this.captionText = null;
     this.independentPitch = undefined;
     this.videoAdding = Promise.resolve();
+    /** @type {string[]} */
     this.audioHeaders = [];
+    this.audioSource = "";
     /** True when a part of the open stream did not arrive. media.js sets it. */
     this.streamBroken = () => false;
     /** The recording played when its stream stopped at a missing part. */
@@ -49,7 +56,7 @@ export class MpvPlayer {
     this.pausedAt = 0;
   }
 
-  async setSystemMediaOwner(active, platform = process.platform) {
+  async setSystemMediaOwner(/** @type {boolean} */ active, platform = process.platform) {
     this.systemMediaOwner = Boolean(active);
     if (platform === "win32" || !this.socket || this.socket.destroyed || this.backend === "iina") return;
     try {
@@ -67,6 +74,7 @@ export class MpvPlayer {
     finally { this.starting = null; }
   }
 
+  /** @returns {Promise<void>} */
   async startProcess(iinaOnly = false) {
     if (this.closed) throw new Error("Player is closed");
     this.independentPitch = undefined;
@@ -143,7 +151,7 @@ export class MpvPlayer {
       const socket = this.socket;
       socket.setEncoding("utf8");
       let buffer = "";
-      socket.on("data", chunk => {
+      socket.on("data", (/** @type {string} */ chunk) => {
         if (this.socket !== socket) return;
         buffer += chunk;
         let newline;
@@ -154,7 +162,7 @@ export class MpvPlayer {
           catch (error) { console.error("Invalid mpv response", error); }
         }
       });
-      socket.on("error", error => { if (this.socket === socket) this.disconnected(error); });
+      socket.on("error", (/** @type {Error} */ error) => { if (this.socket === socket) this.disconnected(error); });
       socket.on("close", () => {
         // A clean child exit can arrive just after its IPC stream closes.
         if (this.socket !== socket) return;
@@ -193,7 +201,7 @@ export class MpvPlayer {
     }
   }
 
-  receive(message) {
+  receive(/** @type {any} */ message) {
     const pending = this.pending.get(message.request_id);
     if (pending) {
       clearTimeout(pending.timer);
@@ -244,7 +252,7 @@ export class MpvPlayer {
     }
   }
 
-  unload(code) {
+  unload(/** @type {string} */ code) {
     const wasLoaded = this.loaded;
     if (wasLoaded && !this.closed) this.onChange();
     this.loaded = false;
@@ -255,7 +263,7 @@ export class MpvPlayer {
     if (wasLoaded && !this.closed && !this.starting) this.onChange(code);
   }
 
-  disconnected(error, stopped = false) {
+  disconnected(/** @type {any} */ error, stopped = false) {
     if (stopped) error.code = "player-stopped";
     this.socket?.destroy();
     this.socket = null;
@@ -268,17 +276,17 @@ export class MpvPlayer {
     this.unload(stopped ? "player-stopped" : "player-closed");
   }
 
-  request(command, timeout = 5000, asynchronous = false) {
+  request(/** @type {unknown[]} */ command, timeout = 5000, asynchronous = false) {
     if (!this.socket || this.socket.destroyed) return Promise.reject(new Error("mpv is not connected"));
     const requestId = ++this.sequence;
     return new Promise((resolve, reject) => {
-      const timer = timeout > 0 ? setTimeout(() => { this.pending.delete(requestId); reject(new Error("mpv command timed out")); }, timeout) : null;
+      const timer = timeout > 0 ? setTimeout(() => { this.pending.delete(requestId); reject(new Error("mpv command timed out")); }, timeout) : undefined;
       this.pending.set(requestId, { resolve, reject, timer });
       this.socket.write(JSON.stringify({ command, request_id: requestId, ...(asynchronous ? { async: true } : {}) }) + "\n");
     });
   }
 
-  async setAudioOnly(audioOnly) {
+  async setAudioOnly(/** @type {boolean} */ audioOnly) {
     if (this.disconnecting) await this.disconnecting;
     if (audioOnly) this.videoGeneration++;
     if (this.socket && !this.socket.destroyed) {
@@ -307,7 +315,7 @@ export class MpvPlayer {
     if (audioOnly) this.videoWindowOpen = false;
   }
 
-  async removeVideoTracks(tracks, mediaGeneration, socket) {
+  async removeVideoTracks(/** @type {VideoTrack[]} */ tracks, /** @type {number} */ mediaGeneration, /** @type {import("node:net").Socket | null} */ socket) {
     for (const track of tracks) {
       if (socket !== this.socket || mediaGeneration !== this.mediaGeneration) return;
       if (track.removed) continue;
@@ -317,7 +325,7 @@ export class MpvPlayer {
     }
   }
 
-  async addVideo(stream) {
+  async addVideo(/** @type {{ url: string, headers: string[] }} */ stream) {
     if (!this.loaded || this.audioOnly) return false;
     const mediaGeneration = this.mediaGeneration;
     const videoGeneration = ++this.videoGeneration;
@@ -335,7 +343,7 @@ export class MpvPlayer {
       if (!wanted()) return false;
       const previousTracks = await this.request(["get_property", "track-list"]);
       if (!wanted()) return false;
-      const previousIds = new Set(previousTracks.map(track => `${track.type}:${track.id}`));
+      const previousIds = new Set(previousTracks.map((/** @type {VideoTrack} */ track) => `${track.type}:${track.id}`));
       changedHeaders = JSON.stringify(stream.headers) !== JSON.stringify(this.audioHeaders);
       if (changedHeaders) await this.request(["set_property", "http-header-fields", stream.headers]);
       if (!wanted()) return false;
@@ -344,8 +352,8 @@ export class MpvPlayer {
       if (!sameMedia()) return false;
       const tracks = await this.request(["get_property", "track-list"]);
       if (!sameMedia()) return false;
-      added = tracks.filter(track => !previousIds.has(`${track.type}:${track.id}`) && track.external && track["external-filename"] === stream.url && ["video", "audio", "sub"].includes(track.type));
-      const track = added.find(item => item.type === "video");
+      added = tracks.filter((/** @type {VideoTrack} */ track) => !previousIds.has(`${track.type}:${track.id}`) && track.external && track["external-filename"] === stream.url && ["video", "audio", "sub"].includes(track.type));
+      const track = added.find((/** @type {VideoTrack} */ item) => item.type === "video");
       if (!wanted() || !track) { if (!wanted()) return false; throw new Error("The video track did not load"); }
       this.videoTracks = added;
       this.videoTrackId = track.id;
@@ -369,10 +377,10 @@ export class MpvPlayer {
   }
 
   /** Puts WebVTT text over the video, or removes the earlier one. mpv reads one private file, which the next subtitles replace; key V in the video window hides them. */
-  async setCaptions(text) {
+  async setCaptions(/** @type {string | null} */ text) {
     if (text === this.captionText) return;
     const mediaGeneration = this.mediaGeneration, path = join(this.profile, "mpv", "subtitles.vtt");
-    const own = async () => (await this.request(["get_property", "track-list"])).filter(track => track.type === "sub" && track.external && track["external-filename"] === path);
+    const own = async () => (await this.request(["get_property", "track-list"])).filter((/** @type {VideoTrack} */ track) => track.type === "sub" && track.external && track["external-filename"] === path);
     for (const track of await own()) await this.request(["sub-remove", track.id]);
     if (text !== null) {
       await writeFile(path, text, { mode: 0o600 });
@@ -382,16 +390,16 @@ export class MpvPlayer {
     if (mediaGeneration === this.mediaGeneration) this.captionText = text;
   }
 
-  async setAudioEffects(settings) {
+  async setAudioEffects(/** @type {AudioEffectsSettings} */ settings) {
     const filter = mpvAudioEffectsFilter(settings);
     try { await this.request(["af", "remove", "@shravanam-effects"]); } catch { /* No previous recording filter. */ }
     if (filter) await this.request(["af", "add", filter]);
   }
-  async setClipFade(fade) {
+  async setClipFade(/** @type {ClipFade | null} */ fade) {
     try { await this.request(["af", "remove", "@shravanam-clip-fade"]); } catch { /* No previous fade. */ }
     if (fade) await this.request(["af", "add", mpvClipFadeFilter(fade)]);
   }
-  async setAudioLoop(loop) {
+  async setAudioLoop(/** @type {{ start: number, end: number } | null} */ loop) {
     await this.request(["set_property", "ab-loop-a", loop ? loop.start : "no"]);
     await this.request(["set_property", "ab-loop-b", loop ? loop.end : "no"]);
   }
@@ -400,7 +408,7 @@ export class MpvPlayer {
     if (!measurement) return;
     this.noiseMeasurement = null; measurement.abort.abort();
   }
-  async measureNoise(start, end) {
+  async measureNoise(/** @type {number} */ start, /** @type {number} */ end) {
     await this.cancelNoiseMeasurement();
     const measurement = { generation: this.mediaGeneration, abort: new AbortController() }; this.noiseMeasurement = measurement;
     try {
@@ -409,7 +417,7 @@ export class MpvPlayer {
       return result;
     } finally { if (this.noiseMeasurement === measurement) this.noiseMeasurement = null; }
   }
-  async setAudioRate(speed, tapeRate) {
+  async setAudioRate(/** @type {number} */ speed, /** @type {number} */ tapeRate) {
     if (tapeRate !== tapeCorrection.neutral && this.independentPitch === undefined) {
       try { await this.request(["get_property", "pitch"]); this.independentPitch = true; }
       catch (error) {
@@ -425,7 +433,7 @@ export class MpvPlayer {
   }
 
   /** @typedef {{ title?: string, headers?: string[], hasVideo?: boolean, audio?: { url: string, headers: string[] } }} MpvStream A network stream that the player opens in place of a local file. */
-  async load(path, speed, position = 0, autoplay = true, stream = /** @type {MpvStream | null} */ (null), tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
+  async load(/** @type {string} */ path, /** @type {number} */ speed, position = 0, autoplay = true, stream = /** @type {MpvStream | null} */ (null), tapeRate = tapeCorrection.neutral, effects = defaultAudioEffects) {
     await this.cancelNoiseMeasurement();
     this.mediaGeneration++;
     this.videoGeneration++;

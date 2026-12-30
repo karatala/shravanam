@@ -2,19 +2,26 @@ import { extractFeed } from "./youtube.js";
 import { fetchSitePage } from "./site-fetch.js";
 import { feedRequest, validFeedCommand } from "../src/source-feeds.ts";
 import { errorFacts } from "./error-facts.js";
+/** @import { FeedAction } from "../src/source-feed-engine.ts" */
+/** @import { FeedOperation } from "../src/source-feeds.ts" */
+/** @import { LibraryStore, PageTools } from "./types.d.ts" */
 
-/** Runs the shared provider request: yt-dlp for YouTube, a bounded page read for configured sites. */
+/** Runs the shared provider request: yt-dlp for YouTube, a bounded page read for configured sites. @param {string} url @param {number} offset @param {AbortSignal} [signal] @param {{ titleLanguage?: string }} [options] @param {{ fetchPage?: typeof fetchSitePage, extractFeed?: typeof extractFeed, cookieHeader?: PageTools["cookieHeader"] }} [dependencies] @returns {Promise<unknown>} */
 export function extractSourceFeed(url, offset, signal, options = {}, dependencies = {}) {
   const request = feedRequest(url, offset, options.titleLanguage);
   if (request.type === "http") return (dependencies.fetchPage ?? fetchSitePage)(request.url, request.auth, signal, { cookieHeader: dependencies.cookieHeader });
   return (dependencies.extractFeed ?? extractFeed)(url, offset, signal, options);
 }
-const failureCode = error => ["storage", "changed"].includes(error?.code) ? error.code : ["format", "identity", "size", "missing-downloader"].includes(error?.code) ? "format" : "network";
+const failureCode = (/** @type {any} */ error) => ["storage", "changed"].includes(error?.code) ? error.code : ["format", "identity", "size", "missing-downloader"].includes(error?.code) ? "format" : "network";
 
-export async function createSourceFeeds({ library, extract = extractSourceFeed, enqueueDownload = /** @type {((download: object) => boolean | Promise<boolean>) | null} */ (null), now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
-  let closed = false, active = null, timer = null, pumping = null, rerun = false, nextDue = 0, latest = null;
+/** @typedef {{ id: number, abort: AbortController, done: Promise<void> | null }} ActiveFeed The page that is read now. */
+/** @param {{ library: Pick<LibraryStore, "feedAction">, extract?: typeof extractSourceFeed, enqueueDownload?: ((download: object) => boolean | Promise<boolean>) | null, now?: () => number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} options */
+export async function createSourceFeeds({ library, extract = extractSourceFeed, enqueueDownload = null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let closed = false, rerun = false, nextDue = 0;
+  let active = /** @type {ActiveFeed | null} */ (null), timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined), pumping = /** @type {Promise<void> | null} */ (null), latest = /** @type {Awaited<ReturnType<LibraryStore["feedAction"]>> | null} */ (null);
+  /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
-  function action(command) {
+  function action(/** @type {FeedAction} */ command) {
     const result = serial.then(() => library.feedAction(command, now()));
     serial = result.catch(() => {});
     return result;
@@ -22,10 +29,10 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
   function schedule(delay = 0) {
     if (closed) return;
     clearTimer(timer);
-    timer = setTimer(() => { timer = null; void pump(); }, Math.max(0, delay));
+    timer = setTimer(() => { timer = undefined; void pump(); }, Math.max(0, delay));
     timer?.unref?.();
   }
-  async function execute(current, operation) {
+  async function execute(/** @type {ActiveFeed} */ current, /** @type {FeedOperation} */ operation) {
     try {
       const raw = await extract(operation.url, operation.offset, current.abort.signal, { titleLanguage: operation.titleLanguage });
       if (closed || current.abort.signal.aborted || active !== current) return;
@@ -48,7 +55,7 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
       try {
         const claimed = await action({ type: "claim", id: operation.id });
         latest = claimed;
-        if (!closed) { const current = { id: operation.id, abort: new AbortController(), done: /** @type {Promise<void> | null} */ (null) }; active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
+        if (!closed && claimed.operation) { const current = /** @type {ActiveFeed} */ ({ id: operation.id, abort: new AbortController(), done: null }); active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
       } catch (error) { if (errorFacts(error).code !== "changed") throw error; }
     }
     if (!closed && enqueueDownload && latest.pending.length) {
@@ -73,7 +80,7 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
   await action({ type: "recover" });
   await pump();
   return {
-    async command(command) {
+    async command(/** @type {unknown} */ command) {
       if (closed || !validFeedCommand(command)) throw new Error("Cannot use this subscription action. Reopen Shravanam and use a supported collection link, for example a YouTube playlist or https://audioveda.ru/unions/123. / Не удалось изменить подписку. Откройте Shravanam заново и укажите ссылку на поддерживаемый список, например плейлист YouTube или https://audioveda.ru/unions/123.");
       const result = await action({ type: "public", command });
       if (active && (result.operation?.id !== active.id || result.operation.status !== "running")) active.abort.abort();
@@ -81,7 +88,7 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
       return result.state;
     },
     async snapshot() { return (await action({ type: "state" })).state; },
-    attachDownloads(callback) { enqueueDownload = callback; schedule(); },
+    attachDownloads(/** @type {typeof enqueueDownload} */ callback) { enqueueDownload = callback; schedule(); },
     async close() { closed = true; clearTimer(timer); active?.abort.abort(); await pumping; await active?.done; await serial; },
     terminate() { closed = true; clearTimer(timer); active?.abort.abort(); },
   };

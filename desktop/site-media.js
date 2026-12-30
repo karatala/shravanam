@@ -5,24 +5,27 @@ import { fetchSitePage, fetchWithHttpFallback, localAddressGuard } from "./site-
 import { httpsUpgrade } from "../src/sites/https.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 import { errorFacts } from "./error-facts.js";
+/** @import { SiteAuth } from "../src/sites/provider.ts" */
+/** @import { FetchPage, PageTools } from "./types.d.ts" */
+/** @import { SiteSource } from "../src/sites/resolve.ts" */
 
 /**
  * Recordings on sites other than YouTube. Shared TypeScript owns link matching, page parsing and cookie rules;
  * this adapter only reads pages and finds the final media address. Media addresses and cookies stay in memory.
  */
-const hostName = url => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").replace(/^www\./, "");
-const failure = (code, url) => Object.assign(new Error(`Site recording failed: ${code}`), { code: `site-${code}`, mediaName: hostName(url) });
+const hostName = (/** @type {string} */ url) => (/^https?:\/\/([^/?#]+)/i.exec(url)?.[1] ?? "").replace(/^www\./, "");
+const failure = (/** @type {string} */ code, /** @type {string} */ url) => Object.assign(new Error(`Site recording failed: ${code}`), { code: `site-${code}`, mediaName: hostName(url) });
 
 /** A site recording link with a stable private key, or an error with code "youtube-link" for an unsupported address. */
-export function siteSource(input) {
+export function siteSource(/** @type {unknown} */ input) {
   const source = typeof input === "string" ? sharedSiteSource(input.trim()) : null;
   if (!source) throw Object.assign(new Error("Invalid link"), { code: "youtube-link", mediaName: String(input).slice(0, 200) });
   return { ...source, id: createHash("sha256").update(`site\0${source.url}`).digest("hex"), site: true };
 }
-export function isSiteSource(input) { try { siteSource(input); return true; } catch { return false; } }
+export function isSiteSource(/** @type {unknown} */ input) { try { siteSource(input); return true; } catch { return false; } }
 
 /** First byte and full file size of a partial answer, or null when the header is absent or damaged. The size can stay unknown (*). */
-export function contentRange(value) {
+export function contentRange(/** @type {string | null} */ value) {
   const match = /^\s*bytes\s+(\d{1,15})-(\d{1,15})\/(\d{1,15}|\*)\s*$/i.exec(value ?? "");
   if (!match) return null;
   const start = Number(match[1]), end = Number(match[2]), total = match[3] === "*" ? undefined : Number(match[3]);
@@ -32,12 +35,13 @@ export function contentRange(value) {
 /** The version of a media file from its headers, or undefined. A weak etag does not promise equal bytes. @param {Headers} headers */
 export function fileVersion(headers) { const etag = headers.get("etag"); return etag && !etag.startsWith("W/") ? etag : headers.get("last-modified") ?? undefined; }
 /** Follows media redirects without downloading the media. Cookies go only to hosts that the shared policy allows. */
-async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsecure, guard) {
+async function finalMediaUrl(/** @type {string} */ url, /** @type {SiteAuth | undefined} */ auth, /** @type {AbortSignal} */ signal, /** @type {FetchPage} */ fetchPage, /** @type {NonNullable<PageTools["cookieHeader"]>} */ cookieHeader, /** @type {() => void} */ onInsecure, /** @type {(url: string) => Promise<void>} */ guard) {
   // An address that came over the HTTP fallback is tried over HTTPS first again.
   let current = httpsUpgrade(url);
-  const headersFor = async address => {
+  const headersFor = async (/** @type {string} */ address) => {
+    /** @type {Record<string, string>} */
     const headers = { range: "bytes=0-0", "user-agent": "Mozilla/5.0 Shravanam" };
-    const cookie = siteSessionAllowed(address, auth) ? await cookieHeader(address) : null;
+    const cookie = auth && siteSessionAllowed(address, auth) ? await cookieHeader(address) : null;
     if (cookie) headers.cookie = cookie;
     return headers;
   };
@@ -64,11 +68,14 @@ async function finalMediaUrl(url, auth, signal, fetchPage, cookieHeader, onInsec
  * dependencies.fallback is given only for a link that the person pasted or chose to download: when the generic
  * provider finds no media on an unknown site, it asks installed yt-dlp once. Subscriptions never pass it.
  * dependencies.typed is false for a link that came from a feed: then also the link itself must not be a local address.
+ * @param {SiteSource} source @param {AbortSignal} [signal] @param {PageTools} [dependencies]
  */
 export async function resolveSite(source, signal, dependencies = {}) {
-  const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async address => siteSessionHeader(address));
+  const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async (/** @type {string} */ address) => siteSessionHeader(address));
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(siteFetchPolicy.timeoutMs)]) : AbortSignal.timeout(siteFetchPolicy.timeoutMs);
-  let media = { url: source.url, auth: source.auth }, found = null, insecure = false;
+  let media = { url: source.url, auth: source.auth }, insecure = false;
+  /** @type {ReturnType<typeof siteMediaFromPage> | null} */
+  let found = null;
   const guard = localAddressGuard(dependencies.typed !== false, dependencies.lookup);
   const onInsecure = () => { insecure = true; };
   try {

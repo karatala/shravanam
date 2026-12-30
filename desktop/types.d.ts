@@ -6,6 +6,34 @@ import type { FeedLocalState } from "../src/source-feeds";
 export type LibraryStore = Awaited<ReturnType<typeof import("./library-store.js").createLibraryStore>>;
 /** Programs and functions that a test replaces. */
 export type ProcessOptions = { platform?: NodeJS.Platform; spawn?: typeof import("node:child_process").spawn; which?: (name: string) => string | null; language?: string };
+export type MediaPlayer = Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>;
+/** Reads one address. A test gives its own function. */
+export type FetchPage = (url: string, options: RequestInit) => Promise<Response>;
+export type NameLookup = (host: string) => Promise<{ address: string }[]>;
+/** What a page read can get from its caller. `fallback` and `typed` are only for a recording page (site-media.js). */
+export type PageTools = {
+  fetch?: FetchPage;
+  cookieHeader?: (address: string) => Promise<string | null>;
+  guard?: (url: string) => Promise<void>;
+  lookup?: NameLookup;
+  onInsecure?: () => void;
+  allowMedia?: boolean;
+  typed?: boolean;
+  fallback?: (url: string, signal?: AbortSignal) => Promise<{ url: string; title: string; headers: string[]; duration?: number; mediaType?: string; extension?: string }>;
+};
+/** What a yt-dlp run can get from its caller. */
+export type DownloaderTools = {
+  findDownloader?: () => Promise<string>;
+  runtimeArguments?: () => string[];
+  arguments?: () => string[];
+  execFile?: (...values: any[]) => unknown;
+  temporaryRoot?: string;
+  fetchCover?: (videoId: string, signal?: AbortSignal) => Promise<string | null>;
+  titleLanguage?: string;
+};
+export type YouTubeSource = { url: string; videoId: string };
+/** A track of the open media, as mpv reports it. */
+export type VideoTrack = { id: number; type: "video" | "audio" | "sub"; external?: boolean; "external-filename"?: string; removed?: boolean };
 export type MediaKind = "audio" | "video";
 /** The link of a key of this device (a file or an address) to a recording. */
 export type StoreBinding = { mediaId: string; progressId: string; path?: string; source?: string };

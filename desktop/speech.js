@@ -31,7 +31,7 @@ export function createSpeechService(options = {}) {
         if (speaking === child) speaking = null;
         if (error) reject(error); else resolve(output);
       }
-      child.stdout.on("data", /** @type {Buffer} */ chunk => { output += chunk.toString(); if (output.length > 256 * 1024) { child.kill(); finish(unavailable()); } });
+      child.stdout.on("data", (/** @type {Buffer} */ chunk) => { output += chunk.toString(); if (output.length > 256 * 1024) { child.kill(); finish(unavailable()); } });
       child.on("error", () => finish(unavailable()));
       child.on("exit", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => finish(code === 0 || (speech && signal) ? null : unavailable()));
       child.stdin.on("error", () => {});

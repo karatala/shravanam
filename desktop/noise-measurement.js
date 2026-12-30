@@ -16,7 +16,7 @@ export function measureRecordingNoise(/** @type {string} */ source, /** @type {s
     const stop = () => { problem ??= new Error("Noise measurement cancelled. / Измерение шума отменено."); child.kill(); };
     const timer = setTimeout(() => { problem = new Error("Noise measurement timed out. Choose a shorter local fragment and retry. / Время измерения шума истекло. Выберите более короткий локальный фрагмент и повторите."); child.kill(); }, 45000);
     signal?.addEventListener("abort", stop, { once: true }); if (signal?.aborted) stop();
-    child.stdout.on("data", /** @type {Buffer} */ chunk => {
+    child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
       if (problem) return;
       total += chunk.length;
       if (total > maximum) { problem = new Error("Noise sample is too large. / Образец шума слишком большой."); child.kill(); return; }
@@ -26,6 +26,6 @@ export function measureRecordingNoise(/** @type {string} */ source, /** @type {s
     });
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", stop); };
     child.once("error", () => { cleanup(); reject(new Error("Cannot start noise measurement. Check ffmpeg and retry. / Не удалось начать измерение шума. Проверьте ffmpeg и повторите.")); });
-    child.once("close", /** @type {number | null} */ code => { cleanup(); if (problem) reject(problem); else if (code !== 0 || remainder.length || effect.learnedDb === null || !effect.learnedProfile) reject(new Error("Cannot read this noise fragment. Check access and choose a fragment inside the recording. / Не удалось прочитать фрагмент шума. Проверьте доступ и выберите фрагмент внутри записи.")); else resolve({ level: effect.learnedDb, profile: effect.learnedProfile }); });
+    child.once("close", (/** @type {number | null} */ code) => { cleanup(); if (problem) reject(problem); else if (code !== 0 || remainder.length || effect.learnedDb === null || !effect.learnedProfile) reject(new Error("Cannot read this noise fragment. Check access and choose a fragment inside the recording. / Не удалось прочитать фрагмент шума. Проверьте доступ и выберите фрагмент внутри записи.")); else resolve({ level: effect.learnedDb, profile: effect.learnedProfile }); });
   });
 }

@@ -9,7 +9,7 @@ import { systemShortcut, systemShortcutActions, systemActionCommand, systemScree
 export { systemShortcut, systemActionCommand, systemScreenLocked } from "../src/system-controls.ts";
 
 /** @returns {[string, string[]] | null} The helper program and its arguments, or null on a system that has no helper. */
-export function systemHelperCommand(platform, { executable = process.execPath, exists = existsSync, which = name => Bun.which(name), sourceRoot = fileURLToPath(new URL("../native", import.meta.url)) } = {}) {
+export function systemHelperCommand(/** @type {string} */ platform, { executable = process.execPath, exists = existsSync, which = (/** @type {string} */ name) => Bun.which(name), sourceRoot = fileURLToPath(new URL("../native", import.meta.url)) } = {}) {
   if (platform === "linux") { const python = which("python3"); if (!python) throw new Error("linux-dependencies"); return [python, ["-I", "-c", linuxScript]]; }
   if (platform === "darwin") {
     const helper = join(dirname(executable), "ShravanamSystemControls");
@@ -21,10 +21,12 @@ export function systemHelperCommand(platform, { executable = process.execPath, e
   return null;
 }
 
-export function createSystemControls({ getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = active => {}, onVolume, profile, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions = /** @type {Parameters<typeof systemHelperCommand>[1]} */ (undefined) } = {}) {
+/** @typedef {Parameters<typeof systemActionCommand>[1] & { items: { id: string, name: string }[], speed?: number, effectiveSpeed?: number, volume?: number }} ControlledPlayback */
+/** @typedef {{ getPlaybackState: () => ControlledPlayback | Promise<ControlledPlayback>, command: (command: NonNullable<ReturnType<typeof systemActionCommand>>) => unknown, openWindow?: () => unknown, onScreenActivity?: () => unknown, onMediaOwner?: (active: boolean) => unknown, onVolume?: (value: number) => unknown, profile?: string, shortcuts?: { action: string, key: string }[] }} ControlsHost */
+export function createSystemControls(/** @type {ControlsHost} */ { getPlaybackState, command, openWindow = () => {}, onScreenActivity = () => {}, onMediaOwner = () => {}, onVolume, profile, shortcuts = [] }, { platform = process.platform, spawnProcess = spawn, helperOptions = /** @type {Parameters<typeof systemHelperCommand>[1]} */ (undefined) } = {}) {
   const supported = ["win32", "darwin", "linux"].includes(platform);
   let available = false;
-  let screenLocked;
+  let /** @type {boolean | undefined} */ screenLocked;
   let disposed = false;
   let updating = false;
   let error = "";
@@ -38,16 +40,16 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     preferences = normalizedSystemControlSettings(saved);
   } catch { settingsError = "Cannot read system controls settings. Choose media keys and shortcuts in Settings and apply them again. / Не удалось прочитать настройки системного управления. Выберите медиаклавиши и сочетания в Настройках и сохраните их снова."; }
   let saving = Promise.resolve();
-  let child;
-  let timer;
-  let startupTimer;
+  let /** @type {import("node:child_process").ChildProcessWithoutNullStreams | undefined} */ child;
+  let /** @type {ReturnType<typeof setInterval> | undefined} */ timer;
+  let /** @type {ReturnType<typeof setTimeout> | undefined} */ startupTimer;
   let output = "";
   let diagnostic = "";
   let failed = false;
-  let resolveReady;
+  let /** @type {((value: boolean) => void) | undefined} */ resolveReady;
   let capabilities = { media: false, shortcuts: "none", screenLock: false, displayPower: false, activity: false };
   let mediaOwner = false;
-  function ownership(value) { if (mediaOwner === value) return; mediaOwner = value; void Promise.resolve().then(() => onMediaOwner(value)).catch(failure => console.warn("Cannot change native media ownership", failure)); }
+  function ownership(/** @type {boolean} */ value) { if (mediaOwner === value) return; mediaOwner = value; void Promise.resolve().then(() => onMediaOwner(value)).catch(failure => console.warn("Cannot change native media ownership", failure)); }
   const ready = new Promise(resolve => { resolveReady = resolve; });
   let registered = preferences.shortcuts.map(shortcut => ({ ...shortcut, registered: false }));
   function configureHelper() {
@@ -55,8 +57,8 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     send({ type: "configure", mediaEnabled: preferences.mediaEnabled, shortcuts: preferences.shortcuts.map(systemShortcut) });
     void update();
   }
-  function finishReady(value) { clearTimeout(startupTimer); resolveReady(value); }
-  function fail(failure) {
+  function finishReady(/** @type {boolean} */ value) { clearTimeout(startupTimer); resolveReady?.(value); }
+  function fail(/** @type {unknown} */ failure) {
     if (disposed || failed) return;
     failed = true;
     available = false;
@@ -69,7 +71,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     finishReady(false);
     if (child && child.exitCode === null && child.signalCode === null) child.kill();
   }
-  function send(message) {
+  function send(/** @type {any} */ message) {
     if (!disposed && child?.stdin.writable) child.stdin.write(JSON.stringify(message) + "\n");
   }
   async function update() {
@@ -78,11 +80,11 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     try {
       const state = await getPlaybackState();
       if (disposed) return;
-      send({ type: "state", available: Boolean(state.currentId) && (!state.loading || Boolean(state.opening)), id: state.currentId ?? "", title: (state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam").slice(0, 4096), paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed, volume: state.volume ?? 100, volumeSupported: typeof onVolume === "function", backward: state.backward, forward: state.forward });
+      send({ type: "state", available: Boolean(state.currentId) && (!state.loading || Boolean(state.opening)), id: state.currentId ?? "", title: (state.items.find((/** @type {{ id: string, name: string }} */ item) => item.id === state.currentId)?.name ?? "Shravanam").slice(0, 4096), paused: state.paused, position: state.time, duration: state.duration, speed: state.effectiveSpeed ?? state.speed, volume: state.volume ?? 100, volumeSupported: typeof onVolume === "function", backward: state.backward, forward: state.forward });
     } catch (failure) { fail(failure); }
     finally { updating = false; }
   }
-  async function action(message) {
+  async function action(/** @type {any} */ message) {
     if (disposed || !available) return;
     if (message.origin === "shortcut" ? !preferences.shortcuts.some(shortcut => shortcut.action === message.action) : !preferences.mediaEnabled) return;
     try {
@@ -104,12 +106,12 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       await update();
     } catch (failure) { console.warn("Cannot pause after the audio output was unplugged", failure); }
   }
-  function receive(message) {
+  function receive(/** @type {any} */ message) {
     if (disposed || failed || !message || typeof message !== "object") return;
     if (message.type === "ready") { available = true; capabilities = systemCapabilities(message.capabilities) ?? { media: true, shortcuts: "native", screenLock: platform === "win32", displayPower: platform === "win32", activity: platform === "win32" }; configureHelper(); }
     else if (message.type === "capabilities") { const next = systemCapabilities(message.capabilities); if (next) { capabilities = next; ownership(!preferences.mediaEnabled || next.media); } }
     else if (message.type === "configured" && Array.isArray(message.shortcuts)) {
-      registered = registered.map(shortcut => { const selected = message.shortcuts.find(selected => selected.action === shortcut.action && selected.key === shortcut.key && typeof selected.registered === "boolean"); return selected ? { ...shortcut, registered: selected.registered } : { ...shortcut, registered: false }; });
+      registered = registered.map(shortcut => { const selected = message.shortcuts.find((/** @type {any} */ selected) => selected.action === shortcut.action && selected.key === shortcut.key && typeof selected.registered === "boolean"); return selected ? { ...shortcut, registered: selected.registered } : { ...shortcut, registered: false }; });
       const conflicts = registered.filter(shortcut => !shortcut.registered).map(shortcut => shortcut.key).join(", ");
       error = conflicts ? message.cause === "portal" ? "Global shortcuts need desktop portal support and permission. Register the app's desktop entry, then apply your shortcuts in Settings. / Глобальным сочетаниям нужны поддержка портала и разрешение. Зарегистрируйте приложение на рабочем столе, затем примените сочетания в Настройках." : message.cause === "pending" ? "Choose the requested shortcuts in the system dialog. / Выберите запрошенные сочетания в системном диалоге." : `Cannot register global shortcuts: ${conflicts}. Choose other combinations or clear them in Settings. / Не удалось включить глобальные сочетания: ${conflicts}. Выберите другие сочетания или очистите их в Настройках.` : "";
       finishReady(true);
@@ -133,19 +135,19 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", chunk => {
         output += chunk;
-        if (output.length > 65536) { fail("Unexpected helper output"); child.kill(); return; }
+        if (output.length > 65536) { fail("Unexpected helper output"); child?.kill(); return; }
         let newline;
         while ((newline = output.indexOf("\n")) >= 0) {
           const line = output.slice(0, newline).trim(); output = output.slice(newline + 1);
           if (!line) continue;
-          try { receive(JSON.parse(line)); } catch { fail("Invalid helper response"); child.kill(); }
+          try { receive(JSON.parse(line)); } catch { fail("Invalid helper response"); child?.kill(); }
         }
       });
       child.stderr.on("data", chunk => { diagnostic = (diagnostic + chunk.toString()).slice(-2000); });
       child.once("error", fail);
       child.once("exit", () => { if (!disposed) fail(diagnostic || "System-control helper exited"); });
       timer = setInterval(() => void update(), 1000);
-      startupTimer = setTimeout(() => { fail("System-control helper did not start"); child.kill(); }, platform === "darwin" ? 60000 : 10000);
+      startupTimer = setTimeout(() => { fail("System-control helper did not start"); child?.kill(); }, platform === "darwin" ? 60000 : 10000);
       if (platform === "win32") child.stdin.write(Buffer.from(windowsScript, "utf8").toString("base64") + "\n");
     } catch (failure) { fail(failure); }
   }
@@ -153,7 +155,7 @@ export function createSystemControls({ getPlaybackState, command, openWindow = (
     ready: () => ready,
     screenLocked: () => !disposed && available ? screenLocked : undefined,
     snapshot: () => ({ supported, available: !disposed && available, error: settingsError || error, settings: normalizedSystemControlSettings(preferences), shortcuts: registered.map(shortcut => ({ ...shortcut })), capabilities: { ...capabilities } }),
-    configure(value) {
+    configure(/** @type {unknown} */ value) {
       if (!validSystemControlSettings(value) || disposed) return Promise.reject(new Error("Invalid system controls settings"));
       const selected = normalizedSystemControlSettings(value);
       const apply = async () => {

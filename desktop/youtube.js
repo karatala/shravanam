@@ -11,9 +11,10 @@ import { redactLog } from "../src/local-log.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
 import { youtubeAddress } from "../src/youtube-address.ts";
 import { errorFacts } from "./error-facts.js";
+/** @import { DownloaderTools, YouTubeSource } from "./types.d.ts" */
 
 /** One YouTube video with its private playback key. The shared parser in src/youtube-address.ts owns the accepted link forms. */
-export function youtubeSource(input) {
+export function youtubeSource(/** @type {unknown} */ input) {
   const address = youtubeAddress(input);
   if (!address) throw Object.assign(new Error("Invalid YouTube link"), { code: "youtube-link", mediaName: String(input).slice(0, 200) });
   return { id: createHash("sha256").update(`youtube\0${address.videoId}`).digest("hex"), videoId: address.videoId, url: address.url, start: address.start };
@@ -32,7 +33,7 @@ export async function findDownloader() {
   throw Object.assign(new Error("yt-dlp was not found"), { code: "missing-downloader" });
 }
 
-function streamInfo(format, fallbackHeaders) {
+function streamInfo(/** @type {any} */ format, /** @type {Record<string, unknown> | undefined} */ fallbackHeaders) {
   const url = new URL(format.url);
   if (url.protocol !== "https:" || url.username || url.password || url.port || !url.hostname.endsWith(".googlevideo.com") || format.protocol !== "https") throw new Error("Unsupported stream address");
   const headers = Object.entries(format.http_headers ?? fallbackHeaders ?? {}).map(([name, value]) => {
@@ -60,18 +61,21 @@ export function downloaderArguments() {
   return ["--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir", "--no-playlist", "--socket-timeout", "15", "--retries", "1", "--extractor-retries", "1", ...installedRuntimeArguments()];
 }
 
+/** @param {string} url @param {number} offset @param {AbortSignal} [signal] @param {DownloaderTools} [dependencies] @returns {Promise<string>} */
 export async function extractFeed(url, offset, signal, dependencies = {}) {
   const options = feedArguments(url, offset, dependencies.titleLanguage);
   const executable = await (dependencies.findDownloader ?? findDownloader)();
   const args = [...(dependencies.runtimeArguments ?? installedRuntimeArguments)(), ...options];
-  return new Promise((resolveFeed, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024, windowsHide: true, shell: false }, (error, output) => error ? reject(error) : resolveFeed(output)));
+  return new Promise((resolveFeed, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024, windowsHide: true, shell: false }, (/** @type {Error | null} */ error, /** @type {string} */ output) => error ? reject(error) : resolveFeed(output)));
 }
 
+/** @param {YouTubeSource} source @param {boolean} audioOnly @param {AbortSignal} [signal] */
 export function resolveYouTube(source, audioOnly, signal) { return resolveStreams(source, audioOnly ? "audio" : "watch", signal); }
 
+/** @param {YouTubeSource} source @param {AbortSignal} [signal] */
 export function resolveYouTubeVideo(source, signal) { return resolveStreams(source, "video", signal); }
 
-/** Tries the sizes of the chosen quality from the largest; a missing, wrong or too large reply goes to the next size. One 8-second deadline covers all tries. */
+/** Tries the sizes of the chosen quality from the largest; a missing, wrong or too large reply goes to the next size. One 8-second deadline covers all tries. @param {string} videoId @param {AbortSignal} [signal] */
 export async function fetchYouTubeCover(videoId, signal, fetchImage = fetch, quality = "normal") {
   if (!/^[\w-]{11}$/.test(videoId)) return null;
   const abort = signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataOptions.artwork.timeoutMs)]) : AbortSignal.timeout(metadataOptions.artwork.timeoutMs);
@@ -108,6 +112,7 @@ async function fetchCoverOnce(address, abort, fetchImage) {
   finally { if (reader) await reader.cancel().catch(() => {}); }
 }
 
+/** @param {string} url @param {string} language @param {AbortSignal} [signal] @param {{ comments?: boolean, limit?: number }} [request] @param {DownloaderTools} [dependencies] */
 export async function extractLibraryMetadata(url, language, signal, request = {}, dependencies = {}) {
   const source = youtubeSource(url);
   if (!validSubtitleLanguage(language)) throw new Error("Enter a subtitle language such as ru or en. / Укажите язык субтитров, например ru или en.");
@@ -117,8 +122,8 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
   try {
     const values = { ...metadataOptions.values, ...(request.comments ? { "--print": metadataOptions.comments.print } : {}) };
     const comments = request.comments ? [...metadataOptions.comments.flags, "--extractor-args", commentExtractorArguments(request.limit ?? 50)] : [];
-    const options = caption => [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, ...(caption ? metadataOptions.captionFlags : []), "--sub-langs", language.toLowerCase() === "en" ? language : language + ",en", "-P", directory, "--", source.url];
-    const execute = caption => new Promise((resolveMetadata, reject) => (dependencies.execFile ?? execFile)(executable, options(caption), { signal, timeout: caption ? 15000 : 40000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (problem, output, stderr) => {
+    const options = (/** @type {boolean} */ caption) => [...metadataOptions.flags, ...Object.entries(values).flat(), ...installedRuntimeArguments(), ...comments, ...(caption ? metadataOptions.captionFlags : []), "--sub-langs", language.toLowerCase() === "en" ? language : language + ",en", "-P", directory, "--", source.url];
+    const execute = (/** @type {boolean} */ caption) => new Promise((resolveMetadata, reject) => (dependencies.execFile ?? execFile)(executable, options(caption), { signal, timeout: caption ? 15000 : 40000, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (/** @type {Error | null} */ problem, /** @type {string} */ output, /** @type {string} */ stderr) => {
       if (problem) reject(Object.assign(new Error("Cannot load YouTube materials. / Не удалось загрузить материалы YouTube."), {diagnostic: redactLog(stderr || problem.message)}));
       else resolveMetadata(output);
     }));
@@ -144,15 +149,16 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
  * Last attempt for a page of an unknown site that the person pasted or chose to download themselves, after the site
  * parsers, RSS, JSON-LD and audio tags found no media. Never call it for subscriptions or other automatic work.
  * yt-dlp gets no cookies; the stream address and headers stay in memory.
+ * @param {string} url @param {AbortSignal} [signal] @param {DownloaderTools} [dependencies]
  */
 export async function resolveSiteFallback(url, signal, dependencies = {}) {
   if (typeof url !== "string" || url.length > 2048 || !/^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(url)) throw new Error("Invalid site link");
   const executable = await (dependencies.findDownloader ?? findDownloader)();
   const args = [...(dependencies.arguments ?? downloaderArguments)(), "--skip-download", "--dump-single-json", "-f", "bestaudio[protocol=https]/best[protocol=https]", "--", url];
-  const stdout = await new Promise((resolveOutput, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: false }, (error, output) => error ? reject(Object.assign(new Error("Site extraction failed"), { code: error.code === "missing-downloader" ? error.code : undefined })) : resolveOutput(output)));
+  const stdout = await new Promise((resolveOutput, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: false }, (/** @type {(Error & { code?: unknown }) | null} */ error, /** @type {string} */ output) => error ? reject(Object.assign(new Error("Site extraction failed"), { code: error.code === "missing-downloader" ? error.code : undefined })) : resolveOutput(output)));
   const info = JSON.parse(stdout);
   if (!info || info._type === "playlist" || info.is_live || info.live_status === "is_upcoming") throw new Error("Unsupported site media");
-  const format = info.requested_formats?.find(entry => entry.acodec && entry.acodec !== "none") ?? info;
+  const format = info.requested_formats?.find((/** @type {any} */ entry) => entry.acodec && entry.acodec !== "none") ?? info;
   const address = new URL(format.url);
   if (address.protocol !== "https:" || address.username || address.password) throw new Error("Unsupported stream address");
   const headers = Object.entries(format.http_headers ?? info.http_headers ?? {}).filter(([name]) => name.toLowerCase() !== "cookie").map(([name, value]) => {
@@ -163,7 +169,7 @@ export async function resolveSiteFallback(url, signal, dependencies = {}) {
   return { url: address.href, headers, title: typeof info.title === "string" ? info.title.slice(0, 300) : "", duration: Number.isFinite(info.duration) ? info.duration : undefined, mediaType: hasVideo ? "video" : "audio", extension: typeof format.ext === "string" && /^[a-z0-9]{2,5}$/.test(format.ext) ? format.ext : null };
 }
 
-async function resolveStreams(source, mode, signal) {
+async function resolveStreams(/** @type {YouTubeSource} */ source, /** @type {"audio" | "video" | "watch"} */ mode, /** @type {AbortSignal | undefined} */ signal) {
   const audioOnly = mode === "audio";
   const videoOnly = mode === "video";
   const executable = await findDownloader();
@@ -181,9 +187,9 @@ async function resolveStreams(source, mode, signal) {
     if (info.id !== source.videoId || info._type === "playlist") throw new Error("Unexpected source");
     if (info.is_live || info.live_status === "is_upcoming") throw Object.assign(new Error("Live streams are not supported yet"), { code: "youtube-live" });
     const formats = info.requested_formats ?? [info];
-    const primary = audioOnly ? formats.find(format => format.acodec && format.acodec !== "none") : formats.find(format => format.vcodec && format.vcodec !== "none");
+    const primary = audioOnly ? formats.find((/** @type {any} */ format) => format.acodec && format.acodec !== "none") : formats.find((/** @type {any} */ format) => format.vcodec && format.vcodec !== "none");
     if (!primary) throw new Error("No usable media stream");
-    const audio = !audioOnly && !videoOnly && primary.acodec === "none" ? formats.find(format => format.acodec && format.acodec !== "none") : null;
+    const audio = !audioOnly && !videoOnly && primary.acodec === "none" ? formats.find((/** @type {any} */ format) => format.acodec && format.acodec !== "none") : null;
     if (!audioOnly && !videoOnly && primary.acodec === "none" && !audio) throw new Error("No audio stream");
     return { ...streamInfo(primary, info.http_headers), hasVideo: Boolean(primary.vcodec && primary.vcodec !== "none"), audio: audio ? streamInfo(audio, info.http_headers) : null, title: typeof info.title === "string" ? info.title.slice(0, 300) : source.videoId, chapters: Array.isArray(info.chapters) ? info.chapters.slice(0, 2000) : [], description: typeof info.description === "string" ? info.description.slice(0, 1000000) : "" };
   } catch (error) {
