@@ -47,6 +47,7 @@ const entry = (section: SettingsSectionId, en: string, ru: string, place: Settin
 export const settingsEntries: readonly SettingsEntry[] = [
   entry("view", "App language", "Язык приложения"), entry("view", "Theme", "Тема"), entry("view", "Theme colors", "Цвета темы"), entry("view", "Interface scale", "Масштаб интерфейса"),
   entry("view", "Remember layout per library tab", "Запоминать вид для каждой вкладки библиотеки"), entry("view", "Date and time format", "Формат даты и времени"), entry("view", "Tooltip delay", "Задержка подсказки"),
+  entry("view", "Hide pictures and covers at night", "Ночью скрывать картинки и обложки"),
   entry("playback", "Back", "Назад"), entry("playback", "Forward", "Вперёд"), entry("playback", "Preload the next recording", "Предзагрузка следующей записи", "native"),
   entry("playback", "Save a return point after continuous playback of", "Точка возврата после непрерывного прослушивания"), entry("playback", "Group timeline activity within", "Группировать активность на шкале за"), entry("playback", "Path to mpv", "Путь к mpv", "desktop"),
   entry("controls", "Swipe right", "Свайп вправо"), entry("controls", "Swipe left", "Свайп влево"), entry("controls", "Extra buttons on a short swipe", "Дополнительные кнопки при коротком свайпе"),

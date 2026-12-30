@@ -58,6 +58,7 @@ import LinkedText from "./LinkedText.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
   import { tick, untrack, onDestroy } from "svelte";
   import { appearAgain, rowIn, rowOut } from "./expand-motion";
+  import { picturesOff } from "./night-pictures";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, type LibraryCommand } from "./library";
   import { inferRecordingAlbum, playlistTitlesByMedia } from "./playlist-view";
@@ -1161,7 +1162,7 @@ import LinkedText from "./LinkedText.svelte";
   {#if autosaveState.error}<ErrorNotice message={autosaveError} action={autosaveState.error instanceof TimedTextError ? { label: text("Edit", "Исправить"), run: focusInvalidDraft } : { label: text("Retry", "Повторить"), run: () => autosave.retry() }} />{/if}
   <div class="library-view" hidden={view !== "description" && view !== "about"}>
     {#if embedded && view === "about" && !editing && currentMedia}<div class="about-head"><p class="about-title">{currentMedia.value.title}</p>{#if currentMedia.value.author || currentMedia.value.album || automaticAlbum}<p class="about-line">{[currentMedia.value.author, currentMedia.value.album ?? automaticAlbum].filter(Boolean).join(" · ")}</p>{/if}</div>{/if}
-    {#if currentMedia && showMetadata && (!embedded || view === "about" && editing)}<div class="metadata-layout" class:without-cover={!editing && !coverImage} bind:clientHeight={metadataHeight}>
+    {#if currentMedia && showMetadata && (!embedded || view === "about" && editing)}<div class="metadata-layout" class:without-cover={!editing && (!coverImage || $picturesOff)} bind:clientHeight={metadataHeight}>
       {#if editing}
         <div class="cover-editor">
           <UiButton label={coverImage ? text("Replace cover", "Заменить обложку") : text("Add cover", "Добавить обложку")} variant="text" class="cover-button" filled={false} disabled={busy} onclick={() => coverInput?.click()}>
@@ -1174,7 +1175,8 @@ import LinkedText from "./LinkedText.svelte";
           </UiButton>
           <input bind:this={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={() => action(() => importCover(coverInput?.files?.[0]))} />
         </div>
-      {:else if coverImage}
+      <!-- At night without pictures (night-pictures.ts) only the cover editor, which the person opens with the pencil, shows the cover. -->
+      {:else if coverImage && !$picturesOff}
         <div class="cover-preview">{@render metadataCover()}</div>
       {/if}
       {#if currentSourceUrl}

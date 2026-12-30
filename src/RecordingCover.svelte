@@ -1,12 +1,14 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { picturesOff } from "./night-pictures";
   let { src, video = false }: { src?: string; video?: boolean } = $props();
   let failed = $state(false);
   $effect(() => { src; failed = false; });
 </script>
 
 <span class="recording-cover" aria-hidden="true">
-  {#if src && !failed}<img {src} alt="" loading="lazy" onerror={() => failed = true} />{:else}<Icon name={video ? "watch" : "volume"} size={24} />{/if}
+  <!-- At night without pictures (night-pictures.ts) the icon takes the place of the cover, and the cover is not loaded. -->
+  {#if src && !failed && !$picturesOff}<img {src} alt="" loading="lazy" onerror={() => failed = true} />{:else}<Icon name={video ? "watch" : "volume"} size={24} />{/if}
 </span>
 
 <style>

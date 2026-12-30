@@ -25,6 +25,7 @@
   import RecordingCover from "./RecordingCover.svelte";
   import SeekIcon from "./SeekIcon.svelte";
   import { recordingCover } from "./recording-cover";
+  import { picturesOff } from "./night-pictures";
   import RecordingCard from "./RecordingCard.svelte";
   import { listeningProgress, recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
   import { recordingPlaylist } from "./playlist-view";
@@ -462,8 +463,9 @@
   const resolvedCover = $derived(current ? playerCard?.cover ?? recordingCover(savedLibrary, {mediaId: currentLibraryId, url: playback.sourceUrl}) : undefined);
   const startupCover = $derived(libraryPending ? readCachedCover(localStorage, playback.currentId) : undefined);
   let largePlayerCover = $state<{ mediaId: string; quality: string; dataUrl: string } | null>(null);
-  const playerCover = $derived(openingCard ? openingCard.cover : libraryPending ? startupCover ?? undefined : largePlayerCover && largePlayerCover.mediaId === currentLibraryId && largePlayerCover.quality === playback.coverQuality ? largePlayerCover.dataUrl : resolvedCover);
-  const coverPending = $derived(!openingCard && libraryPending && startupCover === undefined);
+  // At night without pictures (night-pictures.ts) the player has no cover, so it looks like its compact form, and no cover is loaded.
+  const playerCover = $derived($picturesOff ? undefined : openingCard ? openingCard.cover : libraryPending ? startupCover ?? undefined : largePlayerCover && largePlayerCover.mediaId === currentLibraryId && largePlayerCover.quality === playback.coverQuality ? largePlayerCover.dataUrl : resolvedCover);
+  const coverPending = $derived(!$picturesOff && !openingCard && libraryPending && startupCover === undefined);
   $effect(() => { if (android && current && !libraryPending) writeCachedCover(localStorage, playback.currentId, resolvedCover); });
   const inlineVideo = $derived(!openingCard && !nativePlayer && current?.kind === "video");
   let failedCover = $state<string>();
@@ -585,7 +587,7 @@
   const coverTried = new Set<string>();
   $effect(() => {
     const mediaId = currentLibraryId, quality = playback.coverQuality, url = currentSourceUrl, key = `${mediaId}:${quality}`;
-    if (!nativePlayer || !mediaId || !quality || quality === "normal" || !url || !/^https:\/\/www\.youtube\.com\/watch\?v=/.test(url) || coverTried.has(key)) return;
+    if ($picturesOff || !nativePlayer || !mediaId || !quality || quality === "normal" || !url || !/^https:\/\/www\.youtube\.com\/watch\?v=/.test(url) || coverTried.has(key)) return;
     const cover = untrack(() => savedLibrary)?.records.find((record): record is Extract<LibraryRecord, { kind: "image" }> => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover");
     coverTried.add(key);
     void largeCover(cover?.value.dataUrl, quality, async () => (await requestLibrary({ type: "youtube-cover", mediaId }) as { thumbnail: string | null }).thumbnail).then(dataUrl => {
@@ -1488,7 +1490,7 @@
 
 <section data-ui-owner="Player" class="workspace" class:editor-page={panel === "editor"} hidden={panel === "player"} aria-label={text("Library and tools", "Библиотека и инструменты")}>
   {#if panel === "editor"}<header class="recording-heading" bind:clientHeight={readerHeadingHeight}>
-    <div class="recording-title"><span class="recording-cover" class:empty-cover={!recordingCard?.cover}>{#if recordingCard?.cover}<img src={recordingCard.cover} alt="" />{/if}</span><span class="record-title" title={recordingCard?.title}>{recordingCard?.title ?? (readerTitle?.kind === "media" ? readerTitle.value.title : "")}</span>
+    <div class="recording-title"><span class="recording-cover" class:empty-cover={!recordingCard?.cover || $picturesOff}>{#if recordingCard?.cover && !$picturesOff}<img src={recordingCard.cover} alt="" />{/if}</span><span class="record-title" title={recordingCard?.title}>{recordingCard?.title ?? (readerTitle?.kind === "media" ? readerTitle.value.title : "")}</span>
       <!-- The same round Play button as on the recording cards and in the player, with its listening ring (owner request of 2026-12-29: no "Play" text). -->
       {#if nativeLibrary}<UiButton class="edit-toggle" size="medium" variant="icon" active={readerMode === "edit"} label={readerMode === "edit" ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={readerMode === "edit"} path={iconPaths.edit} disabled={!readerTargetId} onclick={() => libraryPanel?.setEditing(readerMode !== "edit")} />{/if}
       <span class="recording-play">{#if recordingProgress.state !== "none"}<svg class="listening-ring" class:done={recordingProgress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${recordingProgress.share * 100} 100`} /></svg>{/if}<UiButton label={text("Play this recording", "Играть эту запись")} variant="icon" shape="circle" tone="primary" size="large" path={iconPaths.play} disabled={!readerTargetId || !nativePlayer && !savedLibrary} onclick={() => { if (readerTargetId) void openSaved(readerTargetId); }} /></span></div>
