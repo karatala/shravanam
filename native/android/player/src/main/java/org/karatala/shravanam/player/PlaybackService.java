@@ -77,6 +77,7 @@ public final class PlaybackService extends MediaSessionService {
     static PlaybackService instance;
     final PlaybackQueue queue = new PlaybackQueue(this);
     final SessionButtons buttons = new SessionButtons(this);
+    final VolumeKeys volumeKeys = new VolumeKeys(this);
     final SessionCover covers = new SessionCover(this);
     final PlaybackCache caching = new PlaybackCache(this);
     final StreamPreload preload = new StreamPreload(this);
@@ -142,7 +143,7 @@ public final class PlaybackService extends MediaSessionService {
     private boolean startupRestored;
     boolean automaticAction;
     private String systemVolumes;
-    private Boolean systemInteractive;
+    Boolean systemInteractive;
     private Boolean systemKeyguard;
     private Integer systemDisplayState;
     private Boolean systemScreenLocked;
@@ -537,8 +538,11 @@ public final class PlaybackService extends MediaSessionService {
             if (PlaybackService.this.pendingWithoutAudio() || PlaybackService.this.player.getPlaybackState() == STATE_ENDED || PlaybackService.this.player.getPlayerError() != null) result.setPlayWhenReady(!PlaybackService.this.paused(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
             // The notification shows loading, not that the silent previous recording plays.
             if (PlaybackService.this.openingInsteadOfSilent() && PlaybackService.this.player.getPlaybackState() != STATE_IDLE) result.setPlaybackState(STATE_BUFFERING);
+            if (PlaybackService.this.volumeKeys.remote()) { commands.addAll(COMMAND_GET_DEVICE_VOLUME, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS); result.setDeviceInfo(VolumeKeys.REMOTE).setDeviceVolume(5); }
             return result.setAvailableCommands(commands.build()).build();
         }
+        @Override protected ListenableFuture<?> handleIncreaseDeviceVolume(int flags) { PlaybackService.this.volumeKeys.step(true); return Futures.immediateVoidFuture(); }
+        @Override protected ListenableFuture<?> handleDecreaseDeviceVolume(int flags) { PlaybackService.this.volumeKeys.step(false); return Futures.immediateVoidFuture(); }
 
         @Override protected ListenableFuture<?> handleSetMediaItems(List<MediaItem> items, int startIndex, long startPositionMs) {
             if (items.isEmpty()) return Futures.immediateVoidFuture();
@@ -662,7 +666,7 @@ public final class PlaybackService extends MediaSessionService {
         return !this.player.getPlayWhenReady() || this.player.getPlaybackState() == Player.STATE_ENDED || this.player.getPlayerError() != null;
     }
 
-    private MediaFile shownMedia() { return this.resuming != null ? this.resuming : this.current; }
+    MediaFile shownMedia() { return this.resuming != null ? this.resuming : this.current; }
 
     private long seekBasePosition() {
         MediaFile shown = this.shownMedia();
@@ -671,7 +675,7 @@ public final class PlaybackService extends MediaSessionService {
         return Math.max(0, this.player.getCurrentPosition());
     }
 
-    private void seekBy(long milliseconds) { this.seekTo(this.seekBasePosition() + milliseconds); }
+    void seekBy(long milliseconds) { this.seekTo(this.seekBasePosition() + milliseconds); }
 
     private int tapeRate(MediaFile file) {
         if (file == null) return TapeCorrection.NEUTRAL;
@@ -1267,14 +1271,8 @@ public final class PlaybackService extends MediaSessionService {
                     this.loops.setFade(fade == null ? null : new double[] { fade.optDouble("start", 0), fade.optDouble("end", 0), fade.optDouble("fadeIn", 0), fade.optDouble("fadeOut", 0) });
                 }
                 break;
-            case "notification-buttons": {
-                Object value = this.mode(new JSObject().put("type", "buttons").put("value", command.opt("value")));
-                if (!(value instanceof JSONObject)) throw new IllegalArgumentException("Invalid notification buttons");
-                this.buttons.notificationButtons = (JSONObject) value;
-                this.settings.edit().putString("notification-buttons", value.toString()).apply();
-                this.buttons.updateButtons();
-                break;
-            }
+            case "notification-buttons": this.buttons.save(command.opt("value")); break;
+            case "volume-keys": this.volumeKeys.save(command.opt("value")); break;
             default: throw new IllegalArgumentException("Unknown playback command");
         }
         this.saveProgress();
@@ -1317,6 +1315,7 @@ public final class PlaybackService extends MediaSessionService {
         this.systemDisplayState = displayState;
         boolean displayAsleep = displayState != null && (displayState == Display.STATE_OFF || displayState == Display.STATE_DOZE || displayState == Display.STATE_DOZE_SUSPEND);
         this.systemScreenLocked = interactive == null || locked == null || displayState == null || displayState == Display.STATE_UNKNOWN ? null : !interactive && locked && displayAsleep;
+        if (screenChanged) this.controls.refresh();
         if (volumeChanged) this.userActivity("volume");
         if (reportScreen && screenChanged) this.userActivity("screen");
     }
@@ -1405,7 +1404,7 @@ public final class PlaybackService extends MediaSessionService {
             .put("sleep", this.sleepTimer == null ? null : this.sleepTimer.snapshot()).put("paused", this.paused())
             .put("loading", this.openingFile || this.resolvingYouTube || this.player.getPlaybackState() == Player.STATE_BUFFERING).put("speed", PlaybackService.steppedSpeed(this.listeningSpeed)).put("tapeRate", this.tapeRate(this.resuming != null ? this.resuming : this.current))
             .put("openingId", this.resolvingYouTube && this.youtubeSelectionId != null ? this.youtubeSelectionId : this.openingFile && this.openingFileId != null ? this.openingFileId : JSONObject.NULL).put("preloadNext", this.preload.preloadNext)
-            .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("clipFadeSupported", true).put("notificationButtons", this.buttons.notificationButtons())
+            .put("repeat", this.queue.repeat).put("shuffle", this.queue.shuffle).put("abLoop", this.loops.abLoop()).put("clipFadeSupported", true).put("notificationButtons", this.buttons.notificationButtons()).put("volumeKeys", this.volumeKeys.value())
             .put("backward", this.backward).put("forward", this.forward).put("error", this.error == null ? JSONObject.NULL : this.error);
     }
 

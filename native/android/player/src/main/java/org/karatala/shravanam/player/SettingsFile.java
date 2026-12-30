@@ -28,7 +28,7 @@ final class SettingsFile {
     /** Sections with the names and the plain values of the desktop application. */
     private static final List<String> PLAIN = Arrays.asList("sync", "cache", "trash", "covers");
     private static final String[][] SHARED_KEYS = { { "Speed", "speed" }, { "SeekBack", "backward" }, { "SeekForward", "forward" } };
-    private static final List<String> PLAYER = Arrays.asList("speed", "backward", "forward", "repeat", "shuffle", "preload-next", "notification-buttons"), SLEEP = Arrays.asList("defaultsVersion", "settings", "speech");
+    private static final List<String> PLAYER = Arrays.asList("speed", "backward", "forward", "repeat", "shuffle", "preload-next", "notification-buttons", "volume-keys"), SLEEP = Arrays.asList("defaultsVersion", "settings", "speech");
     private static final Pattern SECRET_NAME = Pattern.compile("(?i).*(password|passwd|secret|token|cookie|credential|authorization|api-?key|private-?key).*");
     private static final Pattern SECRET_VALUE = Pattern.compile("(?i)(content|file)://|(^|[\"\\s])/(storage|sdcard|data|mnt)/|\"[^\"]*(password|passwd|secret|token|cookie|credential|authorization)[^\"]*\"\\s*:");
     private SettingsFile() { }

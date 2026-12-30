@@ -6,6 +6,7 @@ import { descriptionRecordId, noteRecordId } from "./data/note-text";
 import type { LibraryCommand } from "./library";
 import type { ClipFade, PlaybackCommand, PlaybackState } from "./playback";
 import { clipFadeGain } from "./clip";
+import { defaultVolumeKeys } from "./volume-keys";
 
 const day = Date.UTC(2026, 11, 29), seconds = 180;
 const media = [
@@ -69,7 +70,7 @@ function toneUrl(pitch: number) {
 }
 
 export function installDemoHost() {
-  let library = sampleLibrary(), currentMedia = media[0].id, speed = 1, error: PlaybackState["error"] = null;
+  let library = sampleLibrary(), currentMedia = media[0].id, speed = 1, volumeKeys = defaultVolumeKeys, error: PlaybackState["error"] = null;
   let abLoop: PlaybackState["abLoop"] = null, repeat: NonNullable<PlaybackState["repeat"]> = "off", shuffle = false;
   const audio = new Audio(), sources = new Map<string, string>();
   const source = (mediaId: string) => { if (!sources.has(mediaId)) sources.set(mediaId, toneUrl(330 + 110 * media.findIndex(item => item.id === mediaId))); return sources.get(mediaId)!; };
@@ -80,13 +81,14 @@ export function installDemoHost() {
   const item = (mediaId: string) => ({ id: `demo-${mediaId}`, name: media.find(entry => entry.id === mediaId)?.title ?? mediaId, kind: "audio" as const, libraryMediaId: mediaId });
   const state = (): PlaybackState => ({
     items: media.map(entry => item(entry.id)), recent: [], currentId: `demo-${currentMedia}`, libraryMediaId: currentMedia, time: audio.currentTime, duration: Number.isFinite(audio.duration) ? audio.duration : seconds,
-    paused: audio.paused, loading: false, speed, backward: 15, forward: 30, error, librarySupported: true, repeat, shuffle, abLoop, clipFadeSupported: true, audioAuditionReady: true, manualQueueSupported: false,
+    paused: audio.paused, loading: false, speed, volumeKeys, backward: 15, forward: 30, error, librarySupported: true, repeat, shuffle, abLoop, clipFadeSupported: true, audioAuditionReady: true, manualQueueSupported: false,
   });
   async function open(mediaId: string, time = 0) { currentMedia = mediaId; abLoop = null; audio.src = source(mediaId); audio.currentTime = time; await audio.play().catch(() => {}); }
   async function playback(command: PlaybackCommand) {
     if (command.type === "toggle") { if (audio.paused) await audio.play().catch(() => {}); else audio.pause(); }
     else if (command.type === "pause") { if (command.value) audio.pause(); else await audio.play().catch(() => {}); }
     else if (command.type === "seek") audio.currentTime = Math.max(0, command.time);
+    else if (command.type === "volume-keys") volumeKeys = command.value;
     else if (command.type === "speed") { speed = command.value; audio.playbackRate = speed; }
     else if (command.type === "repeat") repeat = command.value;
     else if (command.type === "shuffle") shuffle = command.value;

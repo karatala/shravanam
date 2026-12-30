@@ -42,6 +42,8 @@ public class MainActivity extends BridgeActivity {
         SharedYouTubeIntent.save(this, state);
     }
 
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) { return ShravanamPlayerPlugin.volumeKey(event) || super.dispatchKeyEvent(event); }
+
     @Override public void onUserInteraction() {
         super.onUserInteraction();
         ShravanamPlayerPlugin.interfaceActivity();

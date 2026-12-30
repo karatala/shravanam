@@ -74,6 +74,14 @@ final class SessionButtons {
         return this.notificationButtons;
     }
 
+    void save(Object requested) {
+        Object value = this.service.mode(new JSObject().put("type", "buttons").put("value", requested));
+        if (!(value instanceof JSONObject)) throw new IllegalArgumentException("Invalid notification buttons");
+        this.notificationButtons = (JSONObject) value;
+        this.service.settings.edit().putString("notification-buttons", value.toString()).apply();
+        this.updateButtons();
+    }
+
     void sessionAction(String action) {
         if (action.equals("stop")) { this.service.controls.stop(); return; }
         this.service.userActivity(action.equals("bookmark") ? "bookmark" : "button");

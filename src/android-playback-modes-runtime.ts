@@ -1,5 +1,6 @@
 import { defaultNotificationButtons, validNotificationButtons } from "./notification-buttons";
 import { defaultPreloadNext, exactAbLoop, insertIntoOrder, moveInOrder, nextAbLoop, nextRepeatMode, pickFromOrder, queueSequence, shouldPreloadNext, shuffledOrder, validQueueOrder, validRepeatMode } from "./playback-modes";
+import { defaultVolumeKeys, validVolumeKeys } from "./volume-keys";
 
 // Only this bundled entry point runs in the playback service interpreter.
 function run(request: any): unknown {
@@ -16,6 +17,8 @@ function run(request: any): unknown {
     case "pick": return pickFromOrder(request.order, request.idx, request.chosen);
     case "buttons": return validNotificationButtons(request.value) ? request.value : null;
     case "default-buttons": return defaultNotificationButtons;
+    case "volume-keys": return validVolumeKeys(request.value) ? request.value : null;
+    case "default-volume-keys": return defaultVolumeKeys;
     case "default-preload": return defaultPreloadNext;
     case "preload": return shouldPreloadNext(request.remaining);
   }

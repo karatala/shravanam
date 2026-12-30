@@ -49,6 +49,9 @@ public final class NativeVideoActivity extends AppCompatActivity {
     private ExoPlayer video;
     private PlayerView picture;
     private VideoCaptions captions;
+    private VideoGestures gestures;
+    /** The speed before a hold on the picture; 0 without a hold. */
+    private double heldSpeed;
     private TextView status;
     private TextView time;
     private SeekBar position;
@@ -152,6 +155,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
         root.addView(this.status);
         this.picture = (PlayerView) this.getLayoutInflater().inflate(R.layout.shravanam_video, root, false);
         this.captions = new VideoCaptions(this, this.picture);
+        this.gestures = new VideoGestures(this.picture, this::holdSpeed, forward -> { if (this.audio == null) return; if (forward) this.audio.seekForward(); else this.audio.seekBack(); });
         root.addView(this.picture, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         this.time = new TextView(this);
         this.time.setTextColor(Color.LTGRAY);
@@ -217,6 +221,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     }
 
     @Override protected void onPause() {
+        if (this.gestures != null) this.gestures.release();
         this.resumed = false;
         if (this.captions != null) this.captions.update("", 0, false);
         this.handler.removeCallbacks(this.update);
@@ -334,6 +339,13 @@ public final class NativeVideoActivity extends AppCompatActivity {
         if (this.service != null) this.service.videoStatus(this.owner, this.revision, false, true);
     }
 
+    private void holdSpeed(boolean active) {
+        if (this.service == null || (active ? this.service.paused() : this.heldSpeed == 0)) return;
+        double speed = this.heldSpeed;
+        this.heldSpeed = active ? this.service.snapshot().optDouble("speed", 1) : 0;
+        this.service.command(new JSObject().put("type", "speed").put("value", active ? (this.heldSpeed < 2 ? 2 : 3) : speed));
+    }
+
     private static String clock(long value) { long seconds = Math.max(0, value / 1000); return String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60); }
 
     private void seekVideo(long target) {
@@ -399,6 +411,7 @@ public final class NativeVideoActivity extends AppCompatActivity {
     @Override public void onUserInteraction() { super.onUserInteraction(); PlaybackService.interfaceActivity(); }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (VolumeKeys.dispatch(event)) return true;
         if (this.audio != null && event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !(this.getCurrentFocus() instanceof SeekBar) && !event.isAltPressed() && !event.isCtrlPressed() && !event.isMetaPressed()) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_SPACE) { this.service.command(new JSObject().put("type", "toggle")); return true; }
             if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT) { this.audio.seekBack(); return true; }

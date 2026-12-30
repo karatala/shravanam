@@ -229,7 +229,10 @@ Stage verification: open a supported source, change speed, seek, reopen at the s
 - ✅ Show a playlist download as one card with order, pause and cancel controls, a progress banner on every page, the opening recording in Player at once, and preload of the next recording (on by default).
 - ✅ Compile the Android part. [ ] Check it on a phone: download of a long playlist, new order while a file downloads, playlist pause/cancel, and the next recording with preload on and off with the screen off.
 - [ ] Complete target-platform checks and adapters for other lock-screen/headset/notification surfaces. Android layout remains system-controlled; do not claim hardware verification from source tests.
-- [ ] Investigate volume-button control separately from normal volume adjustment. Define a user-selected mode and supported platforms before intercepting any buttons.
+- ✅ Volume keys with actions on Android (2026-12-30): each key can seek, change the recording, add a bookmark or pause; both change the volume by default. The settings and limits are in `native/android/AGENTS.md`.
+- [ ] Check the volume keys on a phone with the screen off and on, and with a Bluetooth headset.
+- ✅ Hold for faster playback and double tap at a side for a jump on the cover and video (2026-12-30).
+- [ ] Check these gestures with a finger on a phone, also on the Android video screen.
 - ✅ Add desktop tray Open, Play/Pause, configured backward/forward jumps, and Quit, owned by Bun while the app WebView/context is disposed. Lifecycle/menu tests cover commands and unavailable-tray recovery. After fixing native-event reentry, the user confirmed the macOS background/reopen flow works; other platforms remain pending.
 - ✅ Recreate the desktop interface on tray Open or incoming media without reopening the active track. Retain an empty hidden native window to keep WebviewJS alive.
 - ✅ Keep explicit Continue in background separate from Close/Quit. If the tray is unavailable, retain or restore the player interface and show an actionable failure.

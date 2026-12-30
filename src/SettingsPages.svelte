@@ -9,6 +9,7 @@
   import StorageUsageSettings from "./StorageUsageSettings.svelte";
   import DownloadSettings from "./DownloadSettings.svelte";
   import NotificationButtonsSettings from "./NotificationButtonsSettings.svelte";
+  import VolumeKeysSettings from "./VolumeKeysSettings.svelte";
   import LogSettings from "./LogSettings.svelte";
   import TimingSettings from "./TimingSettings.svelte";
   import UiNumberStepper from "@karatala/ui-rachana/UiNumberStepper.svelte";
@@ -119,6 +120,7 @@
   <div class="settings-section" data-settings-section="controls" data-notice-settings="controls" hidden={settingsShown !== "controls"}>
   <CardSwipeSettings {russian} />
   {#if playback.notificationButtons}<NotificationButtonsSettings buttons={playback.notificationButtons} {russian} disabled={!ready} onsave={value => { void command({ type: "notification-buttons", value }); }} />{/if}
+  {#if playback.volumeKeys}<VolumeKeysSettings keys={playback.volumeKeys} {russian} disabled={!ready} onsave={value => { void command({ type: "volume-keys", value }); }} />{/if}
   {#if android}<YouTubeLinkSettings {russian} />{/if}
   {#if desktop}<AppLinkSettings {russian} />{/if}
   {#if playback.systemControls?.supported}

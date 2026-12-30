@@ -43,6 +43,8 @@ public final class ShravanamPlayerPlugin extends Plugin {
     private final ArrayDeque<ImportBatch> incoming = new ArrayDeque<>();
 
     public static void interfaceActivity() { PlaybackService.interfaceActivity(); }
+    /** True when the event is a volume key with an action of the person. */
+    public static boolean volumeKey(android.view.KeyEvent event) { return VolumeKeys.dispatch(event); }
 
     private static final class ImportBatch {
         final List<Uri> uris;

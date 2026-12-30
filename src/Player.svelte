@@ -4,6 +4,8 @@
   import PlayerButton from "./PlayerButton.svelte";
   import PlayerControls from "./PlayerControls.svelte";
   import PlayerCover from "./PlayerCover.svelte";
+  import PlayerVideo from "./PlayerVideo.svelte";
+  import { createCoverGestures } from "./cover-gestures.svelte";
   import PlayerMore from "./PlayerMore.svelte";
   import PageNav from "./PageNav.svelte";
   import RecordingHeading from "./RecordingHeading.svelte";
@@ -722,6 +724,7 @@
   // a release before the threshold, a cancelled touch or a second finger returns it. After a collapse the shift stays until the page is hidden, so the page motion starts from the place under the finger.
   let coverShift = $state(0), coverReturning = $state(false);
   $effect(() => { if (panel !== "player") untrack(() => { coverShift = 0; coverReturning = false; }); });
+  const coverGestures = createCoverGestures({ get playback() { return playback; }, get canSeek() { return canSeek; }, get opening() { return !!openingCard; }, get russian() { return russian; }, command, seekBy });
   const coverSwipe: CoverSwipeHandlers = { enabled: () => stageMode === "phone", onshift: (shift, returning) => { coverShift = shift; coverReturning = returning; }, oncollapse: collapsePlayer };
   /** On the header the gesture works only when the Player shows no cover (no cover, or pictures hidden at night). */
   const headerSwipe: CoverSwipeHandlers = { ...coverSwipe, enabled: () => stageMode === "phone" && !playerSection?.querySelector(".recording-art") };
@@ -1053,8 +1056,8 @@
 
   <PlayerStage {russian} enabled={panel === "player" && !(nativePlayer && !ready && !playback.error && !interfaceError) && !(ready && !playerShown)} withCover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo} video={inlineVideo} bind:mode={stageMode} bind:short={stageShort} queue={queueSupported || playlistQueue ? dockedQueue : undefined}
     options={current ? detailsOptions : []} tab={detailsTab} ontab={selectDetailsTab} details={detailsMaterials ? detailsContent : undefined} menu={detailsMenuButton} selectionBar={markerSelection && detailsTab === "marks" ? markerSelectionBar : undefined} detailsTop={(navigationHeight || 40) + dockHeight} bind:barHeight={detailsBar}>
-    {#if !inlineVideo}<PlayerCover cover={playerCover} pending={coverPending} bind:failed={failedCover} swipe={coverSwipe} />{/if}
-    {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={!inlineVideo} playsinline preload="metadata"><track kind="captions" /></video>{/if}
+    {#if !inlineVideo}<PlayerCover cover={playerCover} pending={coverPending} bind:failed={failedCover} swipe={coverSwipe} gestures={coverGestures} />{/if}
+    {#if !nativePlayer}<PlayerVideo bind:element={mediaElement} shown={inlineVideo} gestures={coverGestures} />{/if}
     <div class="listening">
   {#if nativePlayer && !ready && !playback.error && !interfaceError}
     <div class="player-loading"><UiLoading label={text("Loading player…", "Загрузка плеера…")} /><span aria-hidden="true">{text("Loading player…", "Загрузка плеера…")}</span></div>
@@ -1236,9 +1239,6 @@
   .player-album { display: block; margin-block-start: var(--app-space-half); color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: 400; }
   .player-album :global(.player-album-link) { display: inline-flex; max-width: 100%; text-align: start; text-decoration: underline dotted; text-underline-offset: 2px; }
   .player-album :global(.player-album-link:is(:hover:where([data-ui-hover="true"] *), :focus-visible)) { color: var(--karatala-color-text); text-decoration-style: solid; }
-  video { display: block; width: 100%; max-height: min(60vh, 640px); background: var(--karatala-color-background); }
-  video.audio-only { display: none; }
-  @container (max-width: 540px) { video { width: calc(100% + 2 * var(--app-page-inset)); margin-inline: calc(-1 * var(--app-page-inset)); } }
 
   .header-tools :global(.play-modes) { gap: var(--app-space-half); }
   /* Flat buttons near the title: no surface at rest and icons at full strength. A button that is on keeps its accent fill from the shared toggle rule. */

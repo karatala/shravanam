@@ -2,6 +2,7 @@ import { validAudioEffects, type AudioEffectsSettings, type NoiseProfile } from 
 import { validSystemControlSettings, type SystemControlSettings } from "./system-controls";
 import { validRepeatMode, type AbLoop, type RepeatMode } from "./playback-modes";
 import { validNotificationButtons, type NotificationButtons } from "./notification-buttons";
+import { validVolumeKeys, type VolumeKeys } from "./volume-keys";
 import { validKeepDays } from "./storage-policy";
 import { maxMediaDuration } from "./data/model";
 import { validCoverQuality } from "./youtube-library";
@@ -73,6 +74,8 @@ export type PlaybackState = {
   clipFadeSupported?: boolean;
   /** Android: buttons around Play/Pause in the notification. */
   notificationButtons?: NotificationButtons;
+  /** Android: what the volume keys do. An older Android package leaves this out. */
+  volumeKeys?: VolumeKeys;
   noiseLearning?: boolean;
   noiseLearnedDb?: number | null;
   noiseLearnedProfile?: NoiseProfile | null;
@@ -96,7 +99,7 @@ export type PlaybackState = {
 };
 /** The smooth start and end of the clip that the person listens to, in seconds of the recording. Outside start..end the sound stays as it is. */
 export type ClipFade = { start: number; end: number; fadeIn: number; fadeOut: number };
-export type PlaybackCommand = /** Desktop: the preferred languages of the subtitles over the video. */ { type: "caption-languages"; value: string[] } | { type: "clip-fade"; id: string; value: ClipFade | null } | { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "cover-quality"; value: import("./youtube-library").CoverQuality } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number; /** Only between panels of the interface: play after the player has arrived. Hosts do not get it. */ resume?: boolean } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
+export type PlaybackCommand = /** Desktop: the preferred languages of the subtitles over the video. */ { type: "caption-languages"; value: string[] } | { type: "clip-fade"; id: string; value: ClipFade | null } | { type: "system-controls"; value: SystemControlSettings } | { type: "repeat"; value: RepeatMode } | { type: "shuffle" | "preload-next"; value: boolean } | { type: "ab-loop"; id: string } | { type: "ab-loop-set"; id: string; start: number; end: number } | { type: "notification-buttons"; value: NotificationButtons } | { type: "volume-keys"; value: VolumeKeys } | { type: "stream-cache" | "cache-days" | "trash-days"; value: number } | { type: "clear-cache" } | { type: "cover-quality"; value: import("./youtube-library").CoverQuality } | { type: "audio-effects"; id: string; value: AudioEffectsSettings } | { type: "audio-loop"; id: string; start: number; end: number; enabled: boolean } | { type: "audio-noise-learn"; id: string; start: number; end: number } | { type: "select" | "recent"; id: string } | { type: "toggle" } | { type: "pause"; value: boolean } | { type: "seek"; time: number; /** Only between panels of the interface: play after the player has arrived. Hosts do not get it. */ resume?: boolean } | { type: "speed"; value: number } | { type: "intervals"; backward: number; forward: number } | { type: "audio-only"; value: boolean } | { type: "open-youtube"; url: string; audioOnly?: boolean } | { type: "mpv-path"; value: string } | { type: "tape-rate"; id: string; value: number };
 
 export const tapeCorrection = { min: 80, max: 120, neutral: 100 } as const;
 
@@ -124,6 +127,7 @@ export function validPlaybackCommand(command: PlaybackCommand): boolean {
   if (command.type === "system-controls") return validSystemControlSettings(command.value);
   if (command.type === "repeat") return validRepeatMode(command.value);
   if (command.type === "notification-buttons") return validNotificationButtons(command.value);
+  if (command.type === "volume-keys") return validVolumeKeys(command.value);
   if (command.type === "select" || command.type === "recent" || command.type === "ab-loop") return typeof command.id === "string";
   if (command.type === "ab-loop-set") return typeof command.id === "string" && [command.start, command.end].every(time => typeof time === "number" && Number.isFinite(time) && time >= 0 && time <= maxMediaDuration) && command.end > command.start;
   if (command.type === "toggle") return true;

@@ -2,6 +2,7 @@ package org.karatala.shravanam.player;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -105,6 +106,36 @@ public final class SystemControlsTest {
         ReflectionHelpers.callInstanceMethod(this.service, "openYouTube", ReflectionHelpers.ClassParameter.from(String.class, saved.uri.toString()), ReflectionHelpers.ClassParameter.from(boolean.class, false), ReflectionHelpers.ClassParameter.from(Long.class, 0L));
         assertEquals("", ReflectionHelpers.getField(this.service.caching, "audioSaveVideoId"));
         assertEquals(-1L, (long) ReflectionHelpers.getField(this.service.caching, "audioSaveSiteVersion"));
+    }
+
+    @Test public void volumeKeysWithAnActionWorkInTheApplicationAndWithTheScreenOff() throws Exception {
+        android.view.KeyEvent down = new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_UP), up = new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_VOLUME_UP);
+        android.view.KeyEvent repeat = new android.view.KeyEvent(0, 0, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_UP, 1);
+        this.audio.seekTo(20000);
+        ReflectionHelpers.setField(this.service, "systemInteractive", false);
+        assertFalse(this.service.volumeKeys.key(down));
+        assertFalse(this.service.volumeKeys.remote());
+        this.service.command(new JSObject().put("type", "volume-keys").put("value", new JSONObject().put("up", "seek-forward").put("down", "volume").put("screenOff", true)));
+        assertEquals("seek-forward", this.service.snapshot().getJSONObject("volumeKeys").getString("up"));
+        // A short press runs the action one time; a held key goes back to the usual volume.
+        assertTrue(this.service.volumeKeys.key(down));
+        assertEquals(20000, this.audio.getCurrentPosition());
+        assertTrue(this.service.volumeKeys.key(up));
+        assertEquals(62000, this.audio.getCurrentPosition());
+        assertTrue(this.service.volumeKeys.key(down));
+        assertFalse(this.service.volumeKeys.key(repeat));
+        assertFalse(this.service.volumeKeys.key(up));
+        assertEquals(62000, this.audio.getCurrentPosition());
+        // With the screen off the session takes the steps, and a held key is one press.
+        assertEquals(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE, this.controls.getDeviceInfo().playbackType);
+        this.audio.seekTo(0);
+        this.controls.increaseDeviceVolume(0);
+        this.controls.increaseDeviceVolume(0);
+        assertEquals(42000, this.audio.getCurrentPosition());
+        ReflectionHelpers.setField(this.service, "systemInteractive", true);
+        ((PlaybackService.SessionPlayer) this.controls).refresh();
+        assertEquals(androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_LOCAL, this.controls.getDeviceInfo().playbackType);
+        assertThrows(IllegalArgumentException.class, () -> this.service.command(new JSObject().put("type", "volume-keys").put("value", new JSONObject().put("up", "erase"))));
     }
 
     @Test public void interfaceStartupPublishesLastYouTubePausedWithoutOpeningAStream() throws Exception {
