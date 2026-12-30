@@ -1689,11 +1689,14 @@
 <TrashUndo recording={lastTrashed} bottomOffset={(panel !== "player" && playerShown ? miniHeight + 4 : 0) + bannerSpace} {russian} onundo={restoreRecording} onclose={closeTrashUndo} />
 
 {#if panel === "saved"}<div class="library-add-space" aria-hidden="true"></div>{/if}
+<!-- The visible page ends above the bottom stack (mini player, banners, notices, selection bar; bottom-stack.ts): the backdrop hides and blocks the content under the stack and between its strips, and the space at the end lets the last row scroll fully above it. The document still scrolls, so a touch on the backdrop scrolls the page. -->
+<div class="bottom-stack-space" aria-hidden="true"></div>
+<div class="bottom-stack-backdrop" aria-hidden="true"></div>
 {#if panel !== "player" && playerShown}
-  {#if $miniPlayerLook === "compact"}<MiniPlayerCompact bind:height={miniHeight} {bannerSpace} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} time={displayedTime} {seekPending}
+  {#if $miniPlayerLook === "compact"}<MiniPlayerCompact bind:height={miniHeight} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} time={displayedTime} {seekPending}
     ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} buttons={miniCompact} />
   {:else}
-  <MiniPlayer bind:height={miniHeight} bind:width={miniWidth} {bannerSpace} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
+  <MiniPlayer bind:height={miniHeight} bind:width={miniWidth} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
     onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} left={miniLeft} right={miniRight} marks={openingCard ? [] : combineTimeline(currentSleep?.timeline ?? [], libraryMarkers)} chapters={openingCard ? [] : currentChapters} shown={markerFilter.length ? markerFilter : stripKindOrder} onseekto={time => seekTo(time)} />
   {/if}
 {/if}
@@ -1819,6 +1822,9 @@
   .library-controls { position: sticky; top: var(--library-sticky-top); z-index: 23; display: flow-root; background: var(--karatala-color-background); padding-top: var(--app-space-1); }
   /* Room under the last card for the floating Add button (32 px) and its gap above the mini player, so it never covers content at the end of a list. */
   .library-add-space { height: calc(var(--karatala-control-large) + 3 * var(--app-space-2)); }
+  .bottom-stack-space { height: calc(var(--app-bottom-stack, 0px) + var(--app-space-2)); transition: height var(--app-motion) var(--app-motion-ease); }
+  /* Under the strips of the stack (z-index 23 and more) and over the page content; the background of the page, so nothing shows between the strips. */
+  .bottom-stack-backdrop { position: fixed; z-index: 22; inset-inline: 0; bottom: 0; height: var(--app-bottom-stack, 0px); background: var(--karatala-color-background); transition: height var(--app-motion) var(--app-motion-ease); }
   .workspace-panel[hidden] { display: none; }
   .path-field { flex: 1; min-width: 180px; }
   .hint { margin: var(--app-space-2) 0 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); line-height: 1.45; }

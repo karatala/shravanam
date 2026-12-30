@@ -6,8 +6,8 @@
   import { formatTime, type PlaybackState } from "./playback";
   import type { Snippet } from "svelte";
 
-  let { height = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, time, seekPending, buttons, ontoggle, onopen }: {
-    height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
+  let { height = $bindable(0), russian, playback, title, trackTitle, hasRecording, opening, status, time, seekPending, buttons, ontoggle, onopen }: {
+    height?: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; time: number; seekPending: boolean;
     /** At most two buttons of the Player side set (the last two). */
@@ -18,9 +18,8 @@
   const percent = $derived(opening || !(playback.duration > 0) ? 0 : Math.max(0, Math.min(100, time / playback.duration * 100)));
 </script>
 
-<div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
 <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${height + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
-<div data-ui-owner="MiniPlayer" class="mini-player" bind:clientHeight={height}>
+<div data-ui-owner="MiniPlayer" data-bottom-stack class="mini-player" bind:clientHeight={height}>
   <UiButton class="mini-play" tone="primary" shape="circle" size={32} iconSize={20} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!hasRecording || playback.loading && !playback.opening && !opening} onclick={ontoggle} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
   <UiButton class="mini-open" label={text("Open player", "Открыть плеер")} variant="text" filled={false} onclick={onopen}>
     <span class="mini-text">

@@ -9,7 +9,7 @@
   let { title, facts, percent, label, inline = false, bottomOffset = 0, height = $bindable(0), icon, actions, onopen }: { title: string; facts: string; percent?: number | null; label: string; inline?: boolean; bottomOffset?: number; height?: number; icon: Snippet; actions?: Snippet; onopen?: () => void } = $props();
 </script>
 
-<div class={["work-banner", inline && "is-inline"]} bind:offsetHeight={height} style:bottom={inline ? undefined : `calc(${bottomOffset + 6}px + max(0px, var(--app-safe-bottom)))`} role="status">
+<div class={["work-banner", inline && "is-inline"]} data-bottom-stack={inline ? undefined : ""} bind:offsetHeight={height} style:bottom={inline ? undefined : `calc(${bottomOffset + 6}px + max(0px, var(--app-safe-bottom)))`} role="status">
   {#snippet body()}
     <span class="work-banner-icon">{@render icon()}</span>
     <span class="work-banner-copy">

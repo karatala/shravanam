@@ -47,7 +47,7 @@
 </script>
 
 {#if $recordingSelection.active}
-  <div class="selection-bar" role="toolbar" aria-label={text("Selected recordings", "Выбранные записи")} style:--selection-offset={`${bottomOffset}px`}>
+  <div class="selection-bar" data-bottom-stack role="toolbar" aria-label={text("Selected recordings", "Выбранные записи")} style:--selection-offset={`${bottomOffset}px`}>
     <UiButton size="medium" label={text("Cancel selection", "Отменить выбор")} variant="icon" path={iconPaths.close} onclick={clearRecordingSelection} />
     <span class="count">{text(`Selected: ${ids.length}`, `Выбрано: ${ids.length}`)}</span>
     {#if trash}

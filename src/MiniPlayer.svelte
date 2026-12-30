@@ -10,8 +10,8 @@
   import type { StripKind } from "./timeline-strip";
   import { timelineSeekMarkers } from "./timeline-marker-presentation";
 
-  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], shown, onseek, onseekto, ontoggle, onopen }: {
-    height?: number; width?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
+  let { height = $bindable(0), width = $bindable(0), russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], shown, onseek, onseekto, ontoggle, onopen }: {
+    height?: number; width?: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
     /** The side buttons of the Player (Settings, View, "Player buttons", "Beside Play"): the first half at the left of Back, Play and Forward, the rest at the right. */
@@ -29,9 +29,8 @@
   const seekMarkers = $derived(timelineSeekMarkers([...chapters.map(chapter => ({ id: chapter.id, kind: "chapter" as const, time: chapter.time, label: chapter.title })), ...marks.filter(mark => shown.includes(mark.kind === "signal" ? "sleep" : mark.kind))], duration, russian));
 </script>
 
-<div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
 <div class="mini-backdrop" aria-hidden="true" style:height={`calc(${height + 12}px + max(0px, var(--app-safe-bottom)))`}></div>
-<div data-ui-owner="MiniPlayer" class="mini-player is-wide" class:in-rows={!oneRow} bind:clientHeight={height} bind:clientWidth={width}>
+<div data-ui-owner="MiniPlayer" data-bottom-stack class="mini-player is-wide" class:in-rows={!oneRow} bind:clientHeight={height} bind:clientWidth={width}>
   <div class="mini-side start">{@render left?.()}</div>
   <div class="mini-transport">
     <UiButton class="mini-step" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} disabled={!canSeek || opening} onclick={() => onseek(-playback.backward)} variant="icon" filled={false} size="large"><SeekIcon seconds={playback.backward} size={28} /></UiButton>
