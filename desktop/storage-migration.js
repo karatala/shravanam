@@ -19,6 +19,7 @@ import { databaseName, openLibraryDatabase, profileFolders } from "./library-dat
 import { createLibraryFiles } from "./library-files.js";
 import { saveDownload, stateFolder, writeState } from "./library-tables.js";
 import { validateStore, validBinding } from "./library-store.js";
+import { errorFacts } from "./error-facts.js";
 
 /** @typedef {import("../src/data/db/schema.ts").Sql} Sql */
 /** @typedef {import("../src/data/db/earlier.ts").LeftRecord} LeftRecord */
@@ -33,7 +34,7 @@ const plain = value => value && typeof value === "object" && !Array.isArray(valu
 /** @param {string} path */
 async function readJson(path) {
   try { return JSON.parse(await readFile(path, "utf8")); }
-  catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  catch (error) { if (errorFacts(error).code === "ENOENT") return null; throw error; }
 }
 
 /** The text of an old file that is not JSON is left out and counted, and the other files are used. Any other error stops the work. @param {string} name @param {LeftRecord[]} left @param {() => Promise<any>} read */
@@ -60,7 +61,7 @@ const usableDownload = entry => [entry?.id, entry?.url, entry?.name].every(value
 /** @typedef {ReturnType<typeof createLibraryFiles>} LibraryFiles */
 /** All old library data of one profile. The files are only read. @param {string} profile @param {LibraryFiles} files */
 async function readOldProfile(profile, files) {
-  const read = async name => { try { return JSON.parse(await files.read(name)); } catch (error) { if (error.code === "ENOENT") return null; throw error; } };
+  const read = async name => { try { return JSON.parse(await files.read(name)); } catch (error) { if (errorFacts(error).code === "ENOENT") return null; throw error; } };
   const saved = await read("library.json");
   if (!saved) return null;
   /** @type {LeftRecord[]} */

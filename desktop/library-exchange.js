@@ -11,6 +11,7 @@ import { createExchangeEngine, deviceNameOf } from "../src/exchange-engine.ts";
 import { mediaKind } from "../src/playback.ts";
 import { createWebDavConnection } from "../src/webdav-folder.ts";
 import { stateFolder } from "./library-tables.js";
+import { errorFacts } from "./error-facts.js";
 
 /** @typedef {import("../src/exchange-device.ts").ExchangeDevice} ExchangeDevice */
 /** @typedef {import("../src/exchange-device.ts").ExchangeFolder} ExchangeFolder */
@@ -103,7 +104,7 @@ export async function createLibraryExchange(profile, { tables, media, secrets = 
     join: action => media.joinDevices((library, openId) => action({
       mergeSnapshots(snapshots, openRecording) {
         const { changed, failed } = library.mergeSnapshots(snapshots, openRecording);
-        for (const { error } of failed) console.warn("Cannot join the library of another device", error.name);
+        for (const { error } of failed) console.warn("Cannot join the library of another device", errorFacts(error).name);
         return { changed, failed: failed.map(({ device: from, error }) => ({ device: from, version: error instanceof DatabaseVersionError })) };
       },
       fact: factHere,

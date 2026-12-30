@@ -8,6 +8,7 @@ import { chooseSystemSave } from "./system-file-picker.js";
 import { runTranscriptionProcess } from "./transcription.js";
 import { clipArguments, clipErrors, clipLimits, clipProgress, createPeaks, prepareClip, validClipCommand } from "../src/clip.ts";
 import { transcriptionWaitStep } from "../src/transcription.ts";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * Reads the loudness of a part of a local file with ffmpeg into bounded memory.
@@ -104,7 +105,7 @@ export async function createClipper(profile, owner, dependencies = {}) {
       current.phase = "complete"; current.percent = 100; current.name = basename(target);
     } catch (error) {
       current.phase = signal.aborted ? "cancelled" : "failed";
-      if (!signal.aborted) { current.error = error.message?.includes(" / ") ? error.message : clipErrors.encode; console.warn("Cannot save the clip", error.code ?? error.name ?? ""); }
+      if (!signal.aborted) { current.error = errorFacts(error).message?.includes(" / ") ? errorFacts(error).message : clipErrors.encode; console.warn("Cannot save the clip", errorFacts(error).code ?? errorFacts(error).name ?? ""); }
     } finally { if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {}); }
   }
   return {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { expiredCache } from "../src/storage-policy.ts";
 import { contentRange } from "./site-media.js";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * One private byte store per recording and format (YouTube and other sites), shared by playback and audio downloads (FEATURE_PLAN "Unified streaming, cache and downloads").
@@ -47,7 +48,6 @@ export function filledEnd(ranges, position) { return ranges.find(range => range[
 /** The start of the next filled range after position, or length. */
 export function nextFilled(ranges, position, length) { return ranges.find(range => range[0] > position)?.[0] ?? length; }
 const filledBytes = ranges => ranges.reduce((sum, range) => sum + range[1] - range[0], 0);
-
 /** The filled ranges as shares of the file (0 to 1) for the timeline. Gaps under half a percent are joined, so the list stays short. @param {number[][]} ranges @param {number} length */
 export function savedShares(ranges, length) {
   /** @type {[number, number][]} */
@@ -58,6 +58,7 @@ export function savedShares(ranges, length) {
   }
   return shares;
 }
+
 export async function createMediaCache(profile, options = {}) {
   const root = join(profile, "media-cache");
   const indexPath = join(root, "index.json");
@@ -190,7 +191,7 @@ export async function createMediaCache(profile, options = {}) {
       } catch (error) {
         // Playback already has these bytes, so a full disk must not stop it. A download needs the file.
         if (!onPart) throw error;
-        console.warn("Cannot write to the stream cache", error.code ?? "");
+        console.warn("Cannot write to the stream cache", errorFacts(error).code ?? "");
         return bytes.subarray(0, written);
       }
       entry.ranges = addRange(entry.ranges, start, start + written);
@@ -211,7 +212,7 @@ export async function createMediaCache(profile, options = {}) {
     for (let attempt = 0; ; attempt++) {
       try { return await fetchRange(entry, dir, start, Math.min(nextFilled(entry.ranges, start, entry.length), start + mediaCacheBounds.chunkBytes, entry.length), signal, onPart); }
       catch (error) {
-        if (signal.aborted || closing || attempt >= retryWaits.length || !entry.source.url || error.code === "stream-cache") throw error;
+        if (signal.aborted || closing || attempt >= retryWaits.length || !entry.source.url || errorFacts(error).code === "stream-cache") throw error;
         await Bun.sleep(retryWaits[attempt]);
       }
     }
@@ -305,7 +306,7 @@ export async function createMediaCache(profile, options = {}) {
         if (!entry.readers && entry.fills === 1 && !inUse(recordingId)) {
           entries.delete(dir);
           try { await rename(join(root, dir, "data"), destination); await removeEntries([dir]); return true; }
-          catch (error) { entries.set(dir, entry); if (error.code === "ENOENT") throw error; }
+          catch (error) { entries.set(dir, entry); if (errorFacts(error).code === "ENOENT") throw error; }
         }
         await copyFile(join(root, dir, "data"), `${destination}.pending`);
         await rename(`${destination}.pending`, destination);

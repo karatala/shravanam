@@ -23,6 +23,7 @@ import { createConfigFile } from "./config-file.js";
 import { databaseName, openLibraryDatabase, openSnapshot } from "./library-database.js";
 import { isSiteSource, siteSource } from "./site-media.js";
 import { youtubeSource } from "./youtube.js";
+import { errorFacts } from "./error-facts.js";
 
 /** @typedef {import("../src/data/model.ts").Library} Library */
 /** @typedef {import("../src/data/model.ts").LibraryRecord} LibraryRecord */
@@ -68,7 +69,7 @@ export function saveDownload(sql, profile, entry, order, folder = join(profile, 
 /** @param {string} profile @returns {DeviceState} */
 function readState(profile) {
   try { const saved = JSON.parse(readFileSync(join(profile, stateFolder, stateName), "utf8")); return { operations: saved.operations ?? undefined, items: saved.items ?? {}, other: Array.isArray(saved.other) ? saved.other : [] }; }
-  catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved subscription tasks; they start again", error.name); return { items: {}, other: [] }; }
+  catch (error) { if (errorFacts(error).code !== "ENOENT") console.warn("Cannot read the saved subscription tasks; they start again", errorFacts(error).name); return { items: {}, other: [] }; }
 }
 /** @param {string} profile @param {DeviceState} state */
 export const writeState = (profile, state) => writeFileAtomic(join(profile, stateFolder, stateName), JSON.stringify(state));
@@ -134,7 +135,7 @@ export async function openLibraryTables(profile) {
       validateLibrary(saved.library);
       if (!Number.isSafeInteger(saved.createdAt)) throw new DataError("format");
       return { createdAt: saved.createdAt, library: saved.library };
-    } catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the copy of the library before the last change", error.name); return null; }
+    } catch (error) { if (errorFacts(error).code !== "ENOENT") console.warn("Cannot read the copy of the library before the last change", errorFacts(error).name); return null; }
   }
 
   /** The paths of own files follow the device links of the library. @param {any} draft @param {(mediaId: string) => number | undefined} mediaRow */
@@ -241,7 +242,7 @@ export async function openLibraryTables(profile) {
    */
   function mergeSnapshots(snapshots, openId) {
     let changed = false;
-    /** @type {{ device: string, error: Error }[]} */
+    /** @type {{ device: string, error: unknown }[]} */
     const failed = [];
     for (const { device: name, bytes } of snapshots) {
       let other;

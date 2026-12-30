@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { localHost } from "../src/sites/local-address.ts";
+import { errorFacts } from "./error-facts.js";
 
 const scheme = "shravanam", classKey = `HKCU\\Software\\Classes\\${scheme}`, commandKey = `${classKey}\\shell\\open\\command`, entryName = "org.karatala.shravanam.links.desktop";
 
@@ -81,7 +82,7 @@ export function createAppLinks(profile, { platform = process.platform, executabl
           // The entry stays as a disabled copy in the profile.
           if (platform === "linux") await rename(entryFile, join(profile, `${entryName}.off`));
         }
-      } catch (error) { console.error("Cannot change the link registration", error.code ?? error.name); throw failure(); }
+      } catch (error) { console.error("Cannot change the link registration", errorFacts(error).code ?? errorFacts(error).name); throw failure(); }
       const after = await state();
       if (after.enabled !== request.enabled) throw failure();
       return after;

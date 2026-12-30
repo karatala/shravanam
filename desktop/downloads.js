@@ -13,6 +13,7 @@ import { mediaCachePolicy } from "../src/offline-downloads.ts";
 import { contentRange, fileVersion, isSiteSource, resolveSite, siteSource } from "./site-media.js";
 import { siteMediaExtension } from "../src/sites/resolve.ts";
 import { keptLongEnough } from "../src/storage-policy.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** A download link is a YouTube video or a recording of another site. */
 const downloadSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
@@ -175,7 +176,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     } catch (error) {
       if (!job.cancelled) {
         record.status = "failed";
-        record.error = error.code === "missing-downloader" ? "Cannot download: yt-dlp was not found. Install yt-dlp or update IINA, then retry. / Не удалось скачать: yt-dlp не найден. Установите yt-dlp или обновите IINA и повторите попытку." : sourceFailure(error);
+        record.error = errorFacts(error).code === "missing-downloader" ? "Cannot download: yt-dlp was not found. Install yt-dlp or update IINA, then retry. / Не удалось скачать: yt-dlp не найден. Установите yt-dlp или обновите IINA и повторите попытку." : sourceFailure(error);
       }
     } finally {
       if (job.cancelled) record.status = job.next;
@@ -215,7 +216,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     if (!child?.pid) return;
     if (process.platform === "win32") { execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {}); return; }
     try { process.kill(-child.pid, force ? "SIGKILL" : "SIGTERM"); }
-    catch (error) { if (error.code !== "ESRCH") child.kill(force ? "SIGKILL" : "SIGTERM"); }
+    catch (error) { if (errorFacts(error).code !== "ESRCH") child.kill(force ? "SIGKILL" : "SIGTERM"); }
   }
   let queueWrites = 0;
   let enqueueWrites = Promise.resolve();
@@ -270,7 +271,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
         if (directory && directory !== join(await realpath(folderOf(record)), record.id)) throw new Error("Not a folder of a download");
         if (directory) await rm(directory, { recursive: true, force: true });
         records = records.filter(entry => entry !== record);
-      } catch (error) { console.error("Cannot delete a downloaded file", error.code ?? error.message); record.trashedAt ??= Date.now(); failed.push(record.name); }
+      } catch (error) { console.error("Cannot delete a downloaded file", errorFacts(error).code ?? errorFacts(error).message); record.trashedAt ??= Date.now(); failed.push(record.name); }
     }
     if (chosen.length) await persist();
     if (failed.length) throw new Error(`Cannot delete the file of "${failed[0]}". It stays in Trash. Close the programs that use it, then delete it again. / Не удалось удалить файл «${failed[0]}». Он остался в корзине. Закройте программы, которые его используют, и удалите снова.`);
@@ -321,8 +322,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       let filled;
       try { filled = await media.fillSiteDownload(source, stream, destination, job.abort.signal, (bytes, total) => { record.percent = Math.min(99, bytes / total * 100); }); }
       catch (error) {
-        if (job.cancelled || error.code === "ENOSPC" || error.message.includes(" / ") || String(error.code).startsWith("site-")) throw error;
-        console.warn("Site download stopped", error.code ?? error.name);
+        if (job.cancelled || errorFacts(error).code === "ENOSPC" || errorFacts(error).message.includes(" / ") || String(errorFacts(error).code).startsWith("site-")) throw error;
+        console.warn("Site download stopped", errorFacts(error).code ?? errorFacts(error).name);
         throw new Error("Download stopped before the end. Check the connection, then retry; finished bytes are kept. / Загрузка прервалась. Проверьте подключение и повторите; скачанная часть сохранена.");
       }
       if (filled || job.cancelled) return filled ? destination : null;

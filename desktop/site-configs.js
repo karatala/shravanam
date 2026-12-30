@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { checkSiteConfig, maxSiteConfigBytes, siteConfigErrorText } from "../src/sites/config.ts";
 import { useSiteConfigs } from "../src/sites/index.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** Private user site configs in site-configs.json. Shared TypeScript validates each one; nothing here runs site code. */
 export const maxSiteConfigs = 32, maxSiteConfigStoreBytes = 256 * 1024;
@@ -15,7 +16,7 @@ async function open(profile) {
     const saved = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(saved) || saved.length > maxSiteConfigs) throw new Error("Invalid site config store");
     entries = saved.map(source => { if (typeof source !== "string") throw new Error("Invalid site config"); return { source, config: checkSiteConfig(source) }; });
-  } catch (error) { if (error.code !== "ENOENT") { console.error("Cannot read site configs; built-in sites still work", error.message); entries = []; } }
+  } catch (error) { if (errorFacts(error).code !== "ENOENT") { console.error("Cannot read site configs; built-in sites still work", errorFacts(error).message); entries = []; } }
   useSiteConfigs(entries.map(entry => entry.config));
   let queue = Promise.resolve();
   function save(next) {
@@ -23,7 +24,7 @@ async function open(profile) {
       const text = JSON.stringify(next.map(entry => entry.source));
       if (Buffer.byteLength(text) > maxSiteConfigStoreBytes) throw new Error("Site configs exceed 256 KiB. Remove a config before importing another. / Конфиги сайтов превышают 256 КиБ. Удалите конфиг перед импортом нового.");
       await mkdir(profile, { recursive: true, mode: 0o700 });
-      try { await copyFile(path, `${path}.previous`); } catch (error) { if (error.code !== "ENOENT") throw error; }
+      try { await copyFile(path, `${path}.previous`); } catch (error) { if (errorFacts(error).code !== "ENOENT") throw error; }
       await writeFileAtomic(path, text);
       entries = next;
       useSiteConfigs(entries.map(entry => entry.config));

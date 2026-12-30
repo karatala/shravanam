@@ -4,6 +4,7 @@ import { mediaRedirect, siteFetchPolicy, siteSessionAllowed } from "../src/sites
 import { fetchSitePage, fetchWithHttpFallback, localAddressGuard } from "./site-fetch.js";
 import { httpsUpgrade } from "../src/sites/https.ts";
 import { siteSessionHeader } from "./site-sessions.js";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * Recordings on sites other than YouTube. Shared TypeScript owns link matching, page parsing and cookie rules;
@@ -93,7 +94,8 @@ export async function resolveSite(source, signal, dependencies = {}) {
   } catch (error) {
     if (signal?.aborted) throw error;
     if (error instanceof SiteMediaError) throw failure(error.code, source.url);
-    if (typeof error?.code === "string" && error.code.startsWith("site-")) throw error;
-    throw failure(error?.code === "network" || error?.name === "TimeoutError" || error instanceof TypeError ? "network" : "format", source.url);
+    const { code, name } = errorFacts(error);
+    if (code?.startsWith("site-")) throw error;
+    throw failure(code === "network" || name === "TimeoutError" || error instanceof TypeError ? "network" : "format", source.url);
   }
 }

@@ -2,6 +2,7 @@ import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { decryptChunkedBytes, readEncryptedKind } from "@karatala/karatala-ts/encryption";
+import { errorFacts } from "./error-facts.js";
 
 /** The files with library data in JSON form. An earlier version could keep them encrypted. */
 export const libraryFileNames = ["library.json", "progress.json", "backup.json", "playback.json", "sleep.json"];
@@ -44,7 +45,7 @@ export function createLibraryFiles(profile) {
   }
   async function storedKind(name) {
     try { return readEncryptedKind(await readFile(path(name))) === null ? "plain" : "encrypted"; }
-    catch (error) { if (error.code === "ENOENT") return "missing"; throw error; }
+    catch (error) { if (errorFacts(error).code === "ENOENT") return "missing"; throw error; }
   }
   return {
     /** Sets the key that reads encrypted files. */
@@ -63,7 +64,7 @@ export function createLibraryFiles(profile) {
     async firstDamaged() {
       for (const name of libraryFileNames) {
         try { await this.read(name); }
-        catch (error) { if (error.code !== "ENOENT") return name; }
+        catch (error) { if (errorFacts(error).code !== "ENOENT") return name; }
       }
       return null;
     },

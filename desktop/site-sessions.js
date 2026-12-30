@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { activeSiteConfigs } from "../src/sites/index.ts";
 import { siteSessionAllowed } from "../src/sites/fetch-policy.ts";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * Site sign-in for configured sites with auth "site-session". The source browser keeps its own cookies; this owner copies
@@ -23,7 +24,7 @@ async function createSiteSessions(profile) {
   const path = join(profile, "site-sessions.json");
   let hosts = {};
   try { const saved = JSON.parse(await readFile(path, "utf8")); if (saved && typeof saved === "object" && !Array.isArray(saved)) hosts = saved; }
-  catch (error) { if (error.code !== "ENOENT") console.error("Cannot read saved site sign-in; sign in again in the browser"); }
+  catch (error) { if (errorFacts(error).code !== "ENOENT") console.error("Cannot read saved site sign-in; sign in again in the browser"); }
   let writes = Promise.resolve(), capturedAt = 0;
   const store = {
     /** Copies the current browser cookies of site-session hosts. Unrelated sites are never read. */

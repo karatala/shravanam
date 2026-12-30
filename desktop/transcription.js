@@ -8,6 +8,7 @@ import { createModelDownloads } from "./model-download.js";
 import { modelErrors } from "../src/model-catalog.ts";
 import { modelUrlErrors } from "../src/model-url.ts";
 import { transcriptionWaitStep, mpvDecodeArguments, transcriptionArguments, transcriptionDefaults, transcriptionLimits, transcriptionReserveBytes, transcriptionWaveBytes, transcriptionProgress, transcriptionText, validTranscriptionCommand, validTranscriptionConfig } from "../src/transcription.ts";
+import { errorFacts } from "./error-facts.js";
 
 const activePhases = ["preparing", "transcribing", "saving"];
 function terminate(child) {
@@ -68,7 +69,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       job = { id: sequence, mediaId: saved.job.mediaId, phase: activePhases.includes(saved.job.phase) ? "interrupted" : ["complete", "cancelled", "failed", "interrupted"].includes(saved.job.phase) ? saved.job.phase : "interrupted", percent: 0, error: "", ...(typeof saved.job.recordId === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(saved.job.recordId) ? { recordId: saved.job.recordId } : {}) };
       if (job.phase === "interrupted") job.error = "Transcription was interrupted. Start it again when ready. / Расшифровка была прервана. Запустите её снова, когда будете готовы.";
     }
-  } catch (error) { if (error.code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
+  } catch (error) { if (errorFacts(error).code !== "ENOENT") job = { id: 0, mediaId: "", phase: "failed", percent: 0, error: "Cannot read transcription settings. Set the local executable and model paths again. / Не удалось прочитать настройки распознавания. Укажите пути к программе и модели заново." }; }
   /** The audio download that a start without a local copy waits for (src/transcription.ts, waiting and audioFailed). @type {{ mediaId: string, percent: number | null } | null} */
   let waiting = null;
   /** @type {"failed" | "cancelled" | null} */
@@ -189,7 +190,7 @@ export async function createTranscription(profile, owner, dependencies = {}) {
       job.phase = "complete"; job.percent = 100; job.recordId = record.id;
     } catch (error) {
       job.phase = current.cancelled || closed ? "cancelled" : "failed";
-      job.error = current.cancelled || closed ? "" : error.message?.includes(" / ") ? error.message : error.code === "changed" ? "The library changed. Start transcription again for the current recording. / Библиотека изменилась. Запустите распознавание для нужной записи заново." : "Cannot transcribe this file. Check whisper.cpp, its model, language, ffmpeg and free disk space, then retry. / Не удалось распознать файл. Проверьте whisper.cpp, модель, язык, ffmpeg и свободное место, затем повторите попытку.";
+      job.error = current.cancelled || closed ? "" : errorFacts(error).message?.includes(" / ") ? errorFacts(error).message : errorFacts(error).code === "changed" ? "The library changed. Start transcription again for the current recording. / Библиотека изменилась. Запустите распознавание для нужной записи заново." : "Cannot transcribe this file. Check whisper.cpp, its model, language, ffmpeg and free disk space, then retry. / Не удалось распознать файл. Проверьте whisper.cpp, модель, язык, ffmpeg и свободное место, затем повторите попытку.";
     } finally {
       if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {});
       await persist().catch(() => { job.phase = "failed"; job.error = "Cannot save transcription state. Check free space and folder access. / Не удалось сохранить состояние распознавания. Проверьте свободное место и доступ к папке."; });

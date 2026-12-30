@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { playbackAudioRate, tapeCorrection } from "../src/playback.ts";
+import { errorFacts } from "./error-facts.js";
 
 export class MpvPlayer {
   constructor(profile, onChange) {
@@ -94,7 +95,7 @@ export class MpvPlayer {
     };
     for (const [filename, content] of Object.entries(defaults)) {
       try { await writeFile(join(configDirectory, filename), content, { flag: "wx" }); }
-      catch (error) { if (error.code !== "EEXIST") throw error; }
+      catch (error) { if (errorFacts(error).code !== "EEXIST") throw error; }
     }
     const socketPath = process.platform === "win32" ? `\\\\.\\pipe\\shravanam-${process.pid}-${randomBytes(12).toString("hex")}` : join(await mkdtemp(join(tmpdir(), "shravanam-mpv-")), "ipc");
     let args = [`--config-dir=${configDirectory}`, `--input-ipc-server=${socketPath}`, "--idle=yes", "--keep-open=yes", "--terminal=no", "--input-terminal=no", "--force-window=no", "--resume-playback=no", "--save-position-on-quit=no", "--pause=yes", "--vid=no", "--network-timeout=15"];
@@ -186,11 +187,9 @@ export class MpvPlayer {
       if (backend === "mpv" && process.platform === "darwin" && !this.executablePath && !this.closed) {
         console.warn("mpv could not start. Trying installed IINA.");
         try { return await this.startProcess(true); }
-        catch (fallbackError) { if (fallbackError.code !== "missing-player") throw fallbackError; }
+        catch (fallbackError) { if (errorFacts(fallbackError).code !== "missing-player") throw fallbackError; }
       }
-      if (backend === "iina") error.code = "iina-player";
-      if (this.executablePath) { error.code = "player-path"; error.mediaName = this.executablePath; }
-      throw error;
+      throw Object.assign(/** @type {Error} */ (error), this.executablePath ? { code: "player-path", mediaName: this.executablePath } : backend === "iina" ? { code: "iina-player" } : {});
     }
   }
 
@@ -414,7 +413,7 @@ export class MpvPlayer {
     if (tapeRate !== tapeCorrection.neutral && this.independentPitch === undefined) {
       try { await this.request(["get_property", "pitch"]); this.independentPitch = true; }
       catch (error) {
-        if (error.message !== "property not found") throw error;
+        if (errorFacts(error).message !== "property not found") throw error;
         this.independentPitch = false;
       }
     }

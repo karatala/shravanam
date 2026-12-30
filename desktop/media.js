@@ -1,6 +1,5 @@
 import { defaultAudioEffects } from "../src/audio-effects.ts";
-import { access, stat } from "node:fs/promises";
-import { constants } from "node:fs";
+import { access, constants, stat } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { initialPlaybackState, mediaKind, tapeCorrection, validPlaybackCommand, validTapeRate } from "../src/playback.ts";
@@ -46,6 +45,7 @@ import { removeOwnedFiles as removeOwned } from "./owned-files.js";
 import { libraryFileRequest } from "./library-join.js";
 import { createProgressJournal } from "./progress-journal.js";
 import { createQueuePreload } from "./queue-preload.js";
+import { errorFacts } from "./error-facts.js";
 
 /** The library, the queue, the recent list and the downloads are in shravanam.db and the settings in config.ini. `dependencies.tables` gives them already open. */
 export async function createMediaPlayer(profile, dependencies = {}) {
@@ -277,7 +277,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     cancelOpening();
     let entry;
     try { entry = await inspectPath(path); }
-    catch (error) { throw Object.assign(error, { code: "open", mediaName: basename(path) }); }
+    catch (error) { throw Object.assign(/** @type {Error} */ (error), { code: "open", mediaName: basename(path) }); }
     if (entry.id !== id) throw Object.assign(new Error("File changed"), { code: "changed-file", mediaName: entry.name });
     const title = recent.find(item => item.id === id)?.title;
     if (typeof title === "string" && title.length <= 300) { entry.title = title; register(entry); }
@@ -522,7 +522,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     if (opening && (!player.loaded || player.ended)) return;
     await observeSleepActivity();
     await applySleepEffects(await sleep.tick(sleepContext()));
-    try { preloadQueued(); } catch (error) { console.warn("Cannot prepare the next recording", error.code ?? error.name); }
+    try { preloadQueued(); } catch (error) { console.warn("Cannot prepare the next recording", errorFacts(error).code ?? errorFacts(error).name); }
     if (opening || !player.ended || endedHandled || !activePlaylist && repeat === "off") return;
     endedHandled = true;
     if (repeat === "one" || !activePlaylist) { await replayCurrent(); return; }
@@ -719,8 +719,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       if (!validSleepCommand(command)) return Promise.reject(new Error("Use valid timer and voice settings, then save again. / Проверьте настройки таймера и голоса, затем сохраните снова."));
       return queue(async () => {
         sleepPlayback.error = "";
-        if (command.type === "voices") { try { voices = await speech.voices(true); } catch (error) { sleepPlayback.error = error.message; } }
-        else { try { await applySleepEffects(await sleep.command(command, sleepContext())); } catch (error) { sleepPlayback.error = error.message.includes(" / ") ? error.message : "Cannot save timer settings. Check free space and folder access, then retry. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем повторите попытку."; } }
+        if (command.type === "voices") { try { voices = await speech.voices(true); } catch (error) { sleepPlayback.error = errorFacts(error).message; } }
+        else { try { await applySleepEffects(await sleep.command(command, sleepContext())); } catch (error) { sleepPlayback.error = errorFacts(error).message.includes(" / ") ? errorFacts(error).message : "Cannot save timer settings. Check free space and folder access, then retry. / Не удалось сохранить настройки таймера. Проверьте свободное место и доступ к папке, затем повторите попытку."; } }
       });
     },
     libraryRequest(request) {
@@ -833,11 +833,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
               if (!isAbsolute(selected) || (process.platform === "win32" && extname(selected).toLowerCase() !== ".exe")) throw new Error("Choose an executable file");
               if (!(await stat(selected)).isFile()) throw new Error("Choose a file, not a folder");
               await access(selected, constants.X_OK);
-            } catch (error) { throw Object.assign(error, { code: "player-path", mediaName: selected }); }
+            } catch (error) { throw Object.assign(/** @type {Error} */ (error), { code: "player-path", mediaName: selected }); }
           }
           try {
             await settingsFile.save({ Player: { MpvPath: selected } });
-          } catch (error) { throw Object.assign(error, { code: "player-settings" }); }
+          } catch (error) { throw Object.assign(/** @type {Error} */ (error), { code: "player-settings" }); }
           mpvPath = selected;
           player.executablePath = selected;
           if (["missing-player", "player-path", "player-settings", "player"].includes(state.error?.code ?? "")) state.error = null;

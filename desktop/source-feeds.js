@@ -1,6 +1,7 @@
 import { extractFeed } from "./youtube.js";
 import { fetchSitePage } from "./site-fetch.js";
 import { feedRequest, validFeedCommand } from "../src/source-feeds.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** Runs the shared provider request: yt-dlp for YouTube, a bounded page read for configured sites. */
 export function extractSourceFeed(url, offset, signal, options = {}, dependencies = {}) {
@@ -48,7 +49,7 @@ export async function createSourceFeeds({ library, extract = extractSourceFeed, 
         const claimed = await action({ type: "claim", id: operation.id });
         latest = claimed;
         if (!closed) { const current = { id: operation.id, abort: new AbortController(), done: /** @type {Promise<void> | null} */ (null) }; active = current; current.done = execute(current, claimed.operation).catch(error => { console.error("Cannot save subscription result", failureCode(error)); }); }
-      } catch (error) { if (error?.code !== "changed") throw error; }
+      } catch (error) { if (errorFacts(error).code !== "changed") throw error; }
     }
     if (!closed && enqueueDownload && latest.pending.length) {
       const download = latest.pending[0];

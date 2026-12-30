@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { chooseWithHelper, chooseWithSystemTool } from "@karatala/karatala-ts/file-dialog";
+import { errorFacts } from "./error-facts.js";
 
 // Starts a system tool for the windows that the shared module does not have: Save and a message.
 function runPicker(command, args, signal, env = process.env) {
@@ -29,7 +30,7 @@ export async function showSystemMessage(text) {
   else if (process.platform === "win32") await runPicker("powershell.exe", ["-NoProfile", "-Command", '$null = (New-Object -ComObject WScript.Shell).Popup($env:SHRAVANAM_MESSAGE, 0, "Shravanam", 4096 + 48)'], undefined, { ...process.env, SHRAVANAM_MESSAGE: text });
   else {
     try { await runPicker("zenity", ["--error", "--no-markup", "--title=Shravanam", `--text=${text}`]); }
-    catch (error) { if (error.code !== "ENOENT") throw error; await runPicker("kdialog", ["--title", "Shravanam", "--error", text]); }
+    catch (error) { if (errorFacts(error).code !== "ENOENT") throw error; await runPicker("kdialog", ["--title", "Shravanam", "--error", text]); }
   }
 }
 
@@ -65,5 +66,5 @@ export async function chooseSystemSave(name, signal) {
     return path.replace(/^\uFEFF/, "") || null;
   }
   try { return await runPicker("zenity", ["--file-selection", "--save", "--confirm-overwrite", `--filename=${name}`, `--title=${title}`], signal) || null; }
-  catch (error) { if (error.code !== "ENOENT") throw error; return await runPicker("kdialog", ["--getsavefilename", name, "", "--title", title], signal) || null; }
+  catch (error) { if (errorFacts(error).code !== "ENOENT") throw error; return await runPicker("kdialog", ["--getsavefilename", name, "", "--title", title], signal) || null; }
 }

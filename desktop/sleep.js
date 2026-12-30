@@ -1,5 +1,6 @@
 import { defaultSpeechSettings, validSleepSettings, validSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
+import { errorFacts } from "./error-facts.js";
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
 
 export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, sound = "brown") {
@@ -26,7 +27,7 @@ export async function createSleepController(files, tables) {
     if (saved.settings && saved.speech) { const { FirstDelayMin, Voice } = tables.config.read().Sleep; saved.settings.firstMinutes = FirstDelayMin; saved.speech.voice = Voice || defaultSpeechSettings.voice; }
     if (!validSleepSettings(saved.settings) || !validSpeechSettings(saved.speech)) throw badSettings();
   } catch (failure) {
-    if (failure.code !== "ENOENT") error = "Cannot read timer settings. Save the settings again. / Не удалось прочитать настройки таймера. Сохраните настройки снова.";
+    if (errorFacts(failure).code !== "ENOENT") error = "Cannot read timer settings. Save the settings again. / Не удалось прочитать настройки таймера. Сохраните настройки снова.";
     saved = {};
   }
   const markers = savedSleepMarkers(saved.markers);

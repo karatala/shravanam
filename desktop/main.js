@@ -18,6 +18,7 @@ import { createLibraryExchange } from "./library-exchange.js";
 import { lockProfile, oldProfiles, openLibrary } from "./library-open.js";
 import { stateFolder } from "./library-tables.js";
 import { showSystemMessage } from "./system-file-picker.js";
+import { errorFacts } from "./error-facts.js";
 
 /** The start stops before a window exists, so the operating system shows the reason. The texts have the form "English / Русский". @param {string} text */
 const showStartFailure = text => showSystemMessage(text.replace(" / ", "\n\n")).catch(error => console.error("Cannot show the message", error.code ?? error.name));
@@ -67,7 +68,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       return new Response(request.method === "HEAD" ? null : file, { headers: { "Content-Type": file.type, "Cache-Control": "no-store" } });
     } });
   } catch (error) {
-    if (error.code === "EADDRINUSE") {
+    if (errorFacts(error).code === "EADDRINUSE") {
       for (let attempt = 0; attempt < 10; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 100));
         if (await forwardToRunningInstance()) return;
@@ -248,7 +249,7 @@ export async function runDesktop(assets, { development = false } = {}) {
     app.run();
   } catch (error) {
     server.stop(true);
-    if (error.code === "profile-in-use") await showStartFailure(error.message);
+    if (errorFacts(error).code === "profile-in-use") await showStartFailure(errorFacts(error).message);
     throw error;
   }
 }

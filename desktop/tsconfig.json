@@ -4,8 +4,7 @@
     "allowJs": true,
     "checkJs": true,
     "types": ["node", "bun"],
-    "noImplicitAny": false,
-    "useUnknownInCatchVariables": false
+    "noImplicitAny": false
   },
   "include": ["*.js", "*.d.ts", "../src/env.d.ts"]
 }

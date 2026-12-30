@@ -6,6 +6,7 @@ import { databaseName } from "./library-database.js";
 import { openLibraryTables } from "./library-tables.js";
 import { desktopProfile } from "./profile.js";
 import { migrateStorage } from "./storage-migration.js";
+import { errorFacts } from "./error-facts.js";
 
 /** Open locks. Without this reference the memory cleanup closes a lock that the caller does not keep. @type {Set<Database>} */
 const locks = new Set();
@@ -32,8 +33,8 @@ export const oldProfiles = profile => profile === desktopProfile() ? [profile, d
 export async function openLibrary(...options) {
   try { return await prepareLibrary(...options); }
   catch (error) {
-    if (error.message?.includes(" / ")) throw error;
-    throw Object.assign(new Error("Cannot open the library. Check free space and access to the app data folder, then start Shravanam again. If this happens again, copy the report with the Copy button. / Не удалось открыть библиотеку. Проверьте свободное место и доступ к папке данных приложения, затем запустите Shravanam снова. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».", { cause: error }), { code: error.code });
+    if (errorFacts(error).message?.includes(" / ")) throw error;
+    throw Object.assign(new Error("Cannot open the library. Check free space and access to the app data folder, then start Shravanam again. If this happens again, copy the report with the Copy button. / Не удалось открыть библиотеку. Проверьте свободное место и доступ к папке данных приложения, затем запустите Shravanam снова. Если ошибка повторится, скопируйте отчёт кнопкой «Копировать».", { cause: error }), { code: errorFacts(error).code });
   }
 }
 /**

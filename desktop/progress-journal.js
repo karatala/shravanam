@@ -1,3 +1,4 @@
+import { errorFacts } from "./error-facts.js";
 const fileName = "progress.json";
 
 /** While a recording plays, the position and the listening span go to the small file progress.json. The library gets them on pause, stop, change or once in `libraryInterval`. */
@@ -41,7 +42,7 @@ export function createProgressJournal(library, files, libraryInterval) {
     async restore() {
       let journal;
       try { journal = JSON.parse(await files.read(fileName)); }
-      catch (error) { if (error.code !== "ENOENT") console.warn("Cannot read the saved playback position", error.code ?? error.name); return; }
+      catch (error) { if (errorFacts(error).code !== "ENOENT") console.warn("Cannot read the saved playback position", errorFacts(error).code ?? errorFacts(error).name); return; }
       try {
         const records = library.snapshot().records, { progress, history: span, changed } = journal;
         const record = progress && records.find(saved => saved.id === progress.binding?.progressId && saved.kind === "progress");
@@ -52,7 +53,7 @@ export function createProgressJournal(library, files, libraryInterval) {
           const from = Number.isFinite(journal.savedTo) ? Math.max(span.value.from, journal.savedTo) : span.value.from;
           if (from < span.value.to) await library.put("history", { ...span.value, from }, span.id);
         }
-      } catch (error) { console.warn("Cannot restore the saved playback position", error.code ?? error.name); }
+      } catch (error) { console.warn("Cannot restore the saved playback position", errorFacts(error).code ?? errorFacts(error).name); }
       finally { await files.remove(fileName).catch(() => {}); }
     },
   };

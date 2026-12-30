@@ -1,5 +1,6 @@
 import { DataError } from "../src/data/model.ts";
 import { backupCounts, backupDays, backupMinutes } from "../src/data/library-maintenance.ts";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * Storage of the local backup copies (backup.json) and of their schedule (config.ini, section [Backup]). The playback host serializes writes for this profile.
@@ -15,7 +16,7 @@ export function maintenanceStorage(files, config) {
       const stored = JSON.parse(await files.read("backup.json"));
       if (!Number.isSafeInteger(stored.version) || stored.version < 1 || !stored.value) throw new DataError("format");
       return { version: stored.version, data: JSON.stringify(stored.value) };
-    } catch (error) { if (error.code === "ENOENT") return { version: 0, data: null }; throw error; }
+    } catch (error) { if (errorFacts(error).code === "ENOENT") return { version: 0, data: null }; throw error; }
   }
   return { read, async write(name, version, data) {
     if ((await read(name)).version !== version) throw new DataError("changed");

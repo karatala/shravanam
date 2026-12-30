@@ -6,6 +6,7 @@ import { validLibraryEncryptionRequest } from "../src/library-encryption.ts";
 import { databaseName } from "./library-database.js";
 import { createLibraryFiles } from "./library-files.js";
 import { rememberedKey, validKeyFile } from "../src/library-key.ts";
+import { errorFacts } from "./error-facts.js";
 
 const messages = {
   "empty-password": "The password is empty. Type the password of the library. / Пароль пустой. Введите пароль библиотеки.",
@@ -56,7 +57,7 @@ export async function createLibraryEncryption(profile, { sources = [profile], se
       const folder = waiting[0], encrypted = await createLibraryFiles(folder).encryptedNames();
       if (!encrypted.length) continue;
       try { envelope = new Uint8Array(await readFile(join(folder, "library.key"))); }
-      catch (error) { if (error.code !== "ENOENT") throw error; current = { status: "key-missing", damagedFile: encrypted[0], folder }; return; }
+      catch (error) { if (errorFacts(error).code !== "ENOENT") throw error; current = { status: "key-missing", damagedFile: encrypted[0], folder }; return; }
       if (!validKeyFile(envelope)) { current = { status: "key-damaged", damagedFile: null, folder }; return; }
       current = { status: "locked", damagedFile: null, folder };
       const { check = null } = await readFile(join(folder, "encryption.json"), "utf8").then(JSON.parse).catch(() => ({})), key = await rememberedKey(secretsOf(folder), envelope, check);

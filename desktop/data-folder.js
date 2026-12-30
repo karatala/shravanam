@@ -5,6 +5,7 @@ import { validFolderRequest } from "../src/data/folder-sync.ts";
 import { notMovedName } from "./storage-migration.js";
 import { stateFolder } from "./library-tables.js";
 import { chooseSystemDataFolder, openSystemFolder } from "./system-file-picker.js";
+import { errorFacts } from "./error-facts.js";
 
 const failure = () => new Error("Cannot access the library folder. Make it available offline in your sync app, check write access, then select it again. / Нет доступа к папке библиотеки. Сделайте её доступной офлайн в синхронизаторе, проверьте права записи и выберите папку снова.");
 /**
@@ -23,7 +24,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     const saved = JSON.parse(await readFile(configPath, "utf8"));
     if ((saved.path !== null && typeof saved.path !== "string") || typeof saved.prompted !== "boolean") throw failure();
     config = { path: saved.path, prompted: saved.prompted };
-  } catch (error) { if (error.code !== "ENOENT") throw failure(); }
+  } catch (error) { if (errorFacts(error).code !== "ENOENT") throw failure(); }
   async function save(next) {
     await writeFileAtomic(configPath, JSON.stringify(next));
     config = next;
@@ -54,7 +55,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     if (request.type === "profile") return { path: profile };
     if (request.type === "not-moved") {
       try { return JSON.parse(await readFile(join(profile, stateFolder, notMovedName), "utf8")); }
-      catch (error) { if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; return { count: 0, reasons: {} }; }
+      catch (error) { if (errorFacts(error).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error; return { count: 0, reasons: {} }; }
     }
     if (request.type === "open-profile") { await openFolder(profile); return {}; }
     if (request.type === "choose") {

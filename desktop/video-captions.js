@@ -1,5 +1,6 @@
 import { selectVideoCaptionTrack, videoCaptionLanguages, videoCaptionTracks } from "../src/video-captions.ts";
 import { transcriptVtt } from "../src/sites/materials.ts";
+import { errorFacts } from "./error-facts.js";
 
 /**
  * Shows the saved subtitles of the recording over the mpv video. The player tick calls refresh(); it does nothing until the recording, its texts, the languages or Watch change.
@@ -25,7 +26,7 @@ export function createVideoCaptions({ player, mediaId, library }) {
       } catch (error) {
         // A new video window can hold mpv for some seconds, so the next ticks try again.
         shown = ++failures > 3;
-        if (shown) { failures = 0; console.warn("Cannot show subtitles over the video", error.code ?? error.name); }
+        if (shown) { failures = 0; console.warn("Cannot show subtitles over the video", errorFacts(error).code ?? errorFacts(error).name); }
       } finally { if (shown) seen = key; busy = false; }
     },
   };

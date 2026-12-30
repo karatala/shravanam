@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "@karatala/karatala-ts/atomic-write";
 import { createConfigFile } from "./config-file.js";
+import { errorFacts } from "./error-facts.js";
 
 /** @typedef {ReturnType<typeof parseSourceScript> & { file: string }} SavedScript */
 
@@ -27,7 +28,7 @@ async function moveOldScripts(profile, folder, settings) {
     if (!Array.isArray(saved) || saved.length > 32) throw new Error("Invalid script store");
     scripts = saved.map(entry => ({ ...parseSourceScript(entry.source, entry.name), enabled: entry.enabled === true }));
   } catch (error) {
-    if (error.code === "ENOENT") return;
+    if (errorFacts(error).code === "ENOENT") return;
     throw new Error("Cannot read saved site scripts. Keep source-scripts.json for recovery and repair it while Shravanam is closed. / Не удалось прочитать скрипты сайтов. Сохраните source-scripts.json для восстановления и исправьте его при закрытом Shravanam.");
   }
   const used = new Set(), pending = `${folder}.pending`, disabled = [];
@@ -50,7 +51,7 @@ export async function createSourceScripts(profile) {
   let files;
   try { files = await names(); }
   catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    if (errorFacts(error).code !== "ENOENT") throw error;
     await moveOldScripts(profile, folder, settings);
     files = await names().catch(failure => { if (failure.code === "ENOENT") return []; throw failure; });
   }

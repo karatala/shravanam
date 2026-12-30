@@ -16,6 +16,7 @@ import { browserDownloadUrl } from "../src/download-choice.ts";
 import { browserPlaybackProbe, sourceToolbar } from "../src/source-toolbar.ts";
 import { httpFallback } from "../src/sites/https.ts";
 import { nextPageModeHosts, pageModeHost, readerModeScript, validPageModeHosts } from "../src/source-page-modes.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** True when the HTTPS address answers at all. Any HTTP status counts; only a failed connection, TLS error or timeout does not. */
 async function httpsReachable(url) {
@@ -29,7 +30,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   const preferencesPath = join(profile, "source-preferences.json");
   let stored = {};
   try { stored = JSON.parse(await readFile(preferencesPath, "utf8")) ?? {}; }
-  catch (error) { if (error.code !== "ENOENT") console.error(error); }
+  catch (error) { if (errorFacts(error).code !== "ENOENT") console.error(error); }
   // The download owner continues saved queued jobs at once, so it needs the filename rules from the start.
   let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
   const downloads = await createDownloads(profile, media, () => idRules);
@@ -45,9 +46,9 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let lastUrl = "https://www.youtube.com/";
   let picker = null;
   let preview = null;
-  let profileWrites = Promise.resolve();
   /** The last recording that the person downloaded from the open Browser. Closing Browser plays it, as on Android. @type {{ url: string, audioOnly: boolean } | null} */
   let chosen = null;
+  let profileWrites = Promise.resolve();
   let browserHistory = Array.isArray(stored.browserHistory) ? stored.browserHistory.slice(0, 200) : [];
   // Sites where the person turned on reading mode in the Browser page settings.
   let readerHosts = validPageModeHosts(stored.readerHosts) ? stored.readerHosts : [];
@@ -140,7 +141,6 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
     }
   }
-  /**
   /** The person closes Browser: the recording that they downloaded there plays from the bytes that the running download already saved. Other ways to close Browser do not start playback. */
   function closeByPerson() {
     const next = chosen;
@@ -149,6 +149,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     // The interface shows a playback error from the playback state.
     if (next && !closing) void media.command({ type: "open-youtube", ...next }).catch(error => console.error("Cannot play the recording from Browser", error?.code ?? ""));
   }
+  /**
    * Loads a plain http:// address over HTTPS. When HTTPS does not connect at all, the http:// address loads instead and its
    * host stays on HTTP for this Browser session; the toolbar shows a warning while the page is on HTTP.
    */
@@ -202,8 +203,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     if (closing) throw new Error("The app is closing. Reopen Shravanam to browse. / Приложение закрывается. Откройте Shravanam снова.");
     if (browser) { browser.window.setMinimized(false); browser.window.focus(); return; }
     if (opening) return opening;
-    opening = (async () => {
     chosen = null;
+    opening = (async () => {
       const app = await getApplication();
       if (closing) return;
       if (!embedded && !sourceWindow) {

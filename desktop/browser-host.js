@@ -19,6 +19,7 @@ import { createLibraryExchange } from "./library-exchange.js";
 import { lockProfile, oldProfiles, openLibrary } from "./library-open.js";
 import { stateFolder } from "./library-tables.js";
 import { join } from "node:path";
+import { errorFacts } from "./error-facts.js";
 
 export function createBrowserHost(origin, options = {}) {
   const token = randomBytes(32).toString("hex");
@@ -77,20 +78,20 @@ export function createBrowserHost(origin, options = {}) {
         if (body.method === "folder" && validFolderRequest(body.request)) {
           // The folder of the profile can be opened also before the library is open.
           try { if (!["profile", "open-profile"].includes(body.request.type)) await exchangeReady; return json(await (await folderReady).request(body.request)); }
-          catch (error) { return json({ error: error.message }, 400); }
+          catch (error) { return json({ error: errorFacts(error).message }, 400); }
         }
         if (body.method === "themes") {
           try { return json(await themeFiles(body.request)); }
-          catch (error) { return json({ error: error.message }, 400); }
+          catch (error) { return json({ error: errorFacts(error).message }, 400); }
         }
         if (body.method === "encryption") {
           // The request can hold a password. Log only that it failed, never the request or the error text of another layer.
           try { return json(await (await encryptionReady).request(body.request)); }
-          catch (error) { return json({ error: error.message, ...(error.code === "profile-in-use" ? { code: error.code } : {}) }, 400); }
+          catch (error) { return json({ error: errorFacts(error).message, ...(errorFacts(error).code === "profile-in-use" ? { code: errorFacts(error).code } : {}) }, 400); }
         }
         let media;
         // Another request gives the page the text with the reason, so here only its kind is necessary.
-        try { media = await mediaReady; } catch (error) { return json({ error: error.message?.includes(" / ") ? "library" : "host" }, 500); }
+        try { media = await mediaReady; } catch (error) { return json({ error: errorFacts(error).message?.includes(" / ") ? "library" : "host" }, 500); }
         if (body.method === "library" && validLibraryRequest(body.request)) {
           try { return json(await media.libraryRequest(body.request)); }
           catch (error) { media.recordLibraryFailure?.(body.request, error); console.error("Library action failed", error); return json({ error: libraryFailure(error) }, 400); }

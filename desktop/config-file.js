@@ -6,6 +6,7 @@ import { changeConfig, configProblemText, readConfig } from "../src/data/db/conf
 import { IniDocument } from "../src/data/db/ini.ts";
 import { normalizedSystemControlSettings, validSystemControlSettings } from "../src/system-controls.ts";
 import { validTranscriptionConfig } from "../src/transcription.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** @typedef {import("../src/data/db/config.ts").Config} Config */
 /** @typedef {import("../src/data/db/config.ts").ConfigChanges} ConfigChanges */
@@ -19,7 +20,7 @@ function readText(path) {
   try {
     if (statSync(path).size > 1024 * 1024) throw new Error(`The settings file is larger than 1 MB: ${path}`);
     return readFileSync(path, "utf8");
-  } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  } catch (error) { if (errorFacts(error).code === "ENOENT") return null; throw error; }
 }
 
 export const shortcutKeys = /** @type {const} */ ({ toggle: "PlayPause", back: "Back", forward: "Forward", open: "Open" });
@@ -63,7 +64,7 @@ export function createConfigFile(profile) {
         const changes = read(JSON.parse(saved));
         if (!changes) throw new Error("The values are not valid.");
         changeConfig(document, changes);
-      } catch (error) { warn(`Cannot read the old settings file ${file}, so its settings start with the usual values. The file is kept. ${error.message}`); }
+      } catch (error) { warn(`Cannot read the old settings file ${file}, so its settings start with the usual values. The file is kept. ${errorFacts(error).message}`); }
     }
     return document;
   }

@@ -10,6 +10,7 @@ import { feedArguments } from "../src/source-feeds.ts";
 import { redactLog } from "../src/local-log.ts";
 import { mediaCachePolicy } from "../src/offline-downloads.ts";
 import { youtubeAddress } from "../src/youtube-address.ts";
+import { errorFacts } from "./error-facts.js";
 
 /** One YouTube video with its private playback key. The shared parser in src/youtube-address.ts owns the accepted link forms. */
 export function youtubeSource(input) {
@@ -125,14 +126,14 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
     if (result.id !== source.videoId) throw new Error("Unexpected YouTube source");
     if (request.comments) return { videoId: result.id, chapters: [], subtitles: null, comments: Array.isArray(result.comments) ? result.comments.slice(0, request.limit ?? 50) : [] };
     let captionFailed = false;
-    try { await execute(true); } catch (problem) { if (signal?.aborted) throw problem; captionFailed = true; diagnostics.push("Subtitles: " + (problem.diagnostic || problem.message)); }
+    try { await execute(true); } catch (problem) { if (signal?.aborted) throw problem; captionFailed = true; diagnostics.push("Subtitles: " + (problem instanceof Error && "diagnostic" in problem && problem.diagnostic || errorFacts(problem).message)); }
     let subtitles = null, subtitleLanguage = language;
     for (const [candidate, extension] of [...new Set([language, "en"])].flatMap(code => [[code, "srt"], [code, "vtt"]])) {
       const path = join(directory, "track." + candidate + "." + extension);
       try {
         if ((await stat(path)).size > 1000000) throw new Error("Subtitles exceed the 1 MB limit");
         subtitles = await readFile(path, "utf8"); subtitleLanguage = candidate; break;
-      } catch (problem) { if (problem.code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(problem.message)); } }
+      } catch (problem) { if (errorFacts(problem).code !== "ENOENT") { captionFailed = true; diagnostics.push("Subtitles: " + redactLog(errorFacts(problem).message)); } }
     }
     const thumbnail = await (dependencies.fetchCover ?? fetchYouTubeCover)(source.videoId, signal);
     return { videoId: result.id, chapters: result.chapters ?? [], duration: result.duration, description: typeof result.description === "string" ? result.description.slice(0, 1000000) : "", subtitles, subtitleLanguage, thumbnail, acquisition: {subtitles: subtitles !== null ? "ready" : captionFailed ? "failed" : "missing", cover: thumbnail ? "ready" : "missing"}, diagnostics };
@@ -186,6 +187,6 @@ async function resolveStreams(source, mode, signal) {
     if (!audioOnly && !videoOnly && primary.acodec === "none" && !audio) throw new Error("No audio stream");
     return { ...streamInfo(primary, info.http_headers), hasVideo: Boolean(primary.vcodec && primary.vcodec !== "none"), audio: audio ? streamInfo(audio, info.http_headers) : null, title: typeof info.title === "string" ? info.title.slice(0, 300) : source.videoId, chapters: Array.isArray(info.chapters) ? info.chapters.slice(0, 2000) : [], description: typeof info.description === "string" ? info.description.slice(0, 1000000) : "" };
   } catch (error) {
-    throw Object.assign(new Error("Cannot open YouTube media"), { code: error.code === "youtube-live" ? error.code : "youtube", mediaName: source.url });
+    throw Object.assign(new Error("Cannot open YouTube media"), { code: errorFacts(error).code === "youtube-live" ? errorFacts(error).code : "youtube", mediaName: source.url });
   }
 }
