@@ -6,14 +6,25 @@ import { browserLibrary, type Binding, type BrowserRecent } from "./data/browser
 import type { BrowserMediaFile } from "./browser-files";
 import { canonical, DataError } from "./data/model";
 import { primaryRecords } from "./library";
+import { browserScreenLock, browserSleepSounds, browserSleepVoice, createBrowserSleep, type ScreenLock, type SleepSounds, type SleepVoice } from "./browser-sleep";
+import type { SleepActivity, SleepCommand } from "./sleep";
+import { directMediaType, directMediaUrl } from "./sites/generic";
 
+const lastLinkKey = "shravanam.playback.last-link";
+/** The file name of a link without its extension, for example "Chapter 1" from ".../Chapter%201.mp3?key=1". */
+function linkTitle(url: string) {
+  const name = new URL(url).pathname.split("/").at(-1)!;
+  try { return decodeURIComponent(name).replace(/\.[a-z0-9]+$/i, "") || name; } catch { return name; }
+}
 const repeatKey = "shravanam.playback.settings.repeat";
 function savedRepeat() {
   try { const value = localStorage.getItem(repeatKey); return validRepeatMode(value) ? value : "off"; }
   catch { return "off"; }
 }
 
-export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void, libraryOverride?: Awaited<ReturnType<typeof browserLibrary>>) {
+function defaultSleepParts() { const lock = browserScreenLock(); return lock && { lock, sounds: browserSleepSounds(), voice: browserSleepVoice() }; }
+
+export async function createBrowserPlayer(element: HTMLVideoElement, publish: (state: PlaybackState) => void, libraryOverride?: Awaited<ReturnType<typeof browserLibrary>>, sleepParts: { lock: ScreenLock; sounds: SleepSounds; voice: SleepVoice } | null = defaultSleepParts()) {
   const library = libraryOverride ?? await browserLibrary();
   const state = initialPlaybackState();
   state.audioEffectsSupported = browserEffectsSupported();
@@ -59,13 +70,24 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
   const sources = new Map<string, string>();
   const bindings = new Map<string, Binding>();
   const opened = new Map<string, BrowserRecent>();
+  /** Recordings of direct links. `noCors`: the site does not let the page process the sound, so the recording plays without effects. */
+  const links = new Set<string>(), noCors = new Set<string>();
+  let effectsWait = false;
   let lastSave = 0;
   let loadVersion = 0;
   let intakeVersion = 0;
   let resumeTime: number | null = null;
   let disposed = false;
   let autoplayOnLoad = false;
-  const emit = () => { if (!disposed) publish({ ...state, items: [...state.items] }); };
+  const emit = () => { if (!disposed) publish({ ...state, items: [...state.items], ...(sleep ? { sleep: sleep.state() } : {}) }); };
+  const sleep = sleepParts && createBrowserSleep({ element, mediaId: () => state.loading ? null : state.currentId, play, changed: () => emit(), storage: localStorage, ...sleepParts });
+  const sleepFailed = (error: unknown) => console.error("Cannot run the sleep timer", error);
+  const sleepActivity = (kind: SleepActivity, time?: number, from?: number) => void sleep?.activity(kind, time, from).catch(sleepFailed);
+  const sleepClock = sleep && setInterval(() => {
+    if (disposed || merging) return;
+    const before = sleep.state();
+    void sleep.tick().then(() => { const after = sleep.state(); if (after.phase !== "idle" || before.phase !== after.phase || before.mediaId !== after.mediaId) emit(); }).catch(sleepFailed);
+  }, 500);
   const storageError = (error: unknown) => {
     console.error("Library write failed", error);
     const changed = error instanceof DataError && error.code === "changed";
@@ -100,6 +122,16 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       emit();
     }
   }
+  async function setPaused(value: boolean) {
+    if (value) { if (element.paused) return; element.pause(); sleepActivity("pause", element.currentTime); return; }
+    if (!element.paused) return;
+    // A broken connection leaves the element without its source, so the link is opened again at the saved place.
+    if (element.error && links.has(state.currentId!)) { await select(state.currentId!); return; }
+    const position = sleep?.resumePosition() ?? null;
+    if (position !== null) element.currentTime = position;
+    await play();
+    sleepActivity("button", element.currentTime);
+  }
   function applyAudioRate() {
     const rate = playbackAudioRate(state.speed, state.tapeRate ?? tapeCorrection.neutral, false);
     if (state.tapeRate !== undefined) element.preservesPitch = rate.preservePitch;
@@ -110,21 +142,30 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     if (!state.audioEffectsSupported) return;
     effectGraph = await browserAudioEffects(element, state.audioEffects ?? structuredClone(defaultAudioEffects), (level, profile) => { if (!noisePreview || noisePreview.version !== loadVersion) return; finishNoisePreview(true); state.noiseLearnedDb = level; state.noiseLearnedProfile = profile; emit(); });
   }
+  /** The last place for a jump. Chromium fails when it jumps exactly to the end of a file from the network. */
+  const lastPlace = () => links.has(state.currentId!) ? Math.max(0, element.duration - 0.1) : element.duration;
   function loaded() {
     state.loading = false;
     state.audioAuditionReady = true;
     applyAudioRate();
-    if (resumeTime !== null && Number.isFinite(element.duration)) element.currentTime = autoplayOnLoad ? resumeTime < element.duration ? resumeTime : 0 : Math.min(resumeTime, element.duration);
+    if (resumeTime !== null && Number.isFinite(element.duration)) element.currentTime = autoplayOnLoad ? resumeTime < lastPlace() - 0.1 || resumeTime < element.duration && !links.has(state.currentId!) ? resumeTime : 0 : Math.min(resumeTime, lastPlace());
     resumeTime = null;
+    if (links.has(state.currentId!)) {
+      state.audioEffectsSupported = browserEffectsSupported() && !noCors.has(state.currentId!);
+      if (effectsWait && state.audioEffectsSupported) void applyEffects().catch(error => console.error("Cannot apply the effects", error));
+    }
     synchronize();
     if (autoplayOnLoad) void play();
   }
   function failed() {
+    const linked = state.currentId && links.has(state.currentId) ? state.currentId : null;
+    // Many sites give the file but do not let a page process its sound. The second attempt plays it without effects.
+    if (linked && state.loading && element.crossOrigin && !hasBrowserAudioEffects(element)) { noCors.add(linked); element.crossOrigin = null; element.src = sources.get(linked)!; element.load(); return; }
     resumeTime = null;
     state.loading = false;
     state.paused = true;
     state.audioAuditionReady = false;
-    state.error = { code: "play", name: state.items.find(item => item.id === state.currentId)?.name };
+    state.error = { code: linked ? hasBrowserAudioEffects(element) ? "browser-link-effects" : "browser-link-failed" : "play", name: state.items.find(item => item.id === state.currentId)?.name };
     emit();
   }
   function paused() { synchronize(); savePosition(); }
@@ -161,11 +202,15 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     state.tapeRate = effects?.tapeRate ?? tapeRate;
     state.audioEffects = effects ?? { ...structuredClone(defaultAudioEffects), tapeRate: tapeRate ?? 100 };
     state.abLoop = null; state.audioLoop = null; state.noiseLearning = false; state.noiseLearnedDb = undefined; state.noiseLearnedProfile = undefined;
-    if (effects || hasBrowserAudioEffects(element)) await applyEffects();
+    const linked = links.has(id);
+    effectsWait = linked && (!!effects || hasBrowserAudioEffects(element));
+    if (!linked) { state.audioEffectsSupported = browserEffectsSupported(); if (effects || hasBrowserAudioEffects(element)) await applyEffects(); }
+    try { if (linked) localStorage.setItem(lastLinkKey, id); else localStorage.removeItem(lastLinkKey); } catch (error) { console.warn("Cannot remember the last link", error); }
     const entry = opened.get(id);
     if (entry) await remember([entry]);
     if (version !== loadVersion || intake !== intakeVersion || disposed) return;
     autoplayOnLoad = autoplay;
+    element.crossOrigin = linked && !noCors.has(id) ? "anonymous" : null;
     element.src = url;
     element.load();
     emit();
@@ -205,6 +250,29 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
     if (firstId) await select(firstId, autoplay);
     if (invalidName) state.error = { code: "format", name: invalidName };
     emit();
+  }
+  /** A page can play only an address that is the media file itself. Pages of sites and YouTube need the application. */
+  async function openLink(input: string, autoplay = true) {
+    if (merging) throw new DataError("changed");
+    const url = directMediaUrl(input), version = ++intakeVersion;
+    if (!url) { state.error = { code: "browser-link" }; emit(); return; }
+    const title = linkTitle(url), kind = directMediaType(url), binding = await library.openLink(url, title, kind, generation), id = binding.mediaId;
+    if (disposed || version !== intakeVersion) return;
+    bindings.set(id, binding); links.add(id);
+    if (!sources.has(id)) state.items.push({ id, libraryMediaId: id, name: title, kind });
+    sources.set(id, url);
+    await select(id, autoplay);
+  }
+  async function restoreLast() {
+    if (state.currentId || intakeVersion) return;
+    let last: string | null = null;
+    try { last = localStorage.getItem(lastLinkKey); } catch { /* Without storage only the files are remembered. */ }
+    if (last) {
+      const records = (await library.snapshot()).records, media = records.find(record => record.kind === "media" && record.id === last), source = media?.kind === "media" && records.find(record => record.kind === "source" && record.id === media.value.sourceId);
+      if (state.currentId || intakeVersion) return;
+      if (source && source.kind === "source") { await openLink(source.value.url, false); return; }
+    }
+    if (recent.length) await openRecent(recent[0].id, true);
   }
   async function openRecent(id: string, automatic = false) {
     const entry = recent.find(item => item.id === id);
@@ -265,8 +333,9 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       for (const id of ids) {
         const url = sources.get(id);
         if (url) URL.revokeObjectURL(url);
-        sources.delete(id); bindings.delete(id); opened.delete(id);
+        sources.delete(id); bindings.delete(id); opened.delete(id); links.delete(id);
       }
+      sleep?.forget(ids);
       emit();
     },
     async beforeFolderMerge() {
@@ -300,23 +369,27 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       } catch (error) { element.pause(); state.error={code:"library-changed"}; emit(); throw error; }
       finally { merging=false; mergeSources=null; }
     },
-    async restoreLast() { if (!state.currentId && !intakeVersion && recent.length) await openRecent(recent[0].id, true); },
+    restoreLast,
+    async sleepCommand(command: SleepCommand) { await sleep?.command(command); },
     async command(command: PlaybackCommand) {
       if (merging) throw new DataError("changed");
       if (!validPlaybackCommand(command)) return;
       if (noisePreview && ["recent", "select", "toggle", "pause", "seek", "audio-loop", "audio-noise-learn", "ab-loop", "ab-loop-set", "speed", "tape-rate", "audio-effects"].includes(command.type)) finishNoisePreview(false);
+      if (command.type === "open-youtube") { state.error = null; await openLink(command.url); }
       if (command.type === "recent") await openRecent(command.id);
       if (command.type === "select") { intakeVersion++; await select(command.id); }
       if (command.type === "toggle" && state.currentId) {
         state.error = null;
-        if (element.paused) await play(); else element.pause();
+        await setPaused(!element.paused);
       }
-      if (command.type === "pause" && state.currentId) { if (command.value) element.pause(); else await play(); }
+      if (command.type === "pause" && state.currentId) await setPaused(command.value);
       if (command.type === "seek" && state.currentId) {
         if (state.loading && resumeTime !== null) resumeTime = command.time;
         else if (!state.loading) {
-          element.currentTime = Math.min(command.time, state.duration);
+          const from = element.currentTime;
+          element.currentTime = Math.min(command.time, lastPlace());
           state.time = element.currentTime;
+          if (Math.abs(state.time - from) > 0.25) sleepActivity(state.time < from ? "rewind" : "seek", state.time, from);
         }
       }
       if (command.type === "audio-effects" && command.id === state.currentId && !state.loading) {
@@ -377,6 +450,8 @@ export async function createBrowserPlayer(element: HTMLVideoElement, publish: (s
       disposed = true;
       finishNoisePreview(false);
       clearInterval(loopClock);
+      if (sleepClock) clearInterval(sleepClock);
+      sleep?.dispose();
       void effectGraph?.suspend();
       loadVersion++;
       for (const [name, handler] of Object.entries(events)) element.removeEventListener(name, handler);

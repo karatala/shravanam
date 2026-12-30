@@ -226,7 +226,9 @@ import LinkedText from "./LinkedText.svelte";
   const currentSourceId = $derived(media.find(item => item.id === currentMediaId)?.value.sourceId);
   const currentSourceUrl = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "source" }> => record.kind === "source" && record.id === currentSourceId)?.value.url ?? "");
   const showMetadata = $derived(!!currentMedia && (editing || !!coverImage || !!currentSourceUrl || !!currentMedia?.value.album || !!currentMedia?.value.author || !!automaticAlbum));
-  const youtube = $derived(records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
+  // A page cannot read YouTube, so the browser version does not offer its materials.
+  const youtubeReachable = Capacitor.isNativePlatform() || Boolean(window.shravanamDesktopHost || window.shravanamBunHost);
+  const youtube = $derived(youtubeReachable && records.some(record => record.kind === "source" && record.id === currentSourceId && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(record.value.url)));
   const bookmarks = $derived(records.filter(record => record.kind === "bookmark").filter(record => record.value.mediaId === currentMediaId).sort((first, second) => first.value.time - second.value.time));
   const chapters = $derived(records.filter((record): record is Extract<LibraryRecord, { kind: "chapter" }> => record.kind === "chapter" && record.value.mediaId === currentMediaId).sort((first, second) => first.value.start - second.value.start));
   const displayTime = $derived(seekTime ?? time);

@@ -1,6 +1,7 @@
 <script lang="ts">
 
   import { localization } from "./localization";
+  import AppLinkSettings from "./AppLinkSettings.svelte";
   import YouTubeLinkSettings from "./YouTubeLinkSettings.svelte";
   import AppDataFolderSettings from "./AppDataFolderSettings.svelte";
   import DataFolderSettings from "./DataFolderSettings.svelte";
@@ -123,7 +124,6 @@
   import SearchPanel from "./SearchPanel.svelte";
   import RecordingSearchButton from "./RecordingSearchButton.svelte";
   import type { SearchResult } from "./search-results";
-  import SavedReader from "./SavedReader.svelte";
   import NotificationSettings from "./NotificationSettings.svelte";
   import SettingsLayout from "./SettingsLayout.svelte";
   import MoreSettings from "./MoreSettings.svelte";
@@ -134,6 +134,7 @@
   import { settingsSummaries as summarizeSettings } from "./settings-summary";
   import { cardSwipes } from "./card-swipes";
   import { shouldAutoLoadYouTubeMaterials } from "./youtube-library";
+  import { shouldAutoLoadSiteMaterials } from "./sites/materials";
   import { allowMaterialAttempt, rememberMaterialAttempt } from "./material-attempts";
   import { recordLog } from "./app-log";
   import SubtitlePreferences from "./SubtitlePreferences.svelte";
@@ -164,6 +165,7 @@
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
   const feedsSupported = sourceFeedsAvailable();
+  $effect(() => { const value = [...$subtitlePreferences.preferred]; if (nativeDesktop && $localization.ready) void desktopPlayer()!.playbackCommand({ type: "caption-languages", value }).catch(problem => recordLog("error", "video.captions", problem)); });
   $effect(() => { const languages = $subtitlePreferences.preferred; if (android && $localization.ready && Capacitor.isPluginAvailable("ShravanamMediaTools")) void androidMediaTools.captionPreferences({ languages }).catch(() => { libraryError = text("Cannot set video subtitle languages. Open Settings Subtitles and select the languages again.", "Не удалось задать языки субтитров видео. Повторно выберите языки в настройках субтитров."); }); });
   let playback: PlaybackState = $state(initialPlaybackState());
   let playbackRevision = 0;
@@ -177,6 +179,8 @@
   const seeks = createPlaybackSeek(target => { seekPreview = target; }, commitSeek);
   $effect(() => { if (seekPreview && !seekPending) seeks.cancel(); });
   const coupledTape = $derived(playback.tapeIndependent === false && (playback.tapeRate ?? tapeCorrection.neutral) !== tapeCorrection.neutral);
+  /** The browser version opens direct links to media files. */
+  const linksAvailable = $derived(!nativePlayer || nativeDesktop || playback.youtubeSupported === true);
   const youtubeAvailable = $derived(nativeDesktop || (android && playback.youtubeSupported === true));
   let interfaceError = $state<PlaybackError | null>(null);
   let mediaElement = $state<HTMLVideoElement>();
@@ -213,7 +217,7 @@
     if (id === "shuffle") return playback.repeat !== undefined && playback.shuffle !== undefined;
     if (id === "queue") return queueSupported || !!playlistQueue;
     if (id === "sleep") return !!playback.sleep;
-    if (id === "bookmark") return nativeDesktop || (android && !!playback.librarySupported);
+    if (id === "bookmark") return !android || !!playback.librarySupported;
     return true;
   }
   /** The queue has its own panel beside a wide Player, so its button is not in the Player there. */
@@ -396,7 +400,6 @@
   let recordingStatus = $state<RecordingStatus>();
   let savedItemsPanel = $state<{ shareRecording: (mediaId: string) => Promise<void> }>();
   let playlistsPanel = $state<SourceFeedsPanel>(), authorsPanel = $state<AuthorsPanel>();
-  let browserSaved = $state.raw<Library | null>(null);
   let readerMediaId = $state<string | null>(null);
   let libraryPanel = $state<LibraryPanel>();
   let readerMode = $state<"read" | "edit">("edit");
@@ -430,7 +433,7 @@
   });
   const current = $derived(playback.items.find(item => item.id === playback.currentId));
   const currentLibraryId = $derived(android ? shownLibraryTarget === playback.currentId ? nativeLibrary?.mediaId ?? null : null : nativeDesktop ? playback.libraryMediaId ?? null : playback.libraryMediaId ?? playback.items.find(item => item.id === playback.currentId)?.libraryMediaId ?? playback.currentId);
-  const savedLibrary = $derived(nativeLibrary?.library ?? browserSaved);
+  const savedLibrary = $derived(nativeLibrary?.library ?? null);
   const libraryCards = $derived(recordingCards(savedLibrary));
   const trashedIds = $derived(trashedRecordingIds(savedLibrary));
   const cardPlayback = $derived({ ...playback, libraryMediaId: currentLibraryId ?? undefined });
@@ -614,6 +617,13 @@
     materialAttempts.add(key);
     void loadMaterials(mediaId, language, true);
   });
+  // Android reads the page of a site recording to open it; its description and transcript go to the library one time.
+  $effect(() => {
+    const mediaId = currentLibraryId, library = nativeLibrary?.library;
+    if (!android || !library || !mediaId || playback.loading || !playback.audioAuditionReady || materialAttempts.has(`site:${mediaId}`) || !shouldAutoLoadSiteMaterials(library, mediaId)) return;
+    materialAttempts.add(`site:${mediaId}`);
+    void requestLibrary({ type: "command", command: { type: "import-site", mediaId } }).then(() => refreshLibrary()).catch(problem => recordLog("error", "site.materials", problem));
+  });
   const errorText = $derived.by(() => {
     const failure = interfaceError ?? playback.error ?? playback.videoError;
     if (!failure || failure.code === "library") return ""; // AppDataFolderSettings shows why the library did not open.
@@ -624,6 +634,10 @@
     if (failure.code === "video") return text("Cannot open video.", "Не удалось открыть видео.");
     if (failure.code === "youtube-link") return text(`Cannot open link${name}. Paste an HTTPS link to one YouTube video or one recording page, for example https://www.youtube.com/watch?v=dQw4w9WgXcQ or https://audioveda.ru/audios/1762.`, `Не удалось открыть ссылку${name}. Вставьте HTTPS-ссылку на один ролик YouTube или на страницу одной записи, например https://www.youtube.com/watch?v=dQw4w9WgXcQ или https://audioveda.ru/audios/1762.`);
     if (failure.code.startsWith("site-")) { const [english, russian] = siteMediaErrorText(failure.code.slice(5), `https://${failure.name ?? ""}/`).split(" / "); return text(english, russian ?? english); }
+    if (failure.code === "stream-gap") return text("Playback stopped: the next part is not saved on this device, and there is no connection to its site. The position is kept. Check the internet and press Play.", "Воспроизведение остановилось: следующая часть не сохранена на устройстве, а связи с сайтом нет. Позиция сохранена. Проверьте интернет и нажмите «Воспроизвести».");
+    if (failure.code === "browser-link") return text("The browser version opens only a direct link to an audio or video file, for example https://example.com/book.mp3. Open YouTube and site pages in the Shravanam application for a computer or Android.", "Версия в браузере открывает только прямую ссылку на аудио или видеофайл, например https://example.com/book.mp3. YouTube и страницы сайтов открывайте в приложении Shravanam для компьютера или Android.");
+    if (failure.code === "browser-link-failed") return text(`Cannot play the link${name}. Check the internet and that the address opens in a new tab, then press Play. The position is kept.`, `Не удалось воспроизвести ссылку${name}. Проверьте интернет и открывается ли адрес в новой вкладке, затем нажмите «Воспроизвести». Позиция сохранена.`);
+    if (failure.code === "browser-link-effects") return text(`Cannot play the link${name}: sound effects are on in this window, and its site does not allow them. Reload the page and open the link again.`, `Не удалось воспроизвести ссылку${name}: в этом окне включены эффекты звука, а сайт их не разрешает. Обновите страницу и откройте ссылку снова.`);
     if (failure.code === "missing-downloader") return text("Cannot open YouTube: yt-dlp was not found. Add a current yt-dlp executable to PATH, or update IINA in Applications, then open the link again.", "Не удалось открыть YouTube: yt-dlp не найден. Добавьте актуальный исполняемый файл yt-dlp в PATH или обновите IINA в папке «Программы», затем откройте ссылку снова.");
     if (failure.code === "youtube" && android) return text(`Cannot open YouTube${name}. Check the connection and that the video plays without signing in, then open the link again. If it still fails, update the Android app.`, `Не удалось открыть YouTube${name}. Проверьте соединение и доступность ролика без входа в аккаунт, затем откройте ссылку снова. Если ошибка остаётся, обновите Android-приложение.`);
     if (failure.code === "youtube") return text(`Cannot open YouTube${name}. Check the connection and that the video plays without signing in. Update yt-dlp (or IINA if using its copy) and ensure a supported JavaScript runtime, for example Deno, is installed, then open the link again.`, `Не удалось открыть YouTube${name}. Проверьте соединение и доступность ролика без входа в аккаунт. Обновите yt-dlp (или IINA, если используется его копия) и проверьте наличие поддерживаемой среды JavaScript, например Deno, затем откройте ссылку снова.`);
@@ -761,7 +775,7 @@
   }
   async function refreshLibrary() {
     const request = ++libraryRead;
-    if (!nativePlayer) { const state = await (await browserLibrary()).snapshot(); if (request === libraryRead) browserSaved = state; return; }
+    if (!nativePlayer) { const library = await (await browserLibrary()).snapshot(); if (request === libraryRead) nativeLibrary = { library, mediaId: currentLibraryId, recovery: null, playlistId: null }; return; }
     if (!nativeDesktop && !(android && playback.librarySupported)) return;
     const target = android ? playback.currentId : playback.libraryMediaId;
     try {
@@ -890,7 +904,11 @@
     return () => { removeEventListener("scroll", updateCompactDock); removeEventListener("resize", updateCompactDock); viewport?.removeEventListener("resize", updateCompactDock); removeEventListener("focusin", updateCompactDock); };
   });
   let detailsFor = "", detailsPressed = false;
-  const detailsMaterials = $derived((nativeDesktop || (android && !!playback.librarySupported)) && !!nativeLibrary && !!currentLibraryId);
+  /** The materials of a recording can be edited: on the computer, in the browser version and in a current Android application. */
+  const materialsEditable = $derived(!android || !!playback.librarySupported);
+  // The library of the page is read when the page starts and when another recording opens.
+  $effect(() => { if (!nativePlayer && ready) { void currentLibraryId; untrack(() => void refreshLibrary().catch(browserFailure)); } });
+  const detailsMaterials = $derived(materialsEditable && !!nativeLibrary && !!currentLibraryId);
   const detailsOptions = $derived.by((): DetailsOption[] => {
     const list: DetailsOption[] = [], add = (value: DetailsTab, count: number | undefined, empty = !count) => list.push({ value, count, empty });
     // Only the signals of a sequence that ended with sleep are rows of the list (owner decision of 2026-12-28), so only they are counted.
@@ -1057,7 +1075,8 @@
     // The player opens first: it shows the chosen recording while the audio loads.
     else if (nativePlayer) { navigate("player"); await libraryCommand({ type: "play", mediaId, ...(time === undefined ? {} : { time }) }); return; }
     else {
-      await command({ type: playback.items.some(item => item.id === mediaId) ? "select" : "recent", id: mediaId });
+      const link = playback.items.some(item => item.id === mediaId) || playback.recent?.some(item => item.id === mediaId) ? undefined : recordingSourceUrl(mediaId);
+      await command(link ? { type: "open-youtube", url: link } : { type: playback.items.some(item => item.id === mediaId) ? "select" : "recent", id: mediaId });
       if (playback.currentId === mediaId && time !== undefined) await sendPlayback({ type: "seek", time }, () => playback.currentId === mediaId);
     }
     navigate("player");
@@ -1187,6 +1206,12 @@
     finally { if (request === materialRequest) materialsLoading = false; }
   }
   async function sleepCommand(action: SleepCommand) {
+    if (!nativePlayer) {
+      await browserPlayer?.sleepCommand(action);
+      // Settings show the failure beside the timer; the button in the player has no place for it.
+      if (panel !== "settings" && playback.sleep?.error) libraryError = playback.sleep.error.split(" / ")[russian ? 1 : 0];
+      return;
+    }
     await updatePlayback(() => timed(`sleep.${action.type}`, () => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action)));
   }
   async function nameMarkers(markers: SleepTimelineMarker[], label: string, mediaId: string | null | undefined, libraryMediaId: string | null) {
@@ -1256,7 +1281,21 @@
     catch { bookmarkError = text("Cannot save the bookmark. Try again.", "Не удалось сохранить закладку. Повторите попытку."); }
     finally { addingBookmark = false; }
   }
+  /** The browser version saves the edits in the library of the page. */
+  async function browserLibraryCommand(action: LibraryCommand) {
+    if (action.type === "play") { await openSaved(action.mediaId, action.time); return; }
+    if (action.type !== "save" && action.type !== "save-marks" && action.type !== "remove-bookmarks") throw new Error("The browser version cannot do this. Open the recording in the Shravanam application for a computer or Android. / Версия в браузере этого не умеет. Откройте запись в приложении Shravanam для компьютера или Android.");
+    if (action.type === "save" && action.kind === "audio-effects" && action.value.mediaId === currentLibraryId) await command({ type: "audio-effects", id: playback.currentId!, value: action.value.settings });
+    else await (await browserLibrary()).saveRecords(action);
+    if (action.type === "save" && action.kind === "bookmark" && action.value.mediaId === currentLibraryId) await browserPlayer?.sleepCommand({ type: "activity", kind: "bookmark", recordMarker: false });
+    await refreshLibrary();
+  }
   async function libraryCommand(action: LibraryCommand, reportError = true) {
+    if (!nativePlayer) {
+      try { await browserLibraryCommand(action); libraryError = ""; }
+      catch (error) { if (reportError) libraryError = libraryFailure(error).split(" / ")[russian ? 1 : 0] ?? libraryFailure(error); throw error; }
+      return;
+    }
     const replacesMedia = action.type === "play" || action.type === "queue-play";
     const finish = replacesMedia ? beginMediaChange() : undefined;
     const request = replacesMedia ? { mediaId: action.mediaId } : null;
@@ -1326,7 +1365,7 @@
     finally { openingLink = false; }
   }
   function intakeActions() {
-    return [{ label: text("Open files", "Открыть файлы"), path: iconPaths.folderOpen, run: () => { void openFiles(); } }, ...(youtubeAvailable ? [{ label: text("Link from clipboard", "Ссылка из буфера"), path: iconPaths.link, run: () => { void clipboardLink(); } }] : []), ...(desktop ? [{ label: text("Continue in tray", "Продолжить в трее"), path: iconPaths.minimize, run: backgroundWindow }] : [])];
+    return [{ label: text("Open files", "Открыть файлы"), path: iconPaths.folderOpen, run: () => { void openFiles(); } }, ...(linksAvailable ? [{ label: text("Link from clipboard", "Ссылка из буфера"), path: iconPaths.link, run: () => { void clipboardLink(); } }] : []), ...(desktop ? [{ label: text("Continue in tray", "Продолжить в трее"), path: iconPaths.minimize, run: backgroundWindow }] : [])];
   }
   /** The wide Player keeps Listen/Watch, the ways to open a recording and the editor in one "More" popup, as one flat list without submenus. */
   function moreActions() {
@@ -1523,10 +1562,9 @@
     {#if nativeLibrary}<div class="details-head">{#if pageMarkSelection && recordingTab === "marks"}{@render selectionBar(pageMarkSelection.count, () => libraryPanel?.copySelectedRows(), () => libraryPanel?.deleteSelectedRows(), () => libraryPanel?.clearRowSelection())}{:else}<DetailsTabsBar {russian} options={recordingOptions} value={recordingTab} onchange={tab => { if (tab === recordingTab) return; recordingTab = tab; void tick().then(() => appearAgain(document.querySelector(".reader-content > div"))); }} />{/if}<span class="details-menu" hidden={!!pageMarkSelection && recordingTab === "marks"}><RecordingSearchButton library={savedLibrary} mediaId={readerTargetId} {russian} onopen={openSearchResult} /></span></div>{/if}
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
-    {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
+    {#if materialsEditable && nativeLibrary}<div hidden={!readerTargetId}>
       <LibraryPanel bind:this={libraryPanel} bind:selection={pageMarkSelection} embedded ownMarks ontab={tab => { recordingTab = tab; }} shownView={recordingTab === "marks" ? "marks" : detailsPanelViews[recordingTab]} bind:counts={recordingCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} focusRequest={readerRequest} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : recordingCard?.duration ?? 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
-    {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onrefresh={refreshLibrary} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
     {#if !readerTargetId}<p class="empty-editor">{text("Open a recording or select a saved item.", "Откройте запись или выберите материал в сохранённом.")}</p>{/if}
   </div>
@@ -1567,8 +1605,8 @@
         {/if}
         <UiButton size="medium" label={text("New playlist", "Новый плейлист")} text={text("New playlist", "Новый плейлист")} path={iconPaths.plus} disabled={!nativePlayer} onclick={() => { libraryAdding = false; void playlistsPanel?.openCreate(); }} />
       {:else}
-        {#if youtubeAvailable}
-          <LinkIntake bind:url={link} {russian} busy={openingLink} disabled={!ready || playback.loading} placeholder={text("Recording or playlist link", "Ссылка на запись или плейлист")} pasteText={text("Paste and open", "Вставить и открыть")}
+        {#if linksAvailable}
+          <LinkIntake bind:url={link} {russian} busy={openingLink} disabled={!ready || playback.loading} placeholder={nativePlayer ? text("Recording or playlist link", "Ссылка на запись или плейлист") : text("Audio or video file link", "Ссылка на аудио или видеофайл")} pasteText={text("Paste and open", "Вставить и открыть")}
             submitLabel={text("Open link", "Открыть ссылку")} busyLabel={text("Opening link…", "Открытие ссылки…")} onsubmit={openLink} />
         {/if}
         <UiButton size="medium" label={text("Open files", "Открыть файлы")} text={text("Open files", "Открыть файлы")} disabled={!ready} path={iconPaths.folderOpen} onclick={() => { libraryAdding = false; void openFiles(); }} />
@@ -1603,11 +1641,12 @@
     <CardSwipeSettings {russian} />
     {#if playback.notificationButtons}<NotificationButtonsSettings buttons={playback.notificationButtons} {russian} disabled={!ready} onsave={value => { void command({ type: "notification-buttons", value }); }} />{/if}
     {#if android}<YouTubeLinkSettings {russian} />{/if}
+    {#if desktop}<AppLinkSettings {russian} />{/if}
     {#if playback.systemControls?.supported}
       <SystemControlsSettings state={playback.systemControls} {russian} onsave={async value => { await command({ type: "system-controls", value }); return playback.systemControls?.settings; }} />
     {/if}
     </div>
-    <div class="settings-section" data-settings-section={settingsShown === "speech" ? "speech" : "sleep"} data-notice-settings={settingsShown === "speech" ? "speech" : "sleep"} hidden={settingsShown !== "sleep" && settingsShown !== "speech"}>{#if playback.sleep}<SleepPanel view={settingsShown === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The background sleep timer is available in the Android and desktop player.", "Фоновый таймер сна доступен в Android-приложении и плеере компьютера.")}</p>{/if}</div>
+    <div class="settings-section" data-settings-section={settingsShown === "speech" ? "speech" : "sleep"} data-notice-settings={settingsShown === "speech" ? "speech" : "sleep"} hidden={settingsShown !== "sleep" && settingsShown !== "speech"}>{#if playback.sleep}<SleepPanel view={settingsShown === "speech" ? "speech" : "timer"} state={playback.sleep} oncommand={sleepCommand} onseek={canSeek && playback.sleep.marker?.mediaId === (android ? current?.id : playback.libraryMediaId) ? seekTo : undefined} />{:else}<p class="hint">{text("The sleep timer and spoken time work in the Android and desktop player, and in Chrome or Edge on a computer. This browser does not tell the page when the screen is locked.", "Таймер сна и озвучивание времени работают в Android-приложении, в плеере компьютера и в Chrome или Edge на компьютере. Этот браузер не сообщает странице о блокировке экрана.")}</p>{/if}</div>
     <div class="settings-section" data-settings-section="notifications" data-notice-settings="notifications" hidden={settingsShown !== "notifications"}>{#if playback.sleep}<NotificationSettings sleepState={playback.sleep} oncommand={sleepCommand} {russian} onvoiceSettings={() => navigate("settings", {settingsPage:"speech"})} />{:else}<p class="hint">{text("Sound alerts are available in the Android and desktop player.", "Звуковые оповещения доступны в Android-приложении и плеере компьютера.")}</p>{/if}</div>
     <div class="settings-section" data-settings-section="subtitles" data-notice-settings="subtitles" hidden={settingsShown !== "subtitles"}><SubtitlePreferences {russian} /><CommentSettings {russian} /></div>
     <div class="settings-section" data-settings-section="library" data-notice-settings="library" hidden={settingsShown !== "library"}>

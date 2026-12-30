@@ -15,6 +15,7 @@ import { changeConfig, configProblemText, readConfig, type Config, type ConfigCh
 import { IniDocument } from "./db/ini";
 import { tableProgressId } from "./db/records";
 import type { IncomingFile, JoinedLibrary, LibraryFolder } from "../exchange-device";
+import { removeBookmarksById, validLibrarySave, type LibraryCommand } from "../library";
 import { canonical, DataError, validFile, validSettings, validateLibrary, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type Values } from "./model";
 import type { JoinFileOptions } from "./db/join-file";
 
@@ -30,6 +31,7 @@ type Loaded = { revision: number; sql: BrowserDatabase; tables: AndroidTables; f
 
 const databaseFile = "shravanam.db", configFile = "config.ini", stateFile = "state/device.json", previousFile = "state/previous.json";
 const recentLimit = 20;
+const newRecordId = () => "r-" + Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
 /** The tables keep positions to 0.1 seconds. The same rounding here keeps an unchanged position from a new time of change. */
 const tenth = (time: number) => Math.round(time * 10) / 10;
 const fileKey = (file: FileIdentity) => textHash.digest(fileText(file));
@@ -293,6 +295,34 @@ export async function connectBrowserLibrary(loadSqlite: () => Promise<BrowserSql
         return work.binding(mediaId);
       });
     },
+    /** Edits of the person: the same record commands and rules as on the computer and the phone. */
+    saveRecords: (command: LibraryCommand & { type: "save" | "save-marks" | "remove-bookmarks" }) => change(work => {
+      const { store } = work.loaded;
+      if (command.type === "remove-bookmarks") {
+        const next = removeBookmarksById(store.library, command.ids);
+        if (next.records.length === store.library.records.length) return;
+        store.previous = { createdAt: Date.now(), library: store.library };
+        store.library = next;
+      } else if (command.type === "save-marks") for (const mark of command.marks) work.put(newRecordId(), mark.kind, mark.value);
+      else {
+        if (!validLibrarySave(store.library, command)) throw new DataError("changed");
+        work.put(command.id ?? newRecordId(), command.kind, command.value);
+      }
+      work.save();
+      // The tables give a new record its own id. The next step reads the library again, so the page edits the record under the same id as other tabs.
+      if (command.type === "save-marks" || command.type === "save" && !command.id) work.stale = true;
+    }),
+    /** The recording of a direct media link. The ids come from the address, as on the other devices, so the exchange keeps one recording. */
+    openLink: (url: string, title: string, mediaType: "audio" | "video", generation: number) => change((work): Binding => {
+      work.check(generation);
+      const sourceId = work.library.records.find(item => item.kind === "source" && item.value.url === url)?.id ?? "s-" + textHash.digest(url);
+      const saved = work.library.records.find(item => item.kind === "media" && item.value.sourceId === sourceId), mediaId = saved?.id ?? "m-" + textHash.digest(url);
+      if (!work.record(sourceId)) work.put(sourceId, "source", { title, url, sourceType: "site" });
+      if (!saved) work.put(mediaId, "media", { title, mediaType, file: null, sourceId });
+      if (!work.record(tableProgressId(mediaId))) work.putProgress(mediaId, { position: 0, duration: 0, completed: false });
+      work.save();
+      return work.binding(mediaId);
+    }),
     rebindPlayback: (binding: Binding, expectedSource: string) => look((work): Binding | undefined => {
       const media = work.media(binding.mediaId);
       return media && canonical({ file: media.value.file, mediaType: media.value.mediaType, sourceId: media.value.sourceId }) === expectedSource ? work.binding(binding.mediaId) : undefined;
