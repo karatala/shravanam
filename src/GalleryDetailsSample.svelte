@@ -38,7 +38,7 @@
 <div class="sample" data-tab={tab}>
   <div class="sample-cover"><span class="sample-title">{full ? "Беседа о внимании, часть 3" : "Новая запись без материалов"}</span></div>
   <div class="sample-tabs"><DetailsTabsBar {russian} {options} value={tab} onchange={value => tab = value} /><span class="sample-menu"><UiContextMenu bind:this={menu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={menuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></span></div>
-  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} stickyTop={0} editMode={editing}
+  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} saved={[[0, 0.55], [0.8, 0.9]]} stickyTop={0} editMode={editing}
     kinds={filter.length ? filter : undefined} onkinds={kinds => filter = kinds as MarkerFilterKind[]}
     onseek={value => time = value} onresume={value => time = value} onname={async () => {}} ondelete={async gone => { timeline = timeline.filter(item => !gone.some(entry => entry.id === item.id)); }} onpaste={async () => {}}>
     {#snippet header()}{/snippet}

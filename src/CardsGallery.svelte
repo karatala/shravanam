@@ -2,6 +2,7 @@
   // Development gallery of every card state (open /?demo=gallery in a development build). It uses the real card components with fake data; nothing is saved and nothing plays. main.ts does not load it in a production build.
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTooltip from "@karatala/ui-rachana/UiTooltip.svelte";
+  import AppTextMenu from "./AppTextMenu.svelte";
   import RecordingCard from "./RecordingCard.svelte";
   import CollectionStack from "./CollectionStack.svelte";
   import TransferIcon from "./TransferIcon.svelte";
@@ -26,7 +27,8 @@
   import { appTheme, appThemePreview } from "./app-theme";
   import { expand } from "./expand-motion";
   import { get } from "svelte/store";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { editPlaybackQueue } from "./playback-queue";
 
   provideSharedUiHost(() => $localization.language === "ru");
   const russian = $derived($localization.language === "ru");
@@ -141,12 +143,12 @@
     { caption: ["One part downloads: ring on the stack", "Часть качается: кольцо на стопке"], count: 3, toggle: true, data: card("Плейлист с загрузкой", { duration: 5400, sourceUrl: "https://example.org/downloading" }) },
   ];
   // 40 entries with the current one at 12, so the list scrolls. A new queue object every 500 ms acts as playback updates: the list must keep the place that the person scrolled to.
-  const queueIds = Array.from({ length: 40 }, (_, idx) => `q-${idx + 1}`);
+  let queueIds = $state.raw(Array.from({ length: 40 }, (_, idx) => `q-${idx + 1}`));
   let queueCurrent = $state(12), queueClock = $state(0);
   const queueTimer = setInterval(() => queueClock++, 500);
   onDestroy(() => clearInterval(queueTimer));
   const galleryQueue = $derived({ id: "gallery", mediaIds: queueIds, idx: queueCurrent - 1 + queueClock * 0 });
-  const queueData = new Map(queueIds.map((id, idx) => [id, card(`Очередь, глава ${idx + 1}`, { mediaId: id, cover: idx === 3 ? undefined : art[idx % art.length] })]));
+  const queueData = new Map(untrack(() => queueIds).map((id, idx) => [id, card(`Очередь, глава ${idx + 1}`, { mediaId: id, cover: idx === 3 ? undefined : art[idx % art.length] })]));
   let queuePaused = $state(false);
   let miniState = $state<"ready" | "loading">("ready");
   let miniHeight = $state(0);
@@ -172,6 +174,7 @@
   </div>
 {/snippet}
 
+<AppTextMenu />
 <UiTooltip delayMs={$tooltipDelay} touchButtonHints />
 <main class="gallery">
   <header class="gallery-head">
@@ -333,8 +336,8 @@
       <SegmentedControl label={text("Mini player state", "Состояние мини-плеера")} value={miniState} onchange={value => miniState = value} options={[{ value: "ready", label: text("Ready", "Готов") }, { value: "loading", label: text("Loading", "Загрузка") }]} />
     </div>
     <div class="queue-box">
-      <PlaybackQueueSheet docked queue={galleryQueue} current={queueData.get(`q-${queueCurrent}`)} paused={queuePaused} {russian} editing={false} disabled={false}
-        describe={id => queueData.get(id) ?? card(id)} onplay={id => note(`queue play ${id ?? "current"}`)()} onedit={async () => { note("queue edit")(); return false; }} onclose={note("queue close")} />
+      <PlaybackQueueSheet docked queue={galleryQueue} current={queueData.get(`q-${queueCurrent}`)} paused={queuePaused} {russian} editing disabled={false}
+        describe={id => queueData.get(id) ?? card(id)} onplay={id => note(`queue play ${id ?? "current"}`)()} onedit={async edit => { queueIds = editPlaybackQueue(galleryQueue, edit)?.mediaIds ?? []; return true; }} onclose={note("queue close")} />
     </div>
   </section>
 </main>

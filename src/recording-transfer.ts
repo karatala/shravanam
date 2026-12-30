@@ -1,7 +1,8 @@
 import { browserDownloadUrl } from "./download-choice";
 
-/** One entry of the private stream cache. active: bytes are written to the cache now. */
-export type CachedStream = { url: string; bytes: number; total: number; active: boolean };
+/** One entry of the private stream cache. active: bytes are written to the cache now. ranges: only for the open and the next recording, the saved parts of its file as shares from 0 to 1. */
+export type CachedStream = { url: string; bytes: number; total: number; active: boolean; ranges?: readonly SavedShare[] };
+export type SavedShare = readonly [start: number, end: number];
 /** One download of one format. status accepts the desktop, Android and transfer queue names. */
 export type TransferItem = { url: string; status: string; percent?: number; /** A ready file that the application saved by itself. */ cached?: boolean };
 /** paused: a download that the person or the queue paused; queued: it waits for its turn. */
@@ -32,6 +33,13 @@ export function recordingTransfers(items: readonly TransferItem[], streams: read
   for (const item of items) add(item.url, downloadTransfer(item));
   for (const stream of streams) if (stream.total > 0 && (stream.bytes > 0 || stream.active)) add(stream.url, { state: stream.active ? "caching" : "cached", percent: wholePercent(stream.bytes / stream.total * 100) });
   return transfers;
+}
+
+/** The saved parts of the open recording for the timeline. Several formats can be saved; the most complete one counts. A place in the file is close to the same place in the time, not equal to it. */
+export function savedShares(streams: readonly CachedStream[] = [], sourceUrl?: string | null): readonly SavedShare[] {
+  const key = sourceUrl && (browserDownloadUrl(sourceUrl) ?? sourceUrl);
+  if (!key) return [];
+  return streams.filter(stream => stream.ranges && stream.total > 0 && (browserDownloadUrl(stream.url) ?? stream.url) === key).sort((first, second) => second.bytes / second.total - first.bytes / first.total)[0]?.ranges ?? [];
 }
 
 export function transferLabel({ state, percent }: RecordingTransfer, russian: boolean) {

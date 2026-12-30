@@ -109,6 +109,21 @@ test("source pages use a separate context and receive no application bridge", as
     expect(created).toBe(1);
     expect(hidden).toBe(false);
     expect(views).toHaveLength(4);
+    // Closing Browser plays the recording that was downloaded there, one time; a download from another page of the application does not play.
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => new Response("ID3 fixture", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "11" } });
+    try {
+      commands.length = 0;
+      await sources.bridge.command({ type: "download", url: "https://talks.example.org/one.mp3", audioOnly: true, quality: 720, fromBrowser: true });
+      await sources.bridge.command({ type: "download", url: "https://talks.example.org/two.mp3", audioOnly: true, quality: 720 });
+      expect(commands).toEqual([]);
+      for (let round = 0; round < 2; round++) await sources.bridge.command({ type: "close-browser" });
+      expect(commands).toEqual([{ type: "open-youtube", url: "https://talks.example.org/one.mp3", audioOnly: true }]);
+      await sources.bridge.command({ type: "open-browser" });
+      await sources.bridge.command({ type: "download", url: "https://talks.example.org/one.mp3", audioOnly: true, quality: 720, fromBrowser: true });
+      sources.closeBrowser();
+      expect(commands).toHaveLength(1);
+    } finally { globalThis.fetch = original; }
   } finally { await sources.close(); }
 });
 

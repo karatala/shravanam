@@ -790,22 +790,34 @@ import LinkedText from "./LinkedText.svelte";
   /**
    * The one row above the content of a details tab (owner choice of 2026-12-29, variant 1 "the pencil changes the row"): the view row without the pencil, the edit row with it, never both.
    * Undo and Redo stand at the right end of every edit row; without a step they are dimmed, not hidden. While the tab works or loads, the row keeps its place and its buttons are dimmed.
-   * View rows: Markers [Select], Text the track list and Recognize speech, Description [Comments N] and Save selected, Note and FX nothing. Other versions joins the view row only when versions exist.
-   * Edit rows: Markers [+ Chapter] [Auto search] [Paste], Text [Import] [Languages] [Source SRT / VTT] [Refresh materials], Description [Refresh], FX [Reset], Note only Undo and Redo.
+   * View rows: Markers [Select], Text the track list and Recognize speech, Description [Comments N] and Save selected, Note [Add bookmarks N] when it has times without a bookmark, FX nothing. Other versions joins the view row only when versions exist.
+   * Edit rows: Markers [+ Chapter] [Auto search] [Paste], Text [Import] [Languages] [Source SRT / VTT] [Refresh materials], Description [Refresh], FX [Reset], Note [Add bookmarks N].
    */
   const rowDisabled = $derived(busy || !!chapterImport || loading);
   const versionsAction = $derived<RowAction[]>(otherVersions.length ? [{ label: `${text("Other versions", "Другие версии")} · ${otherVersions.length}`, path: iconPaths.history, active: showVersions, run: () => { showVersions = !showVersions; } }] : []);
+  /** The times of the note that have no bookmark yet, such as "12:30 A thought" in a pasted note. The button adds them as bookmarks with the text of their line; a note without such times has no button. */
+  const noteBookmarks = $derived(view === "note" && currentMediaId ? timestampChapters([noteDraft], duration, bookmarks.map(record => record.value.time)) : []);
+  const noteAction = $derived<RowAction[]>(noteBookmarks.length ? [{ label: `${text("Add bookmarks", "Добавить закладки")} · ${noteBookmarks.length}`, path: iconPaths.bookmarkAdd, run: () => { void action(addNoteBookmarks); } }] : []);
+  async function addNoteBookmarks() {
+    const mediaId = currentMediaId, entries = noteBookmarks;
+    if (!mediaId || !entries.length) return;
+    await autosave.finish();
+    await recorded("marks", () => addMarks(entries.map(entry => ({ kind: "bookmark", value: { mediaId, time: entry.start, label: entry.title.slice(0, 160) } }))));
+    showStatus(text(`Bookmarks added: ${entries.length}`, `Добавлено закладок: ${entries.length}`));
+  }
   const viewActions = $derived.by((): RowAction[] => {
     if (!embedded || !currentMediaId) return [];
     if (view === "marks") return markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
     if (view === "about") return [...(youtube && commentsShown && previewVisible && selectedComments.length ? [{ label: `${text("Save selected", "Сохранить выбранные")} (${selectedComments.length})`, path: iconPaths.save, run: () => { void action(() => recorded("about", saveComments)); } }] : []), ...versionsAction];
-    if (view === "subtitles" || view === "note") return versionsAction;
+    if (view === "note") return [...noteAction, ...versionsAction];
+    if (view === "subtitles") return versionsAction;
     return [];
   });
   const editActions = $derived.by((): RowAction[] => {
     if (!embedded || !currentMediaId) return [];
     if (view === "marks") return markEditActions();
     if (view === "about") return youtube ? [{ label: text("Refresh", "Обновить"), path: iconPaths.refresh, run: () => { void action(refreshMaterials, "materials"); } }] : [];
+    if (view === "note") return noteAction;
     if (view === "effects") return [{ label: text("Reset", "Сбросить"), path: iconPaths.refresh, run: () => effectsPanel?.reset() }];
     return [];
   });

@@ -1,9 +1,17 @@
 import { expect, test } from "bun:test";
-import { recordingTransfers, transferLabel } from "../src/recording-transfer";
+import { recordingTransfers, savedShares, transferLabel } from "../src/recording-transfer";
 import { linkInText } from "../src/source-clipboard";
 
 const url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 const stream = { url, bytes: 25, total: 100, active: true };
+
+test("the timeline takes the saved parts of the open recording only, from its most complete format", () => {
+  const other = { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", bytes: 90, total: 100, active: false, ranges: [[0, 0.9]] as [number, number][] };
+  const cachedStreams = [other, { ...stream, ranges: [[0, 0.25]] as [number, number][] }, { ...stream, bytes: 60, ranges: [[0, 0.6]] as [number, number][] }];
+  expect(savedShares(cachedStreams, "https://youtu.be/jNQXAC9IVRw")).toEqual([[0, 0.6]]);
+  expect(savedShares(cachedStreams, null)).toEqual([]);
+  expect(savedShares([stream], url)).toEqual([]);
+});
 
 test("shows running work before stored copies and downloads before the cache", () => {
   expect(recordingTransfers([], [stream]).get(url)).toEqual({ state: "caching", percent: 25 });

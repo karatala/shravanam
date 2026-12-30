@@ -13,6 +13,7 @@
   import { iconPaths } from "./icon-paths";
   import { uiScale } from "./ui-scale";
   import { queueFollow } from "./queue-follow";
+  import { queueRowActions } from "./queue-row-menu";
   import type { PlaybackQueue, PlaybackQueueEdit } from "./playback-queue";
   import { recordingTrackTitle, type RecordingCardData } from "./recording-card";
 
@@ -179,7 +180,25 @@
     if (active && active.pointer !== null && active.handle.hasPointerCapture(active.pointer)) active.handle.releasePointerCapture(active.pointer);
   }
 
+  let rowMenu = $state<UiContextMenu>();
+  /** A press on the number that became a drag must not open the menu after the release. */
+  let dragged = false;
+  /** Right click or a hold on an upcoming row, or a press on its number, opens Play, Move up, Move down and Remove. */
+  function rowActions(target: Element) {
+    const index = Number(target.closest<HTMLElement>("[data-queue-index]")?.dataset.queueIndex ?? -1), place = upcoming.findIndex(row => row.index === index);
+    if (place < 0 || disabled || drag?.active || pointerDrop) return [];
+    stopDrag();
+    const { mediaId } = upcoming[place], above = upcoming[place - 1], below = upcoming[place + 1];
+    return queueRowActions({
+      play: onplay && (() => onplay(mediaId, index)),
+      up: editing && above ? () => void edit(index, above.index) : undefined,
+      down: editing && below ? () => void edit(index, below.index) : undefined,
+      remove: editing ? () => void edit(index) : undefined,
+    }, russian);
+  }
+
   function beginDrag(event: PointerEvent, index: number) {
+    dragged = false;
     if (!queue || drag || pointerDrop || resizeSwipe || event.button !== 0 || disabled || upcoming.length < 2) return;
     const handle = event.currentTarget as HTMLButtonElement;
     const slot = handle.closest<HTMLElement>("[data-queue-index]");
@@ -236,7 +255,7 @@
     if (!drag || drag.pointer !== event.pointerId) return;
     drag.y = event.clientY;
     if (!drag.active && Math.abs(drag.y - drag.start) < 5) return;
-    drag.active = true;
+    drag.active = dragged = true;
     updateDragPosition();
     if (!frame) frame = requestAnimationFrame(scrollForDrag);
   }
@@ -370,6 +389,7 @@
         <span class="row-position">{text("Now", "Сейчас")}</span>
       </div>
     {/if}
+    <UiContextMenu bind:this={rowMenu} label={text("Recording actions", "Действия с записью")} actionsFor={rowActions}>
     {#each upcoming as { index, mediaId, key }, offset (key)}
       {@const data = describe(mediaId)}
       {@const name = recordingTrackTitle(data) || text("Untitled recording", "Запись без названия")}
@@ -384,9 +404,10 @@
             {@render artwork({ ...data, title: name }, false, () => onplay?.(mediaId, index))}
             <span class="title track-title" title={name === data.title ? undefined : data.title}>{name}</span>
             {#if editing}
-              <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Drag to reorder · Arrow keys or Delete", "Потяните для сортировки · Стрелки или Delete")}
+              <UiButton label={text(`Reorder position ${position}`, `Изменить позицию ${position}`) + " · " + name} title={text("Press for the menu · Drag to reorder · Arrow keys or Delete", "Нажмите для меню · Потяните для сортировки · Стрелки или Delete")}
                 class="queue-handle" variant="text" text={String(position)} filled={false} size="large" width={44} {disabled} data-hold-action aria-keyshortcuts="ArrowUp ArrowDown Delete"
-                onpointerdown={event => beginDrag(event, index)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={stopDrag} onlostpointercapture={stopDrag} onkeydown={event => handleKey(event, index)} />
+                onpointerdown={event => beginDrag(event, index)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={stopDrag} onlostpointercapture={stopDrag} onkeydown={event => handleKey(event, index)}
+                onclick={event => { if (!dragged) rowMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0); }} />
             {:else}
               <span class="row-position">{position}</span>
             {/if}
@@ -397,6 +418,7 @@
     {:else}
       <p>{previous.length ? text("No more recordings in the queue.", "В очереди больше нет записей.") : downloads ? text("No waiting downloads.", "Нет ожидающих загрузок.") : text("Nothing in the queue. Add a recording from its menu.", "Очередь пуста. Добавьте запись из её меню.")}</p>
     {/each}
+    </UiContextMenu>
     {#if later.length > limit}<UiButton size="medium" label={text("Show more", "Показать ещё")} text={text("Show more", "Показать ещё")} onclick={() => limit += 75} />{/if}
   </div>
   <span class="announcement" role="status">{announcement}</span>

@@ -48,6 +48,16 @@ export function filledEnd(ranges, position) { return ranges.find(range => range[
 export function nextFilled(ranges, position, length) { return ranges.find(range => range[0] > position)?.[0] ?? length; }
 const filledBytes = ranges => ranges.reduce((sum, range) => sum + range[1] - range[0], 0);
 
+/** The filled ranges as shares of the file (0 to 1) for the timeline. Gaps under half a percent are joined, so the list stays short. @param {number[][]} ranges @param {number} length */
+export function savedShares(ranges, length) {
+  /** @type {[number, number][]} */
+  const shares = [];
+  for (const [start, end] of ranges) {
+    const last = shares.at(-1), from = Math.round(start / length * 1000) / 1000, to = Math.round(end / length * 1000) / 1000;
+    if (last && from - last[1] <= 0.005) last[1] = Math.max(last[1], to); else shares.push([from, to]);
+  }
+  return shares;
+}
 export async function createMediaCache(profile, options = {}) {
   const root = join(profile, "media-cache");
   const indexPath = join(root, "index.json");
@@ -57,7 +67,7 @@ export async function createMediaCache(profile, options = {}) {
   const inUse = options.inUse ?? (recordingId => false), recordingIdOf = entry => entry.key.split(":")[1], busy = entry => Boolean(entry.readers || entry.fills || inUse(recordingIdOf(entry)));
   /** Parts of a download that the person has not finished stay until the person clears the cache. @type {(recordingId: string) => boolean} */
   let unfinished = recordingId => false;
-  /** dir -> { key, length, extension, facts, ranges, lastUsed, readers, fills, transfers, broken, source? }. transfers holds { bytes } of each request that runs now; broken means that the last missing range did not arrive. */
+  /** dir -> { key, length, extension, facts, ranges, lastUsed, readers, fills, transfers, broken, source? }. transfers holds { start, bytes } of each request that runs now; broken means that the last missing range did not arrive. */
   const entries = new Map();
   let saving = Promise.resolve();
   let closing = false;
@@ -130,7 +140,7 @@ export async function createMediaCache(profile, options = {}) {
    * onPart receives each part as it arrives, so mpv does not wait for the whole request on a slow network.
    */
   async function fetchRange(entry, dir, start, end, signal, onPart = /** @type {((part: Uint8Array) => void) | null} */ (null)) {
-    const transfer = { bytes: 0 };
+    const transfer = { start, bytes: 0 };
     entry.transfers.add(transfer);
     try { return await requestRange(entry, dir, start, end, signal, transfer, onPart); } finally { entry.transfers.delete(transfer); }
   }
@@ -305,8 +315,8 @@ export async function createMediaCache(profile, options = {}) {
       return true;
     },
     state: () => ({ limitBytes, usedBytes: usedBytes(), keepDays }),
-    /** Stored bytes of each recording, with the bytes of requests that run now, for the cache icon on recording cards. */
-    streams: () => [...entries.values()].map(entry => ({ url: entry.facts.page ?? youtubePage(recordingIdOf(entry)), bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0 })),
+    /** Stored bytes of each recording, with the bytes of requests that run now, for the cache icon on recording cards. The open and the next recording also have the filled parts of the file for the timeline. */
+    streams: () => [...entries.values()].map(entry => ({ url: entry.facts.page ?? youtubePage(recordingIdOf(entry)), bytes: Math.min(entry.length, filledBytes(entry.ranges) + [...entry.transfers].reduce((sum, transfer) => sum + transfer.bytes, 0)), total: entry.length, active: entry.transfers.size > 0, ...(inUse(recordingIdOf(entry)) ? { ranges: savedShares([...entry.transfers].reduce((ranges, transfer) => transfer.bytes ? addRange(ranges, transfer.start, transfer.start + transfer.bytes) : ranges, entry.ranges), entry.length) } : {}) })),
     async setLimit(bytes) {
       if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > mediaCacheBounds.maxLimitBytes) throw new Error("Choose a stream cache size from 0 to 256 GiB. / Выберите размер кэша от 0 до 256 ГиБ.");
       await options.saveLimit?.(bytes);

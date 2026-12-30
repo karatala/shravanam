@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addRange, createMediaCache, filledEnd, mediaCacheBounds, mediaCacheKey, nextFilled } from "../desktop/media-cache.js";
+import { addRange, createMediaCache, filledEnd, mediaCacheBounds, mediaCacheKey, nextFilled, savedShares } from "../desktop/media-cache.js";
 
 const cleanup = [];
 afterEach(async () => { while (cleanup.length) await cleanup.pop()(); });
@@ -44,6 +44,11 @@ test("range helpers merge filled parts and find gaps", () => {
   expect(nextFilled(ranges, 50, 100)).toBe(100);
   expect(mediaCacheKey("abcdefghijk", "251", 10)).toBe("yt:abcdefghijk:251:10");
   expect(mediaCacheKey("bad", "251", 10)).toBeNull();
+});
+
+test("the timeline gets the filled parts as shares and small gaps are joined", () => {
+  expect(savedShares([[0, 100], [103, 250], [900, 1000]], 1000)).toEqual([[0, 0.25], [0.9, 1]]);
+  expect(savedShares([], 1000)).toEqual([]);
 });
 
 test("playback reads through the store and a replay does not transfer the bytes again", async () => {

@@ -63,6 +63,8 @@
   let addressDirty = $state(false);
   let addressInput = $state<HTMLInputElement>();
   let overlayRequested = false;
+  /** A recording was downloaded in this browser tab, so its Close asks the host to play it. */
+  let downloadedInTab = false;
   let tabAddresses = $state<string[]>([]);
   let tabIndex = $state(0);
   let tabFrameRevision = $state(0);
@@ -163,7 +165,6 @@
   }
   function addressKey(event: KeyboardEvent) { if (event.key === "Escape" && !event.defaultPrevented && !inlineAddress && addressExpanded) { event.preventDefault(); event.stopPropagation(); closeAddress(); } }
   function navigateTab(command: SourceCommand): boolean {
-    if (command.type === "close-browser") { location.assign("/"); return true; }
     if (command.type === "back" && tabIndex > 0) tabIndex--;
     else if (command.type === "forward" && tabIndex + 1 < tabAddresses.length) tabIndex++;
     else if (command.type === "reload") tabFrameRevision++;
@@ -191,18 +192,20 @@
     if (busy && command.type !== "close-browser") return;
     busy = true; failure = ""; failedCommand = null;
     try {
+      // The host plays the recording that was downloaded here, also when Browser is only this tab.
+      if (tabMode && command.type === "close-browser") { if (downloadedInTab) await sourceBridge()?.command(command).catch(console.error); location.assign("/"); return; }
       if (tabMode && navigateTab(command)) return;
       const next = await sourceBridge()!.command(command);
       if (!tabMode) { observeAddress(next.browser.url); observeInsecure(next.browser); }
-      if (command.type === "download") { if (command.url === siteUrl || matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
+      if (command.type === "download") { downloadedInTab = tabMode; if (command.url === siteUrl || matchingDownloadPreview(command, downloadUrl, choice)) downloadOpen = false; announcement = text("Download added to Library", "Загрузка добавлена в библиотеку"); }
       if (command.type === "import-playlist") { downloadOpen = false; announcement = text("Playlist import started in Library", "Импорт плейлиста запущен в библиотеке"); }
       if (command.type === "navigate") { downloadOpen = false; historyOpen = false; pageOpen = false; addressDirty = false; address = next.browser.url; closeAddress(); }
     } catch (error) { failedCommand = command; failure = sourceErrorText(error); }
     finally { busy = false; }
   }
   function download() {
-    if (siteUrl) return action({ type: "download", url: siteUrl, audioOnly: true, quality: sourceToolbar.defaultQuality });
-    if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality });
+    if (siteUrl) return action({ type: "download", url: siteUrl, audioOnly: true, quality: sourceToolbar.defaultQuality, fromBrowser: true });
+    if (downloadUrl) return action({ type: "download", url: downloadUrl, audioOnly: choice.audioOnly, quality: choice.audioOnly ? sourceToolbar.defaultQuality : choice.quality, fromBrowser: true });
   }
   function importPlaylist() {
     if (!playlistUrl) return;

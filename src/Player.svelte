@@ -35,7 +35,7 @@
   import LibraryAddPopup from "./LibraryAddPopup.svelte";
   import DownloadIntake from "./DownloadIntake.svelte";
   import LinkIntake from "./LinkIntake.svelte";
-  import { recordingTransfers } from "./recording-transfer";
+  import { recordingTransfers, savedShares } from "./recording-transfer";
   import { mdiPlaylistPlus } from "@mdi/js";
   import { createLibraryLists } from "./library-lists.svelte";
   import ResumePositions from "./ResumePositions.svelte";
@@ -1068,7 +1068,7 @@
       {#if queuedCount > 0}<UiButton size="large" label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:selection={markerSelection} listTools={detailsEditing && detailsPanel ? markerEditTools : undefined} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} compactStrip={compactDock} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={marks.loopSegment} onname={marks.name} onpaste={nativePlayer ? marks.paste : undefined} ondelete={marks.remove} ondeletechapters={marks.removeChapters} onchaptername={marks.renameChapter} ongroup={marks.group} footer={controls}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} saved={openingCard ? [] : savedShares(playback.cachedStreams, currentSourceUrl)} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:selection={markerSelection} listTools={detailsEditing && detailsPanel ? markerEditTools : undefined} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} compactStrip={compactDock} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={marks.loopSegment} onname={marks.name} onpaste={nativePlayer ? marks.paste : undefined} ondelete={marks.remove} ondeletechapters={marks.removeChapters} onchaptername={marks.renameChapter} ongroup={marks.group} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
       <div class="player-header is-wide" bind:clientWidth={controlsWidth} use:coverSwipeArea={headerSwipe}>
@@ -1219,7 +1219,7 @@
     ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} buttons={miniCompact} />
   {:else}
   <MiniPlayer bind:height={miniHeight} bind:width={miniWidth} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
-    onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} left={miniLeft} right={miniRight} marks={openingCard ? [] : combineTimeline(currentSleep?.timeline ?? [], libraryMarkers)} chapters={openingCard ? [] : currentChapters} shown={markerFilter.length ? markerFilter : stripKindOrder} onseekto={time => seekTo(time)} />
+    onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} left={miniLeft} right={miniRight} marks={openingCard ? [] : combineTimeline(currentSleep?.timeline ?? [], libraryMarkers)} chapters={openingCard ? [] : currentChapters} saved={openingCard ? [] : savedShares(playback.cachedStreams, currentSourceUrl)} shown={markerFilter.length ? markerFilter : stripKindOrder} onseekto={time => seekTo(time)} />
   {/if}
 {/if}
 <style>

@@ -6,11 +6,12 @@
   import { formatTime, type PlaybackState } from "./playback";
   import type { Snippet } from "svelte";
   import TimelineStrip from "./TimelineStrip.svelte";
+  import type { SavedShare } from "./recording-transfer";
   import type { SleepTimelineMarker } from "./sleep";
   import type { StripKind } from "./timeline-strip";
   import { timelineSeekMarkers } from "./timeline-marker-presentation";
 
-  let { height = $bindable(0), width = $bindable(0), russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], shown, onseek, onseekto, ontoggle, onopen }: {
+  let { height = $bindable(0), width = $bindable(0), russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], saved = [], shown, onseek, onseekto, ontoggle, onopen }: {
     height?: number; width?: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
@@ -18,6 +19,8 @@
     left?: Snippet; right?: Snippet;
     /** The markers and chapters of the strip and the kinds that the Player marker filter shows: the mini player uses the same compact strip as the Player (owner request of 2026-12-29). */
     marks?: readonly SleepTimelineMarker[]; chapters?: readonly { id: string; time: number; title: string }[]; shown: readonly StripKind[];
+    /** The parts of the recording that the device already has. */
+    saved?: readonly SavedShare[];
     /** Seeks to a position of the recording; the strip uses it. */
     onseekto: (seconds: number) => void;
     onseek: (seconds: number) => void; ontoggle: () => void; onopen: () => void;
@@ -46,7 +49,7 @@
       {:else}<small class="mini-position" class:seek-preview={seekPending} style:min-width={`${Math.max(4, formatTime(playback.duration).length)}ch`}>{formatTime(time)}</small>{/if}
     </div>
     <!-- The compact strip of the Player, with the same press, precision overlay and bookmark snapping. -->
-    <div class="mini-strip"><TimelineStrip {duration} {time} {marks} {chapters} {shown} abLoop={playback.abLoop} compact label={text("Playback position", "Позиция воспроизведения")} disabled={!canSeek} {seekMarkers} {russian} onseek={onseekto} /></div>
+    <div class="mini-strip"><TimelineStrip {duration} {time} {marks} {chapters} {shown} {saved} abLoop={playback.abLoop} compact label={text("Playback position", "Позиция воспроизведения")} disabled={!canSeek} {seekMarkers} {russian} onseek={onseekto} /></div>
   </div>
   <div class="mini-side end">{@render right?.()}</div>
 </div>

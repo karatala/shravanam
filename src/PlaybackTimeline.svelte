@@ -16,6 +16,7 @@
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
   import { formatTime } from "./playback";
   import type { AbLoop } from "./playback-modes";
+  import type { SavedShare } from "./recording-transfer";
   import { combineTimeline, groupTimelinePositions, markerName, sleepPositions } from "./timeline";
   import { activityMergeSeconds } from "./timeline-preferences";
   import { stripKind } from "./timeline-strip";
@@ -29,9 +30,11 @@
   import { strokeChecked, strokeRange, type StrokeRow } from "./marker-stroke";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, listOnly = false, stickyTop, compact = false, compactStrip = false, kinds, onkinds, editMode = false, selection = $bindable(null), listTools, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, ondeletechapters, onchaptername, ongroup, onpaste, onloop }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], saved = [], returnPoints = [], abLoop = null, header, footer, listOnly = false, stickyTop, compact = false, compactStrip = false, kinds, onkinds, editMode = false, selection = $bindable(null), listTools, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, ondeletechapters, onchaptername, ongroup, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
+    /** The parts of the recording that the device already has. */
+    saved?: readonly SavedShare[];
     header?: Snippet; stickyTop: number; compact?: boolean;
     /** Only the markers list, without the player block: the Markers tab of the recording page, which uses the same list (owner choice of 2026-12-29). */
     listOnly?: boolean;
@@ -299,7 +302,7 @@
   <!-- Slider 3 "all inside one bar" (owner choice of 2026-12-29): one strip of equal cells, colored by the most important marker kind in each cell, with chapter gaps, the A-B segment on its lower edge, return points on its upper edge and a thin white playhead. The transparent slider over it takes the press. The compact player keeps a thinner strip and puts the times beside its title. -->
   <div data-ui-owner="PlaybackTimeline" class="timeline strip-line" class:compact-strip={compactStrip}>
     <div class="track">
-      <TimelineStrip {duration} {time} marks={allMarks} chapters={chapterTicks} shown={filters.map(stripKind)} {abLoop} returnPoints={visibleReturnPoints} compact={compactStrip} label={text("Playback position", "Позиция воспроизведения")} disabled={navigationDisabled} {seekMarkers} {russian} {onseek} />
+      <TimelineStrip {duration} {time} marks={allMarks} chapters={chapterTicks} shown={filters.map(stripKind)} {saved} {abLoop} returnPoints={visibleReturnPoints} compact={compactStrip} label={text("Playback position", "Позиция воспроизведения")} disabled={navigationDisabled} {seekMarkers} {russian} {onseek} />
     </div>
     {#if !compactStrip}
       <span class="time-start" class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>

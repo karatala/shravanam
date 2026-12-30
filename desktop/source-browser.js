@@ -46,6 +46,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   let picker = null;
   let preview = null;
   let profileWrites = Promise.resolve();
+  /** The last recording that the person downloaded from the open Browser. Closing Browser plays it, as on Android. @type {{ url: string, audioOnly: boolean } | null} */
+  let chosen = null;
   let browserHistory = Array.isArray(stored.browserHistory) ? stored.browserHistory.slice(0, 200) : [];
   // Sites where the person turned on reading mode in the Browser page settings.
   let readerHosts = validPageModeHosts(stored.readerHosts) ? stored.readerHosts : [];
@@ -139,6 +141,14 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     }
   }
   /**
+  /** The person closes Browser: the recording that they downloaded there plays from the bytes that the running download already saved. Other ways to close Browser do not start playback. */
+  function closeByPerson() {
+    const next = chosen;
+    chosen = null;
+    disposeBrowser();
+    // The interface shows a playback error from the playback state.
+    if (next && !closing) void media.command({ type: "open-youtube", ...next }).catch(error => console.error("Cannot play the recording from Browser", error?.code ?? ""));
+  }
    * Loads a plain http:// address over HTTPS. When HTTPS does not connect at all, the http:// address loads instead and its
    * host stays on HTTP for this Browser session; the toolbar shows a warning while the page is on HTTP.
    */
@@ -186,13 +196,14 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     const selected = browser, window = selected.window;
     selected.toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, transparent: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: sourceToolbar.height, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
     selected.toolbar.expose("shravanamSources", bridge);
-    selected.toolbar.expose("shravanamDesktop", { minimizeWindow() { window.setMinimized(true); return null; }, toggleMaximized() { window.setMaximized(!window.isMaximized()); return null; }, requestWindowClose() { disposeBrowser(); return null; } });
+    selected.toolbar.expose("shravanamDesktop", { minimizeWindow() { window.setMinimized(true); return null; }, toggleMaximized() { window.setMaximized(!window.isMaximized()); return null; }, requestWindowClose() { closeByPerson(); return null; } });
   }
   async function openBrowser() {
     if (closing) throw new Error("The app is closing. Reopen Shravanam to browse. / Приложение закрывается. Откройте Shravanam снова.");
     if (browser) { browser.window.setMinimized(false); browser.window.focus(); return; }
     if (opening) return opening;
     opening = (async () => {
+    chosen = null;
       const app = await getApplication();
       if (closing) return;
       if (!embedded && !sourceWindow) {
@@ -203,7 +214,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
           if (browser?.window !== window) return;
           layout();
         });
-        window.on("close", event => { event.preventDefault(); setImmediate(disposeBrowser); });
+        window.on("close", event => { event.preventDefault(); setImmediate(closeByPerson); });
       }
       const window = embedded?.window ?? sourceWindow;
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
@@ -239,7 +250,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     async command(command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
-      if (command.type === "close-browser") disposeBrowser();
+      if (command.type === "close-browser") closeByPerson();
       if (command.type === "toolbar-overlay" && browser) { browser.overlay = command.value; layout(); }
       if (command.type === "open-files") {
         if (picker) throw new Error("Finish the open file dialog first. / Сначала закройте диалог выбора файла.");
@@ -263,7 +274,11 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         const result = await media.command({ type: "open-youtube", url, audioOnly: command.audioOnly });
         if (result.error) throw new Error(sourceFailure(result.error));
       }
-      if (command.type === "download") await downloads.download(command.url || currentUrl(), command.audioOnly, command.quality);
+      if (command.type === "download") {
+        const url = command.url || currentUrl();
+        await downloads.download(url, command.audioOnly, command.quality);
+        if (command.fromBrowser) chosen = { url, audioOnly: command.audioOnly };
+      }
       if (command.type === "source-id-rules") await savePreferences(command.rules);
       if (command.type === "reader-mode") {
         const address = currentUrl(), host = pageModeHost(address);
@@ -317,7 +332,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   embedded?.window.on("resize", layout);
   return {
     bridge,
-    closeBrowser: disposeBrowser,
+    closeBrowser() { chosen = null; disposeBrowser(); },
     async close() {
       closing = true;
       embedded?.window.off("resize", layout);

@@ -26,6 +26,8 @@
   /* The cells of the strip ahead of the current place are barely visible on any surface (owner requests of 2026-12-29): a share of white (dark themes) or black (light themes) mixed in linear light over the surface under the strip gives about the same contrast, near 1.3, on the page, the mini player and the panels. */
   --app-timeline-ahead-ink: #ffffff;
   --app-timeline-ahead-share: 1.6%;
+  /* The same mix for the part ahead that the device already has. */
+  --app-timeline-saved-share: 6%;
   --app-filter-text-share: 70%;
   /* Shadows of floating panels and docks. */
   --app-shadow-soft: rgb(0 0 0 / 30%);
@@ -116,6 +118,7 @@
   --app-marker-return-point: #6fb31f;
   --app-timeline-ahead-ink: #000000;
   --app-timeline-ahead-share: 24%;
+  --app-timeline-saved-share: 48%;
   --app-filter-text-share: 100%;
   --app-shadow-soft: rgb(0 0 0 / 12%);
   --app-shadow-strong: rgb(0 0 0 / 22%);

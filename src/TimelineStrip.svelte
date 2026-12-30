@@ -3,6 +3,7 @@
   import type { SleepTimelineMarker } from "./sleep";
   import { formatPreciseTime } from "./playback";
   import type { AbLoop } from "./playback-modes";
+  import type { SavedShare } from "./recording-transfer";
   import { stripCells, stripLayers, type StripKind } from "./timeline-strip";
   import { timelineMarkerColors } from "./timeline-colors";
   import type { timelineSeekMarkers } from "./timeline-marker-presentation";
@@ -11,17 +12,19 @@
    * Slider 3 of the Player (owner choice of 2026-12-29): one strip of 60 equal cells with colored lower parts by marker kind, chapter gaps, the A-B segment under it, return points on its upper edge and a white playhead. A transparent position slider over it takes the press and opens the precision overlay.
    * The Player timeline and the mini player use this one component (owner request of 2026-12-29); compact is the thin strip of the compact Player and of the mini player.
    */
-  let { duration, time, marks, chapters, shown, abLoop = null, returnPoints = [], compact = false, label, disabled, seekMarkers, russian, onseek }: {
+  let { duration, time, marks, chapters, shown, saved = [], abLoop = null, returnPoints = [], compact = false, label, disabled, seekMarkers, russian, onseek }: {
     duration: number; time: number;
     /** All markers of the recording (sleep timer marks, bookmarks, saved A-B segments) and the chapter starts. */
     marks: readonly SleepTimelineMarker[]; chapters: readonly { id: string; time: number }[];
     /** The kinds that the marker filter shows; the others paint nothing. */
     shown: readonly StripKind[];
+    /** The parts of the recording that the device already has; ahead of the current place their cells are lighter. */
+    saved?: readonly SavedShare[];
     abLoop?: AbLoop | null; returnPoints?: readonly number[]; compact?: boolean; label: string; disabled: boolean;
     seekMarkers: ReturnType<typeof timelineSeekMarkers>; russian: boolean; onseek: (time: number) => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
-  const cells = $derived(stripCells(60, duration, time, marks, chapters, shown));
+  const cells = $derived(stripCells(60, duration, time, marks, chapters, shown, saved));
   /**
    * A press or a drag that ends on the strip within 8 px of a bookmark goes exactly to the bookmark (owner choice of 2026-12-29). A release on the precision rulers and the keyboard steps never snap.
    */
@@ -39,7 +42,7 @@
 <div data-ui-owner="TimelineStrip" class="seek" class:compact bind:this={seekElement} bind:clientWidth={seekWidth} onpointerdowncapture={() => { seekByPointer = true; }} onkeydowncapture={() => { seekByPointer = false; }}>
   {#if duration > 0}<div class="strip" aria-hidden="true" style:--bar-at={Math.max(0, Math.min(time, duration)) / duration}>
     <!-- The colored lower parts are drawn from high to low (chapter, bookmark, the most important small kind), each with the rounded top of the cell. -->
-    {#each cells as cell (cell.start)}{@const layers = stripLayers(cell)}<span class="cell" class:passed={cell.passed}>{#if layers.chapter}<span class="mark high" style:background={timelineMarkerColors.chapter}></span>{/if}{#if layers.bookmark}<span class="mark mid" style:background={timelineMarkerColors.bookmark}></span>{/if}{#if layers.small}<span class="mark low" style:background={timelineMarkerColors[layers.small]}></span>{/if}</span>{/each}
+    {#each cells as cell (cell.start)}{@const layers = stripLayers(cell)}<span class="cell" class:saved={cell.saved} class:passed={cell.passed}>{#if layers.chapter}<span class="mark high" style:background={timelineMarkerColors.chapter}></span>{/if}{#if layers.bookmark}<span class="mark mid" style:background={timelineMarkerColors.bookmark}></span>{/if}{#if layers.small}<span class="mark low" style:background={timelineMarkerColors[layers.small]}></span>{/if}</span>{/each}
     {#each chapters as tick (tick.id)}{#if tick.time > 0 && tick.time < duration}<span class="strip-gap" style:--gap-at={tick.time / duration}></span>{/if}{/each}
     {#if abLoop}<span class="strip-ab" style:left={`${abLoop.start / duration * 100}%`} style:width={`${((abLoop.end ?? abLoop.start) - abLoop.start) / duration * 100}%`}></span>{/if}
     {#each returnPoints.filter(point => point <= duration) as point, idx (point)}<span class="strip-return" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>{/each}
@@ -62,6 +65,7 @@
   .seek :global(.position-slider::-moz-range-thumb) { opacity: 0; }
   .strip { position: absolute; inset-inline: 0; top: calc(50% - var(--strip) / 2); display: flex; gap: 1px; height: var(--strip); pointer-events: none; }
   .cell { position: relative; flex: 1; min-width: 0; border-radius: 1.5px; background: color-mix(in srgb-linear, var(--app-timeline-ahead-ink) var(--app-timeline-ahead-share), var(--strip-surface, var(--karatala-color-background))); }
+  .cell.saved { background: color-mix(in srgb-linear, var(--app-timeline-ahead-ink) var(--app-timeline-saved-share), var(--strip-surface, var(--karatala-color-background))); }
   .cell.passed { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--strip-surface, var(--karatala-color-background))); }
   /* The top of a colored part is rounded like the cell (owner note of 2026-12-29). */
   .mark { position: absolute; inset-inline: 0; bottom: 0; border-radius: 1.5px; }

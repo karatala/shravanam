@@ -31,6 +31,9 @@ test("share separates a canonical video link from text and local-only recordings
 });
 
 test("timestamp import accepts inline comments and uses existing starts as chapter boundaries", () => {
+  // The Note tab adds the times of a pasted note as bookmarks; text without a time gives nothing.
+  expect(timestampChapters(["12:30 A thought\nno time here 25%\n[1:02] Example"], 1000, []).map(entry => [entry.start, entry.title])).toEqual([[62, "Example"], [750, "A thought"]]);
+  expect(timestampChapters(["Plain note, 5 of 10"], 1000, [])).toEqual([]);
   expect(timestampChapters(["0:00 – Opening\n[1:12] – Already saved", "See 00:25 First example | 01:45 Second example\n1:60 invalid\n2:01 outside"], 120, [72])).toEqual([
     {start:0,end:25,title:"Opening"}, {start:25,end:72,title:"First example"}, {start:105,end:120,title:"Second example"},
   ]);

@@ -177,7 +177,20 @@ final class MediaCache {
 
     static long cached(Context context, String key, long length) throws IOException { return get(context).getCachedBytes(key, 0, length); }
 
-    /** Cached media by web address, for the cache icon on recording cards. The list stays empty until playback or a download opens the cache. */
+    /** The cached parts of a file as shares (0 to 1) for the timeline. Gaps under half a percent are joined, so the list stays short. The spans come in the order of the file. */
+    static JSONArray savedShares(Iterable<long[]> spans, long total) {
+        List<double[]> shares = new ArrayList<>();
+        for (long[] span : spans) {
+            double from = Math.round(span[0] * 1000.0 / total) / 1000.0, to = Math.min(1, Math.round((span[0] + span[1]) * 1000.0 / total) / 1000.0);
+            double[] last = shares.isEmpty() ? null : shares.get(shares.size() - 1);
+            if (last != null && from - last[1] <= 0.005) last[1] = Math.max(last[1], to); else shares.add(new double[] { from, to });
+        }
+        JSONArray result = new JSONArray();
+        for (double[] share : shares) result.put(new JSONArray(java.util.Arrays.asList(share[0], share[1])));
+        return result;
+    }
+
+    /** Cached media by web address, for the cache icon on recording cards. The current recording also has the cached parts of its file. The list stays empty until playback or a download opens the cache. */
     static synchronized JSONArray streams(String currentKey, String currentUrl, boolean active) {
         JSONArray streams = new JSONArray();
         if (cache == null) return streams;
@@ -186,7 +199,9 @@ final class MediaCache {
             String url = youtube ? "https://www.youtube.com/watch?v=" + key.split(":")[1] : current ? currentUrl : "";
             long total = youtube ? Long.parseLong(key.substring(key.lastIndexOf(':') + 1)) : androidx.media3.datasource.cache.ContentMetadata.getContentLength(cache.getContentMetadata(key));
             if (url.isEmpty() || total <= 0) continue;
-            streams.put(new JSObject().put("url", url).put("bytes", cache.getCachedBytes(key, 0, total)).put("total", total).put("active", current && active));
+            JSObject stream = new JSObject().put("url", url).put("bytes", cache.getCachedBytes(key, 0, total)).put("total", total).put("active", current && active);
+            if (current) { List<long[]> spans = new ArrayList<>(); for (CacheSpan span : cache.getCachedSpans(key)) spans.add(new long[] { span.position, span.length }); stream.put("ranges", savedShares(spans, total)); }
+            streams.put(stream);
         }
         return streams;
     }

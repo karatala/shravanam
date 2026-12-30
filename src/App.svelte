@@ -1,6 +1,7 @@
 <script lang="ts">
   import { localization, refreshDeviceLanguages, syncStoredLanguage } from "./localization";
   import AppNotice from "./AppNotice.svelte";
+  import AppTextMenu from "./AppTextMenu.svelte";
   import { applyUiScale, uiScale } from "./ui-scale";
   import { iconPaths } from "./icon-paths";
   import { provideSharedUiHost } from "./ui-host";
@@ -104,6 +105,8 @@
     <UiThemeEditor selection={$appTheme} modes={themeModes(russian)} paletteOf={themePalette} modeFor={palette => palette} list={themeList} {russian} canExport={!Capacitor.isNativePlatform()} onPreview={theme => appThemePreview.set(theme)} onChange={setAppTheme} onClose={() => themeEditorOpen.set(false)} />
   {/await}
 {/if}
+<!-- The native Browser toolbar is one 48 px row, too low for a menu; its address field keeps the menu of the system. -->
+{#if !window.shravanamSourceTools || sourceTab}<AppTextMenu />{/if}
 <AppNotice top={Boolean(window.shravanamSourceTools)} />
 <UiTooltip delayMs={$tooltipDelay} touchButtonHints onTouchHintChange={window.shravanamSourceTools ? active => { sourceTouchHintActive = active; } : undefined} />
 

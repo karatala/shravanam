@@ -24,6 +24,11 @@ describe("Player strip", () => {
     expect(stripLayers(cell!)).toEqual({ chapter: true, bookmark: true, small: "ab" });
   });
 
+  test("a cell is saved when its middle is inside a saved part of the file", () => {
+    const cells = stripCells(4, 40, 0, [], [], all, [[0, 0.2], [0.7, 1]]);
+    expect(cells.map(cell => cell.saved)).toEqual([true, false, false, true]);
+  });
+
   test("an unknown or empty length gives no cells", () => {
     expect(stripCells(60, 0, 0, [], [], all)).toEqual([]);
     expect(stripCells(60, Number.NaN, 0, [], [], all)).toEqual([]);

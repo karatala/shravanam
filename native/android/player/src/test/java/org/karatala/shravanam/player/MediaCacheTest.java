@@ -16,6 +16,10 @@ public class MediaCacheTest {
         assertTrue(MediaCache.belongs("yt:dQw4w9WgXcQ:251:12345", "dQw4w9WgXcQ")); assertFalse(MediaCache.belongs("yt:dQw4w9WgXcQ:251:12345", "jNQXAC9IVRw"));
         assertTrue(MediaCache.belongs(MediaCache.siteKey(site), site)); assertFalse(MediaCache.belongs(MediaCache.siteKey(site), "dQw4w9WgXcQ"));
     }
+    @Test public void theTimelineGetsTheCachedPartsAsShares() throws Exception {
+        org.json.JSONArray shares = MediaCache.savedShares(java.util.List.of(new long[] { 0, 100 }, new long[] { 103, 147 }, new long[] { 900, 100 }), 1000);
+        assertEquals("[[0,0.25],[0.9,1]]", shares.toString());
+    }
     @Test public void unknownLengthFormatOrSourceHasNoKey() {
         assertNull(MediaCache.key("dQw4w9WgXcQ", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of())));
         assertNull(MediaCache.key("dQw4w9WgXcQ", new YouTubeResolver.Stream("https://rr1.googlevideo.com/x", "Title", Map.of(), "../251", "webm", 10)));
