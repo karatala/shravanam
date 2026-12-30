@@ -234,6 +234,21 @@ test("batch removal includes named markers of every kind and protects other reco
   expect(validSleepCommand({ type: "markers-delete", mediaId: "book", ids: [] })).toBe(false);
 });
 
+test("Undo of a removal gives the removed markers back once, in time order, only for the current recording", () => {
+  const fixture = timerFixture();
+  fixture.start();
+  fixture.activity("pause");
+  fixture.context.time = 200;
+  fixture.activity("rewind", 250);
+  const removed = fixture.timer.snapshot().timeline.map(marker => ({ ...marker }));
+  fixture.timer.command({ type: "markers-delete", mediaId: fixture.context.mediaId, ids: removed.map(marker => marker.id) }, fixture.context, 0, new Date());
+  fixture.timer.command({ type: "markers-restore", mediaId: "other", markers: removed }, fixture.context, 0, new Date());
+  expect(fixture.timer.snapshot().timeline).toHaveLength(0);
+  fixture.timer.command({ type: "markers-restore", mediaId: fixture.context.mediaId, markers: [...removed].reverse() }, fixture.context, 0, new Date());
+  fixture.timer.command({ type: "markers-restore", mediaId: fixture.context.mediaId, markers: removed }, fixture.context, 0, new Date());
+  expect(fixture.timer.snapshot().timeline.map(marker => marker.id)).toEqual(removed.map(marker => marker.id));
+});
+
 test("older settings receive safe defaults and malformed activity or timeline values are rejected", () => {
   const { debugCountdown, ...legacySettings } = defaultSleepSettings;
   const { language, ...legacySpeech } = defaultSpeechSettings;

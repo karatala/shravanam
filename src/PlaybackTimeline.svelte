@@ -3,47 +3,52 @@
   import { registerApplicationWriter } from "./application-writes";
   import ErrorNotice from "./ErrorNotice.svelte";
   import UiContextMenu from "@karatala/ui-rachana/UiContextMenu.svelte";
-  import { markerClipboardText, parseMarkerClipboard, type ClipboardMarker } from "./marker-clipboard";
-  import { onDestroy, untrack, type Snippet } from "svelte";
+  import { markerClipboardText, type ClipboardMarker } from "./marker-clipboard";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { iconPaths } from "./icon-paths";
-  import { pasteFromClipboard } from "./paste-dialog";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
-  import UiPositionSlider from "@karatala/ui-rachana/UiPositionSlider.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import UiSwipeAction from "@karatala/ui-rachana/UiSwipeAction.svelte";
   import Icon from "./Icon.svelte";
   import type { SleepMarker, SleepTimelineMarker } from "./sleep";
-  import { formatTime, formatPreciseTime } from "./playback";
+  import { formatTime } from "./playback";
   import type { AbLoop } from "./playback-modes";
   import { combineTimeline, groupTimelinePositions, markerName, sleepPositions } from "./timeline";
   import { activityMergeSeconds } from "./timeline-preferences";
-  import ActivityHeatmap from "./ActivityHeatmap.svelte";
+  import { stripKind } from "./timeline-strip";
+  import TimelineStrip from "./TimelineStrip.svelte";
   import MarkerRow from "./MarkerRow.svelte";
-  import TimelineTicks from "./TimelineTicks.svelte";
   import { timelineMarkerColors } from "./timeline-colors";
   import { timelineMarkerIcons as markerIcons, timelineSeekMarkers } from "./timeline-marker-presentation";
   import UiFilterSegments from "@karatala/ui/UiFilterSegments.svelte";
   import { markerListEntries, runIconLimit } from "./marker-list-rows";
-  import { expand } from "./expand-motion";
+  import { expand, rowIn, rowOut } from "./expand-motion";
+  import { strokeChecked, strokeRange, type StrokeRow } from "./marker-stroke";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
 
-  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, stickyTop, compact = false, chapterLine = false, kinds, onkinds, editMode = false, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, onpaste, onloop }: {
+  let { time, previewing = false, duration, navigationDisabled, paused, timeline = [], bookmarks = [], sleepMarker, chapters = [], returnPoints = [], abLoop = null, header, footer, listOnly = false, stickyTop, compact = false, compactStrip = false, kinds, onkinds, editMode = false, selection = $bindable(null), listTools, dockHeight = $bindable(0), listOffset = 0, onseek, onresume, onname, ondelete, ondeletechapters, onchaptername, ongroup, onpaste, onloop }: {
     time: number; previewing?: boolean; duration: number; navigationDisabled: boolean; paused: boolean;
     chapters?: {id: string; time: number; end: number; title: string}[]; returnPoints?: readonly number[]; abLoop?: AbLoop | null;
-    header: Snippet; stickyTop: number; compact?: boolean;
+    header?: Snippet; stickyTop: number; compact?: boolean;
+    /** Only the markers list, without the player block: the Markers tab of the recording page, which uses the same list (owner choice of 2026-12-29). */
+    listOnly?: boolean;
     /** The wide Player puts its control capsules under the timeline. */
     footer?: Snippet;
-    /** The wide Player shows both times under the track with the title of the current chapter between them. */
-    chapterLine?: boolean;
+    /** The compact phone player (Player.svelte compactDock): a thinner strip without the time row; the Player shows the times beside its title. */
+    compactStrip?: boolean;
     /** The kinds that the list shows first, for the Chapters and Bookmarks tabs of the Player details; the filter can still change them. */
     kinds?: (SleepTimelineMarker["kind"] | "chapter")[];
     /** The kinds that the person chose in the filter (every kind when the filter shows all). */
     onkinds?: (kinds: string[]) => void;
-    /** The edit mode of the Player (its pencil): each removable row shows its own Delete button. */
+    /** The edit mode of the details (the pencil): a press on a name renames it, chapters too; without it a press on a name goes to the place. */
     editMode?: boolean;
+    /** The selection of markers, or null outside the selection: the Player shows its bar in place of the details tabs. */
+    selection?: { count: number; removable: boolean } | null;
+    /** The edit row (Chapter, Auto search, Paste, Undo and Redo): in the edit mode it stands in place of the Select check and the filter, never beside them. */
+    listTools?: Snippet;
     /** The height of the sticky player block, for the sticky details tabs under it. */
     dockHeight?: number;
     /** Room for the sticky details tabs between the player block and the list tools. */
@@ -54,7 +59,14 @@
     onloop?: (marker: SleepTimelineMarker) => void;
     onpaste?: (markers: ClipboardMarker[]) => Promise<void>;
     onname?: (markers: SleepTimelineMarker[], label: string) => Promise<void>; ondelete?: (markers: SleepTimelineMarker[]) => Promise<void>;
+    /** Removes chapter records by id; with it the chapters get check boxes in selection mode (owner note of 2026-12-29). */
+    ondeletechapters?: (ids: string[]) => Promise<void>;
+    /** Saves a new chapter title; with it chapter names can be changed in the edit mode. */
+    onchaptername?: (id: string, title: string) => Promise<void>;
+    /** Runs one removal as one step of the history of the recording; count is the number of removed rows for the "Deleted: N" notice. */
+    ongroup?: (count: number, run: () => Promise<void>) => Promise<void>;
   } = $props();
+  const grouped = (count: number, run: () => Promise<void>) => ongroup ? ongroup(count, run) : run();
   const russian = $derived($localization.language === "ru");
   const text = (english: string, translation: string) => russian ? translation : english;
   type MarkerFilter = SleepTimelineMarker["kind"] | "chapter";
@@ -70,13 +82,16 @@
   const visibleReturnPoints = $derived(duration > 0 ? returnPoints.filter(point => point <= duration) : []);
   const chapterStartTolerance = 1;
   const visibleChapters = $derived(filters.includes("chapter") ? chapters.filter(chapter => chapter.time >= 0 && (duration <= 0 || chapter.time <= duration)) : []);
-  const chapterNow = $derived(chapterLine ? chapters.filter(chapter => chapter.time - chapterStartTolerance <= time && time < chapter.end).at(-1)?.title ?? "" : "");
+  const chapterNow = $derived(chapters.filter(chapter => chapter.time - chapterStartTolerance <= time && time < chapter.end).at(-1)?.title ?? "");
   const chapterTicks = $derived(visibleChapters.map(chapter => ({id:chapter.id, time:chapter.time, kind:"chapter" as const})));
   let drafts = $state<Record<string, string>>({});
   let checked = $state<string[]>([]);
   let selecting = $state(false);
   let markerMenu: { openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean };
   let pendingDelete = $state<SleepTimelineMarker[]>([]);
+  /** Checked chapters, by chapter id, and the chapters of the open removal question. */
+  let checkedChapters = $state<string[]>([]), pendingChapters = $state<string[]>([]);
+  const chapterSelecting = $derived(selecting && !!ondeletechapters);
   let busy = $state(false);
   let failure = $state("");
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
@@ -88,8 +103,6 @@
   const shown = (kind: SleepTimelineMarker["kind"]) => filters.includes(kind) || kind === "signal" && filters.includes("sleep");
   const marks = $derived(allMarks.filter(mark => shown(mark.kind)));
   const groups = $derived(groupTimelinePositions(marks, $activityMergeSeconds));
-  /** Bookmark pins under the timeline. Without bookmarks the lane takes no space. */
-  const pinGroups = $derived(groups.filter(group => group.marker.kind === "bookmark" && duration > 0 && group.marker.time <= duration));
   /** All markers in one list in time order. A sleep stop row stands at the place of the pause; the probable sleep rows show where the signals began. */
   const sleepStarts = $derived(new Map(sleepPositions(timeline, sleepMarker).map(position => [position.id, position])));
   const listTime = (marker: SleepTimelineMarker) => marker.time;
@@ -146,64 +159,129 @@
     if (!ondelete || busy) return;
     const removeMarkers = ondelete, marker = entries[0];
     confirmOpen[marker.id] = false;
-    void change(async () => { await autosave.finish(); delete drafts[marker.id]; await removeMarkers(entries); pendingDelete = []; checked = []; });
+    void change(async () => { await autosave.finish(); delete drafts[marker.id]; await grouped(1, () => removeMarkers(entries)); pendingDelete = []; checked = []; });
+  }
+  /** The removal question of the selection: markers and chapters together. Removing a chapter keeps the bookmarks in it. */
+  function removeSelected() {
+    if (busy) return;
+    const markers = pendingDelete.slice(), chapterIds = pendingChapters.slice(), removeMarkers = ondelete, removeChapters = ondeletechapters;
+    void change(async () => {
+      await autosave.finish();
+      const count = new Set(markers.map(marker => groups.find(group => group.entries.includes(marker))?.marker.id ?? marker.id)).size + chapterIds.length;
+      await grouped(count, async () => {
+        if (markers.length && removeMarkers) await removeMarkers(markers);
+        if (chapterIds.length && removeChapters) await removeChapters(chapterIds);
+      });
+      pendingDelete = []; pendingChapters = []; checked = []; checkedChapters = [];
+    });
   }
   /** Unnamed markers go at once; a named marker asks in a small popup first. */
   function requestRemove(entries: SleepTimelineMarker[]) {
     if (named(entries[0])) confirmOpen[entries[0].id] = true;
     else remove(entries);
   }
+  /**
+   * A hold on a marker starts the selection, also outside the edit mode, and opens no popup (owner choice of 2026-12-29, menu 3): the Player shows "Selected: N" with Copy, Delete and Clear in place of the details tabs.
+   * A failed save of names is offered by its notice, not by a menu.
+   */
   function markerActions(target: Element) {
     if (target.closest("input, textarea")) return [];
     const markerId = target.closest<HTMLElement>("[data-marker-id]")?.dataset.markerId;
     const group = groups.find(item => item.marker.id === markerId);
-    if (group && !hasNameDraft(group.marker)) { selecting = true; checked = [...new Set([...checked, ...group.entries.map(entry => entry.id)])]; }
-    const paste = onpaste, pasteDuration = duration, toDelete = removable.slice();
-    const selected = groups.filter(item => item.entries.some(entry => checked.includes(entry.id))).map(item => ({ time: item.marker.time, label: item.marker.label || markerName(item.marker.kind, russian) }));
-    return [
-      ...(autosaveState.error ? [{ label: text("Retry saving names", "Повторить сохранение названий"), path: iconPaths.refresh, disabled: busy, run: () => { void autosave.retry(); } }] : []),
-      { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void change(async () => { await navigator.clipboard.writeText(markerClipboardText(selected)); }); } },
-      { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !paste, run: () => { void pasteFromClipboard({ title: ["Paste bookmarks", "Вставить закладки"], multiline: true, placeholder: ["00:52 Bookmark", "00:52 Закладка"], apply: async copied => { await paste!(parseMarkerClipboard(copied, pasteDuration)); } }); } },
-      { label: text("Delete", "Удалить"), path: iconPaths.delete, disabled: busy || !ondelete || !toDelete.length, run: () => pendingDelete = toDelete },
-    ];
+    if (group && !hasNameDraft(group.marker)) { selecting = true; checked = [...new Set([...checked, ...group.entries.map(entry => entry.id)])]; navigator.vibrate?.(15); }
+    const chapterId = target.closest<HTMLElement>("[data-chapter-id]")?.dataset.chapterId;
+    if (chapterId && ondeletechapters) { selecting = true; checkedChapters = [...new Set([...checkedChapters, chapterId])]; navigator.vibrate?.(15); }
+    // The finger that made the hold is still down: moving it on selects more rows.
+    const row = strokeRowOf(target);
+    if (row && pressed && pressed.row.kind === row.kind && pressed.row.id === row.id && !stroke?.active) { const { pointerId, x, y } = pressed; void tick().then(() => { if (!pressed || pressed.pointerId !== pointerId) return; beginStroke(pointerId, row, x, y, true); stroke!.active = true; strokeClick = true; }); }
+    return [];
   }
-  /** The marker actions for the common More button at the right of the details tabs (owner notes of 2026-12-28): the same items as a hold on a row, for the selected rows. */
-  export function menuActions() { return markerActions(document.createElement("div")); }
+  const selectedGroups = $derived(groups.filter(item => item.entries.some(entry => checked.includes(entry.id))));
+  const selectedChapters = $derived(chapterSelecting ? visibleChapters.filter(chapter => checkedChapters.includes(chapter.id)) : []);
+  $effect(() => { selection = selecting ? { count: selectedGroups.length + selectedChapters.length, removable: removable.length > 0 && !!ondelete || selectedChapters.length > 0 } : null; });
+  /** The actions of the selection bar of the Player. */
+  export function copySelected() { const selected = [...selectedChapters.map(chapter => ({ time: chapter.time, label: chapter.title })), ...selectedGroups.map(item => ({ time: item.marker.time, label: item.marker.label || markerName(item.marker.kind, russian) }))].sort((first, second) => first.time - second.time); if (selected.length) void change(async () => { await navigator.clipboard.writeText(markerClipboardText(selected)); }); }
+  export function deleteSelected() { pendingDelete = ondelete ? removable.slice() : []; pendingChapters = selectedChapters.map(chapter => chapter.id); }
+  export function clearSelection() { selecting = false; checked = []; checkedChapters = []; }
   type MarkerGroup = (typeof groups)[number];
   let editing = $state<string | null>(null);
   let nameInput = $state<HTMLInputElement>();
   $effect(() => { if (editing && nameInput) { nameInput.focus(); nameInput.select(); } });
+  // Leaving the edit mode closes an open name field; its draft is saved.
+  $effect(() => { if (!editMode) untrack(() => { if (editing) { void autosave.finish(); editing = null; } }); });
   function startEditing(markerId: string) { editing = markerId; }
+  /** A chapter name in the edit mode. The draft key starts with "chapter:", so it never meets a marker id. */
+  function updateChapterName(id: string, draft: string) {
+    if (!onchaptername) return;
+    const key = "chapter:" + id, save = onchaptername;
+    drafts[key] = draft;
+    autosave.schedule(key, async () => {
+      // An empty title is not saved; the old title stays until the person types one.
+      if (!draft.trim()) return;
+      await save(id, draft.trim());
+      if (drafts[key] === draft) delete drafts[key];
+    });
+  }
+  /** Opens the name field of a chapter, for the Chapter action of the edit row; the row comes into view by itself. */
+  export function editChapter(id: string) {
+    if (!filters.includes("chapter")) { const next: MarkerFilter[] = [...chosen, "chapter"]; chosen = next.length === filterOrder.length ? [] : next; onkinds?.(chosen.length ? [...chosen] : [...filterOrder]); }
+    selecting = false; editing = "chapter:" + id;
+  }
   const isChecked = (group: MarkerGroup) => group.entries.every(entry => checked.includes(entry.id));
   function setChecked(targets: MarkerGroup[], value: boolean, base = checked) {
     const ids = targets.filter(group => !hasNameDraft(group.marker)).flatMap(group => group.entries.map(entry => entry.id));
     checked = value ? [...new Set([...base, ...ids])] : base.filter(id => !ids.includes(id));
   }
-  /** In selection mode a hold on a marker starts a stroke: moving over other markers sets them all to the new state of the first one, as in KoMandir. A mouse stroke starts at once. */
-  let stroke: { pointerId: number; from: number; value: boolean; base: string[]; active: boolean; x: number; y: number; timer?: ReturnType<typeof setTimeout> } | null = null;
+  /**
+   * In selection mode a hold on a row starts a stroke: moving over other rows sets them all to the new state of the first one, as in KoMandir. A mouse stroke starts at once.
+   * The rows are the shown marker and chapter rows in list order, so a stroke goes over chapters too. A hold that starts the selection (markerActions) also starts a stroke, so the same finger can go on over more rows.
+   */
+  let stroke: { pointerId: number; from: StrokeRow; value: boolean; base: string[]; baseChapters: string[]; active: boolean; x: number; y: number; timer?: ReturnType<typeof setTimeout> } | null = null;
   let strokeClick = false;
-  function strokeDown(event: PointerEvent, group: MarkerGroup) {
-    if (!selecting || busy || event.button !== 0 || (event.target instanceof Element && event.target.closest("input"))) return;
-    const from = timeOrder.indexOf(group);
-    stroke = { pointerId: event.pointerId, from, value: !isChecked(group), base: checked.slice(), active: false, x: event.clientX, y: event.clientY };
+  let pressed: { pointerId: number; row: StrokeRow; x: number; y: number } | null = null;
+  let cardsElement = $state<HTMLElement>();
+  const rowChecked = (row: StrokeRow) => row.kind === "chapter" ? checkedChapters.includes(row.id) : groups.some(group => group.marker.id === row.id && isChecked(group));
+  function strokeRowOf(target: EventTarget | null): StrokeRow | null {
+    const element = target instanceof Element ? target.closest<HTMLElement>("[data-marker-id], [data-chapter-id]") : null;
+    if (!element) return null;
+    return element.dataset.markerId ? { kind: "marker", id: element.dataset.markerId } : { kind: "chapter", id: element.dataset.chapterId! };
+  }
+  function strokeDown(event: PointerEvent) {
+    if (busy || event.button !== 0 || (event.target instanceof Element && event.target.closest("input"))) return;
+    const row = strokeRowOf(event.target);
+    if (!row) return;
+    pressed = { pointerId: event.pointerId, row, x: event.clientX, y: event.clientY };
+    if (!selecting || row.kind === "chapter" && !chapterSelecting) return;
+    beginStroke(event.pointerId, row, event.clientX, event.clientY, !rowChecked(row));
     if (event.pointerType === "mouse") activateStroke();
-    else stroke.timer = setTimeout(activateStroke, 250);
+    else stroke!.timer = setTimeout(activateStroke, 250);
+  }
+  function beginStroke(pointerId: number, from: StrokeRow, x: number, y: number, value: boolean) {
+    stroke = { pointerId, from, value, base: checked.slice(), baseChapters: checkedChapters.slice(), active: false, x, y };
   }
   function activateStroke() {
     if (!stroke) return;
     stroke.active = true; strokeClick = true;
     navigator.vibrate?.(15);
-    setChecked([timeOrder[stroke.from]], stroke.value, stroke.base);
+    applyStroke([stroke.from]);
+  }
+  /** Sets the rows of the stroke to its value; the rows outside it go back to their state from before the stroke. */
+  function applyStroke(rows: StrokeRow[]) {
+    if (!stroke) return;
+    const markerIds = new Set(rows.filter(row => row.kind === "marker").map(row => row.id));
+    setChecked(groups.filter(group => markerIds.has(group.marker.id)), stroke.value, stroke.base);
+    if (chapterSelecting) checkedChapters = strokeChecked(stroke.baseChapters, rows.filter(row => row.kind === "chapter").map(row => row.id), stroke.value);
   }
   function strokeMove(event: PointerEvent) {
     if (!stroke || event.pointerId !== stroke.pointerId) return;
     if (!stroke.active) { if (Math.hypot(event.clientX - stroke.x, event.clientY - stroke.y) > 8) endStroke(); return; }
-    const id = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-marker-id]")?.dataset.markerId;
-    const to = timeOrder.findIndex(group => group.marker.id === id);
-    if (to < 0) return;
-    setChecked(timeOrder.slice(Math.min(stroke.from, to), Math.max(stroke.from, to) + 1), stroke.value, stroke.base);
+    const to = strokeRowOf(document.elementFromPoint(event.clientX, event.clientY));
+    if (!to || !cardsElement) return;
+    const rows = [...cardsElement.querySelectorAll<HTMLElement>("[data-marker-id], [data-chapter-id]")].map(element => strokeRowOf(element)!).filter(row => row.kind === "marker" || chapterSelecting);
+    const range = strokeRange(rows, stroke.from, to);
+    if (range.length) applyStroke(range);
   }
-  function endStroke() { if (stroke?.timer) clearTimeout(stroke.timer); stroke = null; }
+  function endStroke() { if (stroke?.timer) clearTimeout(stroke.timer); stroke = null; pressed = null; }
   /** A touch stroke must not scroll the list. */
   function strokeTouchMove(event: TouchEvent) { if (stroke?.active) event.preventDefault(); }
   $effect(() => {
@@ -216,41 +294,29 @@
 <svelte:window onpointermove={strokeMove} onpointerup={endStroke} onpointercancel={endStroke} />
 
 <UiContextMenu bind:this={markerMenu} label={text("Marker actions", "Действия с маркерами")} holdOnControls={false} actionsFor={markerActions}>
-<div class="player-dock" bind:offsetHeight={dockHeight} style:--player-dock-top={`${stickyTop}px`}>
-  {@render header()}
-  <div data-ui-owner="PlaybackTimeline" class="timeline" class:chapter-line={chapterLine}>
-    <span class="time-start" class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
-    <div class="track" class:has-return={duration > 0}>
-      <div class="return-lane" aria-hidden="true" style:--return-color={timelineMarkerColors.returnPoint}>
-        {#if abLoop && duration > 0}<span class="ab-range" style:left={`${abLoop.start / duration * 100}%`} style:width={`${((abLoop.end ?? abLoop.start) - abLoop.start) / duration * 100}%`}></span>{/if}
-        {#each visibleReturnPoints as point, idx (point)}
-          <span class="return-pin" class:latest={idx === 0} style:left={`${point / duration * 100}%`}></span>
-        {/each}
-      </div>
-      <div class="seek">
-      <!-- Wide Player (mockup E): an 8 px bar with the played part, 2 px gaps at chapter starts and a 20 px knob, drawn under the transparent slider with the same position math. -->
-      {#if chapterLine && duration > 0}<div class="bar" aria-hidden="true" style:--bar-at={Math.max(0, Math.min(time, duration)) / duration}><span class="bar-fill"></span>{#each chapterTicks as tick (tick.id)}{#if tick.time > 0 && tick.time < duration}<span class="bar-gap" style:--gap-at={tick.time / duration}></span>{/if}{/each}<span class="bar-knob"></span></div>{/if}
-      <UiPositionSlider label={(text("Playback position", "Позиция воспроизведения"))} min={0} max={(duration || 1)} step={0.1} disabled={(!duration || navigationDisabled)} value={(duration > 0 ? Math.min(time, duration) : 0)}
-        precision={{presentation: "overlay", openOnPress: true, coarseLabel: text("Full recording", "Вся запись"), label: text("Precise position", "Точная позиция"), formatValue: formatPreciseTime, span: 30, cancelLabel: text("Cancel seek", "Отменить переход"), rulerUnits: "seconds", markers: seekMarkers}}
-        oncommit={value => onseek(value)} />
-      </div>
-      <ActivityHeatmap timeline={marks} {duration} seconds={$activityMergeSeconds} {russian} cells={chapterLine ? 60 : 0} {time} />
-      {#if !chapterLine}<TimelineTicks {duration} points={chapterTicks} />{/if}
-        <div class="pins" class:empty={!pinGroups.length} aria-label={text("Recording markers", "Маркеры записи")}>
-          {#each pinGroups as group (group.marker.id)}
-            {@const mark = group.marker}
-            <span class="pin" style:--marker-color={timelineMarkerColors[mark.kind]} style:left={`${Math.max(0, Math.min(100, mark.time / duration * 100))}%`}><UiButton label={title(mark)} type="button" path={iconPaths[markerIcons[mark.kind]]} variant="icon" disabled={navigationDisabled} onclick={() => onseek(mark.time)} /></span>
-          {/each}
-        </div>
+{#if !listOnly}<div class="player-dock" bind:offsetHeight={dockHeight} style:--player-dock-top={`${stickyTop}px`}>
+  {@render header?.()}
+  <!-- Slider 3 "all inside one bar" (owner choice of 2026-12-29): one strip of equal cells, colored by the most important marker kind in each cell, with chapter gaps, the A-B segment on its lower edge, return points on its upper edge and a thin white playhead. The transparent slider over it takes the press. The compact player keeps a thinner strip and puts the times beside its title. -->
+  <div data-ui-owner="PlaybackTimeline" class="timeline strip-line" class:compact-strip={compactStrip}>
+    <div class="track">
+      <TimelineStrip {duration} {time} marks={allMarks} chapters={chapterTicks} shown={filters.map(stripKind)} {abLoop} returnPoints={visibleReturnPoints} compact={compactStrip} label={text("Playback position", "Позиция воспроизведения")} disabled={navigationDisabled} {seekMarkers} {russian} {onseek} />
     </div>
-    {#if chapterLine}<span class="chapter-now" title={chapterNow}>{chapterNow}</span>{/if}
-    <span class="time-end">{duration > 0 ? formatTime(duration) : "--:--"}</span>
+    {#if !compactStrip}
+      <span class="time-start" class:seek-preview={previewing} style:min-width={`${formatTime(duration).length}ch`}>{formatTime(time)}</span>
+      <span class="chapter-now" title={chapterNow}>{chapterNow}</span>
+      <span class="time-end">{duration > 0 ? formatTime(duration) : "--:--"}</span>
+    {/if}
   </div>
   {@render footer?.()}
-</div>
-<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste}>
-  {#if allMarks.length || chapters.length || onpaste}<div class="marker-tools" style:--marker-tools-top={`${stickyTop + dockHeight + listOffset}px`}><div class="selection-slot">{#if ondelete}<UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; }} />{/if}</div>
-    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; openRuns = []; onkinds?.(chosen.length ? [...chosen] : [...filterOrder]); }} /></div>
+</div>{/if}
+<section data-ui-owner="PlaybackTimeline" class="marker-list" aria-label={text("Markers", "Маркеры")} hidden={!allMarks.length && !chapters.length && !visibleReturnPoints.length && !onpaste && !listTools}>
+  <!-- In the edit mode the edit row stands above the Select and filter row: the filter stays (owner note of 2026-12-30). The two rows stick together. -->
+  {#if listTools || allMarks.length || chapters.length || onpaste}<div class="tools-stack" style:--marker-tools-top={`${stickyTop + (listOnly ? 0 : dockHeight) + listOffset}px`}>
+  {#if listTools}<div class="marker-tools edit-tools">{@render listTools()}</div>{/if}
+  {#if allMarks.length || chapters.length || onpaste}<!-- The Select check stands left of the filter when the list has markers to select; without them it takes no place and the filter has the full width (owner note of 2026-12-29). -->
+  <div class="marker-tools" class:no-select={!ondelete || !allMarks.length && !(ondeletechapters && chapters.length)}>{#if ondelete && (allMarks.length || ondeletechapters && chapters.length)}<div class="selection-slot"><UiButton label={selecting ? text("Finish selecting markers", "Завершить выбор маркеров") : text("Select markers", "Выбрать маркеры")} type="button" variant="icon" path={iconPaths.check} active={selecting} disabled={busy} onclick={() => { selecting = !selecting; checked = []; checkedChapters = []; }} /></div>{/if}
+    <div class="marker-filter"><UiFilterSegments label={text("Timeline filter", "Фильтр шкалы")} value={chosen} options={filterOptions} size={compact ? 22 : undefined} onchange={value => { chosen = value.length === filterOrder.length ? [] : value; checked = []; checkedChapters = []; openRuns = []; onkinds?.(chosen.length ? [...chosen] : [...filterOrder]); }} /></div>
+  </div>{/if}
   </div>{/if}
   {#if visibleReturnPoints.length}
     <div class="return-list" role="group" aria-label={text("Return points", "Точки возврата")} style:--return-color={timelineMarkerColors.returnPoint}>
@@ -260,35 +326,36 @@
       {/each}
     </div>
   {/if}
-  {#if pendingDelete.length}
-    <UiModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) pendingDelete = []; }}>
-      <p>{text(`Delete selected markers (${pendingDelete.length})?`, `Удалить выбранные маркеры (${pendingDelete.length})?`)}</p>
+  {#if pendingDelete.length || pendingChapters.length}
+    <UiModalDialog title={text("Confirm marker removal", "Подтвердить удаление маркеров")} layoutKey="marker-removal" onclose={() => { if (!busy) { pendingDelete = []; pendingChapters = []; } }}>
+      <p>{text(`Delete selected markers (${pendingDelete.length + pendingChapters.length})?`, `Удалить выбранные маркеры (${pendingDelete.length + pendingChapters.length})?`)}{#if pendingChapters.length}<br />{text("Bookmarks inside the chapters stay.", "Закладки внутри глав останутся.")}{/if}</p>
       {#if failure}<ErrorNotice message={failure} />{/if}
       {#snippet actions()}
-        <UiButton tone="danger" label={text("Remove", "Удалить")} text={text("Remove", "Удалить")} disabled={busy} onclick={() => remove(pendingDelete)} />
-        <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => pendingDelete = []} />
+        <UiButton tone="danger" label={text("Remove", "Удалить")} text={text("Remove", "Удалить")} disabled={busy} onclick={removeSelected} />
+        <UiButton label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} disabled={busy} onclick={() => { pendingDelete = []; pendingChapters = []; }} />
       {/snippet}
     </UiModalDialog>
   {/if}
   {#if failure}<ErrorNotice message={failure} />{/if}
   <ErrorNotice message={autosaveState.error ? text("Cannot save marker names.", "Не удалось сохранить названия маркеров.") : ""} action={{label: text("Retry", "Повторить"), run: () => autosave.retry()}} />
-  <div class="cards marker-cards" class:indent style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>
+  <div bind:this={cardsElement} class="cards marker-cards" class:indent style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>
     {#snippet listRow(row: (typeof listRows)[number])}{#if row.kind === "chapter"}{@const chapter = row.chapter}
       <!-- A seek can land up to a second before the chosen start, so a chapter counts as started from one second before its time. Otherwise a click on a chapter kept the previous one current. -->
       {@const currentChapter = time >= chapter.time - chapterStartTolerance && time < Math.min(chapter.end, (visibleChapters[row.idx + 1]?.time ?? Infinity) - chapterStartTolerance)}
-      <MarkerRow class="chapter-row" color={timelineMarkerColors.chapter} icon="chapter" strong current={currentChapter} name={chapter.title} timeText={formatTime(chapter.time)} timeLabel={formatTime(chapter.time) + " · " + chapter.title} seekDisabled={navigationDisabled || duration <= 0} onseek={() => onseek(chapter.time)} aria-current={currentChapter ? "true" : undefined} />
+      <MarkerRow class="chapter-row" data-chapter-id={chapter.id} selecting={chapterSelecting} checked={checkedChapters.includes(chapter.id)} checkLabel={text("Select chapter", "Выбрать главу") + " · " + chapter.title} checkDisabled={busy} oncheck={value => { checkedChapters = value ? [...new Set([...checkedChapters, chapter.id])] : checkedChapters.filter(id => id !== chapter.id); }} color={timelineMarkerColors.chapter} icon="chapter" strong current={currentChapter} name={drafts["chapter:" + chapter.id] ?? chapter.title} timeText={formatTime(chapter.time)} timeLabel={formatTime(chapter.time) + " · " + chapter.title} seekDisabled={navigationDisabled || duration <= 0} onseek={() => onseek(chapter.time)} aria-current={currentChapter ? "true" : undefined} onpointerdown={strokeDown} onclickcapture={(event: MouseEvent) => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}
+        editing={!!onchaptername && editing === "chapter:" + chapter.id} inputLabel={text("Chapter title", "Название главы") + " · " + formatTime(chapter.time)} maxlength={4096} disabled={busy}
+        onrename={editMode && onchaptername ? () => startEditing("chapter:" + chapter.id) : undefined} onnameinput={value => updateChapterName(chapter.id, value)} oncommit={() => { void autosave.finish(); editing = null; }} oncancel={() => { delete drafts["chapter:" + chapter.id]; editing = null; }} />
     {:else}{@const group = row.group}{@const marker = group.marker}{@const start = marker.kind === "sleep" ? sleepStarts.get(marker.id) : undefined}{@const silent = marker.kind === "pause" || marker.kind === "rewind"}
       <UiSwipeAction label={title(marker)} disabled={!ondelete || selecting || busy || editing === marker.id} leftActions={ondelete ? [{ label: text("Delete marker", "Удалить маркер"), path: iconPaths.delete, tone: "danger", fullSwipe: true, run: () => requestRemove(group.entries) }] : []}>
       <!-- Pauses and rewinds without a name of the person show no text. -->
       <MarkerRow data-marker-id={marker.id} color={timelineMarkerColors[marker.kind]} icon={markerIcons[marker.kind]} name={onname ? drafts[marker.id] ?? marker.label ?? "" : marker.label ?? ""} placeholder={silent ? "" : markerName(marker.kind, russian)} timeText={formatTime(listTime(marker))} timeLabel={title(marker)} seekDisabled={navigationDisabled} onseek={() => pressMarker(marker)}
         editing={!!onname && editing === marker.id} bind:input={nameInput} inputLabel={(editing === marker.id ? text("Marker name", "Название маркера") : text("Rename marker", "Переименовать маркер")) + " · " + title(marker)} disabled={busy}
-        onrename={onname ? () => startEditing(marker.id) : undefined} onnameinput={value => updateName(group.entries, value)} oncommit={() => { void autosave.finish(); editing = null; }} oncancel={() => { editing = null; }}
+        onrename={onname && editMode ? () => startEditing(marker.id) : undefined} onnameinput={value => updateName(group.entries, value)} oncommit={() => { void autosave.finish(); editing = null; }} oncancel={() => { editing = null; }}
         selecting={!!ondelete && selecting} checked={isChecked(group)} checkLabel={text("Select marker", "Выбрать маркер") + " · " + title(marker)} checkDisabled={busy || hasNameDraft(marker)} oncheck={nextChecked => setChecked([group], nextChecked)}
-        onpointerdown={event => strokeDown(event, group)} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
+        onpointerdown={strokeDown} onclickcapture={event => { if (strokeClick && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } strokeClick = false; }}>
         {#snippet extra()}{#if marker.kind === "ab" && marker.end !== undefined && editing !== marker.id}<span class="segment-end" aria-hidden="true">- {formatTime(marker.end)}</span>{/if}{/snippet}
         {#snippet actions()}
           {#if start && start.time !== start.pausedAt}<UiButton label={text("Play from sleep mark", "Воспроизвести от метки сна") + " · " + formatTime(start.time)} variant="icon" path={iconPaths.play} disabled={navigationDisabled || !paused} onclick={() => onresume(start.time)} />{/if}
-          {#if editMode && ondelete && !selecting && editing !== marker.id}<UiButton label={text("Delete marker", "Удалить маркер") + " · " + title(marker)} variant="icon" path={iconPaths.delete} disabled={busy} onclick={() => requestRemove(group.entries)} />{/if}
           {#if ondelete && named(marker)}
             <UiMiniPopup bind:open={() => confirmOpen[marker.id] ?? false, value => { confirmOpen[marker.id] = value; }} anchorElement={confirmAnchors[marker.id]} label={text("Delete marker", "Удалить маркер")} width={220} align="end">
               {#snippet trigger(props)}<span {...props} bind:this={confirmAnchors[marker.id]} class="confirm-anchor" aria-hidden="true"></span>{/snippet}
@@ -301,7 +368,8 @@
       </UiSwipeAction>
     {/if}{/snippet}
     {#each entries as entry (entry.type === "run" ? "run:" + entry.key : entry.row.key)}
-      {#if entry.type === "row"}{@render listRow(entry.row)}
+      <!-- A new row appears and a removed row fades (src/expand-motion.ts); a long list changes at once. -->
+      {#if entry.type === "row"}<div class="row-motion" in:rowIn={entries.length} out:rowOut={entries.length}>{@render listRow(entry.row)}</div>
       {:else}{@const open = openRuns.includes(entry.key)}{@const first = entry.rows[0]!}
         <!-- Pauses and rewinds that follow each other: one row with their icons and the time of the first one; a press opens or closes the run. -->
         <div class="run-row"><UiButton variant="row" class="quiet-run" aria-expanded={open} label={text(`Pauses and rewinds in a row: ${entry.rows.length}`, `Пауз и перемоток подряд: ${entry.rows.length}`) + " · " + formatTime(first.time) + " · " + (open ? text("hide", "скрыть") : text("show", "показать"))} onclick={() => { openRuns = open ? openRuns.filter(key => key !== entry.key) : [...openRuns, entry.key]; }}>
@@ -318,24 +386,8 @@
 
 <style>
   .player-dock { position: sticky; top: calc(var(--app-safe-top) + var(--player-dock-top)); z-index: 20; display: flow-root; background: var(--karatala-color-background); padding-top: 2px; }
-  .timeline { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0; color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; background: var(--karatala-color-background); }
-  .timeline > span { padding-top: 4px; }
-  .timeline > span.seek-preview { color: var(--karatala-color-focus); }
-  .return-lane { position: relative; height: 7px; margin-inline: 7px; }
-  .ab-range { position: absolute; bottom: 0; height: 4px; min-width: 3px; border-radius: 2px; background: var(--karatala-color-focus); }
-  .return-pin { position: absolute; top: 0; width: 2px; height: 5px; background: var(--return-color); transform: translateX(-50%); opacity: .7; }
-  .return-pin.latest { height: 7px; opacity: 1; }
-  .timeline:has(.has-return) > span { padding-top: 11px; }
   .return-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block: 4px 8px; --karatala-color-text: var(--return-color); }
   .return-label { display: inline-flex; gap: 4px; align-items: center; color: var(--return-color); font-size: var(--ui-font-small); margin-inline-end: 4px; }
-  .timeline:not(:has(.has-return)) .return-lane { height: 0; }
-  /* The chapter line: the track takes the full width, the times and the current chapter title are in one row under it. */
-  .timeline.chapter-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "track track track" "start chapter end"; gap: 0 12px; }
-  .timeline.chapter-line > span, .timeline.chapter-line:has(.has-return) > span { padding-top: 0; }
-  .chapter-line .track { grid-area: track; }
-  .chapter-line .time-start { grid-area: start; }
-  .chapter-line .time-end { grid-area: end; }
-  .chapter-now { grid-area: chapter; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
   /* The right column of every row: the colored icon of the kind, then the time in one even column (it fits h:mm:ss in a long recording). No badge around the time. */
   .row-time { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--karatala-color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
   .time-text { min-width: var(--time-width, 5ch); text-align: end; }
@@ -345,47 +397,33 @@
   .run-icons { display: inline-flex; gap: 2px; }
   .run-icons :global(svg) { fill: var(--marker-color); }
   .run-row .row-time { margin-inline-start: 0; }
-  .track { display: grid; flex: 1; min-width: 30px; }
-  .seek { position: relative; min-width: 0; }
-  /* Wide Player bar, mockup E proportions (sizes times --app-mockup-scale): pins above it, the bar with chapter gaps and a knob, then the activity cells and the time row. */
-  .chapter-line { --m: var(--app-mockup-scale); --track: calc(8px * var(--m)); --knob: calc(20px * var(--m)); }
-  .chapter-line .pins { order: -1; height: calc(24px * var(--m)); margin: 0; }
-  .chapter-line .pin { --karatala-color-muted: var(--karatala-color-focus); --karatala-color-text: var(--karatala-color-focus); }
-  .chapter-line .pin :global(.ui-button.is-icon) { width: 18px !important; min-width: 18px !important; height: 18px !important; min-height: 18px !important; background: transparent; }
-  .chapter-line .pin :global(.ui-button.is-icon svg) { width: 12px; height: 12px; opacity: 1; }
-  .chapter-line .return-lane { margin-inline: calc(var(--knob) / 2); }
-  .chapter-line .seek :global(.position-control) { --position-thumb-size: var(--knob); height: calc(28px * var(--m)); }
-  .chapter-line .seek :global(.position-slider) { position: relative; z-index: 1; height: calc(28px * var(--m)); }
-  .chapter-line .seek :global(.position-slider::-webkit-slider-runnable-track) { height: var(--track); background: transparent; }
-  .chapter-line .seek :global(.position-slider::-moz-range-track) { height: var(--track); background: transparent; }
-  .chapter-line .seek :global(.position-slider::-webkit-slider-thumb) { margin-top: calc((var(--track) - var(--knob)) / 2); opacity: 0; }
-  .chapter-line .seek :global(.position-slider::-moz-range-thumb) { opacity: 0; }
-  .bar { --bar-x: calc(var(--knob) / 2 + var(--bar-at) * (100% - var(--knob))); position: absolute; inset: 0; pointer-events: none; }
-  .bar::before { content: ""; position: absolute; inset-inline: 0; top: calc(50% - var(--track) / 2); height: var(--track); border-radius: calc(var(--track) / 2); background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
-  .bar-fill { position: absolute; left: 0; top: calc(50% - var(--track) / 2); width: var(--bar-x); height: var(--track); border-radius: calc(var(--track) / 2); background: var(--karatala-color-accent); }
-  .bar-gap { position: absolute; left: calc(var(--knob) / 2 + var(--gap-at) * (100% - var(--knob))); top: calc(50% - var(--track) / 2); width: 2px; height: var(--track); margin-left: -1px; background: var(--karatala-color-background); }
-  .bar-knob { position: absolute; left: var(--bar-x); top: calc(50% - var(--knob) / 2); width: var(--knob); height: var(--knob); margin-left: calc(var(--knob) / -2); border-radius: 50%; background: var(--karatala-color-text); }
-  .chapter-line :global(.activity-cells) { height: calc(10px * var(--m)); }
-  .timeline.chapter-line { color: var(--karatala-color-text); font-size: var(--ui-font-normal); }
-  .timeline.chapter-line > .time-start, .timeline.chapter-line > .time-end, .timeline.chapter-line > .chapter-now { padding-top: calc(4px * var(--m)); }
-  .chapter-line .chapter-now { color: var(--karatala-color-muted); }
-  .pins { position: relative; height: 26px; margin: 0 7px; }
-  .pins.empty { height: 0; }
-  .pin { position: absolute; top: 0; transform: translateX(-50%); }
-  .pin { --karatala-color-muted: var(--marker-color); }
-
-  .marker-tools { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 4px; padding: 5px 0; background: var(--karatala-color-background); }
+  /* Slider 3 (owner choice of 2026-12-29): the strip (TimelineStrip.svelte) and a 12 px time row under it; the compact player has no time row. */
+  .strip-line { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "track track track" "start chapter end"; gap: 2px 12px; margin: 4px 0; color: var(--karatala-color-text); font-size: var(--ui-font-small); line-height: 12px; font-variant-numeric: tabular-nums; }
+  .strip-line.compact-strip { grid-template-areas: "track track track"; margin: 2px 0; }
+  .track { grid-area: track; min-width: 0; }
+  .time-start { grid-area: start; }
+  .time-end { grid-area: end; }
+  .time-start.seek-preview { color: var(--karatala-color-focus); }
+  .chapter-now { grid-area: chapter; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: var(--karatala-color-muted); }
+  .tools-stack { position: sticky; top: calc(var(--app-safe-top) + var(--marker-tools-top)); z-index: 19; background: var(--karatala-color-background); }
+  .marker-tools { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 4px; padding: 5px 0; background: var(--karatala-color-background); }
   /* The filter scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a segment that rises on hover. */
   .marker-filter { display: flex; justify-content: center; min-width: 0; overflow-x: auto; padding-top: 2px; margin-top: -2px; }
   .selection-slot { display: flex; align-items: center; justify-content: center; }
+  .marker-tools.no-select, .marker-tools.edit-tools { grid-template-columns: minmax(0, 1fr); }
+  .marker-tools.edit-tools { padding: 0; }
 
   .marker-list { min-width: 0; }
   .cards { display: grid; gap: 2px; }
+  .row-motion { min-width: 0; }
   .marker-cards { margin-top: 4px; }
   /* A marker row is lower than the 44px swipe button. The shared slot centers the button item but not its row track, so the icon sat low; center the track too. */
   .marker-cards :global(.swipe-slot) { place-content: center; }
   /* Rows have no colored strip; the page color covers the swipe actions behind a row. Under shown chapters the other rows are indented. */
   .marker-cards.indent :global(.marker-row:not(.chapter-row)), .marker-cards.indent .run-row :global(.quiet-run) { padding-inline-start: 22px; }
+  /* In selection mode every check box stands in one column at the left edge, also on chapters; only the name keeps the indent (owner note of 2026-12-29). */
+  .marker-cards.indent :global(.marker-row.selecting:not(.chapter-row)) { padding-inline-start: var(--app-space-1); }
+  .marker-cards.indent :global(.marker-row.selecting:not(.chapter-row) .marker-select) { margin-inline-end: calc(22px - var(--app-space-1)); }
   .confirm-text { margin: 0 0 8px; overflow-wrap: anywhere; }
   /* Swipe or the context menu deletes a marker. This empty anchor only places the confirmation popup of a named marker. */
   .confirm-anchor { display: block; width: 0; height: 28px; }

@@ -106,7 +106,7 @@
   const editAction = $derived(edit ?? (data.mediaId && context.edit ? { label: text("Edit recording", "Редактировать запись"), path: iconPaths.edit, run: () => context.edit?.(data.mediaId!) } : undefined));
   const items = $derived([actions.next, actions.append, listenedToggle, editAction, actions.share, download, browse, external, ...menuActions,
     ...(selectable && !$recordingSelection.active ? [{ label: text("Select", "Выбрать"), path: iconPaths.select, run: () => startRecordingSelection(data.mediaId!) }] : []),
-    actions.trash && { ...actions.trash, run: () => { confirmTrash = true; } }].filter((action): action is RecordingCardAction => !!action));
+    actions.trash && { ...actions.trash, run: () => { confirmTrash = true; } }].filter((action): action is RecordingCardAction => !!action && !("disabled" in action && action.disabled)));
   const leftActions = $derived(swipeLeft ?? recordingSwipeActions($cardSwipes.left, actions));
   const rightActions = $derived(swipeRight ?? recordingSwipeActions($cardSwipes.right, actions));
 </script>

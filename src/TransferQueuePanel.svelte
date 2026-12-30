@@ -60,7 +60,7 @@
         { label: text("Download first", "Скачать первым"), path: iconPaths.arrowUp, disabled: disabled || busy, run: () => move(others[0].id) },
         { label: text("Download last", "Скачать последним"), path: iconPaths.arrowDown, disabled: disabled || busy, run: () => move(null) }] : []),
       { label: text("Cancel playlist download", "Отменить загрузку плейлиста"), path: iconPaths.close, disabled: disabled || busy, run: () => cancelJobs(group.rows) },
-    ];
+    ].filter(item => !item.disabled);
   }
   const pauseGroup = (group: DownloadGroup<TransferJob>) => batch(group.rows.filter(job => ["queued", "running", "waiting"].includes(job.status)).map(job => ({ type: "pause", id: job.id })));
   const resumeGroup = (group: DownloadGroup<TransferJob>) => batch(group.rows.flatMap((job): JobCommand[] => job.status === "paused" ? [{ type: "resume", id: job.id }] : ["failed", "interrupted", "cancelled"].includes(job.status) ? [{ type: "retry", id: job.id }] : []));
@@ -112,7 +112,7 @@
         { label: text("Move later", "Позже"), path: iconPaths.arrowDown, disabled: disabled || busy || !canMove(job, 1), run: () => move(job, 1) },
       );
     }
-    return actions;
+    return actions.filter(item => !item.disabled);
   }
 </script>
 

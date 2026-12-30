@@ -5,6 +5,8 @@
   /* The player mockups E and Zh are drawn with 16 px text; the application uses 12 px text, so their sizes are multiplied by this one factor (12/16). */
   --app-mockup-scale: .75;
   --app-safe-top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)) / var(--app-ui-scale, 1));
+  /* Shared popups with a text field open under this safe area on a narrow screen (data-ui-field-popups-top, touch-targets.ts). */
+  --ui-safe-top: var(--app-safe-top);
   --app-safe-right: calc(max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px)) / var(--app-ui-scale, 1));
   --app-safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) / var(--app-ui-scale, 1));
   --app-safe-left: calc(max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px)) / var(--app-ui-scale, 1));
@@ -21,6 +23,9 @@
   --app-marker-signal: #c3a2f0;
   --app-marker-sleep: #9ba3f2;
   --app-marker-return-point: #b3dc85;
+  /* The cells of the strip ahead of the current place are barely visible on any surface (owner requests of 2026-12-29): a share of white (dark themes) or black (light themes) mixed in linear light over the surface under the strip gives about the same contrast, near 1.3, on the page, the mini player and the panels. */
+  --app-timeline-ahead-ink: #ffffff;
+  --app-timeline-ahead-share: 1.6%;
   --app-filter-text-share: 70%;
   /* Shadows of floating panels and docks. */
   --app-shadow-soft: rgb(0 0 0 / 30%);
@@ -58,6 +63,9 @@
   /* Spacing: 4, 8, 12, 16, and 2 only inside tight text stacks and icon groups. */
   --app-space-half: 2px;
   --app-space-1: 4px;
+  /* One short motion for the actions of the Player and its tabs (owner note of 2026-12-30): rows, bars, tabs and markers appear with these values; reduced motion sets them to 0. Only transform and opacity move. */
+  --app-motion: 160ms;
+  --app-motion-ease: cubic-bezier(.2, 0, 0, 1);
   --app-space-2: 8px;
   --app-space-3: 12px;
   --app-space-4: 16px;
@@ -106,6 +114,8 @@
   --app-marker-signal: #9248e6;
   --app-marker-sleep: #4f5ff0;
   --app-marker-return-point: #6fb31f;
+  --app-timeline-ahead-ink: #000000;
+  --app-timeline-ahead-share: 24%;
   --app-filter-text-share: 100%;
   --app-shadow-soft: rgb(0 0 0 / 12%);
   --app-shadow-strong: rgb(0 0 0 / 22%);
@@ -130,7 +140,8 @@ body { min-height: var(--app-viewport-height, 100dvh); font-size: var(--ui-font-
 body:has(.ui-mini-popup)::after, body:has(> [data-ui-portal] > .ui-context-menu)::after { content: ""; position: fixed; inset: 0; z-index: 119; background: var(--app-scrim); animation: app-scrim .14s ease-out; }
 body:has(> [data-ui-portal] > .ui-context-menu)::after { z-index: 1399; }
 @keyframes app-scrim { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { body::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { body::after { animation: none !important; } :root { --app-motion: 0ms; } }
+@keyframes app-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { accent-color: var(--karatala-color-focus); }
 input[type="checkbox"] { margin: 0; }

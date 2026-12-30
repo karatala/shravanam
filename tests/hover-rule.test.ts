@@ -15,7 +15,7 @@ test("an icon without a surface keeps the text color on hover, so its glow is wh
 });
 
 test("a button that gets a surface when it is pressed does not glow on hover", () => {
-  const pressedSurface = /\.ui-button[^{}]*(\[aria-pressed="true"\]|\.is-active)[^{}]*\)?\s*\{[^}]*background:\s*(?!transparent|none)[^;}]+/;
+  const pressedSurface = /\.ui-button[^{}]*(\[aria-pressed="true"\]|\.is-active)[^{}]*\)?\s*\{[^}]*background:(?!\s*(?:transparent|none))\s*[^;}]+/;
   for (const { name, text } of sources) {
     const style = text.split("<style>")[1] ?? "";
     if (!pressedSurface.test(style)) continue;

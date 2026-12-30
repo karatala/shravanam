@@ -340,7 +340,7 @@
 </main>
 <MiniPlayer bind:height={miniHeight} bannerSpace={0} {russian} playback={miniPlayback} title="Очередь, глава 2" trackTitle="Очередь, глава 2" hasRecording opening={false}
   status={text("Loading…", "Загрузка…")} canSeek time={125} seekPending={false}
-  onseek={seconds => note(`seek ${seconds}`)()} ontoggle={note("mini toggle")} onopen={note("mini open")} />
+  shown={["bookmark", "chapter"]} onseekto={seconds => note(`seek to ${seconds}`)()} onseek={seconds => note(`seek ${seconds}`)()} ontoggle={note("mini toggle")} onopen={note("mini open")} />
 
 <style>
   .gallery { box-sizing: border-box; max-width: 1400px; margin: 0 auto; padding: var(--app-space-3) var(--app-space-3) var(--app-space-4); color: var(--karatala-color-text); font-size: var(--ui-font-normal); }

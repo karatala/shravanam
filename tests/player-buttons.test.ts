@@ -4,7 +4,9 @@ import { defaultPlayerButtons, fittingSide, moveButton, parsePlayerButtons, spli
 test("a broken value gives the default set and unknown names are skipped", () => {
   expect(parsePlayerButtons("broken")).toEqual(defaultPlayerButtons);
   expect(parsePlayerButtons({ title: ["queue"] })).toEqual(defaultPlayerButtons);
-  expect(parsePlayerButtons({ title: ["rocket", "queue"], side: ["speed"], mini: ["speed", "speed"] })).toEqual({ title: ["queue"], side: ["speed"], mini: ["speed"] });
+  // The earlier "mini" set of a stored value is ignored without a message.
+  expect(parsePlayerButtons({ title: ["rocket", "queue"], side: ["speed"], mini: ["speed", "speed"] })).toEqual({ title: ["queue"], side: ["speed"] });
+  expect(parsePlayerButtons({ title: ["queue"], side: ["speed"] })).toEqual({ title: ["queue"], side: ["speed"] });
 });
 
 test("a button is never twice in the Player and every place keeps its limit", () => {
@@ -12,7 +14,7 @@ test("a button is never twice in the Player and every place keeps its limit", ()
   // "editor" and "note" are stored names of the removed Editor and Note buttons: they are skipped as unknown.
   expect(parsed.title).toEqual(["queue", "shuffle", "sleep", "open", "bookmark"]);
   expect(parsed.side).toEqual(["speed", "repeat", "ab"]);
-  expect(parsed.mini).toEqual(["queue"]);
+  expect("mini" in parsed).toBe(false);
 });
 
 test("side buttons split evenly and the edge buttons go to More first", () => {

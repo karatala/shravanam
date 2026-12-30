@@ -10,18 +10,18 @@
   let { russian }: { russian: boolean } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let place = $state<PlayerButtonPlace>("title");
-  const places: [PlayerButtonPlace, string, string][] = [["title", "Near the title", "У названия"], ["side", "Beside Play", "Рядом с «Играть»"], ["mini", "Mini player", "Мини-плеер"]];
+  const places: [PlayerButtonPlace, string, string][] = [["title", "Near the title", "У названия"], ["side", "Beside Play", "Рядом с «Играть»"]];
   const list = $derived($playerButtons[place]);
   const full = $derived(list.length >= playerButtonLimits[place]);
   const rest = $derived(playerButtonIds.filter(id => !list.includes(id)));
-  const side = $derived(splitButtons($playerButtons.side)), mini = $derived(splitButtons($playerButtons.mini));
+  const side = $derived(splitButtons($playerButtons.side));
   const name = (id: PlayerButtonId) => playerButtonName(id, russian);
   function save(next: PlayerButtonId[]) { setPlayerButtons({ ...$playerButtons, [place]: next }); }
   /** A button is never twice in the Player, so adding it near the title takes it away from beside Play, and the other way. */
   function add(id: PlayerButtonId) {
     if (full) return;
-    const other = place === "title" ? "side" : place === "side" ? "title" : null;
-    setPlayerButtons({ ...$playerButtons, [place]: [...list, id], ...(other ? { [other]: $playerButtons[other].filter(item => item !== id) } : {}) });
+    const other = place === "title" ? "side" : "title";
+    setPlayerButtons({ ...$playerButtons, [place]: [...list, id], [other]: $playerButtons[other].filter(item => item !== id) });
   }
   // The icon of a row is its handle: a finger, a pen or the mouse drags the row to another place, as in the queue; the arrows do the same from the keyboard.
   let dragged = $state<PlayerButtonId | null>(null);
@@ -48,7 +48,6 @@
   <div class="preview" aria-label={text("Preview", "Как получится")}>
     <div class="preview-meta"><span class="preview-caption">{text("Near the title", "У названия")}</span><span class="preview-row">{@render preview($playerButtons.title)}<span class="preview-button" role="img" aria-label={text("More", "Ещё")}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d={iconPaths.more} fill="currentColor" /></svg></span></span></div>
     <div class="preview-grid"><span class="preview-row">{@render preview(side.left)}</span><span class="preview-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d={iconPaths.play} fill="currentColor" /></svg></span><span class="preview-row end">{@render preview(side.right)}</span></div>
-    <div class="preview-grid mini"><span class="preview-row">{@render preview(mini.left)}</span><span class="preview-play small" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d={iconPaths.play} fill="currentColor" /></svg></span><span class="preview-row end">{@render preview(mini.right)}</span></div>
   </div>
   <UiSegmentedGroup label={text("Place of the buttons", "Место кнопок")} class="place-group" hover="color">
     {#each places as entry (entry[0])}<UiSegmentedButton label={russian ? entry[2] : entry[1]} text={russian ? entry[2] : entry[1]} labelMode="all" fillWidth active={place === entry[0]} onclick={() => place = entry[0]} />{/each}
@@ -78,10 +77,8 @@
   .preview-row { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .preview-row.end { justify-content: flex-end; }
   .preview-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--app-space-1); }
-  .preview-grid.mini { padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .preview-button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--karatala-color-text); }
   .preview-play { display: grid; place-items: center; width: var(--karatala-control-large); height: var(--karatala-control-large); border-radius: 50%; background: var(--karatala-color-accent); color: var(--app-on-cover); }
-  .preview-play.small { width: var(--karatala-control-medium); height: var(--karatala-control-medium); }
   .speed-mark { font-weight: 600; font-size: var(--ui-font-small); }
   #player-buttons-setting :global(.place-group) { display: flex; width: 100%; margin-block: var(--app-space-2) var(--app-space-half); }
   #player-buttons-setting :global(.place-group .ui-button) { flex: 1 1 0 !important; width: auto !important; min-width: 0 !important; max-width: none !important; white-space: nowrap; }

@@ -5,16 +5,18 @@ import { savedItemGroups } from "../src/saved-items";
 
 /** Owner notes of 2026-12-28: one way to start editing, a shorter player More menu, and the place of the notes search. */
 describe("recording details actions", () => {
-  test("the cover pencil is the one edit switch: no round pencil and no edit item in the More menus", async () => {
+  test("the title pencil is the one edit switch: no round pencil and no edit item in the More menus", async () => {
     const panel = await readFile("src/LibraryPanel.svelte", "utf8");
     expect(panel).not.toContain('text("Edit subtitles", "Править субтитры")');
     expect(panel).not.toContain('text("Edit description", "Править описание")');
     const player = await readFile("src/Player.svelte", "utf8");
-    const menus = player.slice(player.indexOf("function detailsMenuItems()"), player.indexOf("function openEditor("));
-    expect(menus).not.toContain("Edit the recording");
-    // The recording page has its own cover pencil, as the Player has.
+    // The details tabs have no More menu (owner notes of 2026-12-29): the actions of a tab are in its row above the content.
+    expect(player).not.toContain("detailsMenuItems");
+    expect(await readFile("src/LibraryPanel.svelte", "utf8")).not.toContain("export function menuItems");
+    // The pencil sits at the right of the title in the Player and on the recording page (owner note of 2026-12-29), not on the cover.
     expect(player).toContain('<span class="recording-cover"');
-    expect(player.match(/class="cover-editor-button"/g)?.length).toBe(2);
+    expect(player.match(/class="edit-toggle"/g)?.length).toBe(2);
+    expect(player).not.toContain("cover-editor-button");
   });
 
   test("the player More menu has no Library and no Customize buttons items", async () => {

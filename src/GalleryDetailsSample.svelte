@@ -38,7 +38,7 @@
 <div class="sample" data-tab={tab}>
   <div class="sample-cover"><span class="sample-title">{full ? "Беседа о внимании, часть 3" : "Новая запись без материалов"}</span></div>
   <div class="sample-tabs"><DetailsTabsBar {russian} {options} value={tab} onchange={value => tab = value} /><span class="sample-menu"><UiContextMenu bind:this={menu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={menuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></span></div>
-  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} stickyTop={0} chapterLine editMode={editing}
+  <PlaybackTimeline {time} {duration} navigationDisabled={false} paused {timeline} {bookmarks} {chapters} stickyTop={0} editMode={editing}
     kinds={filter.length ? filter : undefined} onkinds={kinds => filter = kinds as MarkerFilterKind[]}
     onseek={value => time = value} onresume={value => time = value} onname={async () => {}} ondelete={async gone => { timeline = timeline.filter(item => !gone.some(entry => entry.id === item.id)); }} onpaste={async () => {}}>
     {#snippet header()}{/snippet}
@@ -55,7 +55,7 @@
     {#if full}<UiButton size="medium" text={`${text("Comments", "Комментарии")}, 12`} path={iconPaths.comment} onclick={() => commentsOpen = !commentsOpen} />
       {#if commentsOpen}<p class="sample-text">Анна: Лучшее место на 33:25.</p><p class="sample-text">Игорь: Спасибо, слушаю третий раз.</p>{/if}{/if}
   </div>{/if}
-  {#if tab === "note"}<div class="sample-page">{#if filled}<LinkedText class="sample-text" value={"Главное: слушать как в первый раз.\n\n11:40\n> The teacher answered: listen as if for the first time.\nЗаписать упражнение и повторить завтра утром."} {duration} onseek={value => time = value} />{:else}<p class="sample-text">{text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}</div>{/if}
+  {#if tab === "note"}<div class="sample-page">{#if filled}<LinkedText class="sample-text" value={"Главное: слушать как в первый раз.\n\n11:40\n> The teacher answered: listen as if for the first time.\nЗаписать упражнение и повторить завтра утром."} {duration} onseek={value => time = value} />{:else}<textarea class="sample-note" aria-label={text("Note", "Заметка")} rows="6"></textarea>{/if}</div>{/if}
   {#if tab === "fx"}<div class="sample-page"><p class="sample-text muted">{text("Sound effects of this recording: cassette correction, equalizer, compressor, limiter, noise reduction.", "Звуковые эффекты записи: коррекция кассеты, эквалайзер, компрессор, лимитер, подавление шума.")}</p></div>{/if}
 </div>
 
@@ -72,6 +72,7 @@
   .sample-title { font-size: var(--ui-font-heading); font-weight: 600; }
   .sample-text { margin: 0; color: var(--karatala-color-text); font-size: var(--ui-font-normal); }
   .muted { color: var(--karatala-color-muted); }
+  .sample-note { width: 100%; box-sizing: border-box; padding: var(--app-space-2); border: none; border-radius: var(--app-radius-control); background: var(--karatala-color-surface); color: var(--karatala-color-text); font: inherit; resize: none; }
   .sample-actions { display: flex; flex-wrap: wrap; gap: var(--app-space-1); }
   .sample-cue { display: flex; gap: var(--app-space-2); padding: var(--app-space-1); border: none; border-radius: var(--app-radius-control); background: none; color: var(--karatala-color-text); font: inherit; font-size: var(--ui-font-normal); text-align: start; }
   .sample-cue.current { background: var(--karatala-color-surface); }

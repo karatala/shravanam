@@ -5,6 +5,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { mdiBellOffOutline, mdiBellOutline } from "@mdi/js";
   import UiButton from "@karatala/ui/UiButton.svelte";
+  import ActionRow from "./ActionRow.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
@@ -72,7 +73,7 @@
   let limits = $state<Record<string, number>>({});
   let settings = $state<{ sourceId: string; title: string; subscription: FeedSubscription } | null>(null);
   /**
-   * An open playlist or channel has three tabs (2026-12-28): its recordings, its description and its one note. The description and the note are read with links and edited in place with the pencil at the right of the tabs, as on the Player.
+   * An open playlist or channel has three tabs (2026-12-28): its recordings, its description and its one note. The description and the note are read with links; a press on the text edits it in place (2026-12-29), and the tabs have no pencil.
    * They are stored with the list (db/memo.ts) and travel with the library. A followed list may have them on its source record; they show here and are saved on the list.
    */
   type ListTab = "items" | "description" | "note";
@@ -103,8 +104,10 @@
   /** Texts of the description or the note of a list that lost a conflict of the exchange on this device (data/db/versions.ts). */
   const listVersions = (playlistId: string, tab: ListTab) => tab === "note" ? listNote(playlistId)?.value.versions ?? [] : tab === "description" ? listDescription(playlistId)?.value.versions ?? [] : [];
   let versionsOpen = $state<string | null>(null);
-  let versionsMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   function takeListVersion(playlistId: string, tab: ListTab, value: string) { listEditing = `${playlistId}:${tab}`; versionsOpen = null; updateListText(playlistId, tab, value); }
+  /** The description and the note of a list are written without the pencil (owner request of 2026-12-29): an empty one is an editor, a press on its text opens the editor, and leaving it saves at once. */
+  let listNoteEditor = $state<{ focus: () => void }>();
+  function startListText(playlistId: string, tab: ListTab) { listEditing = `${playlistId}:${tab}`; void tick().then(() => listNoteEditor?.focus()); }
   async function finishListEdit() { await autosave.finish(); if (!autosaveState.error) { listEditing = null; listDrafts = {}; await onrefresh(); } }
   let removing = $state<string | null>(null);
   let creating = $state(false);
@@ -257,7 +260,7 @@
       ...(source && subscription ? [
         { label: text("Refresh list", "Обновить список"), path: iconPaths.refresh, disabled: busy || importing || !supported, run: () => action({ type: "refresh", sourceId: source.id }) },
       ] : []),
-    ];
+    ].filter(item => !item.disabled);
   }
   function openSubscription(sourceId: string, title: string, subscription: FeedSubscription) {
     failure = "";
@@ -328,14 +331,17 @@
           {@const versions = listVersions(playlist.id, tab)}
           <div class="list-tabs">
             <TextTabs label={text("Playlist pages", "Страницы плейлиста")} value={tab} onchange={value => { void finishListEdit(); listTabs[playlist.id] = value; }} options={[{ value: "items", label: text("Recordings", "Записи") }, { value: "description", label: text("Description", "Описание"), empty: !listText(playlist.id, "description").trim() }, { value: "note", label: text("Note", "Заметка"), empty: !listText(playlist.id, "note").trim() }]} />
-            {#if tab !== "items" && oncommand}<UiButton size="medium" label={editingText ? text("Finish editing", "Завершить правку") : tab === "note" ? text("Edit note", "Изменить заметку") : text("Edit description", "Изменить описание")} variant="icon" path={editingText ? iconPaths.check : iconPaths.edit} active={editingText} disabled={busy} onclick={() => { if (editingText) void finishListEdit(); else listEditing = `${playlist.id}:${tab}`; }} />{/if}
-            {#if versions.length && oncommand}<UiContextMenu bind:this={versionsMenu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => [{ label: `${text("Other versions", "Другие версии")} · ${versions.length}`, path: iconPaths.history, disabled: false, run: () => { versionsOpen = versionsOpen === `${playlist.id}:${tab}` ? null : `${playlist.id}:${tab}`; } }]}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => versionsMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
+
           </div>
           {#if tab !== "items"}<div class="list-text">
+            <!-- No More menu at the tabs (owner notes of 2026-12-29): Other versions is in the row of tab actions, only when versions exist. -->
+            <ActionRow label={text("Tab actions", "Действия вкладки")} items={versions.length && oncommand ? [{ label: `${text("Other versions", "Другие версии")} · ${versions.length}`, path: iconPaths.history, active: versionsOpen === `${playlist.id}:${tab}`, run: () => { versionsOpen = versionsOpen === `${playlist.id}:${tab}` ? null : `${playlist.id}:${tab}`; } }] : []} />
             {#if versions.length && versionsOpen === `${playlist.id}:${tab}`}<TextVersions {versions} {russian} disabled={busy} ontake={value => takeListVersion(playlist.id, tab, value)} />{/if}
-            {#if editingText}<TextEditor language="markdown" label={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} placeholder={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} maxLength={1000000} rows={10} value={shown} oninput={value => updateListText(playlist.id, tab, value)} />
-            {:else if shown.trim()}<LinkedText value={shown} {onopenlink} />
-            {:else}<p class="empty">{tab === "note" ? text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.") : text("No description yet. Press the pencil to write one.", "Описания пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}
+            <!-- The description and the note are plain text; an empty one is an editor at once and a press on the text opens the editor (owner request of 2026-12-29). Leaving the editor saves at once; the downloaded original of a description stays in its record. -->
+            {#if oncommand && (editingText || !shown.trim())}<div class="note-editor" onfocusout={event => { if (listEditing && !event.currentTarget.contains(event.relatedTarget as Node | null)) void finishListEdit(); }}><TextEditor bind:this={listNoteEditor} language="markdown" label={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} placeholder={tab === "note" ? undefined : text("Description", "Описание")} maxLength={1000000} rows={10} value={shown} onfocus={() => { listEditing = `${playlist.id}:${tab}`; }} oninput={value => updateListText(playlist.id, tab, value)} /></div>
+
+            {:else if shown.trim()}<LinkedText value={shown} {onopenlink} onedit={oncommand ? () => startListText(playlist.id, tab) : undefined} />
+            {:else}<p class="empty">{tab === "note" ? text("No note yet.", "Заметки пока нет.") : text("No description yet.", "Описания пока нет.")}</p>{/if}
             {#if autosaveState.error}<ErrorNotice message={text("Cannot save the text. Check free space, then retry. The text stays here.", "Не удалось сохранить текст. Проверьте свободное место и повторите. Текст остаётся здесь.")} action={{ label: text("Retry", "Повторить"), run: () => autosave.retry() }} />{/if}
           </div>{:else}
           {#if oncommand && editingPlaylist === playlist.id}<div class="toolbar"><UiButton size="medium" label={text("Add current recording", "Добавить текущую запись")} variant="icon" path={iconPaths.plus} disabled={busy || !currentMediaId || playlist.value.mediaIds.includes(currentMediaId)} onclick={() => savePlaylist(playlist.id, [...playlist.value.mediaIds, currentMediaId!])} /></div>{/if}
@@ -382,7 +388,7 @@
       <div class="create-list" bind:this={choiceList}>
         <ul class="playlist-choices">{#each matchingMedia.slice(0, choiceLimit) as item (item.id)}
           <li><RecordingCard data={recordingCardData(cards,library,{mediaId:item.id,title:item.value.title})} view="text" {russian} query={mediaQuery}>
-            {#snippet selection()}<UiCheckboxButton compact label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
+            {#snippet selection()}<UiCheckboxButton compact appearance="mark" label={item.value.title} text="" checked={selectedMedia.includes(item.id)} disabled={busy} onchange={checked => selectedMedia = checked ? [...selectedMedia, item.id] : selectedMedia.filter(mediaId => mediaId !== item.id)} />{/snippet}
           </RecordingCard></li>
         {/each}</ul>
         {#if matchingMedia.length > choiceLimit}{#key choiceLimit}<div aria-hidden="true" use:loadMoreOnView={() => choiceLimit += 40}></div>{/key}{/if}
@@ -427,7 +433,7 @@
   .playlist.open .playlist-entries { margin-block-end: 0; }
   .playlist.open > .toolbar { margin-block-start: var(--app-space-2); }
   .feed-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: var(--app-space-3); margin-block-end: var(--app-space-2); }
-  /* The tabs of an open list: the tab group fills the row, the pencil of the Description and Note tabs stands at its right. */
+  /* The tabs of an open list: the tab group fills the row; a menu of other versions can stand at its right. */
   .list-tabs { display: flex; align-items: center; gap: var(--app-space-1); margin-block-start: var(--app-space-2); }
   .list-text { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); }
   .playlist-header { display: grid; gap: var(--app-space-2); padding: var(--app-space-2); background: var(--karatala-color-surface); border-radius: var(--app-radius-panel); scroll-margin-top: calc(var(--app-safe-top) + var(--app-nav-height) + 34px); }

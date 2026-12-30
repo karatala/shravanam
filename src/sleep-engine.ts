@@ -261,6 +261,14 @@ export class AdaptiveSleepTimer {
         if (sleep && removed.some(marker => (marker.kind === "signal" && marker.time === sleep.time) || (marker.kind === "sleep" && marker.time === sleep.pausedAt))) delete this.markers[command.mediaId];
         return [];
       }
+      case "markers-restore": {
+        if (command.mediaId !== context.mediaId) return [];
+        const timeline = this.timelineMarkers[command.mediaId] ?? [], present = new Set(timeline.map(marker => marker.id));
+        const restored = command.markers.filter(marker => !present.has(marker.id)).map(marker => clone(marker));
+        if (!restored.length) return [];
+        this.timelineMarkers[command.mediaId] = [...timeline, ...restored].sort((first, second) => first.createdAt - second.createdAt || first.time - second.time);
+        return [];
+      }
       case "configure": {
         const changed = JSON.stringify(this.settings) !== JSON.stringify(normalizedSleepSettings(command.settings));
         this.configure(command.settings, command.speech);

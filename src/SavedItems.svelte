@@ -187,7 +187,7 @@
           <div class="material-list" class:browsing={!selecting && !query.trim()}>
             {#each matches.slice(0, visibleItems(group.mediaId)) as item (item.id)}
               <div class="material-row">
-                {#if selecting}<UiCheckboxButton compact label={text(`Select ${item.preview || labels[item.kind]}`, `Выбрать ${item.preview || labels[item.kind]}`)} text="" checked={selectedIds.includes(item.id)} onchange={checked => { selectedIds = checked ? [...selectedIds, item.id] : selectedIds.filter(id => id !== item.id); }} />{/if}
+                {#if selecting}<UiCheckboxButton compact appearance="mark" label={text(`Select ${item.preview || labels[item.kind]}`, `Выбрать ${item.preview || labels[item.kind]}`)} text="" checked={selectedIds.includes(item.id)} onchange={checked => { selectedIds = checked ? [...selectedIds, item.id] : selectedIds.filter(id => id !== item.id); }} />{/if}
                 <Icon name={icons[item.kind]} size={17} />
                 <div class="material-copy">{#if item.language}<span class="kind">{item.language}</span>{/if}
                   {#each item.matches?.length ? item.matches : [{preview:item.preview,time:item.time}] as match}

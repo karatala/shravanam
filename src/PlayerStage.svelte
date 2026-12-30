@@ -4,6 +4,8 @@
   import type { DetailsOption, DetailsTab } from "./details-tabs";
   import { uiScale } from "./ui-scale";
   import { playerPanelWidth, playerStageMode, shortStageHeight, type PlayerStageMode } from "./player-stage";
+  import { appearAgain } from "./expand-motion";
+  import { untrack } from "svelte";
 
   /**
    * The frame of the Player tab. On a phone it is one column and the page scrolls. On a tablet or a wide window it fills the window height:
@@ -11,7 +13,7 @@
    * this frame only places it with the grid, so drafts, scrolling and focus survive a change of window size.
    * The recording details tabs (owner choice of 2026-12-28, option 3 "One page": Markers, Text, About) sit under the player controls on a phone and at the top of the right panel in a wide window.
    */
-  let { russian, enabled, withCover, video, mode = $bindable("phone"), short = $bindable(false), queue, children, options = [], tab, ontab, details, menu, detailsTop = 0, barHeight = $bindable(0) }: {
+  let { russian, enabled, withCover, video, mode = $bindable("phone"), short = $bindable(false), queue, children, options = [], tab, ontab, details, menu, selectionBar, detailsTop = 0, barHeight = $bindable(0) }: {
     russian: boolean;
     /** A recording or its timeline is shown; the empty player keeps the phone layout. */
     enabled: boolean;
@@ -30,6 +32,8 @@
     details?: Snippet;
     /** The one More button of all pages, at the right of the tabs (owner notes of 2026-12-28). */
     menu?: Snippet;
+    /** The selection bar of the markers: it takes the place of the tabs while markers are selected. */
+    selectionBar?: Snippet;
     /** On a phone the tabs stick under the player block: the height of the page navigation and that block. */
     detailsTop?: number;
     barHeight?: number;
@@ -53,6 +57,9 @@
   // Without a queue a very wide window has nothing for the third column, so it keeps two columns.
   $effect(() => { const next = enabled ? playerStageMode(width, height) : "phone"; mode = next === "triple" && !queue ? "split" : next; });
   $effect(() => { short = enabled && width > height && height < shortStageHeight; });
+  // A tab change plays the short appear motion on the content of the new tab; the first tab of a recording shows at once.
+  let shownTab: DetailsTab | undefined;
+  $effect(() => { const next = tab; untrack(() => { if (shownTab && next && next !== shownTab) appearAgain(next === "marks" ? layout.querySelector(".marker-list:not([hidden])") ?? layout.querySelector(".details-empty") : layout.querySelector(".details-body")); shownTab = next; }); });
   // The frame ends at the bottom of the window, so the page itself does not scroll.
   $effect(() => { if (wide && width && height) top = layout.offsetTop; });
 </script>
@@ -62,7 +69,7 @@
   {#if wide}<div class="side-surface" aria-hidden="true"></div>{/if}
   {@render children()}
   {#if shown}
-    <div class="details-head" bind:offsetHeight={barHeight}><DetailsTabsBar {russian} {options} value={tab} onchange={value => ontab?.(value)} />{#if menu}<span class="details-menu">{@render menu()}</span>{/if}</div>
+    <div class="details-head" bind:offsetHeight={barHeight}>{#if selectionBar}{@render selectionBar()}{:else}<DetailsTabsBar {russian} {options} value={tab} onchange={value => ontab?.(value)} />{/if}{#if menu && !selectionBar}<span class="details-menu">{@render menu()}</span>{/if}</div>
     {#if emptyMarks}<p class="details-empty">{text("No markers yet. Press + to add a bookmark at the current time.", "Меток пока нет. Нажмите +, чтобы добавить закладку на текущей позиции.")}</p>{/if}
     {#if details}<div class="details-body" class:off={!bodyTab}>{@render details()}</div>{/if}
   {/if}
@@ -90,7 +97,7 @@
   .wide :global(.listening .player-dock) { grid-area: dock; position: relative; top: auto; justify-self: center; width: min(100%, var(--stage-player)); min-width: 0; }
   .wide :global(.listening .player-status) { grid-area: status; justify-self: center; width: min(100%, var(--stage-player)); }
   .wide :global(.listening .marker-list) { grid-area: panel; position: relative; z-index: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 var(--app-space-2) var(--app-space-2); }
-  .wide :global(.listening .marker-tools) { top: 0; background: var(--stage-surface); }
+  .wide :global(.listening .tools-stack), .wide :global(.listening .marker-tools) { top: 0; background: var(--stage-surface); }
   /* Marker rows and the swipe layer under them cover with the page color; in the panel that is the panel color. */
   .wide :global(.listening .marker-cards) { --karatala-color-background: var(--stage-surface); }
   .stacked :global(.listening .player-status) { margin-bottom: var(--app-space-2); }
@@ -98,7 +105,7 @@
   .wide :global(.listening .marker-list .chapter-row .chapter-item) { min-height: var(--karatala-control-large); }
   .wide :global(.listening .marker-list .marker-cards article) { min-height: var(--karatala-control-large); }
   .wide :global(.listening .marker-list .marker-cards.indent article), .wide :global(.listening .marker-list .run-row .quiet-run) { min-height: var(--karatala-row-single); }
-  .wide :global(.listening .marker-tools) { min-height: var(--karatala-control-large); }
+  .wide :global(.listening .marker-tools:not(.edit-tools)) { min-height: var(--karatala-control-large); }
   .wide :global(.listening .marker-filter .ui-button) { height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; }
 
   /* Phone: the player block, the status line, the details tabs and the content of the chosen tab, one under the other; the tabs stick under the player block. */
@@ -107,6 +114,8 @@
   .details:not(.wide) > .details-head { order: 2; min-width: 0; position: sticky; top: calc(var(--app-safe-top) + var(--details-top)); z-index: 19; padding: var(--app-space-half) 0; background: var(--karatala-color-background); }
   .details:not(.wide) :global(.listening .marker-list), .details:not(.wide) > .details-body, .details:not(.wide) > .details-empty { order: 3; min-width: 0; }
   .details:not(.wide) > .off { display: none; }
+  /* The content of the chosen tab is at least as high as the window under the tabs, plus half of the player block: a short or empty tab still lets the page scroll until the player is compact (owner note of 2026-12-30). */
+  .details:not(.wide) > .details-body:not(.off), .details:not(.wide) > .details-empty, .details:not(.wide)[data-tab="marks"] :global(.listening .marker-list:not([hidden])) { min-height: calc(var(--app-viewport-height, 100dvh) - var(--app-safe-top, 0px) - var(--details-top) - var(--details-bar) + var(--dock-height, 0px) / 2 + 40px); }
   .details:not(.wide):not([data-tab="marks"]) :global(.listening .marker-list) { display: none; }
   .details-empty { margin: var(--app-space-2) var(--app-space-2); color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
 

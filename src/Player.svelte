@@ -26,7 +26,7 @@
   import SeekIcon from "./SeekIcon.svelte";
   import { recordingCover } from "./recording-cover";
   import RecordingCard from "./RecordingCard.svelte";
-  import { recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
+  import { listeningProgress, recordingCards, recordingCardData, recordingTrackTitle, type LibraryView } from "./recording-card";
   import { recordingPlaylist } from "./playlist-view";
   import { primaryRecords } from "./library";
   import RecordingStatus from "./RecordingStatus.svelte";
@@ -64,6 +64,7 @@
   import UiMiniPopup from "@karatala/ui-rachana/UiMiniPopup.svelte";
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
+  import ActionRow from "./ActionRow.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiLoading from "@karatala/ui-rachana/UiLoading.svelte";
   import StatusBanner from "./StatusBanner.svelte";
@@ -71,7 +72,8 @@
   import MiniPlayerCompact from "./MiniPlayerCompact.svelte";
   import { miniPlayerLook } from "./mini-player-look";
   import DetailsTabsBar from "./DetailsTabsBar.svelte";
-  import { confirmedSleepSignals } from "./timeline";
+  import { combineTimeline, confirmedSleepSignals } from "./timeline";
+  import { stripKindOrder } from "./timeline-strip";
   import { chooseDetailsTab, detailsPanelViews, detailsTabForView, readMarkerFilter, saveMarkerFilter, saveDetailsTab, savedDetailsTab, type DetailsOption, type DetailsTab, type MarkerFilterKind } from "./details-tabs";
   import { playerButtons, fittingSide, playerButtonName, playerButtonIcons, playerButtonIds, type PlayerButtonId } from "./player-buttons";
   import { longWaitMs, waitNote } from "./long-wait";
@@ -81,10 +83,10 @@
   import { Capacitor } from "@capacitor/core";
   import { androidPlayer } from "./android-player";
   import { createBrowserPlayer } from "./browser-player";
-  import { initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
+  import { formatTime, initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
   import { largeCover } from "./large-cover";
-  import { pageMotion } from "./expand-motion";
+  import { appearAgain, pageMotion, popIcon } from "./expand-motion";
   import { coverSwipeCanStart, coverSwipeCollapses, coverSwipeDirection, coverSwipeOffset, type CoverSwipeStart, type CoverSwipeState } from "./cover-swipe";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
@@ -95,6 +97,9 @@
   import NativeLibraryTools from "./NativeLibraryTools.svelte";
   import { requestLibrary, libraryFailure, type NativeLibraryState } from "./library-client";
   import type { LibraryCommand } from "./library";
+  import { captureRecords } from "./recording-history";
+  import { historyKey, notifyRemoval } from "./recording-undo";
+  import HistoryButtons from "./HistoryButtons.svelte";
   import type { RecentFile } from "./recent-history";
   import UiSegmentedControl from "@karatala/ui-rachana/UiSegmentedControl.svelte";
   import SleepPanel from "./SleepPanel.svelte";
@@ -211,10 +216,11 @@
   let rowWidth = $state(0);
   /** One row that never wraps: Back, Play and Forward (about 150 px) in the middle, and as many 44 px side buttons at each edge as fit; the rest go to More. */
   // Transport: two 32 px steps, the 42 px Play and gaps (about 120 px); each side button takes 32 px and a 2 px gap.
-  const sideButtons = $derived(fittingSide($playerButtons.side.filter(id => buttonAvailable(id) && !(id === "queue" && stageWide)), rowWidth > 0 ? Math.floor((rowWidth - 120) / 2 / 34) : 2));
+  const sideButtons = $derived(fittingSide($playerButtons.side.filter(id => buttonAvailable(id) && !(id === "queue" && stageWide)), rowWidth > 0 ? Math.floor((rowWidth - 152) / 2 / 34) : 2));
   const shownButtons = $derived(new Set<PlayerButtonId>([...titleButtons, ...sideButtons.left, ...sideButtons.right]));
   const shuffleInRow = $derived(shownButtons.has("shuffle"));
-  const miniButtons = $derived($playerButtons.mini.filter(buttonAvailable));
+  // The mini player shows the same side buttons in the same order as the Player (owner request of 2026-12-29), from the one "side" setting.
+  const miniButtons = $derived($playerButtons.side.filter(buttonAvailable));
   // The two-row mini player keeps only the side buttons that fit beside Back, Play and Forward (about 100 px); a side button takes up to 40 px (the speed is wider).
   let miniWidth = $state(0);
   const miniSide = $derived(fittingSide(miniButtons, miniWidth > 0 && miniWidth < 720 ? Math.floor((miniWidth - 116) / 2 / 40) : 2));
@@ -236,7 +242,7 @@
   let navigationWidth = $state(0), navigationHeight = $state(0);
   let settingsWidth = $state(0);
   let readerHeadingHeight = $state(0);
-  let markerEditor = $state<{ flushNames: () => Promise<void> }>();
+  let markerEditor = $state<{ flushNames: () => Promise<void>; editChapter: (id: string) => void }>();
   const viewStorage = (() => { try { return localStorage; } catch { return null; } })();
   const rememberedView = androidDownloadsPreview ? null : readRememberedView(viewStorage);
   let panel = $state(androidDownloadsPreview ? "saved" : rememberedView && ["player", "saved", "settings", "search"].includes(rememberedView.panel) ? rememberedView.panel : "player");
@@ -464,17 +470,44 @@
   /** With a cover, the editor button moves onto its corner. */
   let coverFills = $state(true);
   const currentSleep = $derived(playback.sleep?.mediaId === (android ? playback.currentId : playback.libraryMediaId) ? playback.sleep : undefined);
+  /** Names can change in the edit mode also without sleep timer history: library bookmarks and A-B segments have names too. */
   const nameCurrentMarkers = $derived.by(() => {
     const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
-    return mediaId ? (markers: SleepTimelineMarker[], label: string) => nameMarkers(markers, label, mediaId, libraryMediaId) : undefined;
+    return mediaId || libraryMediaId ? (markers: SleepTimelineMarker[], label: string) => markAction(0, () => nameMarkers(markers, label, mediaId, libraryMediaId), "name:" + (markers[0]?.id ?? "")) : undefined;
+  });
+  /**
+   * One action of the person on the marks of the current recording becomes one step of the history of the recording (src/recording-history.ts). Sleep timer marks are not library records: the actions add their own Undo and Redo parts to the open group.
+   * A removal without the pencil shows "Deleted: N · Undo" (owner choice of 2026-12-29).
+   */
+  let markGroup: { undo: (() => unknown)[]; redo: (() => unknown)[] } | null = null;
+  async function markAction(count: number, run: () => Promise<unknown>, key = "") {
+    const mediaId = currentLibraryId;
+    if (!mediaId) { await run(); return; }
+    const group = markGroup = { undo: [] as (() => unknown)[], redo: [] as (() => unknown)[] };
+    try {
+      const step = await captureRecords({ mediaId, tab: "marks", key, records: () => nativeLibrary?.library.records ?? [], apply: action => libraryCommand(action), extra: () => group.undo.length > 0,
+        undo: async () => { for (const part of [...group.undo].reverse()) await part(); }, redo: async () => { for (const part of group.redo) await part(); } }, run);
+      if (count && !detailsEditing) notifyRemoval(mediaId, step, count, russian, bannerSpace);
+    } finally { if (markGroup === group) markGroup = null; }
+  }
+  const groupMarkers = (count: number, run: () => Promise<void>) => markAction(count, run);
+  const renameCurrentChapter = $derived.by(() => {
+    const mediaId = currentLibraryId;
+    return mediaId ? (id: string, title: string) => markAction(0, async () => { const record = nativeLibrary?.library.records.find(item => item.kind === "chapter" && item.id === id); if (record?.kind === "chapter") await libraryCommand({ type: "save", kind: "chapter", id, value: { ...record.value, title } }); }, "chapter:" + id) : undefined;
   });
   const pasteCurrentMarkers = $derived.by(() => {
     const mediaId = currentLibraryId;
-    return mediaId ? (markers: ClipboardMarker[]) => pasteMarkers(markers, mediaId) : undefined;
+    return mediaId ? (markers: ClipboardMarker[]) => markAction(0, () => pasteMarkers(markers, mediaId)) : undefined;
   });
   const deleteCurrentMarkers = $derived.by(() => {
     const mediaId = currentSleep?.mediaId, libraryMediaId = currentLibraryId;
-    return mediaId ? (markers: SleepTimelineMarker[]) => deleteMarkers(markers, mediaId, libraryMediaId) : undefined;
+    // Library bookmarks and A-B segments can be removed also when the recording has no sleep timer history.
+    return mediaId || libraryMediaId ? (markers: SleepTimelineMarker[]) => deleteMarkers(markers, mediaId ?? undefined, libraryMediaId) : undefined;
+  });
+  /** Removes chapters of the current recording by record id. The bookmarks in them stay; the removal mark keeps Auto search from adding them again (data/removed-chapters.ts). */
+  const deleteCurrentChapters = $derived.by(() => {
+    const mediaId = currentLibraryId;
+    return mediaId ? async (ids: string[]) => { const own = new Set(currentChapters.map(chapter => chapter.id)); const targets = ids.filter(id => own.has(id)); for (let offset = 0; offset < targets.length; offset += 500) await libraryCommand({ type: "remove-bookmarks", ids: targets.slice(offset, offset + 500) }); } : undefined;
   });
   const returnTracker = createPlaybackReturn(localStorage);
   let returnPoints = $state.raw<readonly number[]>([]);
@@ -821,6 +854,32 @@
   let detailsMode = $state<"read" | "edit">("read");
   let detailsTab = $state<DetailsTab>();
   let dockHeight = $state(0), detailsBar = $state(0);
+  /**
+   * The compact player of a phone (owner request of 2026-12-29): when the cover has scrolled away, or a text field of the details has the keyboard, the sticky part keeps only a one-line title, a thin timeline with its times and the button row.
+   * The dock keeps its full place in the page through its bottom margin (`--dock-reserve`), so the change never moves the content or the scroll position and cannot switch back and forth. A page that cannot scroll past the cover and the saved place of the dock never becomes compact, so the tabs always reach their place under the compact dock.
+   */
+  let compactDock = $state(false), dockFull = 0;
+  const dockReserve = $derived(compactDock ? Math.max(0, dockFull - dockHeight) : 0);
+  function updateCompactDock() {
+    if (panel !== "player" || stageMode !== "phone") { compactDock = false; return; }
+    const cover = playerSection?.querySelector<HTMLElement>(".recording-art")?.offsetHeight ?? 0, scrolled = window.scrollY, room = document.documentElement.scrollHeight - innerHeight;
+    const keyboard = !!window.visualViewport && window.visualViewport.height < innerHeight * 0.75 && !!document.activeElement?.closest(".player .details-body, .player .details");
+    const next = keyboard || room > cover + dockHeight / 2 + 16 && (compactDock ? scrolled > cover - 8 : scrolled > cover + 8);
+    if (next && !compactDock) dockFull = dockHeight;
+    // The change between the full and the compact player fades in, so it does not jump (owner note of 2026-12-30).
+    if (next !== compactDock) void tick().then(() => appearAgain(playerSection?.querySelector(".player-dock"), 0));
+    compactDock = next;
+  }
+  let playerSection = $state<HTMLElement>();
+  // The Play and Pause icon of the round button grows in when it changes.
+  let shownPaused: boolean | undefined;
+  $effect(() => { const paused = playback.paused; untrack(() => { if (shownPaused !== undefined && shownPaused !== paused) popIcon(playerSection?.querySelector(".play-button svg")); shownPaused = paused; }); });
+  $effect(() => { void panel; void stageMode; untrack(updateCompactDock); });
+  $effect(() => {
+    const viewport = window.visualViewport;
+    addEventListener("scroll", updateCompactDock, { passive: true }); addEventListener("resize", updateCompactDock); viewport?.addEventListener("resize", updateCompactDock); addEventListener("focusin", updateCompactDock);
+    return () => { removeEventListener("scroll", updateCompactDock); removeEventListener("resize", updateCompactDock); viewport?.removeEventListener("resize", updateCompactDock); removeEventListener("focusin", updateCompactDock); };
+  });
   let detailsFor = "", detailsPressed = false;
   const detailsMaterials = $derived((nativeDesktop || (android && !!playback.librarySupported)) && !!nativeLibrary && !!currentLibraryId);
   const detailsOptions = $derived.by((): DetailsOption[] => {
@@ -843,26 +902,30 @@
   // The kinds of the Marks page, chosen in the colored filter of the details row and kept on this device; an empty choice shows every kind.
   let markerFilter = $state<MarkerFilterKind[]>(readMarkerFilter());
   const detailsEditing = $derived(detailsMode === "edit" && !!detailsPanel);
+  /** Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in the edit mode of the details, for the one history of the recording; the tab of the step opens. */
+  function historyShortcut(event: KeyboardEvent) {
+    if (panel === "player" && detailsEditing) historyKey(event, currentLibraryId, russian, selectDetailsTab);
+    else if (panel === "editor" && readerMode === "edit") historyKey(event, readerTargetId, russian, tab => { recordingTab = tab; });
+  }
+  // Claim the keys before the Monaco editors take them for their own undo.
+  $effect(() => { addEventListener("keydown", historyShortcut, { capture: true }); return () => removeEventListener("keydown", historyShortcut, { capture: true }); });
   /** The one note of the current recording has text (2026-12-28): its tab is not empty. */
   const hasNote = $derived((nativeLibrary?.library.records ?? []).some(record => record.kind === "note" && record.value.targetId === currentLibraryId && !!record.value.text.trim()));
   /** The cover pencil: the edit mode of the details pages, or the Editor page where this Player has no details. */
   function toggleDetailsEdit() { if (detailsPanel) detailsPanel.setEditing(detailsMode !== "edit"); else openEditor(); }
-  /** The common More button of the details pages: the actions of the shown page. The cover pencil alone turns the edit mode on and off (owner note of 2026-12-28). */
-  let detailsMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
-  function detailsMenuItems() {
-    return detailsTab === "marks" ? [...(markerEditor as { menuActions?: () => { label: string; path: string; disabled?: boolean; run: () => unknown }[] } | undefined)?.menuActions?.() ?? [], ...detailsPanel?.chapterMenuItems() ?? []] : detailsPanel?.menuItems() ?? [];
-  }
+  /** The selected markers of the Player list and of the recording page: their bar replaces the details tabs. */
+  let markerSelection = $state<{ count: number; removable: boolean } | null>(null), pageMarkSelection = $state<{ count: number } | null>(null);
   function openDetailsLink(url: string) { if (browserAvailable) void browseAddress(url); else window.open(url, "_blank", "noopener,noreferrer"); }
   /**
-   * The recording page (owner choice of 2026-12-28, "the same page without the player"; it replaces the Editor page): the tabs Marks, Text, Description and FX with the common More button for a recording that does not play.
+   * The recording page (owner choice of 2026-12-28, "the same page without the player"; it replaces the Editor page): the tabs Marks, Text, Description, Note and FX for a recording that does not play.
    * The current recording keeps playing in the mini player. The current recording itself opens its details under the Player instead. The internal page id stays "editor".
    */
   let recordingTab = $state<DetailsTab>("marks");
   let recordingCounts = $state<Record<string, number | undefined>>({});
-  let recordingMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   const recordingCard = $derived(readerTargetId ? recordingCardData(libraryCards, savedLibrary, { mediaId: readerTargetId }) : undefined);
+  /** The listening ring around the round Play button of the recording page, as on the recording cards. */
+  const recordingProgress = $derived(recordingCard ? listeningProgress(recordingCard, recordingCard.duration) : { state: "none" as const, share: 0 });
   const recordingOptions = $derived<DetailsOption[]>([{ value: "marks", count: (recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0), empty: !((recordingCounts.chapters ?? 0) + (recordingCounts.bookmarks ?? 0)) }, { value: "text", count: recordingCounts.subtitles ?? 0, empty: !recordingCounts.subtitles }, { value: "about", empty: false }, { value: "note", empty: recordingCounts.note === 0 }, { value: "fx", empty: false }]);
-  function recordingMenuItems() { return libraryPanel?.menuItems() ?? []; }
   function openEditor(mediaId?: string | null, tab?: DetailsTab) {
     if (!mediaId || openDetailsFor(mediaId)) { if (!mediaId) navigate("player"); return; }
     readerMediaId = mediaId; focusedRecordId = null; readerRequest++; if (tab) recordingTab = tab; navigate("editor");
@@ -904,8 +967,10 @@
     const targets = savedLibrary ? trashTargets(savedLibrary).filter(target => mediaIds.includes(target.mediaId)) : [];
     if (targets.length) await purgeRecordings(targets);
   }
-  // A swipe down on the phone cover collapses the Player into the mini player (src/cover-swipe.ts). The cover follows the finger; a release before the threshold returns it.
+  // A swipe down on the phone cover collapses the Player into the mini player (src/cover-swipe.ts). The whole Player page follows the finger as one layer (a transform of its section, owner request of 2026-12-29);
+  // a release before the threshold, a cancelled touch or a second finger returns it. After a collapse the shift stays until the page is hidden, so the page motion starts from the place under the finger.
   let coverShift = $state(0), coverReturning = $state(false);
+  $effect(() => { if (panel !== "player") untrack(() => { coverShift = 0; coverReturning = false; }); });
   function coverSwipeArea(node: HTMLElement) {
     let drag: { start: CoverSwipeStart; state: CoverSwipeState } | null = null;
     const start = (event: TouchEvent) => {
@@ -915,6 +980,7 @@
     const move = (event: TouchEvent) => {
       const touch = event.touches[0];
       if (!drag || !touch) return;
+      if (event.touches.length > 1) { const dragged = drag.state === "dragging"; drag = null; if (dragged) { coverReturning = true; coverShift = 0; } return; }
       if (drag.state === "waiting") drag.state = coverSwipeDirection(drag.start, { x: touch.clientX, y: touch.clientY });
       if (drag.state !== "dragging") return;
       event.preventDefault();
@@ -924,7 +990,7 @@
       const current = drag, touch = event.changedTouches[0];
       drag = null;
       if (!current || current.state !== "dragging") return;
-      if (event.type === "touchend" && touch && coverSwipeCollapses(current.start, { x: touch.clientX, y: touch.clientY, time: event.timeStamp }, node.offsetHeight)) { coverShift = 0; collapsePlayer(); return; }
+      if (event.type === "touchend" && touch && coverSwipeCollapses(current.start, { x: touch.clientX, y: touch.clientY, time: event.timeStamp }, node.offsetHeight)) { collapsePlayer(); return; }
       coverReturning = true; coverShift = 0;
     };
     node.addEventListener("touchstart", start, { passive: true });
@@ -1096,9 +1162,12 @@
     await updatePlayback(() => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action));
   }
   async function nameMarkers(markers: SleepTimelineMarker[], label: string, mediaId: string | null | undefined, libraryMediaId: string | null) {
-    if (!mediaId) return;
-    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && markers.some(marker => marker.kind === "bookmark" && Math.abs(marker.time - record.value.time) < 0.1));
-    for (const marker of markers.filter(marker => !marker.id.startsWith("library-"))) await sleepCommand({ type: "marker-name", mediaId, id: marker.id, label });
+    if (!mediaId && !libraryMediaId) return;
+    const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && markers.some(marker => marker.id === `library-${record.id}` || marker.kind === "bookmark" && !marker.id.startsWith("library-") && Math.abs(marker.time - record.value.time) < 0.1));
+    const timerMarkers = mediaId ? markers.filter(marker => !marker.id.startsWith("library-")) : [];
+    for (const marker of timerMarkers) await sleepCommand({ type: "marker-name", mediaId: mediaId!, id: marker.id, label });
+    // Undo puts the earlier names of the sleep timer marks back; the library records come back through the history of the recording.
+    if (timerMarkers.length && markGroup) { const sleepId = mediaId!; markGroup.undo.push(async () => { for (const marker of timerMarkers) await sleepCommand({ type: "marker-name", mediaId: sleepId, id: marker.id, label: marker.label ?? "" }); }); markGroup.redo.push(async () => { for (const marker of timerMarkers) await sleepCommand({ type: "marker-name", mediaId: sleepId, id: marker.id, label }); }); }
     for (const record of portable) if (record.kind === "bookmark") await libraryCommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, label } });
     for (const record of nativeLibrary?.library.records ?? []) if (record.kind === "segment" && markers.some(marker => marker.kind === "ab" && marker.id === `library-${record.id}`)) await libraryCommand({ type: "save", kind: "segment", id: record.id, value: { ...record.value, label } });
   }
@@ -1110,12 +1179,19 @@
       await libraryCommand({ type: "save", kind: "bookmark", value: { mediaId, time: marker.time, label: marker.label } });
     }
   }
-  async function deleteMarkers(markers: SleepTimelineMarker[], mediaId: string, libraryMediaId: string | null) {
-    if (!mediaId) return;
+  async function deleteMarkers(markers: SleepTimelineMarker[], mediaId: string | undefined, libraryMediaId: string | null) {
+    if (!mediaId && !libraryMediaId) return;
     const bookmarks = markers.filter(marker => marker.kind === "bookmark");
     const portable = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "bookmark" && record.value.mediaId === libraryMediaId && bookmarks.some(marker => marker.id === `library-${record.id}` || !marker.id.startsWith("library-") && Math.abs(marker.time - record.value.time) < 0.1 && (!record.value.label.trim() || record.value.label.trim() === marker.label?.trim())));
     const ids = markers.filter(marker => !marker.id.startsWith("library-")).map(marker => marker.id);
-    for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
+    if (mediaId) for (let offset = 0; offset < ids.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId, ids: ids.slice(offset, offset + 500) });
+    // Undo gives the removed sleep timer marks back as they were (sleep command markers-restore).
+    const timerMarkers = markers.filter(marker => !marker.id.startsWith("library-"));
+    if (mediaId && timerMarkers.length && markGroup) {
+      const sleepId = mediaId, saved = timerMarkers.map(marker => ({ ...marker }));
+      markGroup.undo.push(async () => { for (let offset = 0; offset < saved.length; offset += 1000) await sleepCommand({ type: "markers-restore", mediaId: sleepId, markers: saved.slice(offset, offset + 1000) }); });
+      markGroup.redo.push(async () => { for (let offset = 0; offset < saved.length; offset += 500) await sleepCommand({ type: "markers-delete", mediaId: sleepId, ids: saved.slice(offset, offset + 500).map(marker => marker.id) }); });
+    }
     const segments = (nativeLibrary?.library.records ?? []).filter(record => record.kind === "segment" && markers.some(marker => marker.kind === "ab" && marker.id === `library-${record.id}`)), removed = [...portable, ...segments];
     const loop = playback.abLoop;
     if (loop?.end !== undefined && libraryMediaId) for (const record of segments) if (record.kind === "segment" && samePoint(record.value.start, loop.start) && samePoint(record.value.end, loop.end)) segmentRemoved = { mediaId: libraryMediaId, start: loop.start, end: loop.end };
@@ -1148,7 +1224,7 @@
     const mediaId = currentLibraryId, time = playback.time;
     if (!mediaId || addingBookmark) return;
     addingBookmark = true; bookmarkError = "";
-    try { await libraryCommand({ type: "save", kind: "bookmark", value: { mediaId, time, label: "" } }); }
+    try { await markAction(0, () => libraryCommand({ type: "save", kind: "bookmark", value: { mediaId, time, label: "" } })); }
     catch { bookmarkError = text("Cannot save the bookmark. Try again.", "Не удалось сохранить закладку. Повторите попытку."); }
     finally { addingBookmark = false; }
   }
@@ -1230,7 +1306,8 @@
     const browser = !stageWide && current && browserAvailable && currentSourceUrl ? [{ label: text("Open in Browser", "Открыть в браузере"), path: iconPaths.globe, disabled: !ready || browserOpening, run: () => browseAddress(currentSourceUrl) }] : [];
     const hidden = playerButtonIds.filter(id => buttonAvailable(id) && !shownButtons.has(id)).map(buttonAction);
     const intake = intakeActions().filter(action => action.path !== iconPaths.folderOpen);
-    return [...hidden, ...intake, ...browser];
+    // Only actions that can run now (owner rule of 2026-12-29).
+    return [...hidden, ...intake, ...browser].filter(action => !("disabled" in action && action.disabled));
   }
   let moreOpen = $state(false);
   const modeSupported = $derived((nativeDesktop || (android && playback.videoSupported)) && typeof playback.audioOnly === "boolean");
@@ -1352,17 +1429,17 @@
   <div class="nav-menu"><UiContextMenu bind:this={pageMenu} label={text("Menu", "Меню")} holdOnControls={false} actionsFor={pageMenuActions}><UiButton size="medium" label={text("Menu", "Меню")} path={iconPaths.menu} variant="icon" active={!!currentPage && pageSplit.menu.includes(currentPage)} aria-haspopup="menu" onclick={event => pageMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></div>
 </nav>
 
-<section data-ui-owner="Player" data-notice-page="player" class="player" class:dragging hidden={panel !== "player"} aria-label={text("Player", "Плеер")}>
+<section data-ui-owner="Player" data-notice-page="player" bind:this={playerSection} class="player" class:dragging class:swipe-returning={coverReturning} class:compact-dock={compactDock} style:--dock-reserve={`${dockReserve}px`} style:--dock-height={`${dockHeight}px`} hidden={panel !== "player"} aria-label={text("Player", "Плеер")} style:transform={coverShift ? `translateY(${coverShift}px)` : undefined} ontransitionend={event => { if (event.target === event.currentTarget) coverReturning = false; }}>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
   <PlayerStage {russian} enabled={panel === "player" && !(nativePlayer && !ready && !playback.error && !interfaceError) && !(ready && !playerShown)} withCover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo} video={inlineVideo} bind:mode={stageMode} bind:short={stageShort} queue={queueSupported || playlistQueue ? dockedQueue : undefined}
-    options={current ? detailsOptions : []} tab={detailsTab} ontab={selectDetailsTab} details={detailsMaterials ? detailsContent : undefined} menu={detailsMenuButton} detailsTop={(navigationHeight || 40) + dockHeight} bind:barHeight={detailsBar}>
+    options={current ? detailsOptions : []} tab={detailsTab} ontab={selectDetailsTab} details={detailsMaterials ? detailsContent : undefined} menu={detailsMenuButton} selectionBar={markerSelection && detailsTab === "marks" ? markerSelectionBar : undefined} detailsTop={(navigationHeight || 40) + dockHeight} bind:barHeight={detailsBar}>
     {#if coverPending && !inlineVideo}
       <!-- A calm placeholder: the status line already shows the one spinner of the opening. -->
       <div class="recording-art is-pending" aria-hidden="true"></div>
     {:else if playerCover && playerCover !== failedCover && !inlineVideo}
       <!-- A wide picture (4:3 with bars inside, as YouTube previews have, or wider) fills the 16:9 frame; a square or tall cover is shown whole. The same rule applies while it loads and after. -->
-      <div class="recording-art" class:fills={coverFills} class:returning={coverReturning} use:coverSwipeArea style:transform={coverShift ? `translateY(${coverShift}px)` : undefined} ontransitionend={() => { coverReturning = false; }}><img src={playerCover} alt="" onload={event => { const image = event.currentTarget as HTMLImageElement; coverFills = image.naturalWidth >= image.naturalHeight * 1.3; }} onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} />{#if current}<span class="cover-editor"><UiButton class="cover-editor-button" active={detailsEditing} label={detailsEditing ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={detailsPanel ? detailsEditing : undefined} variant="icon" size="large" path={iconPaths.edit} disabled={!currentLibraryId} onclick={toggleDetailsEdit} /></span>{/if}</div>
+      <div class="recording-art" class:fills={coverFills} use:coverSwipeArea><img src={playerCover} alt="" onload={event => { const image = event.currentTarget as HTMLImageElement; coverFills = image.naturalWidth >= image.naturalHeight * 1.3; }} onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? undefined} /></div>
     {/if}
     {#if !nativePlayer}<video bind:this={mediaElement} class:audio-only={!inlineVideo} playsinline preload="metadata"><track kind="captions" /></video>{/if}
     <div class="listening">
@@ -1375,15 +1452,16 @@
       {#if queuedCount > 0}<UiButton size="large" label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" aria-expanded={queueOpen} onclick={openQueue} />{/if}
     </div>
   {:else}
-  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} chapterLine compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} footer={controls}>
+  {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:selection={markerSelection} listTools={detailsEditing && detailsPanel ? markerEditTools : undefined} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} compactStrip={compactDock} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} ondeletechapters={deleteCurrentChapters} onchaptername={renameCurrentChapter} ongroup={groupMarkers} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
       <div class="player-header is-wide" bind:clientWidth={controlsWidth}>
-        {@render playerTitle(false)}
+        <!-- The title row (owner note of 2026-12-29): the edit pencil at the right of the first title line; the compact player also shows the times here instead of beside its strip. -->
+        <div class="title-row">{@render playerTitle(false)}{#if compactDock && playerShown}<span class="compact-time" class:seek-preview={seekPending}>{formatTime(displayedTime)}</span>{/if}{#if current && (!compactDock || detailsEditing)}<UiButton class="edit-toggle" size="medium" variant="icon" active={detailsEditing} label={detailsEditing ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={detailsPanel ? detailsEditing : undefined} path={iconPaths.edit} disabled={!currentLibraryId} onclick={toggleDetailsEdit} />{/if}</div>
         <div class="player-meta-row"><div class="player-meta">{@render album()}{@render status()}</div>
         <div class="header-tools flat-tools">
           {@render downloadTool()}
-          {#each titleButtons as id (id)}{@render playerButton(id, true)}{/each}
+          {#each titleButtons as id (id)}{@render playerButton(id, true, false)}{/each}
           {#if stageWide && current && browserAvailable && currentSourceUrl}<UiButton size="medium" label={text("Open in Browser", "Открыть в браузере")} variant="icon" filled path={iconPaths.globe} disabled={!ready || browserOpening} onclick={() => browseAddress(currentSourceUrl)} />{/if}
           <UiMiniPopup bind:open={moreOpen} label={text("More", "Ещё")} width={240} align="end" class="more-popup">
             {#snippet trigger(props)}<UiButton size="medium" class="more-trigger" label={text("More", "Ещё")} variant="icon" path={iconPaths.more} {...props} />{/snippet}
@@ -1410,13 +1488,15 @@
 
 <section data-ui-owner="Player" class="workspace" class:editor-page={panel === "editor"} hidden={panel === "player"} aria-label={text("Library and tools", "Библиотека и инструменты")}>
   {#if panel === "editor"}<header class="recording-heading" bind:clientHeight={readerHeadingHeight}>
-    <div class="recording-title"><span class="recording-cover" class:empty-cover={!recordingCard?.cover}>{#if recordingCard?.cover}<img src={recordingCard.cover} alt="" />{/if}{#if nativeLibrary}<span class="cover-editor"><UiButton class="cover-editor-button" active={readerMode === "edit"} label={readerMode === "edit" ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={readerMode === "edit"} variant="icon" size="small" path={iconPaths.edit} disabled={!readerTargetId} onclick={() => libraryPanel?.setEditing(readerMode !== "edit")} /></span>{/if}</span><span class="record-title" title={recordingCard?.title}>{recordingCard?.title ?? (readerTitle?.kind === "media" ? readerTitle.value.title : "")}</span>
-      <UiButton size="medium" label={text("Play this recording", "Играть эту запись")} text={text("Play", "Играть")} path={iconPaths.play} tone="primary" disabled={!readerTargetId || !nativePlayer && !savedLibrary} onclick={() => { if (readerTargetId) void openSaved(readerTargetId); }} /></div>
-    {#if nativeLibrary}<div class="details-head"><DetailsTabsBar {russian} options={recordingOptions} value={recordingTab} onchange={tab => { recordingTab = tab; }} /><span class="details-menu"><RecordingSearchButton library={savedLibrary} mediaId={readerTargetId} {russian} onopen={openSearchResult} /><UiContextMenu bind:this={recordingMenu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={recordingMenuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" disabled={!recordingMenuItems().length} onclick={event => recordingMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></span></div>{/if}
+    <div class="recording-title"><span class="recording-cover" class:empty-cover={!recordingCard?.cover}>{#if recordingCard?.cover}<img src={recordingCard.cover} alt="" />{/if}</span><span class="record-title" title={recordingCard?.title}>{recordingCard?.title ?? (readerTitle?.kind === "media" ? readerTitle.value.title : "")}</span>
+      <!-- The same round Play button as on the recording cards and in the player, with its listening ring (owner request of 2026-12-29: no "Play" text). -->
+      {#if nativeLibrary}<UiButton class="edit-toggle" size="medium" variant="icon" active={readerMode === "edit"} label={readerMode === "edit" ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={readerMode === "edit"} path={iconPaths.edit} disabled={!readerTargetId} onclick={() => libraryPanel?.setEditing(readerMode !== "edit")} />{/if}
+      <span class="recording-play">{#if recordingProgress.state !== "none"}<svg class="listening-ring" class:done={recordingProgress.state === "listened"} viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="11" /><circle class="ring-share" cx="12" cy="12" r="11" pathLength="100" stroke-dasharray={`${recordingProgress.share * 100} 100`} /></svg>{/if}<UiButton label={text("Play this recording", "Играть эту запись")} variant="icon" shape="circle" tone="primary" size="large" path={iconPaths.play} disabled={!readerTargetId || !nativePlayer && !savedLibrary} onclick={() => { if (readerTargetId) void openSaved(readerTargetId); }} /></span></div>
+    {#if nativeLibrary}<div class="details-head">{#if pageMarkSelection && recordingTab === "marks"}{@render selectionBar(pageMarkSelection.count, () => libraryPanel?.copySelectedRows(), () => libraryPanel?.deleteSelectedRows(), () => libraryPanel?.clearRowSelection())}{:else}<DetailsTabsBar {russian} options={recordingOptions} value={recordingTab} onchange={tab => { if (tab === recordingTab) return; recordingTab = tab; void tick().then(() => appearAgain(document.querySelector(".reader-content > div"))); }} />{/if}<span class="details-menu" hidden={!!pageMarkSelection && recordingTab === "marks"}><RecordingSearchButton library={savedLibrary} mediaId={readerTargetId} {russian} onopen={openSearchResult} /></span></div>{/if}
   </header>{/if}
   <div class="workspace-panel reader-content" data-notice-page="editor" hidden={panel !== "editor"}>
     {#if (nativeDesktop || (android && playback.librarySupported)) && nativeLibrary}<div hidden={!readerTargetId}>
-      <LibraryPanel bind:this={libraryPanel} embedded ownMarks shownView={recordingTab === "marks" ? "marks" : detailsPanelViews[recordingTab]} bind:counts={recordingCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} focusRequest={readerRequest} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : recordingCard?.duration ?? 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
+      <LibraryPanel bind:this={libraryPanel} bind:selection={pageMarkSelection} embedded ownMarks ontab={tab => { recordingTab = tab; }} shownView={recordingTab === "marks" ? "marks" : detailsPanelViews[recordingTab]} bind:counts={recordingCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId ?? undefined, sleep: currentSleep}} onplaybackcommand={command} headingHeight={readerHeadingHeight} bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "editor"} bind:mode={readerMode} library={nativeLibrary.library} currentMediaId={readerTargetId} {focusedRecordId} focusRequest={readerRequest} onrefresh={refreshLibrary} time={readerTargetId === currentLibraryId ? playback.time : 0} seekTime={readerTargetId === currentLibraryId ? displayedTime : 0} seekPending={readerTargetId === currentLibraryId && seekPending} seekDisabled={readerTargetId === currentLibraryId ? !canSeek : libraryLoading || mediaChanges > 0} duration={readerTargetId === currentLibraryId ? playback.duration : recordingCard?.duration ?? 0} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => readerTargetId === currentLibraryId ? seekTo(time) : openSaved(readerTargetId!, time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
     </div>
     {:else if !nativePlayer && savedLibrary && readerTargetId}<SavedReader library={savedLibrary} currentMediaId={readerTargetId} {focusedRecordId} {russian} onrefresh={refreshLibrary} onseek={time => openSaved(readerTargetId!, time)} />
     {/if}
@@ -1532,34 +1612,42 @@
 {/if}
 {#if queueError}<ErrorNotice message={queueError.message} action={{ label: text("Retry", "Повторить"), run: async () => { if (queueError) await queueAction(queueError.action); } }} />{/if}
 {#snippet dockedQueue()}{@render queueSheet(true)}{/snippet}
-{#snippet detailsMenuButton()}<RecordingSearchButton library={savedLibrary} mediaId={currentLibraryId} {russian} onopen={openSearchResult} /><UiContextMenu bind:this={detailsMenu} label={text("Recording actions", "Действия с записью")} holdOnControls={false} actionsFor={detailsMenuItems}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" disabled={!detailsMenuItems().length} onclick={event => detailsMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/snippet}
+<!-- "Selected: N" with Copy, Delete and Clear in place of the details tabs (owner choice of 2026-12-29, menu 3). -->
+{#snippet selectionBar(count: number, oncopy: () => void, ondelete: (() => void) | undefined, onclear: () => void)}<div class="selection-bar" role="toolbar" aria-label={text("Selected markers", "Выбранные метки")}><span class="selection-text" role="status">{text(`Selected: ${count}`, `Выбрано: ${count}`)}</span>{#if count}<UiButton size="medium" variant="icon" label={text("Copy", "Копировать")} path={iconPaths.copy} onclick={oncopy} />{#if ondelete}<UiButton size="medium" variant="icon" label={text("Delete", "Удалить")} path={iconPaths.delete} onclick={ondelete} />{/if}{/if}<UiButton size="medium" variant="icon" label={text("Clear selection", "Снять выбор")} path={iconPaths.close} onclick={onclear} /></div>{/snippet}
+{#snippet markerSelectionBar()}{#if markerSelection}{@const timeline = markerEditor as unknown as { copySelected: () => void; deleteSelected: () => void; clearSelection: () => void }}{@render selectionBar(markerSelection.count, () => timeline.copySelected(), markerSelection.removable ? () => timeline.deleteSelected() : undefined, () => timeline.clearSelection())}{/if}{/snippet}
+{#snippet markHistory()}<HistoryButtons mediaId={currentLibraryId} {russian} disabled={detailsPanel?.busyNow()} ontab={selectDetailsTab} />{/snippet}
+<!-- The edit row of the Markers tab (owner choice of 2026-12-29, variant 1): it stands in place of the Select check and the filter. Chapter opens the name field of the new or existing chapter in this list. -->
+{#snippet markerEditTools()}<ActionRow label={text("Marker actions", "Действия с метками")} items={detailsPanel?.markEditActions(id => markerEditor?.editChapter(id)) ?? []} disabled={detailsPanel?.busyNow()} end={markHistory} />{/snippet}
+<!-- The tabs have no More menu (owner notes of 2026-12-29): the search stands at their right edge on every tab, and the actions of a tab are in its row above the content (ActionRow). -->
+{#snippet detailsMenuButton()}<RecordingSearchButton library={savedLibrary} mediaId={currentLibraryId} {russian} onopen={openSearchResult} />{/snippet}
 {#snippet detailsContent()}{#if nativeLibrary && currentLibraryId}
-  <LibraryPanel bind:this={detailsPanel} embedded bottomOffset={bannerSpace} shownView={detailsTab && detailsTab !== "marks" ? detailsPanelViews[detailsTab] : undefined} bind:counts={detailsCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId, sleep: currentSleep}} onplaybackcommand={command}
+  <LibraryPanel bind:this={detailsPanel} embedded ontab={selectDetailsTab} bottomOffset={bannerSpace} shownView={detailsTab && detailsTab !== "marks" ? detailsPanelViews[detailsTab] : undefined} bind:counts={detailsCounts} onopenlink={openDetailsLink} playbackState={{...playback, libraryMediaId: currentLibraryId, sleep: currentSleep}} onplaybackcommand={command}
     active={panel === "player" && (detailsTab === "text" || detailsTab === "about" || detailsTab === "note" || detailsTab === "fx")} bind:mode={detailsMode} library={nativeLibrary.library} currentMediaId={currentLibraryId} onrefresh={refreshLibrary} time={playback.time} seekTime={displayedTime} {seekPending} seekDisabled={!canSeek}
     duration={playback.duration} loading={libraryLoading || playback.loading} oncommand={libraryCommand} onseek={time => seekTo(time)} onplay={(mediaId, playlistId, time) => libraryCommand({ type: "play", mediaId, ...(playlistId ? { playlistId } : {}), ...(time === undefined ? {} : { time }) })} />
 {/if}{/snippet}
-{#snippet controls()}<div class="control-row flat-tools" bind:clientWidth={rowWidth}>
-  <div class="row-side start">{#each sideButtons.left as id (id)}{@render playerButton(id, true)}{/each}</div>
-  <div class="transport">
-    <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" filled={false} size="large" disabled={!canSeek || !!openingCard} onclick={() => seekBy(-playback.backward)}><SeekIcon seconds={playback.backward} size={28} /></UiButton>
+<!-- The control row (owner request of 2026-12-29): each side and Back, Play and Forward are a shared segment group, as in the style guide; the mini player shows the same buttons without groups. -->
+{#snippet controls()}<div class="control-row" bind:clientWidth={rowWidth}>
+  <div class="row-side start">{#if sideButtons.left.length}<UiSegmentedGroup class="player-side" label={text("Player buttons", "Кнопки плеера")} shape="pill" even hover="color" size="large">{#each sideButtons.left as id (id)}{@render playerButton(id, true, true)}{/each}</UiSegmentedGroup>{/if}</div>
+  <UiSegmentedGroup class="transport" label={text("Playback", "Воспроизведение")} shape="pill" hover="color" size="large">
+    <UiButton class="seek-button back" label={text(`Back ${playback.backward} seconds`, `Назад ${playback.backward} секунд`)} variant="icon" size="large" disabled={!canSeek || !!openingCard} onclick={() => seekBy(-playback.backward)}><SeekIcon seconds={playback.backward} size={compactDock ? 20 : 28} /></UiButton>
     <UiButton class="play-button" tone="primary" shape="circle" size={42} iconSize={20} label={playback.paused ? text("Play", "Воспроизвести") : text("Pause", "Пауза")} disabled={!current || playback.loading && !playback.opening && !openingCard} onclick={() => command({ type: "toggle" })} variant="icon" path={iconPaths[playback.paused ? "play" : "pause"]} />
-    <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" filled={false} size="large" disabled={!canSeek || !!openingCard} onclick={() => seekBy(playback.forward)}><SeekIcon seconds={playback.forward} forward size={28} /></UiButton>
-  </div>
-  <div class="row-side end">{#each sideButtons.right as id (id)}{@render playerButton(id, true)}{/each}</div>
+    <UiButton class="seek-button forward" label={text(`Forward ${playback.forward} seconds`, `Вперёд ${playback.forward} секунд`)} variant="icon" size="large" disabled={!canSeek || !!openingCard} onclick={() => seekBy(playback.forward)}><SeekIcon seconds={playback.forward} forward size={compactDock ? 20 : 28} /></UiButton>
+  </UiSegmentedGroup>
+  <div class="row-side end">{#if sideButtons.right.length}<UiSegmentedGroup class="player-side" label={text("Player buttons", "Кнопки плеера")} shape="pill" even hover="color" size="large">{#each sideButtons.right as id (id)}{@render playerButton(id, true, true)}{/each}</UiSegmentedGroup>{/if}</div>
 </div>{/snippet}
-<!-- One flat button of the set in Settings, View, "Player buttons". inPlayer: the speed offers its own value, and only the Player has the custom speed popup. -->
-{#snippet playerButton(id: PlayerButtonId, inPlayer: boolean)}
-  {#if id === "bookmark"}<UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" size="large" filled={false} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark} onclick={addBookmark} />
-  {:else if id === "ab" || id === "repeat" || id === "shuffle"}<PlaybackModes only={[id]} filled={false} {playback} {russian} disabled={!ready || !current} oncommand={command} />
+<!-- One button of the set in Settings, View, "Player buttons". inPlayer: the speed offers its own value, and only the Player has the custom speed popup. grouped: in a segment group the button has the segment surface; else it is flat and gets the accent fill only while it is on (shared toggle rule). -->
+{#snippet playerButton(id: PlayerButtonId, inPlayer: boolean, grouped: boolean)}
+  {#if id === "bookmark"}<UiButton label={text("Add bookmark", "Добавить закладку")} variant="icon" size="large" filled={grouped} path={iconPaths.bookmarkAdd} disabled={!currentLibraryId || !ready || !!openingCard || playback.loading || libraryLoading || addingBookmark} onclick={addBookmark} />
+  {:else if id === "ab" || id === "repeat" || id === "shuffle"}<PlaybackModes only={[id]} filled={grouped} bare={grouped} {playback} {russian} disabled={!ready || !current} oncommand={command} />
   {:else if id === "speed"}
-    {#if inPlayer && panel === "player"}<span class="speed-control" bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
+    {#if inPlayer && panel === "player"}<span class="speed-control" class:ui-segment-part={grouped} bind:this={customSpeedAnchor}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions} disabled={!current || coupledTape} onchange={value => { if (value === "custom") customSpeedOpen = true; else command({ type: "speed", value: Number(value) }); }} /></span>
     <UiMiniPopup bind:open={customSpeedOpen} anchorElement={customSpeedAnchor} label={text("Custom speed", "Своя скорость")} width={200} align="end" initialFocus="input">
       <UiNumberStepper label={text("Speed", "Скорость")} value={speed} min={0.25} max={3} step={0.05} largeStep={0.25} decimalPlaces={2} allowFractionalInput suffix="×" field={{ onchange: event => { if (event.currentTarget.reportValidity()) command({ type: "speed", value: Number(event.currentTarget.value) }); } }} />
     </UiMiniPopup>
-    {:else}<span class="speed-control"><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>{/if}
-  {:else if id === "queue"}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled={false} size="large" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />
-  {:else if id === "sleep"}<UiButton label={sleepOn ? text("Sleep timer: on", "Таймер сна: включён") : text("Sleep timer: off", "Таймер сна: выключен")} path={iconPaths.moon} variant="icon" filled={false} size="large" active={sleepOn} onclick={() => sleepCommand({ type: sleepOn ? "stop" : "start" })} />
-  {:else}<UiButton label={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} variant="icon" filled={false} size="large" onclick={() => void openFiles()} />{/if}
+    {:else}<span class="speed-control" class:ui-segment-part={grouped}><UiWheelButton class="is-inline" wheel label={text("Speed", "Скорость")} value={String(speed)} options={speedOptions.filter(option => option.value !== "custom")} disabled={!current || coupledTape} onchange={value => command({ type: "speed", value: Number(value) })} /></span>{/if}
+  {:else if id === "queue"}<UiButton label={text("Playback queue", "Очередь воспроизведения")} path={iconPaths.playlist} variant="icon" filled={grouped || queuedCount > 0} size="large" active={queuedCount > 0} aria-expanded={queueOpen} onclick={openQueue} />
+  {:else if id === "sleep"}<UiButton label={sleepOn ? text("Sleep timer: on", "Таймер сна: включён") : text("Sleep timer: off", "Таймер сна: выключен")} path={iconPaths.moon} variant="icon" filled={grouped || sleepOn} size="large" active={sleepOn} onclick={() => sleepCommand({ type: sleepOn ? "stop" : "start" })} />
+  {:else}<UiButton label={text("Open files", "Открыть файлы")} path={iconPaths.folderOpen} variant="icon" filled={grouped} size="large" onclick={() => void openFiles()} />{/if}
 {/snippet}
 {#snippet playerTitle(withAlbum: boolean)}<h2 class:empty={!playerShown} title={currentTitle}>
   {currentTrackTitle ?? (nativeDesktop || android ? text("Open a file or a YouTube link", "Откройте файл или ссылку YouTube") : text("Open a file to start listening", "Откройте файл для воспроизведения"))}
@@ -1573,9 +1661,9 @@
 {/snippet}
 <!-- Listen/Watch. In the More popup it shows its labels and fills the width; a choice also closes the popup. -->
 {#snippet playModeSwitch(inPopup: boolean)}<UiSegmentedGroup label={text("Playback mode", "Режим воспроизведения")} class={inPopup ? "more-mode-group" : "is-compact"} hover="color"><UiSegmentedButton label={text("Listen", "Слушать")} text={text("Listen", "Слушать")} size={inPopup ? "large" : navigationSize} fillWidth={inPopup} path={iconPaths.volume} labelMode={inPopup ? "all" : "icons"} active={playback.audioOnly} disabled={!ready || playback.loading} onclick={() => { moreOpen = false; command({ type: "audio-only", value: true }); }} /><UiSegmentedButton label={text("Watch", "Смотреть")} title={nativeDesktop && current?.kind === "video" && playback.videoWindowOpen === false ? text("Open video window", "Открыть окно видео") : undefined} text={text("Watch", "Смотреть")} size={inPopup ? "large" : navigationSize} fillWidth={inPopup} path={iconPaths.watch} labelMode={inPopup ? "all" : "icons"} active={!playback.audioOnly} disabled={!ready || playback.loading || (android && current?.kind !== "video")} onclick={() => { moreOpen = false; command({ type: "audio-only", value: false }); }} /></UiSegmentedGroup>{/snippet}
-{#snippet miniLeft()}{#each miniSide.left as id (id)}{@render playerButton(id, false)}{/each}{/snippet}
-{#snippet miniRight()}{#each miniSide.right as id (id)}{@render playerButton(id, false)}{/each}{/snippet}
-{#snippet miniCompact()}{#each miniButtons.slice(-2) as id (id)}{@render playerButton(id, false)}{/each}{/snippet}
+{#snippet miniLeft()}{#each miniSide.left as id (id)}{@render playerButton(id, false, false)}{/each}{/snippet}
+{#snippet miniRight()}{#each miniSide.right as id (id)}{@render playerButton(id, false, false)}{/each}{/snippet}
+{#snippet miniCompact()}{#each miniButtons.slice(-2) as id (id)}{@render playerButton(id, false, false)}{/each}{/snippet}
 {#snippet shuffleAction()}<PlaybackModes only={["shuffle"]} {playback} {russian} disabled={!ready || !current} oncommand={command} />{/snippet}
 {#if queueOpen && !(panel === "player" && stageWide)}{@render queueSheet(false)}{/if}
 {#snippet queueSheet(docked: boolean)}
@@ -1600,7 +1688,7 @@
     ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} buttons={miniCompact} />
   {:else}
   <MiniPlayer bind:height={miniHeight} bind:width={miniWidth} {bannerSpace} {russian} {playback} title={currentTitle} trackTitle={currentTrackTitle ?? current?.name} hasRecording={!!current} opening={!!openingCard} status={playbackStatus} {canSeek} time={displayedTime} {seekPending}
-    onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} left={miniLeft} right={miniRight} marks={openingCard ? [] : bookmarkMarkers.map(marker => ({ time: marker.time, label: marker.label ?? "" }))} chapters={openingCard ? [] : currentChapters.map(chapter => chapter.time)} onseekto={time => seekTo(time)} />
+    onseek={seekBy} ontoggle={() => command({ type: "toggle" })} onopen={() => navigate("player")} left={miniLeft} right={miniRight} marks={openingCard ? [] : combineTimeline(currentSleep?.timeline ?? [], libraryMarkers)} chapters={openingCard ? [] : currentChapters} shown={markerFilter.length ? markerFilter : stripKindOrder} onseekto={time => seekTo(time)} />
   {/if}
 {/if}
 <style>
@@ -1611,17 +1699,10 @@
   :global(::view-transition-group(player-sheet)), :global(::view-transition-old(root)), :global(::view-transition-new(root)) { animation-duration: 200ms; }
   .recording-art { min-width: 0; aspect-ratio: 16 / 9; overflow: hidden; background: var(--karatala-color-background); }
   .recording-art { position: relative; }
-  .recording-art.returning { transition: transform 180ms ease-out; }
-  @media (prefers-reduced-motion: reduce) { .recording-art.returning { transition: none; } }
+  .player.swipe-returning { transition: transform 180ms ease-out; }
+  @media (prefers-reduced-motion: reduce) { .player.swipe-returning { transition: none; } }
   .recording-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .recording-art.fills img { object-fit: cover; }
-  /* A white pencil in the corner opens the Editor of this recording. A soft shade under it and a shadow on the icon keep it readable on light and dark covers. Only the button takes pointer input; the rest of the cover stays free. */
-  .cover-editor { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: flex; align-items: flex-end; justify-content: flex-end; width: 88px; height: 64px; padding: 4px; box-sizing: border-box; background: radial-gradient(circle at bottom right, var(--app-cover-shade), transparent 70%); pointer-events: none; }
-  .cover-editor :global(.cover-editor-button) { pointer-events: auto; --karatala-color-text: var(--app-on-cover); color: var(--app-on-cover); filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%)); }
-  /* The edit mode of the details is on: the pencil takes the accent color. */
-  .cover-editor :global(.cover-editor-button[aria-pressed="true"]) { --karatala-color-text: var(--karatala-color-focus); color: var(--karatala-color-focus); }
-  /* The pencil is pure white on the picture: a flat icon button dims its icon, which is too weak over a light cover. */
-  .cover-editor :global(.cover-editor-button.cover-editor-button.cover-editor-button.cover-editor-button svg) { opacity: 1; }
   .recording-art.is-pending { display: flex; align-items: center; justify-content: center; background: var(--karatala-color-background); }
   .player-loading { display: flex; align-items: center; justify-content: center; gap: var(--app-space-2); min-height: 160px; color: var(--karatala-color-muted); }
   .listening { min-width: 0; }
@@ -1638,29 +1719,47 @@
 
   /* One control row under the timeline (owner choice of 2026-12-27, "all controls in one row"): side buttons at each edge and Back, round Play and Forward exactly in the middle. It never wraps; buttons that do not fit are in More. */
   .control-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--app-space-1); margin-block-start: var(--app-space-2); }
-  .transport { display: flex; align-items: center; justify-content: center; gap: var(--app-space-1); }
+  /* The groups are shared segment groups in the pill shape (owner request of 2026-12-29): the look of the earlier player groups, with the shared accent fill of an on button. Only the variables of the shape are set here. */
+  /* The side groups are mirror images (owner note of 2026-12-29): equal 40 px cells without gaps, so an on button fills its cell up to the group edge. */
+  .control-row :global(.player-side) { --ui-segment-pill-cell: 40px; --ui-segment-pill-height: calc(var(--karatala-control-large) + 4px); max-width: 100%; }
+  .compact-dock .control-row :global(.player-side) { --ui-segment-pill-cell: 32px; --ui-segment-pill-height: calc(var(--karatala-control-medium) + 2px); }
+  .control-row > :global(.transport) { --ui-segment-pill-padding: 2px 8px; --ui-segment-pill-gap: var(--app-space-1); --ui-segment-pill-surface: color-mix(in srgb, var(--karatala-color-accent) 45%, var(--karatala-color-background)); justify-self: center; }
   /* A seek button shows its step in seconds under the arrow, inside the button. The step number is inside the icon, so it keeps full strength to stay readable. */
-  .transport :global(.seek-button) { justify-content: center; padding: 0; color: var(--karatala-color-text); }
-  .transport :global(.seek-button.ui-button.is-icon svg) { opacity: 1; }
-  .row-side { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
+  .control-row :global(.seek-button) { justify-content: center; padding: 0; }
+  .control-row :global(.seek-button.ui-button.is-icon svg) { opacity: 1; }
+  .row-side { display: flex; align-items: center; min-width: 0; }
   .row-side.end { justify-content: flex-end; }
-  .row-side :global(.play-modes), .header-tools :global(.play-modes) { gap: var(--app-space-half); }
-  /* Flat buttons: no surface at rest, icons at full strength, and the accent surface when a mode is on. */
-  .flat-tools :global(.ui-button.is-icon:not(.is-primary)) { background: transparent; box-shadow: none; color: var(--karatala-color-text); border-radius: var(--app-radius-control); }
+  .header-tools :global(.play-modes) { gap: var(--app-space-half); }
+  /* Flat buttons near the title: no surface at rest and icons at full strength. A button that is on keeps its accent fill from the shared toggle rule. */
+  .flat-tools :global(.ui-button.is-icon:not(.is-primary, [aria-pressed="true"])) { background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .flat-tools :global(.ui-button.is-icon:not(.is-primary) svg) { opacity: 1; }
-  .flat-tools :global(.ui-button.is-icon.is-active:not(.is-primary)) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
-  /* Hover rule (owner decision of 2026-12-28): a button with a surface does not glow; only its surface gets lighter. */
-  .flat-tools :global(.ui-button.ui-button.ui-button.ui-icon-button.ui-icon-button.is-active:not(.is-primary):is(:hover:where([data-ui-hover="true"] *), :focus-visible):not(:disabled)) { filter: none; color: var(--app-on-cover); background: color-mix(in srgb, var(--karatala-color-accent) 70%, var(--karatala-color-background)); }
-  .flat-tools :global(.speed-control .ui-button) { background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
   .speed-control { --wheel-inline-radius: var(--karatala-radius-control, 5px); }
+  .speed-control :global(.ui-button) { font-weight: 600; }
   /* One fixed width for every speed, also a custom one such as 1.25×, so the buttons beside it never move. */
   .speed-control :global(.ui-wheel-button.is-inline .ui-combo-trigger.ui-button.ui-combo-trigger) { box-sizing: border-box; width: 48px; min-width: 48px; justify-content: center; }
-  @container (max-width: 210px) { .player-header, .control-row, .transport { gap: var(--app-space-half); } }
+  @container (max-width: 210px) { .player-header, .control-row { gap: var(--app-space-half); } }
   /* Wide Player: the title starts at the left, with the album and the state under it; the tools stay at the top right. */
   .player-header.is-wide { display: flex; flex-direction: column; align-items: stretch; gap: var(--app-space-1); margin-block-end: var(--app-space-2); }
   /* Under the full-width title: the playlist, size and counts at the left, the flat buttons and More at the right. */
+  /* The title takes the free width and wraps before the pencil; the pencil stays at the level of the first line. */
+  .selection-bar { display: flex; flex: 1; align-items: center; gap: var(--app-space-1); min-width: 0; min-height: var(--karatala-control-medium); animation: app-appear var(--app-motion) var(--app-motion-ease); }
+  .selection-text { flex: 1; min-width: 0; font-weight: 600; }
+  .title-row { display: flex; align-items: flex-start; gap: var(--app-space-2); min-width: 0; }
+  .title-row h2 { flex: 1; min-width: 0; }
+  /* The edit pencil: a flat icon; while the edit mode is on it has the pressed surface, which only gets lighter on hover (hover rule). */
   .player-meta-row { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-width: 0; }
-  .is-wide h2 { text-align: start; font-size: var(--ui-font-title); font-weight: 600; line-height: 1.25; }
+  /* The compact phone player: see compactDock. Only the title line, the thin timeline with its times and the buttons stay; the buttons take the normal size. */
+  .compact-dock :global(.player-dock) { margin-bottom: var(--dock-reserve, 0px); }
+  .compact-dock .player-meta-row { display: none; }
+  .compact-dock .is-wide h2 { -webkit-line-clamp: 1; line-clamp: 1; }
+  /* The times of the compact player: tabular digits that never shrink. */
+  .compact-time { flex: none; align-self: center; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .compact-time.seek-preview { color: var(--karatala-color-focus); }
+  .compact-dock .control-row { margin-block-start: var(--app-space-1); }
+  .compact-dock .control-row :global(.ui-button.ui-size-large) { width: var(--karatala-control-medium) !important; min-width: var(--karatala-control-medium) !important; height: var(--karatala-control-medium) !important; min-height: var(--karatala-control-medium) !important; }
+  .compact-dock .control-row :global(.play-button.ui-button) { width: var(--karatala-control-large) !important; min-width: var(--karatala-control-large) !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; }
+  /* The title is always one standard size smaller and at most two lines (owner request of 2026-12-29); its tooltip has the full title. */
+  .is-wide h2 { text-align: start; font-size: var(--ui-font-heading); font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .is-wide .player-meta { gap: var(--app-space-half) var(--app-space-2); }
   .player-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-half) var(--app-space-2); min-width: 0; }
   .player-meta .player-album { margin: 0; }
@@ -1683,16 +1782,22 @@
   .workspace { margin-top: var(--app-space-2); }
   .workspace[hidden] { display: none; }
   .editor-page { display: flex; flex-direction: column; }
-  .recording-heading { display: grid; gap: var(--app-space-2); margin-bottom: var(--app-space-2); }
+  /* One column that never grows wider than the page: a long title or the tabs must not widen the document (2026-12-29). */
+  .recording-heading { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--app-space-2); margin-bottom: var(--app-space-2); }
   .recording-title { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
-  /* The cover of the recording page carries the same edit pencil as the Player cover; without a cover a control surface holds it. */
+  /* The small cover of the recording page; without a picture a control surface holds its place. */
   .recording-cover { position: relative; display: block; width: 48px; height: 48px; overflow: hidden; border-radius: var(--karatala-radius-small, 6px); flex: none; }
   .recording-cover > img { width: 100%; height: 100%; object-fit: cover; }
   .recording-cover.empty-cover { background: var(--karatala-color-surface); }
-  /* The small cover keeps the shade of the large one, but its dark part reaches the pencil, so a light picture does not hide it. */
-  .recording-cover .cover-editor { width: 48px; height: 48px; padding: 2px; background: radial-gradient(circle at bottom right, var(--app-cover-shade) 45%, transparent 100%); }
+  /* The ring of RecordingCard.svelte around the round Play button. */
+  /* A More button without items is not shown, but keeps its place, so the search button beside it does not move (2026-12-29). */
+  .recording-play { position: relative; display: inline-grid; place-items: center; flex: none; }
+  .recording-play .listening-ring { position: absolute; inset: -3px; width: calc(100% + 6px); height: calc(100% + 6px); pointer-events: none; overflow: visible; }
+  .recording-play .ring-track, .recording-play .ring-share { fill: none; stroke-width: 1.5; }
+  .recording-play .ring-track { stroke: color-mix(in srgb, var(--karatala-color-neutral) 80%, var(--karatala-color-background)); }
+  .recording-play .ring-share { stroke: var(--karatala-color-focus); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 12px 12px; }
   .record-title { font-size: var(--ui-font-normal); font-weight: 600; min-width: 0; overflow-wrap: anywhere; flex: 1; }
-  .recording-heading .details-head { display: flex; align-items: center; gap: var(--app-space-1); }
+  .recording-heading .details-head { display: flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
   .recording-heading .details-menu { display: flex; flex: none; }
   /* The section caption and icons stay under the page tabs while the settings scroll, as the Library controls do. */
   .source-panel { margin-top: var(--app-space-2); max-width: 760px; }

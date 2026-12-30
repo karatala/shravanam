@@ -39,12 +39,13 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <article {...rest} class={["marker-row", rest.class]} class:current class:strong class:selecting style:--marker-color={color}>
   <form class="marker-row-heading" onsubmit={event => { event.preventDefault(); oncommit?.(); }}>
-    {#if selecting && oncheck}<span class="marker-select"><UiCheckboxButton compact label={checkLabel} {checked} disabled={checkDisabled} onchange={value => oncheck(value)} text="" /></span>{/if}
+    {#if selecting && oncheck}<span class="marker-select"><UiCheckboxButton compact appearance="mark" label={checkLabel} {checked} disabled={checkDisabled} onchange={value => oncheck(value)} text="" /></span>{/if}
     {#if editing && onnameinput}
       <div class="name-field"><UiTextInput bind:input={ownInput} type="text" aria-label={inputLabel} {maxlength} {placeholder} value={name} oninput={event => onnameinput(event.currentTarget.value)} onkeydown={event => { if (event.key === "Escape") { event.preventDefault(); oncancel?.(); } }} onblur={() => oncommit?.()} {disabled} /></div>
     {:else}
-      <!-- The name is plain text, so a swipe over it works; it is not a button, because the shared swipe does not start on buttons. -->
-      <span class="marker-name-zone" class:placeholder={!name.trim()} role="button" tabindex="0" aria-label={onrename ? inputLabel : timeLabel} onclick={pressName} onkeydown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pressName(); } }}>{name.trim() || placeholder}</span>
+      <!-- The name is plain text, so a swipe over it works; it is not a button, because the shared swipe does not start on buttons.
+        It has no touch hint (data-tooltip-disabled): a hint took the hold of the finger, so the hold did not start the selection and a stroke (owner note of 2026-12-30). -->
+      <span class="marker-name-zone" class:placeholder={!name.trim()} role="button" tabindex="0" data-tooltip-disabled aria-label={onrename ? inputLabel : timeLabel} onclick={pressName} onkeydown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pressName(); } }}>{name.trim() || placeholder}</span>
     {/if}
     {@render extra?.()}
     <div class="marker-actions">{@render actions?.()}</div>
@@ -69,6 +70,8 @@
   .marker-actions { display: flex; align-items: center; gap: var(--app-space-1); margin-left: auto; }
   .marker-actions:empty { display: none; }
   .marker-select { display: flex; flex: 0 0 26px; align-items: center; justify-content: center; }
+  /* On the accent row of the current place a checked mark takes the on-accent color, so it does not melt into the row. */
+  .marker-row.current .marker-select :global(.ui-check-mark.checked) { color: var(--karatala-color-accent); background: var(--karatala-color-on-accent); }
   /* The right column of every row: the colored icon of the kind, then the time in one even column (it fits h:mm:ss in a long recording). No badge around the time. */
   .row-time { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--app-space-2); margin-inline-start: auto; color: var(--karatala-color-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
   .row-time :global(svg) { fill: var(--marker-color); }

@@ -93,5 +93,6 @@
 <style>
   .recording-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--app-space-half); min-width: 0; min-height: 22px; color: var(--karatala-color-muted); }
   .recording-status > span { display: inline-flex; }
-  .file-size { padding-inline: var(--app-space-1); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
+  /* No own padding: the size starts at the left edge of the title above it (2026-12-29); the gap of the row separates it from other states. */
+  .file-size { font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; }
 </style>

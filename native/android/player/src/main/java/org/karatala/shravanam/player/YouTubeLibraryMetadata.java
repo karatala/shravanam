@@ -142,7 +142,7 @@ final class YouTubeLibraryMetadata {
                 JSONArray input = info.optJSONArray("comments"), output = new JSONArray();
                 if (input != null) for (int idx = 0; idx < Math.min(input.length(), limit); idx++) {
                     JSONObject item = input.optJSONObject(idx);
-                    if (item != null) output.put(new JSONObject().put("id", item.optString("id")).put("author", item.optString("author")).put("text", item.optString("text")));
+                    if (item != null) output.put(new JSONObject().put("id", item.optString("id")).put("author", item.optString("author")).put("text", item.optString("text")).put("is_pinned", item.optBoolean("is_pinned")).put("author_is_uploader", item.optBoolean("author_is_uploader")));
                 }
                 result.put("comments", output); result.put("chapters", new JSONArray()); result.put("subtitles", JSONObject.NULL);
                 return result;

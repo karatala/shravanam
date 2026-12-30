@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { cachedComments, commentCacheLimitBytes, createCommentLoader, meteredConnection, pruneCommentCache, readCommentCache, storeComments } from "../src/comment-cache";
 import { emojiCount, emojiHeavy } from "../src/comment-filter";
-import { chapterCandidate, chapterListText, chaptersDismissed, dismissChapters, orderedTimestamps } from "../src/auto-chapters";
+import { chapterListLines, chapterListText, chaptersDismissed, dismissChapters, findChapters, offeredChapters, orderedTimestamps, rememberOfferedChapters } from "../src/auto-chapters";
 import { timestampChapters } from "../src/timestamp-import";
 import { removeBookmarksById } from "../src/library";
 import type { YouTubeComment } from "../src/youtube-library";
@@ -94,13 +94,50 @@ test("a chapter list needs 3 timestamps in increasing order inside the recording
   expect(chapterListText("0:00 a\n1:00 b\n20:00 c", 0)).toBe(true);
 });
 
-test("the description comes before comments, and the comment with the most timestamps wins", () => {
-  const comments = [{ id: "few", text: "0:00 a\n1:00 b\n2:00 c" }, { id: "many", text: "0:00 a\n1:00 b\n2:00 c\n3:00 d" }, { id: "joke", text: "lol 5:00" }];
-  expect(chapterCandidate("0:00 x\n0:30 y\n0:45 z", comments, 600)?.origin).toEqual({ kind: "description" });
-  const best = chapterCandidate("No timestamps here", comments, 600);
-  expect(best?.origin).toEqual({ kind: "comment", id: "many" });
-  expect(best?.entries.map(entry => entry.start)).toEqual([0, 60, 120, 180]);
-  expect(chapterCandidate("", [{ id: "joke", text: "lol 5:00" }], 600)).toBeNull();
+const fromDescription = { kind: "description" as const };
+const fromComment = (id: string) => ({ kind: "comment" as const, id });
+
+test("the source with the most list lines wins and the other lists only add their own starts", () => {
+  const sources = [{ origin: fromDescription, text: "0:00 Intro\n1:00 Part\n2:00 End" }, { origin: fromComment("many"), text: "0:02 a\n0:30 b\n1:03 c\n3:00 d" }, { origin: fromComment("joke"), text: "lol 5:00" }];
+  const found = findChapters(sources, 600, [], []);
+  expect(found.origin).toEqual(fromComment("many"));
+  // 0:00 and 1:00 of the description are within 5 s of 0:02 and 1:03; 2:00 is new.
+  expect(found.entries.map(entry => entry.start)).toEqual([2, 30, 63, 120, 180]);
+  expect(found.entries.find(entry => entry.start === 120)?.title).toBe("End");
+  expect(found.entries.map(entry => entry.end)).toEqual([30, 63, 120, 180, 600]);
+});
+
+test("the search only adds: no chapter near an existing one or near a start that it added before", () => {
+  const sources = [{ origin: fromDescription, text: "0:00 Intro\n1:00 Part\n2:00 End\n3:00 Credits" }];
+  const found = findChapters(sources, 600, [58], [180]);
+  expect(found.entries.map(entry => entry.start)).toEqual([0, 120]);
+  expect(found.entries[0]?.end).toBe(58);
+  expect(findChapters(sources, 600, [0, 60, 120], [180]).entries).toEqual([]);
+});
+
+test("a time inside a sentence is no chapter, and a manual press accepts a short list", () => {
+  expect(chapterListLines("See the answer at 33:25 in the talk.", 6000)).toEqual([]);
+  expect(chapterListLines("1. 05:12 Intro\nOutro - 10:00", 6000).map(line => `${line.start} ${line.at}`)).toEqual(["312 start", "600 end"]);
+  const short = [{ origin: fromDescription, text: "Topics:\n05:12 Second part\n12:00 Questions" }];
+  expect(findChapters(short, 6000, [], []).entries).toEqual([]);
+  expect(findChapters(short, 6000, [], [], true).entries.map(entry => entry.start)).toEqual([312, 720]);
+  expect(findChapters([{ origin: fromComment("one"), text: "на 33:25" }], 6000, [], [], true).entries).toEqual([]);
+  expect(findChapters([{ origin: fromComment("one"), text: "33:25 Главное" }], 6000, [], [], true).entries.map(entry => entry.start)).toEqual([2005]);
+});
+
+test("a stray line does not spoil a list, and starts after the end are left out", () => {
+  const found = findChapters([{ origin: fromDescription, text: "0:00 a\n1:00 b\n0:30 stray\n2:00 c\n20:00 late" }], 600, [], []);
+  expect(found.entries.map(entry => entry.start)).toEqual([0, 60, 120]);
+});
+
+test("the starts that the search added are remembered for each recording", () => {
+  const storage = memoryStorage();
+  rememberOfferedChapters("media-one", [0, 60], storage);
+  rememberOfferedChapters("media-one", [60, 120], storage);
+  rememberOfferedChapters("media-two", [5], storage);
+  expect(offeredChapters("media-one", storage)).toEqual([0, 60, 120]);
+  expect(offeredChapters("media-two", storage)).toEqual([5]);
+  expect(offeredChapters("other", storage)).toEqual([]);
 });
 
 test("cancelled automatic chapters are not offered again on this device", () => {

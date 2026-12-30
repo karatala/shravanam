@@ -13,7 +13,12 @@
   import type { PlaybackCommand, PlaybackState } from "./playback";
   import { iconPaths, type IconName } from "./icon-paths";
   import Icon from "./Icon.svelte";
-  let { library, mediaId, state: playback, oncommand, onlibrarycommand, russian, onerror = () => {} }: { library: Library; mediaId: string; state: PlaybackState; oncommand: (command: PlaybackCommand) => Promise<unknown>; onlibrarycommand: (command: LibraryCommand) => Promise<unknown>; russian: boolean; onerror?: (message: string) => void } = $props();
+  import { recordingHistory } from "./recording-history";
+  /**
+   * The sound effects of a recording. Each change is a step of the one history of the recording (src/recording-history.ts): quick changes of one control join, and Undo puts the earlier effects back.
+   * onedit turns the pencil of the details on after a change, so Undo shows at once (owner choice of 2026-12-29). historyOwner is the panel whose steps go when it closes.
+   */
+  let { library, mediaId, state: playback, oncommand, onlibrarycommand, russian, onerror = () => {}, onedit, historyOwner }: { library: Library; mediaId: string; state: PlaybackState; oncommand: (command: PlaybackCommand) => Promise<unknown>; onlibrarycommand: (command: LibraryCommand) => Promise<unknown>; russian: boolean; onerror?: (message: string) => void; onedit?: () => void; historyOwner?: object } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   let owner = $state("");
   let loadedSignature = $state("");
@@ -40,8 +45,22 @@
   }
   function update(next: AudioEffectsSettings) {
     if (!validAudioEffects(next)) return;
-    const target = mediaId, value = structuredClone($state.snapshot(next));
+    const target = mediaId, before = structuredClone($state.snapshot(draft)), after = structuredClone($state.snapshot(next));
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    // Undo and Redo of a step of another recording write that recording, not the shown one.
+    const write = (settings: AudioEffectsSettings) => { if (mediaId === target) apply(target, settings); else { drafts.set(target, settings); save(target, settings); } };
+    recordingHistory.push(target, { tab: "fx", key: "fx:" + target, sets: true, owner: historyOwner, undo: () => write(before), redo: () => write(after) });
+    apply(target, after);
+    onedit?.();
+  }
+  /** Reset of the FX edit row: every effect off; Undo brings them back. */
+  export function reset() { update({ ...structuredClone($state.snapshot(defaultAudioEffects)), noise: { ...structuredClone($state.snapshot(defaultAudioEffects)).noise, sampleStart: draft.noise.sampleStart, sampleEnd: draft.noise.sampleEnd } }); }
+  function apply(target: string, next: AudioEffectsSettings) {
+    const value = structuredClone(next);
     draft = value; drafts.set(target, value); failure = "";
+    save(target, value);
+  }
+  function save(target: string, value: AudioEffectsSettings) {
     const existing = library.records.find(record => record.kind === "audio-effects" && record.value.mediaId === target);
     autosave.schedule(target, async () => {
       const id = existing?.id ?? "fx-" + await hashText(target);
@@ -79,7 +98,7 @@
   <div class="effect-head">
     <span class="effect-icon"><Icon name={icon} size={18} /></span>
     <span class="effect-name">{label}{#if enabled && summary}<small class="effect-summary">{summary}</small>{/if}</span>
-    <UiCheckboxButton compact {label} checked={enabled} {onchange} text="" />
+    <UiCheckboxButton compact appearance="mark" {label} checked={enabled} {onchange} text="" />
   </div>
 {/snippet}
 {#snippet stepper(caption: string, label: string, value: number, min: number, max: number, step: number, suffix: string, change: (value: number) => void)}

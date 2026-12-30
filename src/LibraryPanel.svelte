@@ -22,18 +22,22 @@
   import { dismissNoticeOwner, dismissUndo, noticeOwner, notifyError, notifyUndo, updateUndoOffset } from "./notices";
   import { cachedComments, commentAutoload, createCommentLoader, meteredConnection, storeComments } from "./comment-cache";
   import { emojiHeavy } from "./comment-filter";
-  import { chapterCandidate, chaptersDismissed, dismissChapters, minimumAutoChapters, type ChapterCandidate } from "./auto-chapters";
+  import { chaptersDismissed, dismissChapters, findChapters, offeredChapters, rememberOfferedChapters, type ChapterSource, type FoundChapter } from "./auto-chapters";
+  import { removedChapterStarts } from "./data/removed-chapters";
   import { recordException } from "./app-log";
   import { copySourceLink } from "./source-clipboard";
-  import { pasteFromClipboard } from "./paste-dialog";
+  import { openPaste, pasteFromClipboard } from "./paste-dialog";
   import { Capacitor } from "@capacitor/core";
   import type { PlaybackState, PlaybackCommand } from "./playback";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
   import { EditorAutosave, type AutosaveState } from "./editor-autosave";
   import Icon from "./Icon.svelte";
-  import { DraftHistory } from "./draft-history";
-  import { appendParagraph, noteParagraph, noteRecordId } from "./data/note-text";
+  import { captureRecords, recordingHistory } from "./recording-history";
+  import { notifyRemoval } from "./recording-undo";
+  import HistoryButtons from "./HistoryButtons.svelte";
+  import type { DetailsTab } from "./details-tabs";
+  import { noteRecordId } from "./data/note-text";
 import LinkedText from "./LinkedText.svelte";
   import { queueFollow } from "./queue-follow";
   import { cueRows, currentCueRow } from "./cue-runs";
@@ -44,6 +48,7 @@ import LinkedText from "./LinkedText.svelte";
   import UiCheckboxButton from "@karatala/ui-rachana/UiCheckboxButton.svelte";
   import TextEditor from "./TextEditor.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
+  import ActionRow, { type RowAction } from "./ActionRow.svelte";
   import TextVersions from "./TextVersions.svelte";
   import UiSelect from "@karatala/ui-rachana/UiSelect.svelte";
   import UiTextArea from "@karatala/ui-rachana/UiTextArea.svelte";
@@ -51,7 +56,8 @@ import LinkedText from "./LinkedText.svelte";
   import UiSegmentedButton from "@karatala/ui-rachana/UiSegmentedButton.svelte";
   import UiSegmentedGroup from "@karatala/ui-rachana/UiSegmentedGroup.svelte";
   import SegmentedControl from "./SegmentedControl.svelte";
-  import { tick, untrack, onDestroy, onMount } from "svelte";
+  import { tick, untrack, onDestroy } from "svelte";
+  import { appearAgain, rowIn, rowOut } from "./expand-motion";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
   import { primaryRecords, type LibraryCommand } from "./library";
   import { inferRecordingAlbum, playlistTitlesByMedia } from "./playlist-view";
@@ -62,7 +68,7 @@ import LinkedText from "./LinkedText.svelte";
   import { parseSubtitles, parseTime, TimedTextError, timedTextError } from "./timed-text";
   import { languageOptions, preferredSubtitleTracks, primarySubtitleLanguage, subtitleLanguageLabel, subtitlePreferences } from "./subtitle-preferences";
 
-  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand, embedded = false, ownMarks = false, shownView, counts = $bindable({}), onopenlink }: {
+  let { library, currentMediaId, time, seekTime, seekPending = false, seekDisabled, duration, loading, oncommand, onseek, onplay, onrefresh, focusedRecordId = null, focusRequest = 0, mode = $bindable("read"), active = true, bottomOffset = 0, headingHeight = 0, playbackState, onplaybackcommand, embedded = false, ownMarks = false, shownView, counts = $bindable({}), selection = $bindable(null), onopenlink, ontab }: {
     active?: boolean;
     /** The details pages under the Player: no own tabs or timeline. The view "about" is the About page: title, author, album, description and the comments behind one button; the Player pencil turns on the edit mode, which adds the source, cover, title fields and sound effects. */
     embedded?: boolean;
@@ -72,8 +78,12 @@ import LinkedText from "./LinkedText.svelte";
     shownView?: string;
     /** The counts of the tabs, for the details tabs of the Player; undefined where nothing is counted. */
     counts?: Record<string, number | undefined>;
+    /** The selected marker rows, or null outside the selection: the recording page shows its selection bar in place of the tabs. */
+    selection?: { count: number } | null;
     /** Opens a web link of a description or a comment; without it links stay plain text. */
     onopenlink?: (url: string) => void;
+    /** Opens a details tab, for Undo and Redo of a step of another tab. */
+    ontab?: (tab: DetailsTab) => void;
     bottomOffset?: number;
     headingHeight?: number;
     playbackState?: PlaybackState;
@@ -97,10 +107,21 @@ import LinkedText from "./LinkedText.svelte";
   const russian = $derived($localization.language === "ru");
   const transcriptionSupported = Boolean(window.shravanamDesktopHost || window.shravanamBunHost) || (Capacitor.getPlatform() === "android" && Capacitor.isPluginAvailable("ShravanamMediaTools"));
   const text = (english: string, translation: string) => russian ? translation : english;
-  const histories = new Map<string, DraftHistory>();
-  let historyVersion = $state(0);
-  const historyBindings = new Map<string, (value: string) => void>();
-  let historyFocus = $state<{ key: string; mediaId: string | null; view: string } | null>(null);
+  /**
+   * The edits of this panel go into the one history of the recording (src/recording-history.ts, owner choice of 2026-12-29): text fields as "set" steps, other actions as record changes.
+   * Its steps write through the drafts of this panel, so they go when the panel closes.
+   */
+  const historyOwner = {};
+  onDestroy(() => recordingHistory.dropOwner(historyOwner));
+  /** The details tab of a view of this panel, for the step of an edit. */
+  function tabOfView(value = view): DetailsTab { return value === "subtitles" ? "text" : value === "note" ? "note" : value === "effects" ? "fx" : value === "marks" || value === "chapters" || value === "bookmarks" ? "marks" : "about"; }
+  /** Runs one action of the person and keeps its record changes as one step; a removal without the pencil shows "Deleted: N · Undo". */
+  async function recorded(tab: DetailsTab, run: () => Promise<unknown> | unknown, removed = 0) {
+    const mediaId = currentMediaId;
+    if (!mediaId) { await run(); return; }
+    const step = await captureRecords({ mediaId, tab, owner: historyOwner, records: () => library.records, settle: tick, apply: oncommand }, run);
+    if (removed && !editing) notifyRemoval(mediaId, step, removed, russian, noticeOffset);
+  }
   let autosaveState = $state<AutosaveState>({ pending: 0, saving: false, error: null });
   const autosave = new EditorAutosave(state => { autosaveState = state; });
   onDestroy(registerApplicationWriter(async () => { await autosave.finish(); if (autosaveState.error || autosaveState.pending || busy || chapterImport || chapterEditorOpen && !chapterId && chapterTitle.trim()) throw new Error(text("Finish or save editor changes before continuing.", "Завершите или сохраните правки редактора перед продолжением.")); }));
@@ -155,6 +176,7 @@ import LinkedText from "./LinkedText.svelte";
   let showCommentPreview = $state(false);
   /** The About page shows the comments only after a press on its Comments button. */
   let commentsOpen = $state(false);
+  let commentsView = $state<HTMLElement>();
   /** The cue that a long press just saved as a bookmark: a short mark beside it. */
   let bookmarkedCue = $state(-1);
   let commentMediaId = $state<string | null>(null);
@@ -162,14 +184,9 @@ import LinkedText from "./LinkedText.svelte";
   let commentPreview = $state<YouTubeComment[]>([]);
   let selectedComments = $state<string[]>([]);
   let commentDrafts = $state<Record<string, string>>({});
-  let selectedCues = $state<number[]>([]);
-  /** Subtitle lines show their check boxes only in selection mode, as the marker list does. */
-  let cueSelecting = $state(false);
   let noteDrafts = $state<Record<string, string>>({});
-  let subtitleView = $state("cues");
   let showVersions = $state(false);
   let chapterEditorOpen = $state(false);
-  let chapterForm = $state<HTMLFormElement>();
   let chapterId = $state<string | undefined>();
   let chapterTargetId = $state<string | null>(null);
   let chapterTitle = $state("");
@@ -213,8 +230,6 @@ import LinkedText from "./LinkedText.svelte";
   const displayTime = $derived(seekTime ?? time);
   const currentTarget = $derived(!!currentMediaId && playbackState?.libraryMediaId === currentMediaId);
   const navigationDisabled = $derived(busy || (seekDisabled ?? loading));
-  const previousChapter = $derived(chapters.filter(chapter => chapter.value.start < displayTime - 0.5).at(-1));
-  const nextChapter = $derived(chapters.find(chapter => chapter.value.start > displayTime + 0.5));
   /** The one note of this recording (2026-12-28). The Library search finds the notes of all recordings. */
   const currentNote = $derived(records.find((record): record is Extract<LibraryRecord, { kind: "note" }> => record.kind === "note" && (record.value.targetId === currentMediaId || record.value.targetId === currentSourceId)));
   /** The text of the Note page: the draft of the person, else the saved note. */
@@ -258,15 +273,14 @@ import LinkedText from "./LinkedText.svelte";
   // A count beside the icon where there is something to count (subtitles count tracks), "99+" above 99; the tooltip and the accessible name keep the full number. An empty tab is dimmed but still opens.
   const viewCounts = $derived<Record<string, number | undefined>>({ description: (description?.value.edited ?? description?.value.original ?? "").trim() ? undefined : 0, subtitles: subtitles.length, bookmarks: bookmarks.length, note: noteDraft.trim() ? undefined : 0, chapters: chapters.length, comments: savedComments.length + comments.length - hiddenComments.length });
   $effect(() => { counts = viewCounts; });
-  $effect(() => { if (embedded && shownView && shownView !== untrack(() => view)) selectView(shownView); });
+  // An embedded panel always shows the tab of its parent (2026-12-29): a focus or another inner change of `view` must not leave the Markers tab with a hidden list.
+  $effect(() => { const wanted = shownView, shown = view; if (embedded && wanted && wanted !== shown) untrack(() => selectView(wanted)); });
   function viewTab(option: { value: string; label: string }) {
     const count = viewCounts[option.value];
     const shown = count === undefined || count === 0 ? "" : count > 99 ? "99+" : String(count);
     const label = count === undefined ? option.label : `${option.label}: ${count}`;
     return { label, text: panelWidth >= 740 ? [option.label, shown].filter(Boolean).join(" ") : shown || undefined, empty: count === 0 };
   }
-  let previousSubtitle = "";
-  $effect(() => { const id = subtitle?.id ?? ""; if (id !== previousSubtitle) { selectedCues = []; cueSelecting = false; previousSubtitle = id; } });
   $effect(() => { currentMediaId; youtubeLanguage = primarySubtitleLanguage($subtitlePreferences); allSubtitleLanguages = false; showHiddenComments = false; commentsOpen = false; });
   // Comments come by themselves (src/comment-cache.ts): the cache of this device shows them at once, also offline; a missing or day-old entry is loaded quietly in the background.
   const commentLoader = createCommentLoader();
@@ -288,54 +302,65 @@ import LinkedText from "./LinkedText.svelte";
       });
     });
   });
-  // Chapters from timestamps (src/auto-chapters.ts): without chapters they are added with Undo, with chapters the Chapters tab only offers them.
+  // Chapter search (src/auto-chapters.ts): new chapters from the description and the top comments are added by themselves with Undo, also when the recording has chapters; a press of Auto search does the same with a softer list rule.
   const chapterNotice = noticeOwner();
   onDestroy(() => dismissUndo(chapterNotice));
   $effect(() => updateUndoOffset(chapterNotice, noticeOffset));
-  let chapterSuggestion = $state<{ mediaId: string; candidate: ChapterCandidate; count: number } | null>(null);
   let addingChapters = false;
   const chapterLength = $derived(currentTarget ? duration : 0);
-  const chapterOriginLabel = (candidate: ChapterCandidate) => candidate.origin.kind === "description" ? text("description", "описания") : text("comment", "комментария");
+  /** The description first, then the pinned comment, the comments of the channel author and the other comments in the order of the site (the most liked first). */
+  const chapterSources = $derived<ChapterSource[]>([
+    { origin: { kind: "description" }, text: description?.value.edited ?? description?.value.original ?? "" },
+    ...savedComments.map(comment => ({ origin: { kind: "comment" as const, id: comment.id }, text: comment.value.edited ?? comment.value.original })),
+    ...[...comments].sort((first, second) => Number(!!second.pinned) - Number(!!first.pinned) || Number(!!second.uploader) - Number(!!first.uploader)).map(comment => ({ origin: { kind: "comment" as const, id: comment.id }, text: comment.text })),
+  ]);
   $effect(() => {
-    const mediaId = currentMediaId, descriptionText = description?.value.edited ?? description?.value.original ?? "", length = chapterLength, existing = chapters.map(chapter => chapter.value.start);
-    const sources = [...savedComments.map(comment => ({ id: comment.id, text: comment.value.edited ?? comment.value.original })), ...comments.map(comment => ({ id: comment.id, text: comment.text }))];
+    const mediaId = currentMediaId, length = chapterLength, sources = chapterSources, existing = chapters.map(chapter => chapter.value.start);
     untrack(() => {
-      if (!mediaId || loading || addingChapters || chaptersDismissed(mediaId)) { chapterSuggestion = null; return; }
-      const candidate = chapterCandidate(descriptionText, sources, length);
-      if (!candidate) { chapterSuggestion = null; return; }
-      if (!existing.length) {
-        chapterSuggestion = null;
-        const attempt = `${mediaId}:${candidate.origin.kind === "comment" ? candidate.origin.id : "description"}`;
-        if (length > 0 && !chapterAttempts.has(attempt)) { chapterAttempts.add(attempt); void addChapters(mediaId, candidate, true).catch(error => recordException("editor.auto-chapters", error)); }
-        return;
-      }
-      const added = timestampChapters([candidate.text], length, existing);
-      chapterSuggestion = added.length >= minimumAutoChapters ? { mediaId, candidate, count: added.length } : null;
+      if (!mediaId || loading || addingChapters || !(length > 0) || chaptersDismissed(mediaId)) return;
+      // A chapter that a person removed on this or another device (removal marks of the exchange) and a chapter that the search added before on this device are not added again.
+      const found = findChapters(sources, length, existing, [...offeredChapters(mediaId), ...removedChapterStarts(library, mediaId)]);
+      const attempt = `${mediaId}:${found.entries.map(entry => entry.start).join(",")}`;
+      if (!found.entries.length || chapterAttempts.has(attempt)) return;
+      chapterAttempts.add(attempt);
+      void addFoundChapters(mediaId, found.entries, true).catch(error => recordException("editor.auto-chapters", error));
     });
   });
-  async function addChapters(mediaId: string, candidate: ChapterCandidate, automatic: boolean) {
+  /** The press of Auto search: the text sources, and the chapters of an own file where the host reads them. */
+  async function searchChapters() {
+    const mediaId = currentMediaId;
+    if (!mediaId || addingChapters) return;
+    const found = findChapters(chapterSources, chapterLength, chapters.map(chapter => chapter.value.start), [...offeredChapters(mediaId), ...removedChapterStarts(library, mediaId)], true);
+    const fileChapters = localChapterSupported && !!currentMedia && !currentMedia.value.sourceId;
+    if (found.entries.length) await addFoundChapters(mediaId, found.entries, false);
+    else if (!fileChapters) showStatus(text("No new chapters found.", "Новых глав не нашлось."));
+    if (fileChapters) await importLocalChapters();
+  }
+  async function addFoundChapters(mediaId: string, entries: readonly FoundChapter[], automatic: boolean) {
     addingChapters = true;
     try {
       const before = new Set(chapters.map(chapter => chapter.id));
-      const entries = timestampChapters([candidate.text], chapterLength, chapters.map(chapter => chapter.value.start));
       for (const entry of entries) await oncommand({ type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+      rememberOfferedChapters(mediaId, entries.map(entry => entry.start));
       await tick();
       const ids = records.filter(record => record.kind === "chapter" && record.value.mediaId === mediaId && !before.has(record.id)).map(record => record.id);
-      chapterSuggestion = null;
-      if (!automatic || !ids.length) return;
-      notifyUndo({ ownerId: chapterNotice, message: text(`${ids.length} chapters from the ${chapterOriginLabel(candidate)}`, `Добавлено глав из ${chapterOriginLabel(candidate)}: ${ids.length}`), label: text("Undo", "Отменить"),
-        run: async () => { dismissChapters(mediaId); for (let offset = 0; offset < ids.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: ids.slice(offset, offset + 500) }); },
+      if (!ids.length) return;
+      // A press of Auto search is a step of the history of the recording (the Undo of the edit row); only the automatic addition has its own notice.
+      if (!automatic) { showStatus(text(`Chapters added: ${ids.length}`, `Добавлено глав: ${ids.length}`)); return; }
+      // Undo of an automatic addition also stops the automatic search for this recording on this device; a press of Auto search still works.
+      notifyUndo({ ownerId: chapterNotice, message: text(`Chapters added: ${ids.length}`, `Добавлено глав: ${ids.length}`), label: text("Undo", "Отменить"),
+        run: async () => { if (automatic) dismissChapters(mediaId); for (let offset = 0; offset < ids.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: ids.slice(offset, offset + 500) }); },
         dismiss: () => dismissUndo(chapterNotice), bottomOffset: noticeOffset });
     } finally { addingChapters = false; }
-  }
-  $effect(() => {
+  }  $effect(() => {
     const target = currentMediaId;
     const activeView = view;
     const editingNow = mode === "edit";
     const track = subtitle?.id;
     const currentDescription = description;
+    const descriptionOpen = descriptionEditing;
     untrack(() => {
-      if (editingNow && activeView === "description" && target) prepareDescription(target, currentDescription);
+      if (descriptionOpen && (activeView === "description" || embedded && activeView === "about") && target) prepareDescription(target, currentDescription);
       if (editingNow && activeView === "subtitles" && track && subtitleEditId !== track) editSubtitle();
     });
   });
@@ -349,10 +374,12 @@ import LinkedText from "./LinkedText.svelte";
     const record = records.find(item => item.id === focusedRecordId);
     if (!record) return;
     previousFocus = key;
+    // An embedded panel gets its tab from the parent (shownView), so only a separate panel chooses its view from the focused record.
     if (record.kind === "text") {
-      view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
+      if (!embedded) view = record.value.role === "subtitle" || record.value.role === "transcript" ? "subtitles" : record.value.role === "comment" ? "comments" : "description";
       if (record.value.role === "subtitle" || record.value.role === "transcript") subtitleId = record.id;
-    } else if (record.kind === "note") view = "note";
+    } else if (embedded) { /* The parent chose the tab. */ }
+    else if (record.kind === "note") view = "note";
     else if (record.kind === "bookmark") view = "bookmarks";
     else if (record.kind === "chapter") view = "chapters";
     requestAnimationFrame(() => {
@@ -393,10 +420,6 @@ import LinkedText from "./LinkedText.svelte";
     const record = records.find(item => item.id === mediaId);
     return record?.kind === "media" || record?.kind === "source" ? record.value.title : mediaId;
   };
-  function clockValue(seconds: number) {
-    const milliseconds = Math.round(seconds * 1000);
-    return `${formatTime(milliseconds / 1000)}${milliseconds % 1000 ? `.${String(milliseconds % 1000).padStart(3, "0")}` : ""}`;
-  }
 
   async function action(operation: () => Promise<unknown> | void, key = "") {
     if (busy) return;
@@ -451,22 +474,14 @@ import LinkedText from "./LinkedText.svelte";
     catch { failure = text("Cannot cancel chapter import. Wait for it to finish.", "Не удалось отменить импорт глав. Дождитесь его завершения."); }
   }
   function navigateTo(position: number) {
+    resumeFollow();
     if (currentTarget) void onseek(position);
     else void action(() => onseek(position));
   }
   function newChapter() {
-    historyFocus = null;
     mode = "edit";
     chapterEditorOpen = true;
     chapterId = undefined; chapterTargetId = currentMediaId; chapterTitle = ""; chapterStart = formatTime(time); chapterEnd = formatTime(Math.max(duration, time));
-  }
-  function editChapter(record: Extract<LibraryRecord, { kind: "chapter" }>) {
-    mode = "edit";
-    chapterEditorOpen = true;
-    chapterId = record.id; chapterTargetId = record.value.mediaId; chapterTitle = record.value.title;
-    chapterStart = clockValue(record.value.start); chapterEnd = clockValue(record.value.end);
-    focusHistory(record.value.mediaId + ":chapter:" + record.id);
-    void tick().then(() => revealEditorRow(chapterForm));
   }
   async function saveChapter() {
     const mediaId = chapterTargetId ?? currentMediaId;
@@ -474,7 +489,7 @@ import LinkedText from "./LinkedText.svelte";
     const start = parseTime(chapterStart || String(time));
     const end = parseTime(chapterEnd || String(duration));
     if (end < start) throw new TimedTextError("time", `${chapterStart} - ${chapterEnd}`);
-    await oncommand({ type: "save", kind: "chapter", id: chapterId, value: { mediaId, title: chapterTitle.trim(), start, end } });
+    await recorded("marks", () => oncommand({ type: "save", kind: "chapter", id: chapterId, value: { mediaId, title: chapterTitle.trim(), start, end } }));
     newChapter();
     chapterEditorOpen = false;
   }
@@ -485,7 +500,7 @@ import LinkedText from "./LinkedText.svelte";
       if (file.size > 1000000) throw new TimedTextError("size");
       const original = await file.text();
       const cues = parseSubtitles(original);
-      await oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language, original, edited: null, cues } });
+      await recorded("text", () => oncommand({ type: "save", kind: "text", value: { targetId, role: "subtitle", language, original, edited: null, cues } }));
     } finally { if (subtitleInput) subtitleInput.value = ""; }
   }
   function editSubtitle() {
@@ -496,25 +511,16 @@ import LinkedText from "./LinkedText.svelte";
     subtitleSource = draft?.text ?? subtitle.value.edited ?? subtitle.value.original; subtitleLanguage = draft?.language ?? subtitle.value.language;
   }
 
-  const draftKey = $derived(editing && currentMediaId ? view === "description" && textTargetId ? currentMediaId + ":description" : view === "note" ? currentMediaId + ":note" : view === "subtitles" && subtitleEditId ? currentMediaId + ":" + subtitleEditId : "" : "");
-  const historyKey = $derived(historyFocus?.mediaId === currentMediaId && historyFocus.view === view ? historyFocus.key : draftKey);
-  const canUndo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canUndo; });
-  const canRedo = $derived.by(() => { historyVersion; return editing && !!histories.get(historyKey)?.canRedo; });
   const autosaveError = $derived(autosaveState.error instanceof TimedTextError ? text("Complete the text and time fields to save.", "Завершите текст и поля времени для сохранения.") : text("Cannot save edits. Retry saving.", "Не удалось сохранить правки. Повторите сохранение."));
-  function focusHistory(key: string) { historyFocus = { key, mediaId: currentMediaId, view }; }
-  function breakEditGroup() { histories.get(historyKey)?.breakGroup(); }
+  function breakEditGroup() { recordingHistory.breakGroup(currentMediaId); }
   function focusInvalidDraft() {
     if (view === "subtitles") { subtitleEditor?.focus(); return; }
     panelElement.querySelector<HTMLElement>('.view-tools:not([hidden]) input:invalid, .view-tools:not([hidden]) input.clock, .library-view:not([hidden]) input:invalid, .view-tools:not([hidden]) input')?.focus();
   }
+  /** One edit of a text field: quick typing in the same field joins one step, and Undo puts the earlier text of this field back (src/recording-history.ts). */
   function recordEdit(key: string, before: string, after: string, apply: (value: string) => void) {
-    focusHistory(key);
-    let history = histories.get(key);
-    if (!history) {
-      history = new DraftHistory(before); histories.set(key, history);
-      if (histories.size > 12) { const oldest = histories.keys().next().value!; histories.delete(oldest); historyBindings.delete(oldest); }
-    }
-    historyBindings.set(key, apply); history.record(after); historyVersion++;
+    const mediaId = currentMediaId;
+    if (mediaId && before !== after) recordingHistory.push(mediaId, { tab: tabOfView(), key, sets: true, owner: historyOwner, undo: () => apply(before), redo: () => apply(after) });
     apply(after);
   }
   function updateDraft(value: string) {
@@ -635,7 +641,6 @@ import LinkedText from "./LinkedText.svelte";
   let moreMenu = $state<{ openFromTrigger: (trigger: HTMLElement, keyboard: boolean) => boolean }>();
   let transcriptionPanel: ReturnType<typeof TranscriptionPanel> | undefined = $state();
   const chapterNameDrafts: Record<string, string> = $state({});
-  const deleteNotice = noticeOwner();
   $effect(() => { void view; void currentMediaId; untrack(() => { rowSelecting = false; rowChecked = []; rowEditing = null; }); });
   const markRecords = $derived<MarkRecord[]>(view === "chapters" ? chapters : view === "bookmarks" ? bookmarks : view === "marks" ? [...chapters, ...bookmarks].sort((first, second) => markTime(first) - markTime(second)) : []);
   const markTime = (record: MarkRecord) => record.kind === "chapter" ? record.value.start : record.value.time;
@@ -655,16 +660,12 @@ import LinkedText from "./LinkedText.svelte";
   function startRowEdit(id: string) { if (!busy && !rowSelecting) rowEditing = id; }
   function finishRowEdit() { void autosave.finish(); rowEditing = null; }
   function setRowChecked(id: string, value: boolean) { rowChecked = value ? [...new Set([...rowChecked, id])] : rowChecked.filter(item => item !== id); }
-  /** Removes chapters or bookmarks; Undo saves them again. */
+  /** Removes chapters or bookmarks as one step of the history; without the pencil "Deleted: N · Undo" follows. */
   async function removeMarks(targets: MarkRecord[]) {
     if (!targets.length) return;
     await autosave.finish();
-    const saved = targets.map(record => ({ kind: record.kind, value: { ...record.value } }));
-    for (let offset = 0; offset < targets.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: targets.slice(offset, offset + 500).map(record => record.id) });
+    await recorded("marks", async () => { for (let offset = 0; offset < targets.length; offset += 500) await oncommand({ type: "remove-bookmarks", ids: targets.slice(offset, offset + 500).map(record => record.id) }); }, targets.length);
     rowChecked = []; rowSelecting = false; rowConfirm = {}; rowEditing = null;
-    notifyUndo({ ownerId: deleteNotice, message: text(`Deleted: ${targets.length}`, `Удалено: ${targets.length}`), label: text("Undo", "Отменить"),
-      run: async () => { for (const record of saved) await oncommand({ type: "save", kind: record.kind, value: record.value } as LibraryCommand); },
-      dismiss: () => dismissUndo(deleteNotice), bottomOffset: noticeOffset });
   }
   /** An unnamed bookmark goes at once; a named row asks in a small popup first, as in the Player. */
   function requestRemove(record: MarkRecord) {
@@ -683,28 +684,52 @@ import LinkedText from "./LinkedText.svelte";
     if (target.closest("input, textarea")) return [];
     const id = target.closest<HTMLElement>("[data-record-id]")?.dataset.recordId;
     const record = markRecords.find(item => item.id === id);
-    if (record) { rowSelecting = true; setRowChecked(record.id, true); }
-    const selected = markRecords.filter(item => rowChecked.includes(item.id));
-    const leave = () => { rowSelecting = false; rowChecked = []; };
+    // A hold starts the selection and opens no popup (owner choice of 2026-12-29, menu 3); the selection bar of the page has Copy, Delete and Clear.
+    if (record) { rowSelecting = true; setRowChecked(record.id, true); navigator.vibrate?.(15); }
+    return [];
+  }
+  $effect(() => { selection = rowSelecting ? { count: rowChecked.length } : null; });
+  export function copySelectedRows() { const selected = markRecords.filter(item => rowChecked.includes(item.id)); if (selected.length) void action(() => copyText(markerClipboardText(selected.map(item => ({ time: markTime(item), label: markName(item) }))))); }
+  export function deleteSelectedRows() { const selected = markRecords.filter(item => rowChecked.includes(item.id)); if (selected.length) void action(() => removeMarks(selected)); }
+  export function clearRowSelection() { rowSelecting = false; rowChecked = []; }
+  /** The text of our own Copy: each line is a time, a tab and a name. Such a text first becomes bookmarks, another text chapters. */
+  const ownCopyForm = (copied: string) => { const lines = copied.split(/\r?\n/).filter(line => line.trim()); return lines.length > 0 && lines.every(line => /^\d[\d:.,]*\t/.test(line.trim())); };
+  function pasteEntries(copied: string, kind: string) { return timestampChapters([copied], duration, kind === "bookmark" ? bookmarks.map(record => record.value.time) : chapters.map(record => record.value.start)); }
+  /** The one Paste of the Markers edit mode: one soft reading of both forms, a choice of chapters or bookmarks in the paste window, and only the times that are not there yet. */
+  async function pasteAny() {
+    const mediaId = currentMediaId;
+    if (!mediaId) return;
+    await openPaste({ title: ["Paste markers", "Вставить метки"], multiline: true, placeholder: ["00:00 Intro\n05:12 Second part", "00:00 Вступление\n05:12 Вторая часть"],
+      kinds: { options: [{ value: "chapter", label: ["Chapters", "Главы"] }, { value: "bookmark", label: ["Bookmarks", "Закладки"] }], value: "chapter", pick: copied => ownCopyForm(copied) ? "bookmark" : "chapter", count: (copied, kind) => pasteEntries(copied, kind).length },
+      apply: async (copied, kind) => {
+        const entries = pasteEntries(copied, kind ?? "chapter");
+        if (!entries.length) return "No new lines with a time. Use lines such as 05:12 Name. / Новых строк со временем нет. Нужны строки вида 05:12 Название.";
+        await recorded("marks", async () => { for (const entry of entries) await oncommand(kind === "bookmark" ? { type: "save", kind: "bookmark", value: { mediaId, time: entry.start, label: entry.title.slice(0, 160) } } : { type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } }); });
+      } });
+  }
+  /**
+   * The edit row of the Markers tab (owner choice of 2026-12-29, variant 1): [+ Chapter] [Auto search] [Paste icon], then Undo and Redo. Auto search reads the description, the top comments and the chapters of an own file.
+   * Chapter adds a chapter at the current place and opens its name field in the shown list (open); a chapter that already starts there opens its name. A recording that does not play opens the chapter form with its times.
+   */
+  export function markEditActions(open?: (id: string) => void): RowAction[] {
+    if (!currentMediaId) return [];
+    const openName = open ?? ((id: string) => { rowEditing = id; });
     return [
-      ...(record?.kind === "chapter" ? [{ label: text("Edit time", "Изменить время"), path: iconPaths.clock, disabled: busy, run: () => { leave(); editChapter(record); } }] : []),
-      ...(record?.kind === "bookmark" ? [{ label: text("Move to the current time", "Перенести на текущее время"), path: iconPaths.clock, disabled: busy || !currentTarget, run: () => { leave(); void action(() => oncommand({ type: "save", kind: "bookmark", id: record.id, value: { ...record.value, time } })); } }] : []),
-      { label: text("Copy", "Копировать"), path: iconPaths.copy, disabled: busy || !selected.length, run: () => { void action(() => copyText(markerClipboardText(selected.map(item => ({ time: markTime(item), label: markName(item) }))))); } },
-      { label: view === "chapters" ? text("Paste chapters", "Вставить главы") : text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy || !currentMediaId, run: () => { void action(pasteMarks); } },
-      { label: text("Delete", "Удалить"), path: iconPaths.delete, disabled: busy || !selected.length, run: () => { void action(() => removeMarks(selected)); } },
+      { label: ownMarks && !playingHere ? text("New chapter", "Новая глава") : text("Chapter", "Глава"), path: iconPaths.plus, run: () => { if (ownMarks && !playingHere) newChapter(); else void action(() => addChapterHere(openName)); } },
+      chapterImport ? { label: text("Cancel chapter import", "Отменить импорт глав"), path: iconPaths.close, run: () => { void cancelChapterImport(); } } : { label: text("Auto search", "Автопоиск"), path: iconPaths.autoSearch, run: () => { void action(() => recorded("marks", searchChapters)); } },
+      { label: text("Paste markers", "Вставить метки"), path: iconPaths.paste, iconOnly: true, run: () => { void action(pasteAny); } },
     ];
   }
-  async function addChapterHere() {
+  async function addChapterHere(open: (id: string) => void) {
     const mediaId = currentMediaId;
     if (!mediaId) return;
     // A chapter that already starts here is opened for its name instead of a second one at the same time.
     const here = chapters.find(chapter => Math.abs(chapter.value.start - time) < 1);
-    if (here) { mode = "edit"; rowEditing = here.id; return; }
+    if (here) { mode = "edit"; open(here.id); return; }
     const before = new Set(chapters.map(chapter => chapter.id)), next = chapters.find(chapter => chapter.value.start > time);
-    await oncommand({ type: "save", kind: "chapter", value: { mediaId, title: text("Chapter", "Глава") + " " + (chapters.length + 1), start: time, end: next?.value.start ?? Math.max(duration, time) } });
-    await tick();
+    await recorded("marks", () => oncommand({ type: "save", kind: "chapter", value: { mediaId, title: text("Chapter", "Глава") + " " + (chapters.length + 1), start: time, end: next?.value.start ?? Math.max(duration, time) } }));
     const added = chapters.find(chapter => !before.has(chapter.id));
-    if (added) { mode = "edit"; rowEditing = added.id; }
+    if (added) { mode = "edit"; await tick(); open(added.id); }
   }
   /**
    * The main action of the tab, shown as the round button at the lower right. Plus only where it adds something; the cover pencil is the one way to start editing.
@@ -713,21 +738,17 @@ import LinkedText from "./LinkedText.svelte";
    */
   const floating = $derived.by((): { label: string; path: string; run: () => unknown } | null => {
     if (!active || !currentMediaId || rowSelecting || typing || ownMarks && !playingHere) return null;
-    if (view === "chapters") return { label: text("Add a chapter here", "Добавить главу здесь"), path: iconPaths.plus, run: () => action(addChapterHere) };
+    if (view === "chapters") return { label: text("Add a chapter here", "Добавить главу здесь"), path: iconPaths.plus, run: () => action(() => addChapterHere(id => { rowEditing = id; })) };
     if (view === "subtitles") {
       // The empty Text page of the Player has its own Recognize speech button.
       if (!subtitles.length && transcriptionSupported && !embedded) return { label: text("Transcribe", "Распознать"), path: iconPaths.microphone, run: () => transcriptionPanel?.show() };
       return null;
     }
-    if (commentsShown && youtube) {
-      const more = previewVisible && commentLimit < 200;
-      return { label: more ? text("More comments", "Ещё комментарии") : text("Refresh comments", "Обновить комментарии"), path: iconPaths.refresh, run: () => more ? action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments") : action(() => loadComments(50), "find-comments") };
-    }
+    // More comments stands at the end of the comment list (owner choice of 2026-12-29); Refresh of the Description edit row loads them again.
     return null;
   });
   /** Notices rise above the round action, so it never covers their text or actions. */
   const noticeOffset = $derived(bottomOffset + timelineHeight + (floating ? 48 : 0));
-  $effect(() => updateUndoOffset(deleteNotice, noticeOffset));
   // Only the shown panel sets the place of the round action; the Player details and the Editor are two panels.
   $effect(() => { if (!active) return; document.documentElement.style.setProperty("--app-action-space", floating ? "48px" : "0px"); return () => document.documentElement.style.setProperty("--app-action-space", "0px"); });
   /** The other actions of the tab, in one "More" popup without submenus. */
@@ -735,10 +756,9 @@ import LinkedText from "./LinkedText.svelte";
     const refresh = youtube ? [{ label: text("Refresh materials", "Обновить материалы"), path: iconPaths.refresh, disabled: busy || loading, run: () => { void action(importYouTube, "materials"); } }] : [];
     const versions = otherVersions.length ? [{ label: `${text("Other versions", "Другие версии")} · ${otherVersions.length}`, path: iconPaths.history, disabled: false, run: () => { showVersions = !showVersions; } }] : [];
     const select = markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, disabled: busy, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
-    if (view === "marks") return [...chapterMenuItems(), { label: text("Paste bookmarks", "Вставить закладки"), path: iconPaths.paste, disabled: busy, run: () => { void action(pasteMarks); } }, ...select, ...refresh];
+    // The Markers tab has no More menu (owner choice of 2026-12-29, menu 3): its actions are in the edit mode and in the selection bar.
+    if (view === "marks") return [];
     if (view === "chapters") return [
-      { label: text("Previous chapter", "Предыдущая глава"), path: iconPaths.back, disabled: navigationDisabled || !previousChapter, run: () => navigateTo(previousChapter!.value.start) },
-      { label: text("Next chapter", "Следующая глава"), path: iconPaths.browserForward, disabled: navigationDisabled || !nextChapter, run: () => navigateTo(nextChapter!.value.start) },
       { label: text("Import timestamps from description", "Импорт таймстампов из описания"), path: iconPaths.description, disabled: busy || !description, run: () => { void action(() => importTimestamps("description")); } },
       { label: text("Import timestamps from clipboard", "Импорт таймстампов из буфера"), path: iconPaths.paste, disabled: busy, run: () => { void action(() => importTimestamps("clipboard")); } },
       ...(localChapterSupported && currentMedia && !currentMedia.value.sourceId ? [chapterImport ? { label: text("Cancel chapter import", "Отменить импорт глав"), path: iconPaths.close, disabled: false, run: () => { void cancelChapterImport(); } } : { label: text("Read chapters from file", "Прочитать главы файла"), path: iconPaths.upload, disabled: busy || loading, run: () => { void importLocalChapters(); } }] : []),
@@ -757,32 +777,45 @@ import LinkedText from "./LinkedText.svelte";
   });
 
   /**
-   * The items of the shown page for the common More button at the right of the Player details tabs (owner notes of 2026-12-28): on the Player this panel has no
-   * row of its own actions, so Undo, Redo, saving and the selected comments come here before the other actions of the page.
+   * The one row above the content of a details tab (owner choice of 2026-12-29, variant 1 "the pencil changes the row"): the view row without the pencil, the edit row with it, never both.
+   * Undo and Redo stand at the right end of every edit row; without a step they are dimmed, not hidden. While the tab works or loads, the row keeps its place and its buttons are dimmed.
+   * View rows: Markers [Select], Text the track list and Recognize speech, Description [Comments N] and Save selected, Note and FX nothing. Other versions joins the view row only when versions exist.
+   * Edit rows: Markers [+ Chapter] [Auto search] [Paste], Text [Import] [Languages] [Source SRT / VTT] [Refresh materials], Description [Refresh], FX [Reset], Note only Undo and Redo.
    */
-  export function menuItems() {
-    const edits = editing && editableView ? [
-      { label: text("Undo", "Отменить изменение"), path: iconPaths.undo, disabled: busy || !canUndo, run: () => moveHistory(false) },
-      { label: text("Redo", "Повторить изменение"), path: iconPaths.redo, disabled: busy || !canRedo, run: () => moveHistory(true) },
-    ] : [];
-    const retry = autosaveState.error ? [{ label: text("Retry saving", "Повторить сохранение"), path: iconPaths.refresh, disabled: busy, run: () => { void autosave.retry(); } }] : [];
-    const save = youtube && commentsShown && previewVisible ? [{ label: text("Save selected comments", "Сохранить выбранные комментарии") + (selectedComments.length ? ` (${selectedComments.length})` : ""), path: iconPaths.save, disabled: busy || !selectedComments.length, run: () => { void action(saveComments); } }] : [];
-    return [...edits, ...retry, ...save, ...moreItems];
+  const rowDisabled = $derived(busy || !!chapterImport || loading);
+  const versionsAction = $derived<RowAction[]>(otherVersions.length ? [{ label: `${text("Other versions", "Другие версии")} · ${otherVersions.length}`, path: iconPaths.history, active: showVersions, run: () => { showVersions = !showVersions; } }] : []);
+  const viewActions = $derived.by((): RowAction[] => {
+    if (!embedded || !currentMediaId) return [];
+    if (view === "marks") return markRecords.length ? [{ label: text("Select", "Выбрать"), path: iconPaths.check, run: () => { rowSelecting = true; rowChecked = []; } }] : [];
+    if (view === "about") return [...(youtube && commentsShown && previewVisible && selectedComments.length ? [{ label: `${text("Save selected", "Сохранить выбранные")} (${selectedComments.length})`, path: iconPaths.save, run: () => { void action(() => recorded("about", saveComments)); } }] : []), ...versionsAction];
+    if (view === "subtitles" || view === "note") return versionsAction;
+    return [];
+  });
+  const editActions = $derived.by((): RowAction[] => {
+    if (!embedded || !currentMediaId) return [];
+    if (view === "marks") return markEditActions();
+    if (view === "about") return youtube ? [{ label: text("Refresh", "Обновить"), path: iconPaths.refresh, run: () => { void action(refreshMaterials, "materials"); } }] : [];
+    if (view === "effects") return [{ label: text("Reset", "Сбросить"), path: iconPaths.refresh, run: () => effectsPanel?.reset() }];
+    return [];
+  });
+  /** Refresh of the Description edit row: the materials of the site (description, chapters, subtitles) as one step of the history, then the comments again. */
+  async function refreshMaterials() {
+    await recorded(tabOfView(), () => importYouTube());
+    if (youtube && currentMediaId) await loadComments(50).catch(error => recordException("editor.comments", error));
   }
-  /** Chapter actions of the Marks page: on the recording page in its More menu, on the Player beside the marker actions. */
-  export function chapterMenuItems() {
-    return [
-      { label: ownMarks && !playingHere ? text("New chapter", "Новая глава") : text("Add a chapter here", "Добавить главу здесь"), path: iconPaths.plus, disabled: busy || !currentMediaId, run: () => { if (ownMarks && !playingHere) newChapter(); else void action(addChapterHere); } },
-      // Previous and next chapter only while this recording plays; on the recording page a tap on a chapter row starts the recording there.
-      ...(ownMarks && !playingHere ? [] : [
-        { label: text("Previous chapter", "Предыдущая глава"), path: iconPaths.back, disabled: navigationDisabled || !previousChapter, run: () => navigateTo(previousChapter!.value.start) },
-        { label: text("Next chapter", "Следующая глава"), path: iconPaths.browserForward, disabled: navigationDisabled || !nextChapter, run: () => navigateTo(nextChapter!.value.start) },
-      ]),
-      { label: text("Import timestamps from description", "Импорт таймстампов из описания"), path: iconPaths.description, disabled: busy || !description, run: () => { void action(() => importTimestamps("description")); } },
-      { label: text("Import timestamps from clipboard", "Импорт таймстампов из буфера"), path: iconPaths.paste, disabled: busy, run: () => { void action(() => importTimestamps("clipboard")); } },
-      ...(localChapterSupported && currentMedia && !currentMedia.value.sourceId ? [chapterImport ? { label: text("Cancel chapter import", "Отменить импорт глав"), path: iconPaths.close, disabled: false, run: () => { void cancelChapterImport(); } } : { label: text("Read chapters from file", "Прочитать главы файла"), path: iconPaths.upload, disabled: busy || loading, run: () => { void importLocalChapters(); } }] : []),
-    ];
+  /** Comments N of the Description view row: it opens the comments; the first press loads them when this device has none yet. */
+  function toggleComments() {
+    commentsOpen = !commentsOpen;
+    if (commentsOpen) void tick().then(() => appearAgain(commentsView));
+    if (!commentsOpen || !youtube) return;
+    if (commentMediaId === currentMediaId) showCommentPreview = true;
+    else void action(() => loadComments(50), "find-comments");
   }
+  let effectsPanel = $state<{ reset: () => void }>();
+  /** The Languages popup of the Text edit row: the language of the edited track and all languages in the track list. */
+  let languagesOpen = $state(false);
+  /** The line of the subtitle source with the cursor: its tools (split, join, line below, delete) stand under its field. */
+  let cueFocus = $state(-1);
   function updateComment(record: Extract<LibraryRecord, { kind: "text" }>, value: string) {
     const key = currentMediaId + ":comment:" + record.id;
     recordEdit(key, commentDrafts[record.id] ?? record.value.edited ?? record.value.original, value, edited => {
@@ -790,6 +823,18 @@ import LinkedText from "./LinkedText.svelte";
       autosave.schedule(key, () => oncommand({ type: "save", kind: "text", id: record.id, value: { ...record.value, edited } }));
     });
   }
+  /**
+   * Tap to edit (owner requests of 2026-12-29): an empty note or description is an editor at once, and a press on the text of a note or a description opens the editor. Both also turn the pencil on, so Undo shows at once.
+   * Leaving the editor, another tab or another recording, or a hidden app writes the draft at once; the draft belongs to its recording, so it never goes into another one, and the drafts keep what the person types when the exchange brings a newer note.
+   * The downloaded original of a description stays in the record (only `edited` changes).
+   */
+  let noteEditor = $state<{ focus: () => void }>();
+  function startNote() { setEditing(true); void tick().then(() => noteEditor?.focus()); }
+  let descriptionEditor = $state<{ focus: () => void }>();
+  const descriptionText = $derived(description?.value.edited ?? description?.value.original ?? "");
+  const descriptionEditing = $derived(editing || embedded && (view === "description" || view === "about") && !descriptionText.trim());
+  function startDescription() { if (!currentMediaId) return; setEditing(true); void tick().then(() => descriptionEditor?.focus()); }
+  $effect(() => { void view; void currentMediaId; untrack(() => { void autosave.finish(); }); });
   /** The one note of the recording: the draft follows each change and autosave writes it, as the description. An empty note removes its text. */
   function updateNoteDraft(value: string) {
     const owner = currentMediaId;
@@ -817,23 +862,8 @@ import LinkedText from "./LinkedText.svelte";
       });
     });
   }
-  function moveHistory(redo: boolean) {
-    const history = histories.get(historyKey), apply = historyBindings.get(historyKey);
-    if (!history || !apply || busy || !editing) return;
-    apply(redo ? history.redo() : history.undo()); historyVersion++;
-  }
-  function historyShortcut(event: KeyboardEvent) {
-    if (!active || !editing || !historyKey || busy || event.altKey || !(event.ctrlKey || event.metaKey) || document.querySelector('[role="dialog"]')) return;
-    if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, [contenteditable="true"]') && !event.target.closest('[data-draft-editor]')) return;
-    const key = event.key.toLowerCase();
-    if (key !== "z" && key !== "y") return;
-    event.preventDefault(); event.stopPropagation(); moveHistory(key === "y" || event.shiftKey);
-  }
-  onMount(() => {
-    // Claim the draft shortcut before Monaco consumes it for its own undo stack.
-    window.addEventListener("keydown", historyShortcut, { capture: true });
-    return () => window.removeEventListener("keydown", historyShortcut, { capture: true });
-  });
+  /** The row buttons are dimmed while an action of this panel runs; the Player reads it for the Markers edit row. */
+  export function busyNow() { return rowDisabled; }
   function prepareDescription(mediaId: string, currentDescription = description) {
     if (descriptionOwner === mediaId && textTargetId) {
       if (!textEditId && !textDraft && currentDescription) { textEditId = currentDescription.id; textTargetId = currentDescription.value.targetId; textDraft = currentDescription.value.edited ?? currentDescription.value.original; }
@@ -855,7 +885,7 @@ import LinkedText from "./LinkedText.svelte";
   async function bookmarkCue(idx: number, cue: { start: number; text: string }) {
     const mediaId = currentMediaId;
     if (!mediaId) return;
-    await oncommand({ type: "save", kind: "bookmark", value: { mediaId, time: cue.start, label: cue.text.replace(/\s+/g, " ").trim().slice(0, 4096) } });
+    await recorded("marks", () => oncommand({ type: "save", kind: "bookmark", value: { mediaId, time: cue.start, label: cue.text.replace(/\s+/g, " ").trim().slice(0, 4096) } }));
     if (mediaId !== currentMediaId) return;
     bookmarkedCue = idx;
     setTimeout(() => { if (bookmarkedCue === idx) bookmarkedCue = -1; }, 1600);
@@ -904,33 +934,24 @@ import LinkedText from "./LinkedText.svelte";
       if (decision === "scroll" && key) cueList?.querySelector<HTMLElement>(`[data-cue="${followIdx}"]`)?.scrollIntoView({ block: "nearest" });
     });
   });
-  /** "Go to the current time": shows the line that sounds now and follows playback again. In the source it selects that cue. */
-  async function followCurrent() {
-    cueHeld = false; cueScrolled = 0;
-    if (editSource && subtitleEditView === "source") {
-      const cue = editSource.cues[editCurrent];
-      if (cue) subtitleEditor?.reveal(editSource.bom.length + cue.blockFrom, editSource.bom.length + cue.textTo);
-      return;
-    }
-    const all = editSource ? editSource.cues : subtitle?.value.cues ?? [];
-    const target = cueAt(all, displayTime);
-    if (target < 0) return;
-    if (target >= cueLimit) { cueLimit = Math.ceil((target + 1) / 100) * 100; await tick(); }
-    const idx = editSource ? target : currentCue;
-    if (idx < 0) return;
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    followedCue = (editSource ? "edit:" + subtitleEditId : subtitle?.id ?? "") + ":" + idx;
-    cueList?.querySelector<HTMLElement>(`[data-cue="${idx}"]`)?.scrollIntoView({ block: "center" });
-  }
+  /**
+   * A seek follows playback again after a scroll of the person (owner choice of 2026-12-29; it replaced "Go to the current time"): a press on a time here, the timeline or the player buttons.
+   * The next current line comes into view, also beyond the shown lines.
+   */
+  function resumeFollow() { cueHeld = false; cueScrolled = 0; followedCue = ""; }
+  $effect(() => { if (seekPending) untrack(resumeFollow); });
+  $effect(() => {
+    const all = editSource ? editSource.cues : subtitle?.value.cues ?? [], at = displayTime;
+    untrack(() => { if (followedCue || view !== "subtitles") return; const target = cueAt(all, at); if (target >= cueLimit) cueLimit = Math.ceil((target + 1) / 100) * 100; });
+  });
   // Line by line editing of the subtitle source (src/cue-source.ts): every change keeps the rest of the file as it was.
-  let cueMenuOpen = $state(false), cueMenuIndex = $state(-1), cueMenuAnchor = $state<HTMLElement>(), cueStartDraft = $state(""), cueEndDraft = $state(""), cueTimeError = $state(""), cueCaret = 0;
+  let cueMenuOpen = $state(false), cueMenuIndex = $state(-1), cueMenuAnchor = $state<HTMLElement>(), cueStartDraft = $state(""), cueEndDraft = $state(""), cueTimeError = $state(""), cueCaret = -1;
   const preciseTime = (seconds: number) => `${formatTime(seconds)}.${String(Math.round(seconds * 1000) % 1000).padStart(3, "0")}`;
   function editCueText(index: number, value: string) { updateDraft(setCueText(readCueSource(subtitleSource), index, value)); }
+  /** A press on the time of a line in the edit mode opens its time fields. */
   function openCueMenu(index: number, anchor: HTMLElement) {
     const cue = editSource?.cues[index];
     if (!cue) return;
-    const field = anchor.closest(".cue-edit-row")?.querySelector("textarea");
-    cueCaret = field && document.activeElement === field ? field.selectionStart : -1;
     cueMenuIndex = index; cueMenuAnchor = anchor; cueTimeError = "";
     cueStartDraft = preciseTime(cue.start); cueEndDraft = preciseTime(cue.end);
     cueMenuOpen = true;
@@ -944,15 +965,17 @@ import LinkedText from "./LinkedText.svelte";
       cueMenuOpen = false;
     } catch (error) { cueTimeError = timedTextError(error, russian); }
   }
-  function cueAction(kind: "insert" | "split" | "merge" | "remove") {
-    const parsed = readCueSource(subtitleSource), cue = parsed.cues[cueMenuIndex];
+  /** The tools under the field of a line: split at the cursor, join with the next line, a new line below, delete. Each is one step of the history. */
+  function cueAction(kind: "insert" | "split" | "merge" | "remove", index: number) {
+    const parsed = readCueSource(subtitleSource), cue = parsed.cues[index];
     if (!cue) return;
-    const next = parsed.cues[cueMenuIndex + 1];
-    if (kind === "insert") updateDraft(insertCueAfter(parsed, cueMenuIndex, cue.end, next ? Math.max(cue.end, next.start) : cue.end + 2, "…"));
-    else if (kind === "split") updateDraft(splitCue(parsed, cueMenuIndex, cueCaret >= 0 ? cueCaret : undefined));
-    else if (kind === "merge") updateDraft(mergeCueWithNext(parsed, cueMenuIndex));
-    else updateDraft(removeCue(parsed, cueMenuIndex));
-    cueMenuOpen = false;
+    const next = parsed.cues[index + 1];
+    breakEditGroup();
+    if (kind === "insert") { updateDraft(insertCueAfter(parsed, index, cue.end, next ? Math.max(cue.end, next.start) : cue.end + 2, "…")); cueFocus = index + 1; }
+    else if (kind === "split") updateDraft(splitCue(parsed, index, cueCaret >= 0 ? cueCaret : undefined));
+    else if (kind === "merge") updateDraft(mergeCueWithNext(parsed, index));
+    else { updateDraft(removeCue(parsed, index)); cueFocus = -1; }
+    breakEditGroup();
   }
   export function setEditing(value: boolean) {
     mode = value ? "edit" : "read";
@@ -976,7 +999,7 @@ import LinkedText from "./LinkedText.svelte";
       });
       if (!validImageDataUrl(dataUrl)) throw new Error(text("Choose a valid JPEG, PNG or WebP cover below 256 KiB.", "Выберите исправную обложку JPEG, PNG или WebP до 256 КиБ."));
       const currentCover = records.find(record => record.kind === "image" && record.value.targetId === mediaId && record.value.role === "cover");
-      await oncommand({ type: "save", kind: "image", ...(currentCover ? { id: currentCover.id } : {}), value: { targetId: mediaId, role: "cover", dataUrl } });
+      await recorded("about", () => oncommand({ type: "save", kind: "image", ...(currentCover ? { id: currentCover.id } : {}), value: { targetId: mediaId, role: "cover", dataUrl } }));
     } finally { if (coverInput) coverInput.value = ""; }
   }
   async function importTimestamps(origin: "description" | "clipboard" | "comment", comment?: string) {
@@ -1040,29 +1063,38 @@ import LinkedText from "./LinkedText.svelte";
         { label: text("Retry", "Повторить"), run: () => copyAddress(url) });
     }
   }
-  /** "Add to note": the selected lines go to the end of the note of the recording as a new paragraph, with the time of the first line before them (2026-12-28). */
-  async function addCuesToNote() {
-    const owner = currentMediaId;
-    if (!subtitle || !owner || !selectedCues.length) return;
-    const cues = [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]).filter(Boolean);
-    if (!cues.length) return;
-    await autosave.finish();
-    const draft = appendParagraph(noteDrafts[owner] ?? currentNote?.value.text ?? "", noteParagraph(cues[0].start, null, cues.map(cue => cue.text).join("\n")));
-    await oncommand({ type: "save", kind: "note", id: noteRecordId(owner), value: { targetId: owner, text: draft, time: null } });
-    delete noteDrafts[owner];
-    selectedCues = []; cueSelecting = false;
-    showStatus(text("Added to the note", "Добавлено в заметку"));
-  }
-  function selectedCueText() { return subtitle ? [...new Set(selectedCues)].sort((first, second) => first - second).map(idx => subtitle.value.cues[idx]?.text ?? "").filter(Boolean).join("\n") : ""; }
 </script>
 
 <svelte:document onvisibilitychange={flushHidden} />
+
+{#snippet rowHistory()}<HistoryButtons mediaId={currentMediaId} {russian} disabled={rowDisabled} {ontab} />{/snippet}
+<!-- The start of the Text view row: the track list at full width, then Recognize speech where it is available. -->
+{#snippet trackChoice()}{#if subtitle}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} disabled={rowDisabled} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
+  {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
+</UiSelect></div>{#if transcriptionSupported}{@render transcription()}{/if}{/if}{/snippet}
+<!-- The start of the Description view row: Comments N opens the comments under the description. -->
+{#snippet commentsToggle()}<UiButton size="medium" label={commentsOpen ? text("Hide comments", "Скрыть комментарии") : text("Show comments", "Показать комментарии")} text={comments.length + savedComments.length ? `${text("Comments", "Комментарии")} ${comments.length + savedComments.length}` : text("Comments", "Комментарии")} path={iconPaths.comment} active={commentsOpen} aria-expanded={commentsOpen} disabled={rowDisabled} onclick={toggleComments} />{/snippet}
+<!-- The Text edit row: Import, Languages (the language of this track, all languages in the list), the source SRT / VTT and Refresh materials. -->
+{#snippet textEditTools()}
+  <UiButton size="medium" label={text("Import SRT / VTT", "Импорт SRT / VTT")} text={text("Import", "Импорт")} path={iconPaths.upload} disabled={rowDisabled} onclick={() => subtitleInput?.click()} />
+  {#if subtitleEditId}<UiMiniPopup bind:open={languagesOpen} label={text("Languages", "Языки")} width={260}>
+    {#snippet trigger(props)}<span {...props} class="languages-trigger"><UiButton size="medium" label={text("Languages", "Языки")} text={text("Languages", "Языки")} path={iconPaths.globe} active={languagesOpen} disabled={rowDisabled} /></span>{/snippet}
+    <div class="languages-popup">
+      <!-- A visible caption: without it the popup showed only a language field and looked like nothing happened (owner note of 2026-12-30). -->
+      <span class="languages-caption" aria-hidden="true">{text("Language of this track", "Язык этой дорожки")}</span>
+      <UiSelect label={text("Language of this track", "Язык этой дорожки")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect>
+      {#if subtitles.length > subtitleTracks.length || allSubtitleLanguages}<UiCheckboxButton compact label={text("All languages in the track list", "Все языки в списке дорожек")} checked={allSubtitleLanguages} onchange={value => { allSubtitleLanguages = value; }} />{/if}
+    </div>
+  </UiMiniPopup>{/if}
+  <UiButton size="medium" variant="icon" label={text("Source SRT / VTT", "Исходник SRT / VTT")} path={iconPaths.code} active={subtitleEditView === "source"} aria-pressed={subtitleEditView === "source"} disabled={rowDisabled} onclick={() => { subtitleEditView = subtitleEditView === "source" ? "cues" : "source"; }} />
+  {#if youtube}<UiButton size="medium" variant="icon" label={text("Refresh materials", "Обновить материалы")} path={iconPaths.refresh} disabled={rowDisabled} onclick={() => action(refreshMaterials, "materials")} />{/if}
+{/snippet}
 
 {#snippet metadataCover()}
   <img src={coverImage} alt="" onerror={event => failedCover = event.currentTarget.getAttribute("src") ?? ""} />
 {/snippet}
 
-{#snippet linked(value: string)}<LinkedText class="recording-text" {value} duration={duration > 0 ? duration : Infinity} disabled={navigationDisabled} onseek={navigateTo} {onopenlink} />{/snippet}
+{#snippet linked(value: string, onedit?: () => void)}<LinkedText class="recording-text" {value} duration={duration > 0 ? duration : Infinity} disabled={navigationDisabled} onseek={navigateTo} {onopenlink} {onedit} />{/snippet}
 
 {#snippet markRow(record: MarkRecord)}
   {@const chapter = record.kind === "chapter"}{@const start = markTime(record)}{@const name = markName(record)}
@@ -1085,13 +1117,13 @@ import LinkedText from "./LinkedText.svelte";
   </UiSwipeAction>
 {/snippet}
 
-<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} class:embedded data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} onfocusin={event => { typing = event.target instanceof HTMLElement && !!event.target.closest("input, textarea, [contenteditable='true']"); }} onfocusout={() => { typing = false; }} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${view === "description" && showMetadata ? metadataHeight + 8 : 0}px`}>
+<section bind:this={panelElement} bind:clientWidth={panelWidth} class:compact={panelWidth > 0 && panelWidth < 270} class:embedded class:own-page={ownMarks} data-ui-owner="LibraryPanel" aria-label={text("Library", "Библиотека")} onfocusin={event => { typing = event.target instanceof HTMLElement && !!event.target.closest("input, textarea, [contenteditable='true']"); }} onfocusout={() => { typing = false; }} style:--editor-footer-height={`${bottomOffset + timelineHeight}px`} style:--editor-heading-height={`${headingHeight}px`} style:--editor-toolbar-height={`${toolbarHeight}px`} style:--editor-context-height={`${(view === "description" || view === "about") && showMetadata ? metadataHeight + 8 : 0}px`}>
   <div class="reader-toolbar" bind:this={readerToolbar} bind:clientHeight={toolbarHeight}>
     <div class="section-tabs" hidden={embedded}><span class="view-caption" title={views.find(option => option.value === view)?.label}>{views.find(option => option.value === view)?.label}</span><div class="tab-strip"><div class="section-icons"><UiSegmentedGroup label={text("Recording materials", "Материалы записи")} class="is-compact" hover="color">
       {#each views as option (option.value)}{@const tab = viewTab(option)}<UiSegmentedButton label={tab.label} title={tab.label} text={tab.text} path={iconPaths[option.icon]} labelMode={tab.text ? "all" : "icons"} class={tab.empty ? "is-empty-view" : ""} active={view === option.value} onclick={() => selectView(option.value)} />{/each}
     </UiSegmentedGroup></div></div></div>
     <div class="editor-actions" hidden={embedded || !editableView || view === "description" && !editing}>
-      <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}><UiButton size={toolbarButtonSize} label={text("Undo", "Отменить изменение")} title="Ctrl+Z" aria-keyshortcuts="Control+Z" path={iconPaths.undo} variant="icon" disabled={busy || !canUndo} onclick={() => moveHistory(false)} /><UiButton size={toolbarButtonSize} label={text("Redo", "Повторить изменение")} title="Ctrl+Shift+Z / Ctrl+Y" aria-keyshortcuts="Control+Shift+Z Control+Y" path={iconPaths.redo} variant="icon" disabled={busy || !canRedo} onclick={() => moveHistory(true)} /></div>
+      <div class="draft-actions" class:inactive={!editing} inert={!editing} aria-hidden={!editing}>{@render rowHistory()}</div>
       <span class="save-status" class:inactive={!autosaveState.error && !autosaveState.pending} role="status"><UiButton size={toolbarButtonSize} label={autosaveState.error ? text("Retry saving", "Повторить сохранение") : text("Saving", "Сохранение")} title={autosaveState.error ? timedTextError(autosaveState.error, russian) : text("Changes save automatically", "Изменения сохраняются автоматически")} variant="icon" path={iconPaths[autosaveState.error ? "refresh" : "clock"]} disabled={!autosaveState.error || busy} onclick={() => { void autosave.retry(); }} /></span>
       <div class="section-actions">
         {#if rowSelecting}
@@ -1105,30 +1137,16 @@ import LinkedText from "./LinkedText.svelte";
         {#if transcriptionSupported && !embedded}<div hidden={view !== "subtitles"}>{@render transcription()}</div>{/if}
       </div>
     </div>
-    <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
-    {#if view === "subtitles" && (subtitle || editing && subtitleEditId)}
-      <div class="subtitle-toolbar">
-        {#if editing && subtitleEditId}<div class="track-choice"><UiSelect label={text("Subtitle language", "Язык субтитров")} value={subtitleLanguage} onchange={event => updateSubtitle(subtitleSource, event.currentTarget.value)}>{#each languageOptions($subtitlePreferences.preferred, [subtitleLanguage], russian) as option}<option value={option.value}>{option.label}</option>{/each}</UiSelect></div>
-        <SegmentedControl label={text("Subtitle editing view", "Вид правки субтитров")} value={subtitleEditView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "source", label: text("Source SRT / VTT", "Исходник SRT / VTT"), icon: "code" }]} onchange={value => subtitleEditView = value} />
-        {/if}
-        {#if subtitle && !(editing && subtitleEditId)}<div class="track-choice"><UiSelect label={text("Subtitle track", "Дорожка субтитров")} value={subtitle.id} onchange={event => { subtitleId = event.currentTarget.value; cueLimit = 100; }}>
-        {#each subtitleTracks as item (item.id)}<option value={item.id}>{subtitleLanguageLabel(item.value.language, russian)}{item.value.role === "transcript" ? text(" · transcript", " · расшифровка") : ""}{item.value.edited !== null ? text(" · edited", " · изменено") : ""}</option>{/each}
-        </UiSelect></div>{/if}
-        {#if subtitle && !(editing && subtitleEditId)}<SegmentedControl label={text("Subtitle view", "Вид субтитров")} value={subtitleView} iconOnly options={[{ value: "cues", label: text("Lines", "Строки"), icon: "description" }, { value: "original", label: text("Original", "Исходник"), icon: "code" }]} onchange={value => subtitleView = value} />
-        {#if subtitleView === "cues"}<UiButton size="medium" label={cueSelecting ? text("Finish selecting lines", "Закончить выбор строк") : text("Select lines", "Выбрать строки")} variant="icon" path={iconPaths.select} active={cueSelecting} aria-pressed={cueSelecting} onclick={() => { cueSelecting = !cueSelecting; if (!cueSelecting) selectedCues = []; }} />{/if}
-        {#if cueSelecting}<UiButton size="medium" label={text("Copy selected lines", "Копировать выбранные строки")} disabled={!selectedCues.length} onclick={() => action(() => copyText(selectedCueText()))} variant="icon" path={iconPaths.copy} />
-        <UiButton size="medium" label={text("Add to note", "Добавить в заметку")} disabled={busy || !selectedCues.length} onclick={() => action(addCuesToNote)} variant="icon" path={iconPaths.note} />
-        {#if selectedCues.length}<small>{selectedCues.length}</small>{/if}{/if}
-        {#if embedded && transcriptionSupported}{@render transcription()}{/if}
-      {/if}
-        <!-- Goes to the line that sounds now and follows playback again (owner note of 2026-12-28); a scroll of the person stops the following. -->
-        <UiButton size="medium" label={text("Go to the current time", "К текущему времени")} variant="icon" path={iconPaths.locate} disabled={!active || !(subtitleView === "cues" || editing && subtitleEditId)} onclick={() => void followCurrent()} />
-      </div>
+    <!-- One row only (owner choice of 2026-12-29, variant 1): the pencil replaces the view row with the edit row. The Text and Description rows appear when they have a track or comments. -->
+    {#if embedded && currentMediaId && !(view === "marks" && !ownMarks)}
+      {#if editing}<ActionRow label={text("Edit actions", "Действия правки")} items={editActions} start={view === "subtitles" && subtitleEditId ? textEditTools : undefined} end={rowHistory} disabled={rowDisabled} />
+      {:else}<ActionRow label={text("Tab actions", "Действия вкладки")} items={viewActions} start={view === "subtitles" && subtitle ? trackChoice : view === "about" && (youtube || savedComments.length) ? commentsToggle : undefined} disabled={rowDisabled} />{/if}
     {/if}
+    <input hidden type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" bind:this={subtitleInput} onchange={() => void action(() => importSubtitles(subtitleInput?.files?.[0]))} />
   </div>
   <div class="view-tools" hidden={view !== "chapters" && view !== "marks" || !editing || !chapterEditorOpen}>
     {#if currentMediaId && editing && chapterEditorOpen}
-      <form bind:this={chapterForm} data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
+      <form data-draft-editor onsubmit={event => { event.preventDefault(); if (chapterId) void autosave.finish(); else void action(saveChapter); }}>
         <div class="wide"><UiTextInput aria-label={text("Chapter title", "Название главы")} placeholder={text("Title", "Название")} required maxlength={4096} value={chapterTitle} oninput={event => { chapterTargetId ??= currentMediaId; updateChapter("title", event.currentTarget.value); }} /></div>
         <UiTextInput aria-label={text("Chapter start", "Начало главы")} class="clock" required placeholder={text("Start", "Начало")} value={chapterStart} oninput={event => updateChapter("start", event.currentTarget.value)} />
         <UiTextInput aria-label={text("Chapter end", "Конец главы")} class="clock" required placeholder={text("End", "Конец")} value={chapterEnd} oninput={event => updateChapter("end", event.currentTarget.value)} />
@@ -1168,17 +1186,17 @@ import LinkedText from "./LinkedText.svelte";
         </div>
       {:else}<p class="source-url">{currentMedia.value.file?.name || text("Local recording", "Локальная запись")}</p>{/if}
       {#if editing}<form data-draft-editor class="title-editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-        <UiTextArea aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required rows={2} enterkeyhint="done" maxlength={4096} value={singleLineTitle(titleDrafts[currentMedia.id] ?? currentMedia.value.title)} onfocus={() => focusHistory(currentMedia!.id + ":title")} oninput={event => updateTitle(event.currentTarget)} onkeydown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void autosave.finish(); } }} />
+        <UiTextArea aria-label={text("Title", "Название")} placeholder={text("Title", "Название")} required rows={2} enterkeyhint="done" maxlength={4096} value={singleLineTitle(titleDrafts[currentMedia.id] ?? currentMedia.value.title)} oninput={event => updateTitle(event.currentTarget)} onkeydown={event => { if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); void autosave.finish(); } }} />
         <div class="album-editor">
           <span>{albumLabel}</span>
           <UiTextInput bind:input={albumInput} aria-label={albumLabel} placeholder={automaticAlbum || text("Album name", "Название альбома")} title={text("Clear the field to use the detected playlist.", "Очистите поле, чтобы вернуть название определённого плейлиста.")}
-            maxlength={4096} value={albumDrafts[currentMedia.id] ?? currentMedia.value.album ?? automaticAlbum} onfocus={() => focusHistory(currentMedia!.id + ":album")}
+            maxlength={4096} value={albumDrafts[currentMedia.id] ?? currentMedia.value.album ?? automaticAlbum}
             oninput={event => updateAlbum(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAlbum(currentMedia.id); }} />
         </div>
         <div class="album-editor author-editor">
           <span>{authorLabel}</span>
           <UiTextInput bind:input={authorInput} aria-label={authorLabel} placeholder={text("Author name", "Имя автора")} maxlength={maxAuthorLength}
-            value={authorDrafts[currentMedia.id] ?? currentMedia.value.author ?? ""} onfocus={() => focusHistory(currentMedia!.id + ":author")}
+            value={authorDrafts[currentMedia.id] ?? currentMedia.value.author ?? ""}
             oninput={event => updateAuthor(event.currentTarget.value)} onblur={() => { if (currentMedia) void finishAuthor(currentMedia.id); }} />
           {#if authorChoices.length}<div class="author-choices" role="group" aria-label={text("Suggested authors", "Предложенные авторы")}>{#each authorChoices as name}<UiButton size="medium" label={text("Use author", "Выбрать автора") + " · " + name} text={name} filled={false} onclick={() => updateAuthor(name, true)} />{/each}</div>{/if}
         </div>
@@ -1189,36 +1207,26 @@ import LinkedText from "./LinkedText.svelte";
         {#if currentMedia.value.album || automaticAlbum}<p class="album-editor"><span>{albumLabel}</span><span>{currentMedia.value.album ?? automaticAlbum}</span></p>{/if}
       {/if}
     </div>{/if}
-    {#if embedded && !editing && description}{@render linked(description.value.edited ?? description.value.original)}
-    {:else if editing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-      <TextEditor class="document-editor" fill language="markdown" readOnly={!editing} label={text("Description", "Описание")} maxLength={1000000} value={editing || descriptionOwner === currentMediaId && textTargetId ? textDraft : description?.value.edited ?? description?.value.original ?? ""} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
+    {#if embedded && !descriptionEditing && description}{@render linked(descriptionText, startDescription)}
+    {:else if descriptionEditing && textTargetId || description}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }} onfocusout={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) void autosave.finish(); }}>
+      <TextEditor bind:this={descriptionEditor} class="document-editor" fill language="markdown" readOnly={!descriptionEditing} label={text("Description", "Описание")} placeholder={text("Description", "Описание")} maxLength={1000000} value={descriptionEditing || descriptionOwner === currentMediaId && textTargetId ? textDraft : descriptionText} onfocus={() => { if (!editing) setEditing(true); }} onformat={breakEditGroup} oninput={value => updateDraft(value)} />
       {#if editing && textTargetId !== currentMediaId && textTargetId !== currentSourceId}<span class="empty">{mediaName(textTargetId!)}</span>{/if}
     </form>{:else if currentMediaId}<p class="empty">{text("No description", "Нет описания")}</p>{/if}
   </div>
-  <!-- The About page of the Player details (option 3): the Comments switch. The note has its own Note page. -->
-  <div class="library-view about-extra" hidden={view !== "about"}>
-    {#if comments.length || savedComments.length}<UiButton size="medium" filled={false} label={commentsOpen ? text("Hide comments", "Скрыть комментарии") : text("Show comments", "Показать комментарии")} text={`${text("Comments", "Комментарии")}, ${comments.length + savedComments.length}`} path={iconPaths.comment} active={commentsOpen} aria-expanded={commentsOpen} onclick={() => { commentsOpen = !commentsOpen; }} />{/if}
-  </div>
   <div class="library-view" hidden={view !== "bookmarks" || embedded}>
-    {#if view === "bookmarks"}<UiContextMenu bind:this={rowMenu} label={text("Bookmark actions", "Действия с закладками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each bookmarks as mark (mark.id)}{@render markRow(mark)}{/each}</div></UiContextMenu>{/if}
+    {#if view === "bookmarks"}<UiContextMenu bind:this={rowMenu} label={text("Bookmark actions", "Действия с закладками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each bookmarks as mark (mark.id)}<div class="row-motion" in:rowIn={bookmarks.length} out:rowOut={bookmarks.length}>{@render markRow(mark)}</div>{/each}</div></UiContextMenu>{/if}
     {#if !bookmarks.length}<p class="empty">{text("No bookmarks for this recording yet.", "Для этой записи пока нет закладок.")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "chapters" && view !== "marks"}>
-    {#if chapterSuggestion && chapterSuggestion.mediaId === currentMediaId}{@const suggestion = chapterSuggestion}<div class="chapter-suggestion">
-      <span>{text(`Chapters found in the ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`, `Найдены главы в тексте ${chapterOriginLabel(suggestion.candidate)}: ${suggestion.count}`)}</span>
-      <UiButton size="medium" label={text("Add found chapters", "Добавить найденные главы")} text={text("Add", "Добавить")} disabled={busy} onclick={() => action(() => addChapters(suggestion.mediaId, suggestion.candidate, false))} />
-      <UiButton size="medium" label={text("Do not offer these chapters again", "Больше не предлагать эти главы")} variant="icon" path={iconPaths.close} onclick={() => { dismissChapters(suggestion.mediaId); chapterSuggestion = null; }} />
-    </div>{/if}
-    {#if view === "chapters" || view === "marks"}<UiContextMenu bind:this={rowMenu} label={text("Marker actions", "Действия с метками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each markRecords as mark (mark.id)}{@render markRow(mark)}{/each}</div></UiContextMenu>{/if}
+          {#if view === "chapters" || view === "marks"}<UiContextMenu bind:this={rowMenu} label={text("Marker actions", "Действия с метками")} holdOnControls={false} actionsFor={rowActions}><div class="cards mark-rows" style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each markRecords as mark (mark.id)}<div class="row-motion" in:rowIn={markRecords.length} out:rowOut={markRecords.length}>{@render markRow(mark)}</div>{/each}</div></UiContextMenu>{/if}
     {#if !markRecords.length && currentMediaId}<p class="empty">{view === "marks" ? text("No chapters or bookmarks yet.", "Глав и закладок пока нет.") : text("No chapters yet.", "Глав пока нет.")}</p>{/if}
   </div>
 
   <!-- The one note of the recording (2026-12-28): plain text without a time, read with pressable times and links as the description, edited in place with the same editor. -->
   <div class="library-view" hidden={view !== "note"}>
-    {#if view === "note" && currentMediaId}{#if editing}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-      <TextEditor class="document-editor" fill language="markdown" label={text("Note", "Заметка")} placeholder={text("Note", "Заметка")} maxLength={1000000} value={noteDraft} onformat={breakEditGroup} oninput={value => updateNoteDraft(value)} />
-    </form>{:else if noteDraft.trim()}{@render linked(noteDraft)}
-    {:else}<p class="empty">{text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}{/if}
+    {#if view === "note" && currentMediaId}{#if editing || !noteDraft.trim()}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }} onfocusout={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) void autosave.finish(); }}>
+      <TextEditor bind:this={noteEditor} class="document-editor" fill language="markdown" label={text("Note", "Заметка")} maxLength={1000000} value={noteDraft} onfocus={() => { if (!editing) setEditing(true); }} onformat={breakEditGroup} oninput={value => updateNoteDraft(value)} />
+    </form>{:else}<LinkedText class="recording-text" value={noteDraft} duration={duration > 0 ? duration : Infinity} disabled={navigationDisabled} onseek={navigateTo} {onopenlink} onedit={startNote} />{/if}{/if}
   </div>
   <!-- Other versions of the note or the description: texts that lost a conflict of the exchange on this device (data/db/versions.ts). The More menu of the tab opens them. -->
   <div class="library-view" hidden={!versionsShown}>
@@ -1227,10 +1235,18 @@ import LinkedText from "./LinkedText.svelte";
 
   <div class="library-view subtitle-workspace" hidden={view !== "subtitles"}>
     {#if editing && subtitleEditId && subtitleEditView === "cues" && editSource}<div class="reader-scroll"><div class="cards mark-rows cue-edit-rows" bind:this={cueList} data-draft-editor>
+      <!-- A line: its text field, and the time at the right that opens the time fields; the line with the cursor has its tools under the field (owner choice of 2026-12-29). -->
       {#each editSource.cues.slice(0, cueLimit) as cue (cue.index)}<article class="cue-edit-row" class:current={cue.index === editCurrent} data-cue={cue.index}>
-        <UiTextArea class="cue-edit-text" rows={1} value={cue.text} maxlength={20000} aria-label={text("Line text", "Текст строки") + " " + formatTime(cue.start)} oninput={event => editCueText(cue.index, event.currentTarget.value)} />
-        <UiButton size="medium" class="cue-edit-time" variant="text" filled={false} label={text("Go to", "Перейти к") + " " + formatTime(cue.start)} text={formatTime(cue.start)} disabled={navigationDisabled} onclick={() => navigateTo(cue.start)} />
-        <UiButton size="medium" variant="icon" path={iconPaths.more} label={text("Line actions", "Действия со строкой")} onclick={event => openCueMenu(cue.index, event.currentTarget)} />
+        <div class="cue-edit-main">
+          <UiTextArea class="cue-edit-text" rows={1} value={cue.text} maxlength={20000} aria-label={text("Line text", "Текст строки") + " " + formatTime(cue.start)} onfocus={() => { cueFocus = cue.index; }} onblur={event => { cueCaret = event.currentTarget.selectionStart; }} oninput={event => editCueText(cue.index, event.currentTarget.value)} />
+          {#if cueFocus === cue.index}<div class="cue-line-tools" role="toolbar" aria-label={text("Line actions", "Действия со строкой")}>
+            <UiButton size="medium" variant="icon" path={iconPaths.merge} label={text("Split at the cursor", "Разделить по курсору")} onclick={() => cueAction("split", cue.index)} />
+            <UiButton size="medium" variant="icon" path={iconPaths.collapse} label={text("Join with the next line", "Склеить со следующей")} disabled={cue.index + 1 >= editSource.cues.length} onclick={() => cueAction("merge", cue.index)} />
+            <UiButton size="medium" variant="icon" path={iconPaths.plus} label={text("Add a line below", "Добавить строку ниже")} onclick={() => cueAction("insert", cue.index)} />
+            <UiButton size="medium" variant="icon" path={iconPaths.delete} label={text("Delete the line", "Удалить строку")} onclick={() => cueAction("remove", cue.index)} />
+          </div>{/if}
+        </div>
+        <UiButton size="medium" class="cue-edit-time" variant="text" filled={false} label={text("Change the line time", "Изменить время строки") + " " + formatTime(cue.start)} text={formatTime(cue.start)} onclick={event => openCueMenu(cue.index, event.currentTarget)} />
       </article>{/each}
     </div>{#if cueLimit < editSource.cues.length}<UiButton size="medium" label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}
     {#if !editSource.cues.length}<p class="empty">{text("No lines with a time. Open the source and check the timing lines, for example 00:00:01,000 --> 00:00:03,000.", "Нет строк со временем. Откройте исходник и проверьте строки времени, например 00:00:01,000 --> 00:00:03,000.")}</p>{/if}</div>
@@ -1241,28 +1257,21 @@ import LinkedText from "./LinkedText.svelte";
         <UiButton size="medium" type="submit" label={text("Apply the time", "Применить время")} text={text("Apply", "Применить")} />
       </form>
       {#if cueTimeError}<ErrorNotice message={cueTimeError} />{/if}
-      <div class="more-list">
-        <UiButton class="more-item" variant="text" filled={false} iconSize={20} path={iconPaths.plus} label={text("Insert a line after", "Вставить строку после")} text={text("Insert a line after", "Вставить строку после")} onclick={() => cueAction("insert")} />
-        <UiButton class="more-item" variant="text" filled={false} iconSize={20} path={iconPaths.merge} label={text("Split at the cursor", "Разделить по курсору")} text={text("Split at the cursor", "Разделить по курсору")} onclick={() => cueAction("split")} />
-        <UiButton class="more-item" variant="text" filled={false} iconSize={20} path={iconPaths.collapse} label={text("Join with the next line", "Склеить со следующей")} text={text("Join with the next line", "Склеить со следующей")} disabled={cueMenuIndex + 1 >= editSource.cues.length} onclick={() => cueAction("merge")} />
-        <UiButton class="more-item" variant="text" filled={false} iconSize={20} path={iconPaths.delete} label={text("Delete the line", "Удалить строку")} text={text("Delete the line", "Удалить строку")} onclick={() => cueAction("remove")} />
-      </div>
+      <UiButton size="medium" variant="text" filled={false} path={iconPaths.play} label={text("Go to the line", "Перейти к строке")} text={text("Go to the line", "Перейти к строке")} disabled={navigationDisabled} onclick={() => { const cue = editSource?.cues[cueMenuIndex]; cueMenuOpen = false; if (cue) navigateTo(cue.start); }} />
     </UiMiniPopup>
     {:else if editing && subtitleEditId}<form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
       <TextEditor bind:this={subtitleEditor} class="document-editor" fill label={text("Subtitle source SRT / VTT", "Исходник субтитров SRT / VTT")} maxLength={1000000} value={subtitleSource} oninput={value => updateDraft(value)} />
     </form>
     {:else if subtitle}
-      {#if subtitleView === "cues"}<div class="reader-scroll"><div class="cards mark-rows cue-rows" bind:this={cueList} style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each shownCueRows as row, rowIdx}{@const idx = row.first}{@const cue = subtitle.value.cues[idx]}{@const rowCues = Array.from({ length: row.count }, (_, step) => idx + step)}{@const rowTime = row.count > 1 ? formatTime(row.start) + "–" + formatTime(row.end) : formatTime(row.start)}
+      <div class="reader-scroll"><div class="cards mark-rows cue-rows" bind:this={cueList} style:--time-width={`${Math.max(5, formatTime(duration).length)}ch`}>{#each shownCueRows as row, rowIdx}{@const idx = row.first}{@const cue = subtitle.value.cues[idx]}{@const rowTime = row.count > 1 ? formatTime(row.start) + "–" + formatTime(row.end) : formatTime(row.start)}
         <MarkerRow class="cue-row" data-cue={rowIdx} color="" timeText={rowTime} timeLabel={text("Go to", "Перейти к") + " " + rowTime} name={row.count > 1 ? `${cue.text} ×${row.count}` : cue.text} current={rowIdx === currentCue} seekDisabled={navigationDisabled} onseek={() => cuePress(cue.start)}
-          selecting={cueSelecting} checked={selectedCues.includes(idx)} checkLabel={text("Select line " + String(idx + 1), "Выбрать строку " + String(idx + 1))} oncheck={checked => selectedCues = checked ? [...selectedCues, ...rowCues] : selectedCues.filter(value => !rowCues.includes(value))}
           detail={bookmarkedCue === idx ? text("Bookmark added", "Закладка добавлена") : ""} title={embedded ? text("Press: go to this place. Hold: bookmark with this phrase", "Нажатие: перейти сюда. Удержание: закладка с этой фразой") : undefined}
-          onpointerdown={embedded && !cueSelecting ? (event: PointerEvent) => cueDown(event, idx, cue) : undefined} onpointermove={cueMove} onpointerup={cueUp} onpointercancel={cueUp} oncontextmenu={embedded && !cueSelecting ? (event: MouseEvent) => { event.preventDefault(); void bookmarkCue(idx, cue); } : undefined} />
+          onpointerdown={embedded ? (event: PointerEvent) => cueDown(event, idx, cue) : undefined} onpointermove={cueMove} onpointerup={cueUp} onpointercancel={cueUp} oncontextmenu={embedded ? (event: MouseEvent) => { event.preventDefault(); void bookmarkCue(idx, cue); } : undefined} />
       {/each}</div>{#if cueLimit < subtitle.value.cues.length}<UiButton size="medium" label={text("Show 100 more", "Ещё 100 строк")} onclick={() => { cueLimit += 100; }} text={text("Show 100 more", "Ещё 100 строк")} />{/if}</div>
-      {:else}<TextEditor class="document-editor" fill readOnly label={text("Original subtitles", "Исходные субтитры")} value={subtitle.value.original} />{/if}
     {:else}<div class="text-empty"><p class="empty">{text("No downloaded subtitles", "Скачанных субтитров пока нет")}</p>
       {#if embedded}<div class="text-actions">{#if youtube}<UiButton size="medium" text={text("Find subtitles", "Найти субтитры")} label={text("Find subtitles on the website", "Найти субтитры на сайте")} path={iconPaths.search} disabled={busy} onclick={() => action(() => importYouTube(), "materials")} />{/if}<UiButton size="medium" text={text("Import SRT / VTT", "Импорт SRT / VTT")} label={text("Import a subtitle file SRT or VTT", "Импорт файла субтитров SRT или VTT")} path={iconPaths.upload} disabled={busy} onclick={() => subtitleInput?.click()} />{#if transcriptionSupported}{@render transcription(text("Recognize speech", "Распознать речь"))}{/if}</div>{/if}</div>{/if}
   </div>
-  <div class="library-view" hidden={!commentsShown}>
+  <div bind:this={commentsView} class="library-view" hidden={!commentsShown}>
     <div class="comment-cards">{#each shownComments as comment (comment.id)}<article>
       <div class="comment-card-toolbar">
         <UiCheckboxButton compact label={comment.author || text("Comment", "Комментарий")} checked={selectedComments.includes(comment.id)} onchange={checked => selectedComments = checked ? [...selectedComments, comment.id] : selectedComments.filter(id => id !== comment.id)} />
@@ -1280,7 +1289,7 @@ import LinkedText from "./LinkedText.svelte";
       <article data-record-id={comment.id} tabindex="-1">
         {#if embedded && !editing}<p class="recording-text">{@render linked(commentText)}</p>{:else}
         <form data-draft-editor class="editor" onsubmit={event => { event.preventDefault(); void autosave.finish(); }}>
-          <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onfocus={() => focusHistory(currentMediaId + ":comment:" + comment.id)} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
+          <TextEditor language="markdown" readOnly={!editing} rows={3} label={text("Saved comment", "Сохранённый комментарий")} placeholder={text("Comment", "Комментарий")} caption={commentEditor.author} maxLength={1000000 - commentEditor.prefix.length} value={commentEditor.body} onformat={breakEditGroup} oninput={value => updateComment(comment, commentEditor.prefix + value)}>
             {#snippet actions()}
               <UiButton label={text("Copy saved comment", "Копировать сохранённый комментарий")} size="small" variant="icon" path={iconPaths.copy} onclick={() => action(() => copyText(commentText))} />
               <UiButton label={text("Import comment timestamps", "Импорт таймстампов комментария")} size="small" variant="icon" path={iconPaths.clock} onclick={() => action(() => importTimestamps("comment", commentText))} />
@@ -1289,11 +1298,12 @@ import LinkedText from "./LinkedText.svelte";
         </form>{/if}
       </article>
     {/each}</div>
+    {#if youtube && previewVisible && commentLimit < 200}<UiButton size="medium" filled={false} label={text("More comments", "Ещё комментарии")} text={text("More comments", "Ещё комментарии")} path={iconPaths.refresh} disabled={rowDisabled} onclick={() => action(() => loadComments(commentLimit === 50 ? 100 : 200), "more-comments")} />{/if}
     {#if hiddenComments.length}<UiButton size="medium" filled={false} label={showHiddenComments ? text("Hide emoji comments", "Скрыть комментарии из эмодзи") : text("Show hidden comments", "Показать скрытые комментарии")} text={showHiddenComments ? text("Hide again", "Скрыть снова") : text(`Hidden: ${hiddenComments.length}`, `Скрыто: ${hiddenComments.length}`)} onclick={() => { showHiddenComments = !showHiddenComments; }} />{/if}
     {#if !comments.length && !savedComments.length}<p class="empty">{text("No saved comments", "Нет сохранённых комментариев")}</p>{/if}
   </div>
   <div class="library-view" hidden={view !== "effects"}>
-    {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects {library} mediaId={currentMediaId} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
+    {#if currentMediaId && playbackState && onplaybackcommand}<AudioEffects bind:this={effectsPanel} {library} mediaId={currentMediaId} historyOwner={historyOwner} onedit={() => { if (!editing) setEditing(true); }} state={playbackState} oncommand={onplaybackcommand} onlibrarycommand={oncommand} {russian} onerror={notifyError} />{/if}
   </div>
   {#if currentMediaId}
     <!-- Room under the last row, so the round action does not cover it. -->
@@ -1316,12 +1326,12 @@ import LinkedText from "./LinkedText.svelte";
   .section-icons { width: max-content; margin-left: auto; }
   .section-icons :global(.is-empty-view:not([aria-pressed="true"])) { opacity: .45; }
   .section-icons :global(.ui-segmented-button) { font-variant-numeric: tabular-nums; }
-  .subtitle-toolbar { width: 100%; margin: 0; justify-content: flex-end; }
   /* The strip scrolls sideways, so it clips; 2 px inside at the top (taken back by the margin) leave room for a tab that rises on hover. */
   .tab-strip { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 48px); margin-left: auto; overflow-x: auto; padding-top: var(--app-space-half); margin-top: -2px; }
   .view-caption { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-small); text-transform: uppercase; letter-spacing: .04em; color: var(--karatala-color-focus); }
   .save-status { color: var(--karatala-color-muted); display: flex; align-items: center; }
   .cards.mark-rows { gap: var(--app-space-half); }
+  .row-motion { min-width: 0; }
   /* A row is lower than the 44px swipe button; center the track of the shared slot too. */
   .mark-rows :global(.swipe-slot) { place-content: center; }
   .selection-count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
@@ -1332,7 +1342,6 @@ import LinkedText from "./LinkedText.svelte";
   .about-head { display: grid; gap: var(--app-space-half); margin-block-end: var(--app-space-2); }
   .about-title { margin: 0; font-size: var(--ui-font-heading); font-weight: 600; overflow-wrap: anywhere; }
   .about-line { margin: 0; font-size: var(--ui-font-normal); color: var(--karatala-color-muted); }
-  .about-extra { display: grid; gap: var(--app-space-2); justify-items: start; }
   .text-empty { display: grid; justify-items: start; gap: var(--app-space-2); }
   .text-empty .empty { margin: 0; }
   .text-actions { display: flex; flex-wrap: wrap; gap: var(--app-space-2); }
@@ -1340,12 +1349,17 @@ import LinkedText from "./LinkedText.svelte";
   .view-tools > form { width: 100%; margin-top: 0; }
   .view-tools > :global(.ui-text-input) { flex: 1; min-width: 100px; }
   .reader-toolbar { position: sticky; top: calc(var(--app-nav-height) + var(--app-safe-top)); z-index: 5; background: var(--karatala-color-background); padding: var(--app-space-1) 0; margin-bottom: var(--app-space-1); }
-  .reader-toolbar, .subtitle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1); }
+  .reader-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-1); }
   .section-tabs { display: flex; align-items: center; gap: var(--app-space-2); width: 100%; min-width: 0; }
   .compact .section-tabs { flex-direction: column; align-items: stretch; gap: var(--app-space-1); }
   .compact .view-caption { flex: none; width: 100%; min-height: 16px; line-height: 16px; }
   .compact .tab-strip { flex: none; align-self: flex-end; max-width: 100%; }
-  .track-choice { min-width: 70px; max-width: 260px; flex: 1 1 96px; margin-inline-end: auto; }
+  /* The track list takes the free width of the Text view row. */
+  :global(.action-row) > .track-choice { flex: 1 1 auto; min-width: 96px; }
+  .track-choice :global(.ui-select) { width: 100%; }
+  .languages-trigger { display: inline-flex; }
+  .languages-popup { display: grid; gap: var(--app-space-1); }
+  .languages-caption { color: var(--karatala-color-muted); font-size: var(--ui-font-small); }
   form, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--app-space-2) var(--app-space-2); margin-top: var(--app-space-2); }
 
   .wide { flex: 1; min-width: 180px; }
@@ -1354,9 +1368,10 @@ import LinkedText from "./LinkedText.svelte";
   p { margin: var(--app-space-2) 0; }
   :global([data-ui-owner="LibraryPanel"]) :global(.entry) { text-align: start; flex: 1; min-width: 120px; }
   .editor { display: grid; gap: var(--app-space-2); margin-top: 0; }
-  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(96px, calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 32px)); height: var(--ui-text-editor-height); }
+  /* The safe areas (status bar, gesture bar) are outside the work area too; without them the page was taller than the window and scrolled under the status bar (2026-12-29). */
+  :global([data-ui-owner="LibraryPanel"]) :global(.document-editor) { --ui-text-editor-height: max(96px, calc(var(--app-viewport-height, 100dvh) - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 34px)); height: var(--ui-text-editor-height); }
   .editor .actions { margin: 0; }
-  .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
+  .reader-scroll { scrollbar-width: thin; scrollbar-gutter: stable both-edges; max-height: calc(var(--app-viewport-height, 100dvh) - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - var(--app-nav-height) - var(--editor-footer-height) - var(--editor-heading-height) - var(--editor-toolbar-height) - var(--editor-context-height) - 50px); min-height: 96px; overflow: auto; }
   .metadata-layout { margin-bottom: var(--app-space-2); display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: var(--app-space-2) var(--app-space-2); }
   .metadata-layout.without-cover { grid-template-columns: minmax(0, 1fr); }
   .cover-editor { min-width: 0; }
@@ -1382,10 +1397,7 @@ import LinkedText from "./LinkedText.svelte";
   .comment-cards article { padding: var(--app-space-2) var(--app-space-2); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
   .bookmark-editor { min-width: 0; display: block; margin: 0; }
   [data-record-id]:focus { outline: 2px solid var(--karatala-color-focus); outline-offset: -2px; }
-  small { color: var(--karatala-color-muted); font-size: var(--ui-font-small); font-weight: normal; }
   .comment-cards { display: grid; gap: var(--app-space-2); margin-top: var(--app-space-2); }
-  .chapter-suggestion { display: flex; align-items: center; gap: var(--app-space-2); margin: var(--app-space-2) 0; padding: var(--app-space-2) var(--app-space-2) var(--app-space-2) var(--app-space-3); border-radius: var(--app-radius-control); background: var(--karatala-color-surface); }
-  .chapter-suggestion span { flex: 1; min-width: 0; }
   .comment-cards article { min-width: 0; padding: var(--app-space-1); }
   .comment-card-toolbar, .comment-card-actions { display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
   .comment-card-toolbar { justify-content: space-between; }
@@ -1395,21 +1407,21 @@ import LinkedText from "./LinkedText.svelte";
   .comment-cards .recording-text { margin: var(--app-space-1) 0 0; font-size: inherit; line-height: 1.5; }
   /* Subtitle lines are marker rows without an icon: the text keeps its line breaks, a press on it goes to its time. */
   .cue-rows :global(.marker-name-zone) { white-space: pre-wrap; cursor: pointer; }
-  /* An edited line: its text field grows with the text, the time and the line menu at the right; the line that sounds now has the accent color, as in the marker list. */
+  /* An edited line: its text field grows with the text, the time at the right opens the time fields; the line with the cursor has its tools under the field. The line that sounds now has the accent color, as in the marker list. */
   .cue-edit-row { display: flex; align-items: flex-start; gap: var(--app-space-1); padding: var(--app-space-half) var(--app-space-1); border-radius: var(--app-radius-control); }
   .cue-edit-row.current { background: var(--karatala-color-accent); color: var(--karatala-color-on-accent); }
-  .cue-edit-row :global(.cue-edit-text) { flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 32px; }
+  .cue-edit-main { flex: 1; display: grid; gap: var(--app-space-half); min-width: 0; }
+  .cue-edit-row :global(.cue-edit-text) { width: 100%; min-width: 0; resize: none; field-sizing: content; min-height: 32px; }
+  .cue-line-tools { display: flex; gap: var(--app-space-1); }
   .cue-edit-row :global(.cue-edit-time) { flex: none; font-variant-numeric: tabular-nums; min-width: var(--time-width, 5ch); }
   .cue-edit-row.current :global(.cue-edit-time), .cue-edit-row.current :global(.ui-button) { color: inherit; }
-  .more-list { display: flex; flex-direction: column; }
-  .more-list :global(.more-item) { justify-content: flex-start; width: 100%; height: var(--karatala-row-double); padding: 0 var(--app-space-4) 0 var(--app-space-3); gap: var(--app-space-2); white-space: nowrap; }
   .cue-time-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--app-space-1); align-items: center; margin-bottom: var(--app-space-1); }
   .empty { color: var(--karatala-color-muted); }
   .embedded .reader-toolbar { position: static; margin-bottom: 0; }
   .embedded .reader-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .embedded .section-tabs { display: none; }
   /* In the details the description and subtitle editors change in place; they take most of the window and leave the tabs in view. */
-  .embedded :global(.document-editor) { --ui-text-editor-height: max(200px, calc(var(--app-viewport-height, 100dvh) * .55)); }
+  .embedded:not(.own-page) :global(.document-editor) { --ui-text-editor-height: max(200px, calc(var(--app-viewport-height, 100dvh) * .55)); }
   :global([data-ui-owner="LibraryPanel"]) :global(.secondary) { margin-top: var(--app-space-2); }
   @media (max-width: 540px) { .tab-strip { scrollbar-width: none; } .reader-scroll { scrollbar-gutter: auto; } }
 </style>

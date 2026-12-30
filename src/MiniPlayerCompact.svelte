@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The compact mini player (Settings, View, "Mini player"; owner choice of 2026-12-27): Play, the title with the time, up to two buttons of the mini set at the right and a thin progress bar at the bottom. No file state icon stands beside the time (owner, 2026-12-27).
+  // The compact mini player (Settings, View, "Mini player"; owner choice of 2026-12-27): Play, the title with the time, the last two side buttons of the Player at the right and a thin progress bar at the bottom. No file state icon stands beside the time (owner, 2026-12-27).
   import InlineSpinner from "./InlineSpinner.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { iconPaths } from "./icon-paths";
@@ -10,7 +10,7 @@
     height?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; time: number; seekPending: boolean;
-    /** At most two buttons of the mini set (the last two). */
+    /** At most two buttons of the Player side set (the last two). */
     buttons?: Snippet;
     ontoggle: () => void; onopen: () => void;
   } = $props();
@@ -44,11 +44,9 @@
   .mini-meta .seek-preview { color: var(--karatala-color-focus); }
   .mini-buttons { display: flex; align-items: center; gap: var(--app-space-half); }
   .mini-buttons :global(.play-modes) { gap: var(--app-space-half); }
-  .mini-buttons :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  /* Flat buttons without group surfaces: a button that is on keeps the accent fill of the shared toggle rule. */
+  .mini-buttons :global(.ui-button.is-icon:not([aria-pressed="true"])) { background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-buttons :global(.ui-button.is-icon svg) { opacity: 1; }
-  .mini-buttons :global(.ui-button.is-icon.is-active) { background: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background)); color: var(--app-on-cover); }
-  /* Hover rule (owner decision of 2026-12-28): a button with a surface does not glow; only its surface gets lighter. */
-  .mini-buttons :global(.ui-button.ui-button.ui-button.ui-icon-button.ui-icon-button.is-active:is(:hover:where([data-ui-hover="true"] *), :focus-visible):not(:disabled)) { filter: none; color: var(--app-on-cover); background: color-mix(in srgb, var(--karatala-color-accent) 70%, var(--karatala-color-background)); }
   .mini-buttons :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; font-weight: 600; }
   /* The thin progress bar along the bottom edge of the panel. */
   .mini-progress { position: absolute; inset-inline: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }

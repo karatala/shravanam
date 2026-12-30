@@ -47,11 +47,9 @@ describe("paste window (owner request of 2026-12-28)", () => {
   });
 
   test("every paste action reads the clipboard through the paste window", async () => {
-    for (const file of ["src/LibraryPanel.svelte", "src/PlaybackTimeline.svelte", "src/Player.svelte"]) {
-      const source = await readFile(file, "utf8");
-      expect(source).not.toContain("navigator.clipboard.readText");
-      expect(source).toContain("pasteFromClipboard(");
-    }
+    for (const file of ["src/LibraryPanel.svelte", "src/PlaybackTimeline.svelte", "src/Player.svelte"]) expect(await readFile(file, "utf8")).not.toContain("navigator.clipboard.readText");
+    // The Player list has no Paste of its own since menu 3 (2026-12-29): the Markers edit mode pastes through the panel.
+    for (const file of ["src/LibraryPanel.svelte", "src/Player.svelte"]) expect(await readFile(file, "utf8")).toMatch(/(pasteFromClipboard|openPaste)\(/);
     const player = await readFile("src/Player.svelte", "utf8");
     expect(player).toContain("<PasteDialog {russian} />");
     expect(player).not.toContain("clipboardFailure");

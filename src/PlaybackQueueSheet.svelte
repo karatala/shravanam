@@ -345,7 +345,7 @@
           <div class="confirm-actions"><UiButton size="medium" label={text("Cancel", "Отмена")} text={text("Cancel", "Отмена")} onclick={() => clearOpen = false} /><UiButton size="medium" label={text("Clear", "Очистить")} text={text("Clear", "Очистить")} tone="danger" disabled={disabled || clearing} onclick={clearUpcoming} /></div>
         </UiMiniPopup>
       {/if}
-      {#if editing && later.length}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton size="medium" label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
+      {#if editing && later.length && !disabled && !clearing}<UiContextMenu bind:this={queueMenu} label={text("Queue actions", "Действия с очередью")} holdOnControls={false} actionsFor={() => [{ label: text("Clear queue", "Очистить очередь"), path: iconPaths.delete, disabled: disabled || clearing, run: () => { clearOpen = true; } }]}><UiButton size="medium" label={text("Queue actions", "Действия с очередью")} variant="icon" path={iconPaths.more} onclick={event => queueMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
       {#if !docked}<UiButton size="medium" class="queue-close" label={text("Close queue", "Закрыть очередь")} variant="icon" path={iconPaths.close} onclick={onclose} />{/if}
     </div>
   </header>

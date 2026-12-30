@@ -5,25 +5,28 @@
   import { iconPaths } from "./icon-paths";
   import { formatTime, type PlaybackState } from "./playback";
   import type { Snippet } from "svelte";
+  import TimelineStrip from "./TimelineStrip.svelte";
+  import type { SleepTimelineMarker } from "./sleep";
+  import type { StripKind } from "./timeline-strip";
+  import { timelineSeekMarkers } from "./timeline-marker-presentation";
 
-  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], onseek, onseekto, ontoggle, onopen }: {
+  let { height = $bindable(0), width = $bindable(0), bannerSpace, russian, playback, title, trackTitle, hasRecording, opening, status, canSeek, time, seekPending, left, right, marks = [], chapters = [], shown, onseek, onseekto, ontoggle, onopen }: {
     height?: number; width?: number; bannerSpace: number; russian: boolean; playback: PlaybackState; title?: string; trackTitle?: string; hasRecording: boolean;
     /** Another recording opens now, so its time is not known yet. */
     opening: boolean; status: string; canSeek: boolean; time: number; seekPending: boolean;
-    /** The buttons of the mini set (Settings, View, "Player buttons"): the first half at the left of Back, Play and Forward, the rest at the right. */
+    /** The side buttons of the Player (Settings, View, "Player buttons", "Beside Play"): the first half at the left of Back, Play and Forward, the rest at the right. */
     left?: Snippet; right?: Snippet;
-    /** Bookmark times and chapter starts (seconds) of the scale. */
-    marks?: readonly { time: number; label: string }[]; chapters?: readonly number[];
-    /** Seeks to a position of the recording; the scale and its bookmarks use it. */
-    onseekto?: (seconds: number) => void;
+    /** The markers and chapters of the strip and the kinds that the Player marker filter shows: the mini player uses the same compact strip as the Player (owner request of 2026-12-29). */
+    marks?: readonly SleepTimelineMarker[]; chapters?: readonly { id: string; time: number; title: string }[]; shown: readonly StripKind[];
+    /** Seeks to a position of the recording; the strip uses it. */
+    onseekto: (seconds: number) => void;
     onseek: (seconds: number) => void; ontoggle: () => void; onopen: () => void;
   } = $props();
   const text = (english: string, translation: string) => russian ? translation : english;
   /** A wide panel keeps one row: left buttons, transport, title and scale, right buttons. A narrower one puts the title and scale above the row of the Player (owner choice of 2026-12-27). */
   const oneRow = $derived(width >= 720);
-  const percent = (seconds: number) => `${Math.max(0, Math.min(100, seconds / Math.max(playback.duration, 1) * 100))}%`;
-  const scaleReady = $derived(!opening && playback.duration > 0);
-  const shownTime = $derived(scaleReady ? Math.max(0, Math.min(time, playback.duration)) : 0);
+  const duration = $derived(opening ? 0 : playback.duration);
+  const seekMarkers = $derived(timelineSeekMarkers([...chapters.map(chapter => ({ id: chapter.id, kind: "chapter" as const, time: chapter.time, label: chapter.title })), ...marks.filter(mark => shown.includes(mark.kind === "signal" ? "sleep" : mark.kind))], duration, russian));
 </script>
 
 <div aria-hidden="true" style:height={`${height + 6 + bannerSpace}px`}></div>
@@ -43,13 +46,8 @@
       {#if opening}<small class="mini-position">{text("Opening…", "Открывается…")}</small>
       {:else}<small class="mini-position" class:seek-preview={seekPending} style:min-width={`${Math.max(4, formatTime(playback.duration).length)}ch`}>{formatTime(time)}</small>{/if}
     </div>
-    <!-- Bookmark pins over the scale; a pin goes to its bookmark. -->
-    <div class="mini-pins">{#if scaleReady}{#each marks as mark}<button type="button" class="mini-pin" style:left={percent(mark.time)} aria-label={`${text("Bookmark", "Закладка")} · ${mark.label || formatTime(mark.time)}`} data-ui-tooltip={mark.label || formatTime(mark.time)} disabled={!canSeek || !onseekto} onclick={() => onseekto?.(mark.time)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d={iconPaths.bookmark} fill="currentColor" /></svg></button>{/each}{/if}</div>
-    <div class="mini-scale">
-      <span class="mini-track"></span><span class="mini-fill" style:width={percent(shownTime)}></span>
-      {#if scaleReady}{#each chapters as start}{#if start > 0 && start < playback.duration}<span class="mini-tick" style:left={percent(start)}></span>{/if}{/each}<span class="mini-knob" style:left={percent(shownTime)}></span>{/if}
-      <input type="range" class="mini-range" aria-label={text("Playback position", "Позиция воспроизведения")} aria-valuetext={`${formatTime(shownTime)} / ${formatTime(playback.duration)}`} min="0" max={Math.max(playback.duration, 1)} step="1" value={shownTime} disabled={!scaleReady || !canSeek || !onseekto} onchange={event => onseekto?.(Number(event.currentTarget.value))} />
-    </div>
+    <!-- The compact strip of the Player, with the same press, precision overlay and bookmark snapping. -->
+    <div class="mini-strip"><TimelineStrip {duration} {time} {marks} {chapters} {shown} abLoop={playback.abLoop} compact label={text("Playback position", "Позиция воспроизведения")} disabled={!canSeek} {seekMarkers} {russian} onseek={onseekto} /></div>
   </div>
   <div class="mini-side end">{@render right?.()}</div>
 </div>
@@ -62,7 +60,7 @@
   .mini-position.seek-preview { color: var(--karatala-color-focus); }
   .mini-position { flex: none; color: var(--karatala-color-text); font-size: var(--ui-font-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* Wide mini player (mockup Zh, 2026-12-26): a rounded panel with a calm surface on the page margins (the same left and right edges as the page content); transport, title with pins and scale, and tools on one horizontal axis. Mockup sizes are multiplied by --app-mockup-scale, so the panel matches the 12 px scale of the application. */
-  .mini-player.is-wide { --m: var(--app-mockup-scale); --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background)); --mini-active: color-mix(in srgb, var(--karatala-color-accent) 57%, var(--karatala-color-background));
+  .mini-player.is-wide { --m: var(--app-mockup-scale); --mini-panel: color-mix(in srgb, var(--karatala-color-surface) 75%, var(--karatala-color-background));
     inset-inline: max(var(--app-page-inset), var(--app-safe-left), calc((100% - 1080px) / 2 + var(--app-page-inset))) max(var(--app-page-inset), var(--app-safe-right), calc((100% - 1080px) / 2 + var(--app-page-inset)));
     bottom: max(8px, var(--app-safe-bottom)); grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "start transport body end"; gap: var(--app-space-3); padding: var(--app-space-2) var(--app-space-3); border-radius: var(--app-radius-panel); background: var(--mini-panel); }
   .mini-side { grid-area: start; display: flex; align-items: center; gap: var(--app-space-half); min-width: 0; }
@@ -77,28 +75,13 @@
   .mini-line { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-normal); font-weight: 600; line-height: 1.35; color: var(--karatala-color-text); }
   .mini-state { display: grid; place-items: center; flex: none; width: var(--karatala-icon-medium); height: var(--karatala-icon-medium); color: var(--karatala-color-focus); }
   .mini-head .mini-position { flex: none; min-width: calc(44px * var(--m)); text-align: end; font-size: var(--ui-font-normal); color: var(--karatala-color-text); }
-  .mini-pins { position: relative; height: var(--karatala-icon-medium); }
-  .mini-pin { position: absolute; top: -2px; display: grid; place-items: center; width: var(--karatala-icon-medium); height: var(--karatala-icon-medium); margin-inline-start: calc(var(--karatala-icon-medium) / -2); padding: 0; border: none; background: transparent; color: var(--karatala-color-focus); cursor: pointer; }
-  .mini-pin svg { width: var(--karatala-icon-small); height: var(--karatala-icon-small); }
-  .mini-scale { --track: calc(8px * var(--m)); --knob: calc(20px * var(--m)); position: relative; height: calc(28px * var(--m)); }
-  .mini-track, .mini-fill { position: absolute; inset-inline-start: 0; top: calc(50% - var(--track) / 2); height: var(--track); border-radius: calc(var(--track) / 2); pointer-events: none; }
-  .mini-track { inset-inline-end: 0; background: color-mix(in srgb, var(--karatala-color-neutral) 93%, var(--karatala-color-background)); }
-  .mini-fill { background: var(--karatala-color-accent); }
-  /* A chapter start is a 2 px gap of the panel color in the bar. */
-  .mini-tick { position: absolute; top: calc(50% - var(--track) / 2); width: 2px; height: var(--track); margin-inline-start: -1px; background: var(--mini-panel); pointer-events: none; }
-  .mini-knob { position: absolute; top: calc(50% - var(--knob) / 2); width: var(--knob); height: var(--knob); margin-inline-start: calc(var(--knob) / -2); border-radius: 50%; background: var(--karatala-color-text); pointer-events: none; }
-  .mini-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .mini-range:disabled { cursor: default; }
-  /* Flat buttons as in the Player: no surface at rest, the accent surface when on, icons at full brightness. */
-  .mini-side :global(.ui-button.is-icon) { border-radius: var(--app-radius-control); background: transparent; box-shadow: none; color: var(--karatala-color-text); }
+  /* The chapter gaps of the strip have the panel color. */
+  .mini-strip { --strip-surface: var(--mini-panel); padding-block: 2px; }
+  /* Flat buttons without group surfaces (owner request of 2026-12-29): no surface at rest and icons at full brightness. A button that is on keeps the accent fill of the shared toggle rule. */
+  .mini-side :global(.ui-button.is-icon:not([aria-pressed="true"])) { background: transparent; box-shadow: none; color: var(--karatala-color-text); }
   .mini-side :global(.ui-button.is-icon svg) { opacity: 1; }
-  .mini-side :global(.ui-button.is-icon.is-active), .mini-side :global(.ui-button.is-icon[aria-pressed="true"]) { background: var(--mini-active); color: var(--app-on-cover); }
-  /* Hover rule (owner decision of 2026-12-28): a button with a surface does not glow; only its surface gets lighter. */
-  .mini-side :global(.ui-button.ui-button.ui-button.ui-icon-button.ui-icon-button:is(.is-active, [aria-pressed="true"]):is(:hover:where([data-ui-hover="true"] *), :focus-visible):not(:disabled)) { filter: none; color: var(--app-on-cover); background: color-mix(in srgb, var(--mini-active) 80%, #fff); }
-  .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; padding: 0; border-radius: var(--app-radius-control); background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
+  .mini-side :global(.speed-control .ui-button) { width: 48px !important; min-width: 48px !important; max-width: none !important; height: var(--karatala-control-large) !important; min-height: var(--karatala-control-large) !important; padding: 0; background: transparent !important; box-shadow: none; color: var(--karatala-color-text) !important; }
   .mini-side :global(.speed-control :is(.ui-button, .ui-wheel-strip, .ui-wheel-entry)) { font-size: var(--ui-font-normal) !important; font-weight: 600 !important; }
   /* A phone or a narrow window: the title, time and scale on top, then the row of the Player with Back, Play and Forward exactly in the middle. */
   .mini-player.is-wide.in-rows { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "body body body" "start transport end"; gap: 0 var(--app-space-1); padding: var(--app-space-2); }
-  /* A phone on its side: no pin row, so the panel stays low; the pins are also on the Player timeline. */
-  @media (orientation: landscape) and (max-height: 480px) { .mini-pins { display: none; } }
 </style>

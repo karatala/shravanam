@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One sample of an open playlist or channel for the development gallery (2026-12-28): the real tabs Recordings, Description and Note (TextTabs), the pencil at their right,
+  // One sample of an open playlist or channel for the development gallery (2026-12-28): the real tabs Recordings, Description and Note (TextTabs), the pencil of the description (the note is written without it, 2026-12-29),
   // the common More button with "Other versions" only when a lost version exists, the read view with links and times (LinkedText) and the versions list (TextVersions). Fake data; nothing is saved.
   import { untrack } from "svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
@@ -30,15 +30,15 @@
   <header class="list-head"><span class="list-title">{isChannel ? text("Sample channel: Talks", "Пример канала: Беседы") : text("Course on attention", "Курс о внимании")}</span><small>{isChannel ? text("Channel", "Канал") : text("Playlist", "Плейлист")} · 3</small></header>
   <div class="list-tabs">
     <TextTabs label={text("Playlist pages", "Страницы плейлиста")} value={tab} onchange={value => { tab = value; editing = false; showVersions = false; }} options={[{ value: "items", label: text("Recordings", "Записи") }, { value: "description", label: text("Description", "Описание"), empty: !texts.description.trim() }, { value: "note", label: text("Note", "Заметка"), empty: !texts.note.trim() }]} />
-    {#if tab !== "items"}<UiButton size="medium" label={editing ? text("Finish editing", "Завершить правку") : text("Edit", "Изменить")} variant="icon" path={editing ? iconPaths.check : iconPaths.edit} active={editing} onclick={() => editing = !editing} />{/if}
+    {#if tab === "description"}<UiButton size="medium" label={editing ? text("Finish editing", "Завершить правку") : text("Edit", "Изменить")} variant="icon" path={editing ? iconPaths.check : iconPaths.edit} active={editing} onclick={() => editing = !editing} />{/if}
     {#if tabVersions.length}<UiContextMenu bind:this={menu} label={text("More actions", "Другие действия")} holdOnControls={false} actionsFor={() => [{ label: `${text("Other versions", "Другие версии")} · ${tabVersions.length}`, path: iconPaths.history, disabled: false, run: () => { showVersions = !showVersions; } }]}><UiButton size="medium" label={text("More actions", "Другие действия")} path={iconPaths.more} variant="icon" onclick={event => menu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu>{/if}
   </div>
   {#if tab === "items"}<ol class="list-items">{#each entries as entry}<li>{entry}</li>{/each}</ol>
   {:else}<div class="list-text">
     {#if showVersions && tabVersions.length}<TextVersions versions={tabVersions} {russian} ontake={value => { texts.note = value; versions = []; showVersions = false; }} />{/if}
-    {#if editing}<textarea class="list-editor" aria-label={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} rows="5" bind:value={texts[tab]}></textarea>
-    {:else if shown.trim()}<LinkedText value={shown} onseek={() => {}} onopenlink={() => {}} />
-    {:else}<p class="empty">{tab === "note" ? text("No note yet. Press the pencil to write one.", "Заметки пока нет. Нажмите карандаш, чтобы написать.") : text("No description yet. Press the pencil to write one.", "Описания пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}
+    {#if editing || tab === "note" && !shown.trim()}<textarea class="list-editor" onblur={() => { if (tab === "note") editing = false; }} aria-label={tab === "note" ? text("Note", "Заметка") : text("Description", "Описание")} rows="5" bind:value={texts[tab]}></textarea>
+    {:else if shown.trim()}<LinkedText value={shown} onseek={() => {}} onopenlink={() => {}} onedit={tab === "note" ? () => { editing = true; } : undefined} />
+    {:else}<p class="empty">{text("No description yet. Press the pencil to write one.", "Описания пока нет. Нажмите карандаш, чтобы написать.")}</p>{/if}
   </div>{/if}
 </article>
 

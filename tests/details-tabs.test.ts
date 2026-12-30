@@ -53,7 +53,9 @@ test("the recording page replaces the Editor: tabs, common More, Play this recor
   expect(player).toContain("ownMarks");
   const panel = readFileSync(new URL("../src/LibraryPanel.svelte", import.meta.url), "utf8");
   expect(panel).not.toContain("EditorTimeline");
-  expect(panel).toContain("export function chapterMenuItems");
+  // The Markers tab has no More menu: its actions are in the edit mode (owner choice of 2026-12-29, menu 3).
+  expect(panel).toContain("export function markEditActions");
+  expect(panel).not.toContain("Previous chapter");
   expect(panel).not.toContain("Open in the Editor");
 });
 

@@ -66,7 +66,7 @@
         { label: text("Download first", "Скачать первым"), path: iconPaths.arrowUp, disabled: busy, run: () => control("move", moving, others[0].id) },
         { label: text("Download last", "Скачать последним"), path: iconPaths.arrowDown, disabled: busy, run: () => control("move", moving) }] : []),
       ...(pending.length ? [{ label: text("Cancel playlist download", "Отменить загрузку плейлиста"), path: iconPaths.close, disabled: busy, run: () => control("cancel", pending) }] : []),
-    ];
+    ].filter(item => !item.disabled);
   }
   const template = "// ==UserScript==\n// @name My site cleanup\n// @match https://www.youtube.com/*\n// @run-at document-end\n// @grant none\n// ==/UserScript==\n\n";
   let ready = $state(false);

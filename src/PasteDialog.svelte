@@ -6,7 +6,8 @@
   import UiTextInput from "@karatala/ui-rachana/UiTextInput.svelte";
   import ErrorNotice from "./ErrorNotice.svelte";
   import { iconPaths } from "./icon-paths";
-  import { closePaste, pasteRequest, submitPaste } from "./paste-dialog";
+  import UiSegmentedControl from "@karatala/ui-rachana/UiSegmentedControl.svelte";
+  import { choosePasteKind, closePaste, pasteRequest, submitPaste } from "./paste-dialog";
 
   // The one paste window of the application (paste-dialog.ts). Player mounts it once; it opens in the upper middle of the window.
   let { russian = false }: { russian?: boolean } = $props();
@@ -41,7 +42,10 @@
       <form class="paste-form" onsubmit={event => { event.preventDefault(); void submitPaste(value); }}>
         {#if shown.multiline}<UiTextArea bind:input={field as HTMLTextAreaElement} bind:value rows={6} aria-label={pair(shown.title)} placeholder={pair(shown.placeholder)} maxlength={100000} />
         {:else}<UiTextInput bind:input={field as HTMLInputElement} bind:value aria-label={pair(shown.title)} placeholder={pair(shown.placeholder)} maxlength={2048} />{/if}
-        {#if !shown.error}<p class="paste-hint">{text("The app could not take the text from the clipboard by itself. Paste it here.", "Приложение не смогло само взять текст из буфера. Вставьте его сюда.")}</p>{/if}
+        {#if shown.kinds}{@const kinds = shown.kinds}
+          <UiSegmentedControl hover="color" fillWidth showLabels label={text("Paste as", "Вставить как")} value={kinds.value} options={kinds.options.map(option => ({ value: option.value, label: pair(option.label) }))} onchange={choosePasteKind} />
+          <p class="paste-hint">{text(`Lines with a time: ${kinds.count(value, kinds.value)}`, `Строк со временем: ${kinds.count(value, kinds.value)}`)}</p>
+        {:else if !shown.error}<p class="paste-hint">{text("The app could not take the text from the clipboard by itself. Paste it here.", "Приложение не смогло само взять текст из буфера. Вставьте его сюда.")}</p>{/if}
         <div class="paste-actions"><UiButton size="medium" type="submit" tone="primary" label={pair(shown.title)} text={text("Paste", "Вставить")} path={iconPaths.paste} disabled={shown.busy || !value.trim()} /></div>
       </form>
       <!-- Mounted with the problem, after the popup is in place, so the notice finds its dialog and shows inside it. -->

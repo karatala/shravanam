@@ -8,6 +8,7 @@ import { youtubeCommentRecord } from "../../youtube-library";
 import { textHash } from "../content-identity";
 import { canonical, DataError, validFile, validImageDataUrl, type FileIdentity, type Library, type LibraryRecord, type PlaybackSettings, type RecordKind } from "../model";
 import { recordingStateId } from "../recording-state-id";
+import { removedChapterId } from "../removed-chapters";
 import { byteText } from "./bytes";
 import { codeFileName, coverFileName, fileExt, identityKey, itemCode, itemUrl, languageBit, languageId, parseSubtitleFileName, renameMedia, titleExt, type Key } from "./codes";
 import { commentRow, descriptionRow, grouped, imageFile, newest, subtitleFiles, unixSeconds, wholeSeconds, type ConvertedFile, type RecordOf } from "./convert";
@@ -227,12 +228,23 @@ export class LibraryTables {
     return { ...record, value: { ...value, ...subtitleText(read(false), read(true)) } } as LibraryRecord;
   }
 
-  /** IDs of recordings and lists that the person removed for all time. A followed list does not add them again. */
+  /** IDs of recordings and lists that the person removed for all time. A followed list does not add them again. The removal marks of chapters follow them (`removedChapters`). */
   removedIds(): { id: string; kind: RecordKind; deletedAt: number }[] {
-    return this.sql.all<{ code: string | null; url_template: string | null; ext: string; what: number; at: number }>("SELECT deleted.*, provider.code, provider.url_template FROM deleted LEFT JOIN provider ON provider.id = deleted.provider WHERE what IN (?, ?) AND deleted.provider IS NOT NULL", deletedKinds.media, deletedKinds.source).flatMap(row => {
+    return this.sql.all<{ code: string | null; url_template: string | null; ext: string; what: number; at: number }>("SELECT deleted.*, provider.code, provider.url_template FROM deleted LEFT JOIN provider ON provider.id = deleted.provider WHERE what IN (?, ?) AND deleted.provider IS NOT NULL", deletedKinds.media, deletedKinds.source).flatMap<{ id: string; kind: RecordKind; deletedAt: number }>(row => {
       const url = row.what === deletedKinds.media ? recordingUrl(row.code!, row.url_template, row.ext) : collectionUrl(row.url_template, row.ext), at = row.at * 1000;
       if (!url) return [];
       return row.what === deletedKinds.media ? [{ id: addressMediaId(url), kind: "media" as const, deletedAt: at }, { id: `s-${feedDigest(url)}`, kind: "source" as const, deletedAt: at }] : [{ id: `s-feed-${feedDigest(url)}`, kind: "source" as const, deletedAt: at }];
+    }).concat(this.removedChapters());
+  }
+
+  /** Removal marks of chapters of the recordings in the library (`deleted.what = 6`, ext `<ext>@<start>`), also the marks that came from other devices. The interface reads them with `removedChapterStarts`, so an automatic chapter search does not add a chapter again that a person removed on any device. */
+  private removedChapters(): { id: string; kind: RecordKind; deletedAt: number }[] {
+    const marks = this.sql.all<{ provider: number | null; ext: string; at: number }>("SELECT provider, ext, at FROM deleted WHERE what = ?", deletedKinds.chapter);
+    if (!marks.length) return [];
+    const rows = new Map([...this.places.media].map(([mediaId, row]) => [row, mediaId])), media = new Map(this.sql.all<{ id: number; provider: number; ext: string }>("SELECT id, provider, ext FROM media").map(row => [`${row.provider}\0${row.ext}`, row.id]));
+    return marks.flatMap(mark => {
+      const split = mark.ext.lastIndexOf("@"), start = Number(mark.ext.slice(split + 1)), row = split > 0 ? media.get(`${mark.provider}\0${mark.ext.slice(0, split)}`) : undefined, mediaId = row === undefined ? undefined : rows.get(row);
+      return mediaId && Number.isSafeInteger(start) && start >= 0 ? [{ id: removedChapterId(mediaId, start), kind: "chapter" as const, deletedAt: mark.at * 1000 }] : [];
     });
   }
 

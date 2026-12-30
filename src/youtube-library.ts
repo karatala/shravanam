@@ -1,7 +1,8 @@
 import { DataError, MAX_IMAGE_BYTES, validImageDataUrl, validateLibrary, type Library, type LibraryRecord } from "./data/model";
 import { parseSubtitles } from "./timed-text";
 
-export type YouTubeComment = { id: string; author: string; text: string; url: string };
+/** pinned and uploader (the comment of the channel author) come from the site when it gives them; the chapter search reads such comments first. */
+export type YouTubeComment = { id: string; author: string; text: string; url: string; pinned?: boolean; uploader?: boolean };
 export type MaterialAcquisition = { subtitles: "ready" | "missing" | "failed"; cover: "ready" | "missing" };
 export type YouTubeLibraryMetadata = { videoId: string; chapters: unknown[]; duration?: number; subtitles: string | null; subtitleLanguage?: string; description?: string; comments?: unknown[]; thumbnail?: string | null; acquisition?: MaterialAcquisition; diagnostics?: string[] };
 export function normalizeYouTubeMaterials(payload: YouTubeLibraryMetadata): YouTubeLibraryMetadata & { acquisition: MaterialAcquisition } {
@@ -43,7 +44,8 @@ export function youtubeCommentPreview(payload: YouTubeLibraryMetadata, limit = 5
     if (!text || seen.has(id) || seen.has(signature)) continue;
     seen.add(id); seen.add(signature); chars += text.length;
     if (chars > 1000000 || comments.length >= limit) break;
-    comments.push({ id, author, text, url: `https://www.youtube.com/watch?v=${payload.videoId}${id === signature ? "" : `&lc=${encodeURIComponent(id)}`}` });
+    const pinned = "is_pinned" in item && item.is_pinned === true || "pinned" in item && item.pinned === true, uploader = "author_is_uploader" in item && item.author_is_uploader === true || "uploader" in item && item.uploader === true;
+    comments.push({ id, author, text, url: `https://www.youtube.com/watch?v=${payload.videoId}${id === signature ? "" : `&lc=${encodeURIComponent(id)}`}`, ...(pinned ? { pinned } : {}), ...(uploader ? { uploader } : {}) });
   }
   return { videoId: payload.videoId, comments };
 }
