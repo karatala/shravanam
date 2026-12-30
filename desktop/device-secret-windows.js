@@ -8,7 +8,7 @@ const noWindow = 1;
 const purpose = new TextEncoder().encode("org.karatala.shravanam library key v1");
 
 /** DATA_BLOB of 64-bit Windows: 4 bytes length, 4 bytes padding, 8 bytes pointer. */
-function blob(ffi, bytes) {
+function blob(/** @type {typeof import("bun:ffi")} */ ffi, /** @type {Uint8Array} */ bytes) {
   const structure = Buffer.alloc(16);
   structure.writeUInt32LE(bytes.length, 0);
   structure.writeBigUInt64LE(BigInt(ffi.ptr(bytes)), 8);
@@ -19,9 +19,9 @@ function blob(ffi, bytes) {
  * Windows Data Protection API for the current Windows user. The protected bytes are in `library.key.device` in the profile.
  * Another Windows user and another computer cannot open this file. A program that runs as the same Windows user can.
  */
-export function createWindowsDeviceSecrets(profile) {
+export function createWindowsDeviceSecrets(/** @type {string} */ profile) {
   const path = join(profile, "library.key.device");
-  async function transform(name, input) {
+  async function transform(/** @type {"CryptProtectData" | "CryptUnprotectData"} */ name, /** @type {Uint8Array} */ input) {
     const ffi = await import("bun:ffi");
     const arguments_ = [ffi.FFIType.ptr, ffi.FFIType.ptr, ffi.FFIType.ptr, ffi.FFIType.ptr, ffi.FFIType.ptr, ffi.FFIType.u32, ffi.FFIType.ptr];
     const crypt = ffi.dlopen("crypt32.dll", { [name]: { args: arguments_, returns: ffi.FFIType.i32 } });
@@ -44,7 +44,7 @@ export function createWindowsDeviceSecrets(profile) {
       try { stored = await readFile(path); } catch { return null; }
       try { return await transform("CryptUnprotectData", stored); } catch { return null; }
     },
-    async store(secret) { await mkdir(profile, { recursive: true, mode: 0o700 }); await writeFileAtomic(path, await transform("CryptProtectData", secret)); },
+    async store(/** @type {Uint8Array} */ secret) { await mkdir(profile, { recursive: true, mode: 0o700 }); await writeFileAtomic(path, await transform("CryptProtectData", secret)); },
     async remove() { await unlink(path).catch(error => { if (error.code !== "ENOENT") throw error; }); },
   };
 }

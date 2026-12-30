@@ -325,6 +325,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       }
       if (command.type === "import-site-config") await siteConfigs.import(command.source);
       if (command.type === "remove-site-config") await siteConfigs.remove(command.id);
+      /** @type {import("../src/sources.ts").SourceState} */
       const state = await bridge.getState();
       if (command.type === "read-script") state.script = scripts.read(command.id);
       return state;

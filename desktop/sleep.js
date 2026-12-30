@@ -1,9 +1,11 @@
 import { defaultSpeechSettings, validSleepSettings, validSpeechSettings, savedSleepPreferences } from "../src/sleep.ts";
 import { AdaptiveSleepTimer, badSettings, savedSleepMarkers, savedTimelineMarkers } from "../src/sleep-engine.ts";
 import { errorFacts } from "./error-facts.js";
+/** @import { SleepContext } from "../src/sleep-engine.ts" */
+/** @import { SleepCommand } from "../src/sleep.ts" */
 export { AdaptiveSleepTimer, scheduleKey, spokenTime } from "../src/sleep-engine.ts";
 
-export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, sound = "brown") {
+export function sleepSignalFilter(/** @type {number} */ seconds, /** @type {number} */ gain, speed = 1, gapSeconds = 0, sound = "brown") {
   const duration = Math.min(30, Math.max(0.1, seconds)) * Math.min(3, Math.max(0.25, speed));
   const amplitude = Math.min(1, Math.max(0, gain));
   const fade = Math.min(0.2 * speed, duration / 2);
@@ -21,6 +23,7 @@ export function sleepSignalFilter(seconds, gain, speed = 1, gapSeconds = 0, soun
  */
 export async function createSleepController(files, tables) {
   let error = "";
+  /** The file of an earlier run; the checks below find a damaged one. @type {{ settings?: any, speech?: any, markers?: any, timelineMarkers?: any, defaultsVersion?: number }} */
   let saved = {};
   try {
     saved = JSON.parse(await files.read("sleep.json"));
@@ -55,17 +58,17 @@ export async function createSleepController(files, tables) {
   if (!error && (saved.defaultsVersion !== 1 || saved.speech?.onlyWhilePaused === undefined)) { try { await save(); } catch { /* Keep the storage error visible in the timer state. */ } }
   return {
     snapshot() { return { ...timer.snapshot(), error }; },
-    async resumePosition(context, wallNow = Date.now()) {
+    async resumePosition(/** @type {SleepContext} */ context, wallNow = Date.now()) {
       const position = timer.resumePosition(context, wallNow);
       if (markerState() !== markerSignature) await save();
       return position;
     },
-    async command(command, context, now = performance.now(), wallDate = new Date()) {
+    async command(/** @type {SleepCommand} */ command, /** @type {SleepContext} */ context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.command(command, context, now, wallDate);
       if (command.type === "configure" || command.type === "notifications" || markerState() !== markerSignature) await save();
       return effects;
     },
-    async tick(context, now = performance.now(), wallDate = new Date()) {
+    async tick(/** @type {SleepContext} */ context, now = performance.now(), wallDate = new Date()) {
       const effects = timer.tick(context, now, wallDate);
       if (markerState() !== markerSignature) {
         try { await save(); }

@@ -4,32 +4,36 @@ import { automaticSpeechVoice } from "../src/sleep.ts";
 const unavailable = () => new Error("Speech is unavailable. Install a system voice, then try again. / Озвучивание недоступно. Установите системный голос и повторите.");
 const windowsPrefix = "[Console]::InputEncoding = [Text.UTF8Encoding]::new(); [Console]::OutputEncoding = [Text.UTF8Encoding]::new(); Add-Type -AssemblyName System.Speech; $speaker = [System.Speech.Synthesis.SpeechSynthesizer]::new(); ";
 
+/** @import { ProcessOptions } from "./types.d.ts" */
+/** @param {ProcessOptions} [options] */
 export function createSpeechService(options = {}) {
   const platform = options.platform ?? process.platform;
   const launch = options.spawn ?? spawn;
-  const which = options.which ?? (name => Bun.which(name));
-  let speaking = null;
+  const which = options.which ?? ((/** @type {string} */ name) => Bun.which(name));
+  let /** @type {import("node:child_process").ChildProcess | null} */ speaking = null;
+  /** @type {Promise<import("../src/sleep.ts").SpeechVoice[]> | undefined} */
   let voicesPromise;
   let closed = false;
   let generation = 0;
   function stop() { generation++; const child = speaking; speaking = null; child?.kill(); }
-  function run(executable, args, input = "", speech = false) {
+  /** @returns {Promise<string>} */
+  function run(/** @type {string} */ executable, /** @type {string[]} */ args, input = "", speech = false) {
     return new Promise((resolve, reject) => {
       let output = "";
       let settled = false;
       const child = launch(executable, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
       if (speech) speaking = child;
       const timer = setTimeout(() => { child.kill(); finish(unavailable()); }, speech ? 30000 : 10000);
-      function finish(error) {
+      function finish(/** @type {Error | null} */ error) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         if (speaking === child) speaking = null;
         if (error) reject(error); else resolve(output);
       }
-      child.stdout.on("data", chunk => { output += chunk.toString(); if (output.length > 256 * 1024) { child.kill(); finish(unavailable()); } });
+      child.stdout.on("data", /** @type {Buffer} */ chunk => { output += chunk.toString(); if (output.length > 256 * 1024) { child.kill(); finish(unavailable()); } });
       child.on("error", () => finish(unavailable()));
-      child.on("exit", (code, signal) => finish(code === 0 || (speech && signal) ? null : unavailable()));
+      child.on("exit", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => finish(code === 0 || (speech && signal) ? null : unavailable()));
       child.stdin.on("error", () => {});
       child.stdin.end(input);
     });
@@ -37,7 +41,7 @@ export function createSpeechService(options = {}) {
   async function listVoices() {
     if (platform === "darwin") {
       const output = await run("/usr/bin/say", ["-v", "?"]);
-      return output.split(/\r?\n/).flatMap(line => {
+      return output.split(/\r?\n/).flatMap((/** @type {string} */ line) => {
         const matched = line.match(/^(.+?)\s+([a-z]{2,3}_[A-Z]{2})\s+#/);
         return matched ? [{ id: matched[1].trim(), name: matched[1].trim(), language: matched[2].replace("_", "-") }] : [];
       });
@@ -52,7 +56,7 @@ export function createSpeechService(options = {}) {
     const binary = which("espeak-ng") ?? which("espeak");
     if (!binary) throw unavailable();
     const output = await run(binary, ["--voices"]);
-    return output.split(/\r?\n/).slice(1).flatMap(line => {
+    return output.split(/\r?\n/).slice(1).flatMap((/** @type {string} */ line) => {
       const parts = line.trim().split(/\s+/);
       return parts.length >= 5 ? [{ id: parts[1], name: parts[3].replaceAll("_", " "), language: parts[1] }] : [];
     });
@@ -61,9 +65,10 @@ export function createSpeechService(options = {}) {
     voices(refresh = false) {
       if (closed) return Promise.reject(unavailable());
       if (refresh) voicesPromise = undefined;
-      voicesPromise ??= listVoices().then(voices => voices.filter(voice => voice && typeof voice.id === "string" && voice.id.length <= 256 && typeof voice.name === "string" && typeof voice.language === "string").slice(0, 512)).catch(error => { voicesPromise = undefined; throw error; });
+      voicesPromise ??= listVoices().then(voices => voices.filter((/** @type {any} */ voice) => voice && typeof voice.id === "string" && voice.id.length <= 256 && typeof voice.name === "string" && typeof voice.language === "string").slice(0, 512)).catch(error => { voicesPromise = undefined; throw error; });
       return voicesPromise;
     },
+    /** @param {{ text: string, voice: string, language: string }} request */
     async speak({ text, voice, language }) {
       if (closed || typeof text !== "string" || !text.trim() || text.length > 512 || typeof voice !== "string") throw unavailable();
       stop();

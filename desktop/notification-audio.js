@@ -3,8 +3,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { notificationSoundSamples } from "../src/notifications.ts";
 import { notificationPatternSamples } from "../src/notification-pattern.ts";
+/** @import { NotificationPattern } from "../src/notification-pattern.ts" */
+/** @import { NotificationSound } from "../src/notifications.ts" */
 
-export function notificationPatternWave(pattern, gain, maximumSeconds = 30) {
+export function notificationPatternWave(/** @type {NotificationPattern} */ pattern, /** @type {number} */ gain, maximumSeconds = 30) {
   const samples = notificationPatternSamples(pattern, gain, maximumSeconds);
   const result = Buffer.alloc(44 + samples.length * 2);
   result.write("RIFF", 0); result.writeUInt32LE(result.length - 8, 4); result.write("WAVEfmt ", 8);
@@ -15,7 +17,7 @@ export function notificationPatternWave(pattern, gain, maximumSeconds = 30) {
   return result;
 }
 
-export function notificationWave(sound, seconds, gain, gapSeconds = 0) {
+export function notificationWave(/** @type {NotificationSound} */ sound, /** @type {number} */ seconds, /** @type {number} */ gain, gapSeconds = 0) {
   const samples = notificationSoundSamples(sound, seconds);
   const gapSamples = Math.round(Math.max(0, Math.min(30, gapSeconds)) * 8000);
   const count = gapSamples > 0 ? samples.length * 2 + gapSamples : samples.length;
@@ -31,21 +33,23 @@ export function notificationWave(sound, seconds, gain, gapSeconds = 0) {
   return result;
 }
 
-export function createNotificationAudio(profile, options = {}) {
+/** @import { ProcessOptions } from "./types.d.ts" */
+/** @param {string} profile @param {ProcessOptions} [options] */
+export function createNotificationAudio(/** @type {string} */ profile, options = {}) {
   const platform = options.platform ?? process.platform;
   const launch = options.spawn ?? spawn;
-  const which = options.which ?? (name => Bun.which(name));
-  let child;
+  const which = options.which ?? ((/** @type {string} */ name) => Bun.which(name));
+  let /** @type {import("node:child_process").ChildProcess | null | undefined} */ child;
   let closed = false;
   let generation = 0;
   function stop() { generation++; child?.kill(); child = null; }
   return {
-    async play(effect) {
+    async play(/** @type {any} */ effect) {
       if (closed) return;
       stop();
       const request = generation;
       const wave = effect.pattern ? notificationPatternWave(effect.pattern, effect.gain, effect.type === "signal-start" ? effect.seconds : 30) : notificationWave(effect.sound ?? "brown", effect.seconds, effect.gain, effect.gapSeconds);
-      let executable, args, input;
+      let executable, args, /** @type {string | Buffer | undefined} */ input;
       if (platform === "win32") {
         executable = "powershell.exe";
         args = ["-NoProfile", "-NonInteractive", "-Command", "$bytes=[Convert]::FromBase64String([Console]::In.ReadToEnd());$stream=[IO.MemoryStream]::new($bytes);$sound=[Media.SoundPlayer]::new($stream);$sound.PlaySync();$sound.Dispose();$stream.Dispose()"];
@@ -66,9 +70,9 @@ export function createNotificationAudio(profile, options = {}) {
         const process = launch(executable, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
         child = process;
         const timer = setTimeout(() => { process.kill(); }, 35000);
-        const finish = error => { clearTimeout(timer); if (child === process) child = null; if (error) reject(error); else resolve(undefined); };
+        const finish = (/** @type {Error | null} */ error) => { clearTimeout(timer); if (child === process) child = null; if (error) reject(error); else resolve(undefined); };
         process.on("error", () => finish(new Error("Cannot play the notification sound. Check audio output and try again. / Не удалось проиграть оповещение. Проверьте вывод звука и повторите.")));
-        process.on("exit", (code, signal) => finish(code === 0 || signal ? null : new Error("Cannot play the notification sound. Check audio output and try again. / Не удалось проиграть оповещение. Проверьте вывод звука и повторите.")));
+        process.on("exit", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => finish(code === 0 || signal ? null : new Error("Cannot play the notification sound. Check audio output and try again. / Не удалось проиграть оповещение. Проверьте вывод звука и повторите.")));
         process.stdin.on("error", () => {});
         process.stdin.end(input);
       });

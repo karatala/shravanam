@@ -3,6 +3,9 @@ import type { SyncState } from "../src/data/causal";
 import type { FileIdentity, Library, Values } from "../src/data/model";
 import type { FeedLocalState } from "../src/source-feeds";
 
+export type LibraryStore = Awaited<ReturnType<typeof import("./library-store.js").createLibraryStore>>;
+/** Programs and functions that a test replaces. */
+export type ProcessOptions = { platform?: NodeJS.Platform; spawn?: typeof import("node:child_process").spawn; which?: (name: string) => string | null; language?: string };
 export type MediaKind = "audio" | "video";
 /** The link of a key of this device (a file or an address) to a recording. */
 export type StoreBinding = { mediaId: string; progressId: string; path?: string; source?: string };

@@ -21,7 +21,7 @@ function scriptFile(name, used) {
 }
 
 /** Copies the scripts of the old source-scripts.json into files one time. The folder `scripts` appears only when it is complete; the old file stays. */
-async function moveOldScripts(profile, folder, settings) {
+async function moveOldScripts(/** @type {string} */ profile, /** @type {string} */ folder, /** @type {ReturnType<typeof createConfigFile>} */ settings) {
   let scripts;
   try {
     const saved = JSON.parse(await readFile(join(profile, "source-scripts.json"), "utf8"));

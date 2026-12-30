@@ -4,6 +4,7 @@ import { chooseWithHelper, chooseWithSystemTool } from "@karatala/karatala-ts/fi
 import { errorFacts } from "./error-facts.js";
 
 // Starts a system tool for the windows that the shared module does not have: Save and a message.
+/** @param {string} command @param {string[]} args @param {AbortSignal} [signal] @returns {Promise<string>} */
 function runPicker(command, args, signal, env = process.env) {
   return new Promise((resolve, reject) => {
     execFile(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024, signal, env, windowsHide: true }, (error, stdout, stderr) => {
@@ -14,7 +15,7 @@ function runPicker(command, args, signal, env = process.env) {
   });
 }
 
-export function openSystemFolder(path) {
+export function openSystemFolder(/** @type {string} */ path) {
   // Explorer reports an error code also after it opened the folder, so only a failed start is an error.
   return new Promise((resolve, reject) => {
     const child = spawn(process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open", [path], { detached: true, stdio: "ignore" });

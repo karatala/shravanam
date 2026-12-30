@@ -38,7 +38,7 @@ export function createDesktopTray({ app, icon, getPlaybackState, command, openWi
       const state = await getPlaybackState();
       if (!tray || disposed) return;
       if (!tray.available()) throw new Error("The desktop tray was closed");
-      const name = state.items.find(item => item.id === state.currentId)?.name ?? "Shravanam";
+      const name = state.items.find((/** @type {{ id: string, name: string }} */ item) => item.id === state.currentId)?.name ?? "Shravanam";
       const key = JSON.stringify([language, state.currentId, name, state.paused, state.loading && !state.opening, state.backward, state.forward]);
       if (key === lastKey) return;
       const enabled = Boolean(state.currentId) && (!state.loading || Boolean(state.opening));

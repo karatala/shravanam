@@ -1,4 +1,5 @@
 import { sleepSignalFilter } from "./sleep.js";
+/** @import { SleepActivity, SleepEffect } from "../src/sleep.ts" */
 
 /**
  * Connects the sleep timer with the player: it tells the timer what plays, finds the actions of the person between two samples, and runs the effects of the timer (speech, sounds, volume, pause and seek).
@@ -8,12 +9,14 @@ import { sleepSignalFilter } from "./sleep.js";
 export function createSleepPlayback(host) {
   const { player, sleep, speech, notificationAudio, history, library } = host;
   let sleepError = "";
+  /** @type {{ mediaId: string | null, time: number, available: boolean, playing: boolean, volume: number, now: number, speed: number } | null} */
   let sleepSample = null;
   const sleepContext = () => ({ mediaId: library.binding(host.currentId)?.mediaId ?? null, time: player.state.time, available: Boolean(host.currentId && player.loaded && !player.state.loading), playing: Boolean(host.currentId && player.loaded && !player.state.paused && !player.state.loading), volume: player.state.volume ?? 100, playlistQueue: host.playlist, playlistQueueSupported: true, screenLocked: host.screenLocked() });
   function rememberSleepSample() {
     const context = sleepContext();
     sleepSample = context.available && !player.ended ? { ...context, now: performance.now(), speed: player.state.speed } : null;
   }
+  /** @param {SleepActivity} kind @param {number} [time] @param {number} [from] */
   async function sleepActivity(kind, time, from) {
     await applySleepEffects(await sleep.command({ type: "activity", kind, ...(time === undefined ? {} : { time }), ...(from === undefined ? {} : { from }) }, sleepContext()));
   }
@@ -38,14 +41,14 @@ export function createSleepPlayback(host) {
     }
     if (Math.abs(context.volume - previous.volume) > 0.5) await sleepActivity("volume", context.time);
   }
-  async function applySleepEffects(effects) {
+  async function applySleepEffects(/** @type {SleepEffect[]} */ effects) {
     for (const effect of effects) {
       if (effect.type === "speech-stop") speech.stop();
       else if (effect.type === "notification-stop") notificationAudio.stop();
-      else if (effect.type === "speech") void speech.speak(effect).catch(error => { sleepError = error.message; });
-      else if (["notification-sound", "reset-signal", "signal-start"].includes(effect.type) && effect.pattern) void notificationAudio.play({ ...effect, gain: effect.type === "signal-start" ? effect.gain * (player.state.volume ?? 100) / 100 : effect.gain }).catch(error => { sleepError = error.message; });
-      else if (effect.type === "notification-sound") void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
-      else if (effect.type === "reset-signal" && (effect.independent || player.state.paused || !player.loaded)) void notificationAudio.play(effect).catch(error => { sleepError = error.message; });
+      else if (effect.type === "speech") void speech.speak(effect).catch((/** @type {Error} */ error) => { sleepError = error.message; });
+      else if ((effect.type === "notification-sound" || effect.type === "reset-signal" || effect.type === "signal-start") && effect.pattern) void notificationAudio.play({ ...effect, gain: effect.type === "signal-start" ? effect.gain * (player.state.volume ?? 100) / 100 : effect.gain }).catch((/** @type {Error} */ error) => { sleepError = error.message; });
+      else if (effect.type === "notification-sound") void notificationAudio.play(effect).catch((/** @type {Error} */ error) => { sleepError = error.message; });
+      else if (effect.type === "reset-signal" && (effect.independent || player.state.paused || !player.loaded)) void notificationAudio.play(effect).catch((/** @type {Error} */ error) => { sleepError = error.message; });
       else if ((effect.type === "signal-start" || (effect.type === "reset-signal" && !player.state.paused)) && player.loaded) {
         try {
           try { await player.request(["af", "remove", "@shravanam-sleep"]); } catch { /* A previous short signal may already be absent. */ }

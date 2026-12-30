@@ -2,9 +2,10 @@ import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "n
 import { join } from "node:path";
 import { coverCacheEviction, coverCacheFolder, coverCacheName } from "../src/cover-cache.ts";
 import { fetchYouTubeCover } from "./youtube.js";
+/** @import { CoverQuality } from "../src/youtube-library.ts" */
 
 /** Large YouTube covers of this device (src/cover-cache.ts): a file per source and quality under the profile, outside the library. */
-export function createCoverCache(profile, { fetchCover = fetchYouTubeCover } = {}) {
+export function createCoverCache(/** @type {string} */ profile, { fetchCover = fetchYouTubeCover } = {}) {
   const root = join(profile, coverCacheFolder);
   async function evict() {
     const entries = [];
@@ -17,7 +18,7 @@ export function createCoverCache(profile, { fetchCover = fetchYouTubeCover } = {
   }
   return {
     /** The data URL of the cached cover, or a new download of it; null when the quality is normal, the source has no picture or the network fails. */
-    async get(videoId, quality, signal) {
+    async get(/** @type {string} */ videoId, /** @type {CoverQuality} */ quality, /** @type {AbortSignal} */ signal) {
       const name = coverCacheName(videoId, quality);
       if (!name) return null;
       const path = join(root, name);

@@ -98,7 +98,7 @@ export async function createClipper(profile, owner, dependencies = {}) {
       await writeFile(metadata, prepared.metadata);
       if (cover && prepared.cover) await writeFile(cover, Buffer.from(prepared.cover.base64, "base64"));
       let progress = "";
-      await run(executable, clipArguments(prepared, { source, metadata, cover, output }), { signal, timeout: clipLimits.timeoutMs, output: chunk => { progress = (progress + chunk).slice(-1024); current.percent = clipProgress(progress, prepared.outputSeconds) ?? current.percent; } });
+      await run(executable, clipArguments(prepared, { source, metadata, cover, output }), { signal, timeout: clipLimits.timeoutMs, output: (/** @type {string} */ chunk) => { progress = (progress + chunk).slice(-1024); current.percent = clipProgress(progress, prepared.outputSeconds) ?? current.percent; } });
       if (!(await stat(output)).size) throw new Error(clipErrors.encode);
       try { await copyFile(output, target); }
       catch { throw new Error("Cannot write the clip to this folder. Check free space and access, or choose another folder. / Не удалось записать клип в эту папку. Проверьте свободное место и доступ или выберите другую папку."); }
