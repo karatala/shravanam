@@ -16,7 +16,9 @@
   import UiHelp from "@karatala/ui-rachana/UiHelp.svelte";
   import UiButton from "@karatala/ui/UiButton.svelte";
   import { Capacitor } from "@capacitor/core";
-  import { canonical, DataError, MAX_ARCHIVE_BYTES } from "./data/model";
+  import CopyDetails from "./CopyDetails.svelte";
+  import { utf8Length } from "./data/utf8";
+  import { canonical, DataError, MAX_ARCHIVE_BYTES, type Library } from "./data/model";
   import { libraryFailure, requestLibrary, type NativeLibraryState } from "./library-client";
   import LibrarySchedule from "./LibrarySchedule.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
@@ -33,7 +35,9 @@
   let message = $state("");
   let dialogOpen = $state(false);
   let preferIncoming = $state(false);
-  let preview = $state.raw<{ type: "import"; added: number; conflicts: number; duplicates: number; createdAt: number; token: string } | { type: "restore"; expected: string; createdAt: number } | { type: "version"; token: string; createdAt: number; records: number } | null>(null);
+  type Details = { library: Library; file?: { bytes: number; version: number } };
+  let preview = $state.raw<({ type: "import"; added: number; conflicts: number; duplicates: number; createdAt: number; token: string } | { type: "restore"; expected: string; createdAt: number } | { type: "version"; token: string; createdAt: number }) & { details: Details } | null>(null);
+  function archiveDetails(archive: string): Details { const { payload, version } = JSON.parse(archive); return { library: payload, file: { bytes: utf8Length(archive), version } }; }
   let archiveInput: HTMLInputElement;
   const unavailable = $derived(busy || scheduleBusy);
   const confirmation = $derived(preview?.type === "import" ? text("Import", "Импортировать") : text("Restore copy", "Восстановить копию"));
@@ -82,7 +86,7 @@
       let archive: string;
       try { archive = JSON.stringify(JSON.parse(await file.text())); } catch { throw new DataError("format"); }
       const result = await requestLibrary({ type: "preview-import", archive }) as { added: number; conflicts: number; duplicates: number; createdAt: number; token: string };
-      showPreview({ type: "import", ...result });
+      showPreview({ type: "import", ...result, details: archiveDetails(archive) });
     } finally { archiveInput.value = ""; }
   }
   async function applyPreview() {
@@ -95,11 +99,11 @@
   }
   async function inspectVersion(archive: string) {
     const inspected = await requestLibrary({ type: "preview-import", archive });
-    showPreview({ type: "version", token: inspected.token, createdAt: inspected.createdAt, records: JSON.parse(archive).payload.records.length });
+    showPreview({ type: "version", token: inspected.token, createdAt: inspected.createdAt, details: archiveDetails(archive) });
   }
   function clearPreview() { dialogOpen = false; preview = null; }
   /** Shows the restore of the copy made before the last change, for example a merge. */
-  function restoreRecovery() { if (!libraryState.recovery) return; failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery.createdAt }); }
+  function restoreRecovery() { if (!libraryState.recovery) return; failure = ""; showPreview({ type: "restore", expected: canonical(libraryState.recovery), createdAt: libraryState.recovery.createdAt, details: { library: libraryState.recovery.library } }); }
   async function copyLibrary() {
     message = "";
     await flushApplicationWrites();
@@ -148,15 +152,16 @@
 <UiModalDialog title={preview.type === "import" ? text("Import archive", "Импорт архива") : text("Restore a backup", "Восстановить копию")} layoutKey="native-library-changes" onclose={() => { if (!unavailable) clearPreview(); }}>
     {#if preview.type === "restore" || preview.type === "version"}
       <p>{text("Created", "Создано")}: {date(preview.createdAt)}</p>
-      {#if preview.type === "version"}<p>{text("Library records in this copy", "Записей в выбранной копии")}: {preview.records}</p>{/if}
+      <CopyDetails {...preview.details} {russian} />
       <p>{text("The previous library will become active. Current data will stay in the local recovery copy.", "Предыдущая библиотека станет активной. Текущие данные останутся в локальной копии для восстановления.")}</p>
     {:else}
       <p>{text("Created", "Создано")}: {date(preview.createdAt)}</p>
+      <CopyDetails {...preview.details} {russian} />
       <p>{text("New records", "Новых записей")}: {preview.added}. {text("Different versions", "Разных версий")}: {preview.conflicts}. {text("Already present", "Уже есть")}: {preview.duplicates}.</p>
       <p>{text("Different versions are both retained. Current versions remain active unless you select the option below. Local data is kept before applying changes.", "Разные версии сохраняются обе. Текущие версии остаются активными, если не выбрать пункт ниже. Перед применением изменений сохраняется локальная копия.")}</p>
       <UiCheckboxButton compact label={String(text("Use incoming versions for matching records", "Для совпадающих записей использовать входящие версии"))} checked={preferIncoming} disabled={unavailable} onchange={checked => { preferIncoming = checked; }} />
     {/if}
-    <p>{text("Media files are excluded. Files from another device may need to be opened again on this device.", "Медиафайлы не входят в данные. Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
+    <p>{text("Files from another device may need to be opened again on this device.", "Файлы с другого устройства может потребоваться открыть заново на этом устройстве.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}<UiButton size="medium" label={text("Cancel", "Отмена")} disabled={unavailable} onclick={clearPreview} text={text("Cancel", "Отмена")} /><BusyButton busy={busyAction === "apply"} label={confirmation}><UiButton size="medium" label={confirmation} disabled={unavailable} onclick={() => action(applyPreview, "apply")} text={confirmation} tone="primary" /></BusyButton>{/snippet}
 </UiModalDialog>

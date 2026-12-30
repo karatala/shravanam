@@ -4,6 +4,8 @@
   import { localization } from "./localization";
   import ErrorNotice from "./ErrorNotice.svelte";
   import BusyButton from "./BusyButton.svelte";
+  import CopyDetails from "./CopyDetails.svelte";
+  import { outOfSpace } from "./data/free-space";
   import LibraryFileViewer from "./LibraryFileViewer.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
   import UiModalDialog from "@karatala/ui-rachana/UiModalDialog.svelte";
@@ -32,13 +34,14 @@
   let warnings = $state(0);
   let previousDate = $state<number | null>(null);
   let preferIncoming = $state(false);
-  let preview = $state.raw<{ archive?: Archive; counts?: { added: number; conflicts: number; duplicates: number }; recovery?: { createdAt: number; library: Library } } | null>(null);
+  let preview = $state.raw<{ archive?: Archive; bytes?: number; counts?: { added: number; conflicts: number; duplicates: number }; recovery?: { createdAt: number; library: Library } } | null>(null);
   const counts = $derived(preview?.counts ?? null);
   const confirmation = $derived(preview?.archive ? text("Import", "Импортировать") : text("Restore copy", "Восстановить копию"));
   const date = (value: number) => formatDateTime(value, $dateFormat, russian ? "ru" : "en");
 
   function report(error: unknown) {
     console.error("Library operation failed", error);
+    if (outOfSpace(error)) { failure = text("Not enough free space: the last change is not saved, and the earlier data is unchanged. Free some space on this device, then retry.", "Не хватает свободного места: последнее изменение не сохранено, прежние данные целы. Освободите место на устройстве и повторите."); return; }
     const code = error instanceof DataError ? error.code : "storage";
     if (code === "size") failure = text("The data exceeds the 16 MiB or 20,000-record limit. Use a smaller archive.", "Данные превышают лимит 16 МиБ или 20 000 записей. Выберите архив меньшего размера.");
     else if (code === "version") failure = text("This archive version is not supported. Update the app or export with a compatible version.", "Версия архива не поддерживается. Обновите приложение или экспортируйте данные совместимой версией.");
@@ -82,7 +85,7 @@
       const library = await browserLibrary();
       const counts = await library.previewImport(archive.payload);
       preferIncoming = false;
-      preview = { archive, counts };
+      preview = { archive, bytes: file.size, counts };
       dialogOpen = true;
     } catch (error) { report(error); }
     finally { busy = false; busyAction = ""; input.value = ""; }
@@ -157,12 +160,13 @@
 {#if preview}
 <UiModalDialog title={preview.archive ? text("Import archive", "Импорт архива") : text("Restore previous copy", "Восстановить предыдущую копию")} layoutKey="browser-library-changes" onclose={() => { if (!busy) clearPreview(); }}>
     <p>{text("Created", "Создано")}: {date(preview.archive?.createdAt ?? preview.recovery!.createdAt)}</p>
+    <CopyDetails library={preview.archive?.payload ?? preview.recovery!.library} file={preview.archive ? { bytes: preview.bytes ?? 0, version: preview.archive.version } : undefined} {russian} />
     {#if counts}
       <p>{text("New records", "Новых записей")}: {counts.added}. {text("Different versions", "Разных версий")}: {counts.conflicts}. {text("Already present", "Уже есть")}: {counts.duplicates}.</p>
       <p>{text("Different versions are both retained. By default, current data stays active. The merge uses the latest local data when you confirm.", "Разные версии сохраняются обе. По умолчанию активны текущие данные. При подтверждении архив объединяется с актуальными локальными данными.")}</p>
       <UiCheckboxButton compact label={String(text("Use archive versions for matching records", "Для совпадающих записей использовать версии из архива"))} checked={preferIncoming} disabled={busy} onchange={checked => { preferIncoming = checked; }} />
     {:else}<p>{text("The previous library will become active. Current data will be saved as the recovery copy.", "Предыдущая библиотека станет активной. Текущие данные будут сохранены как резервная копия.")}</p>{/if}
-    <p>{text("Playback will stop. Reopen the media file afterward. Media files are not part of this archive.", "Воспроизведение остановится. После операции откройте медиафайл снова. Медиафайлы в архив не входят.")}</p>
+    <p>{text("Playback will stop. Reopen the media file afterward.", "Воспроизведение остановится. После операции откройте медиафайл снова.")}</p>
     {#if failure}<ErrorNotice message={failure} />{/if}
   {#snippet actions()}
       <UiButton size="medium" label={text("Cancel", "Отмена")} disabled={busy} onclick={clearPreview} text={text("Cancel", "Отмена")} />

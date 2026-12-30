@@ -73,7 +73,7 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 - ✅ Use HTTPS and session-only Basic authentication on desktop and Android. The password stays in memory for the host or Android interface session. Outside the protected storage below, store only the address, username, and last-sync time. Do not follow redirects or put credentials in archives or state snapshots.
 - ✅ Select protected credential storage for persistent login: Windows DPAPI, Linux `secret-tool` and Android Keystore, only when the person allows it. macOS has no such storage yet. The standalone PWA has no WebDAV login, because servers refuse requests from other sites.
 - ✅ Desktop, Android and browser: the library file `sync/<device>.db` in the shared folder can be encrypted with a folder password. This is off by default. A recovery key is shown one time; without the password and this key an encrypted library file cannot be read, and the local library is not affected. Covers, subtitles, media copies and settings are never encrypted.
-- [ ] Decide whether local backups and exported archives need encryption.
+- ✅ Local backups and exported archives are not encrypted for now (owner decision of 2026-12-30). The Android system backup is off (`scripts/android-manifest.js`): the selected folder carries the library and the settings. Without a folder, Android shows once a week "Your data is only on this phone" with Choose folder (`src/local-only-reminder.ts`).
 
 ## [ ] Portable export and import
 
@@ -97,7 +97,7 @@ On desktop and Android the library folder can be on a WebDAV server (HTTPS only)
 - ✅ Android archive export collects current progress and queued sessions from the background playback owner.
 - ✅ Desktop and Android support local backups on demand and on a visible-interface schedule. Verify the archive before rotating copies by configured count, age, and the 48 MiB storage limit. Local backups work offline.
 - ✅ Keep local dated versions independently of WebDAV. Review a selected version before restoring.
-- ✅ Show the backup date and the number of records. [ ] Show schema version, contents by type, media inclusion, encryption state, and integrity status. Define recovery for interrupted writes and insufficient space.
+- ✅ Show the backup date and the number of records. ✅ Before a restore or import show the schema version, contents by type, media inclusion, encryption state and integrity (`src/CopyDetails.svelte`). ✅ A full disk, phone or browser storage gives its own message about free space, and the saved library stays unchanged (`src/data/free-space.ts`).
 - ✅ Validate browser, desktop, and Android archives before applying them. Atomic storage commits keep current library data and the recovery copy intact after a failed write.
 
 ## [ ] Implementation order and acceptance

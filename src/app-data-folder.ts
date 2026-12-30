@@ -4,6 +4,7 @@ import { mount, unmount } from "svelte";
 import { writable } from "svelte/store";
 import { createSettingsStore, dataFolderRussian, openNativeProfile, type ProfileBridge, type ProfileQuestion, type ProfileLocation, type ProfileStatus, type SettingsStore } from "@karatala/karatala-ts/app-data-folder";
 import { recordLog } from "./app-log";
+import { localOnlyReminderKey } from "./local-only-reminder";
 
 type Values = Record<string, string>;
 interface AppProfileBridge extends ProfileBridge<ProfileStatus> { saveState(): Promise<{ failure: string; notMoved?: number }>; saveNow(): Promise<void>; readSettings(): Promise<{ values: Values | null }>; writeSettings(options: { values: Values }): Promise<unknown>; addListener(event: "saveFailure", changed: (state: { message: string }) => void): Promise<unknown> }
@@ -14,7 +15,7 @@ const unsavedKey = "shravanam-profile-unsaved";
 // The number of records that did not move, after the person saw it.
 const notMovedKey = "shravanam-not-moved-seen";
 // Data of this device only: logs, covers, downloads and the open page.
-const deviceOnly = ["shravanam-profile-folder", unsavedKey, notMovedKey, "shravanam-local-log-v1", "shravanam-last-view", "shravanam-playback-returns", "shravanam.player.cover", "shravanam.player.download", "shravanam.position.", "shravanam.playback.settings"];
+const deviceOnly = ["shravanam-profile-folder", unsavedKey, notMovedKey, "shravanam-local-log-v1", "shravanam-last-view", "shravanam-playback-returns", "shravanam.player.cover", "shravanam.player.download", "shravanam.position.", "shravanam.playback.settings", localOnlyReminderKey];
 
 export function synchronizedSettings(storage: Storage): Values {
   const values: Values = {};

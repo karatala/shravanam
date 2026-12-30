@@ -1,3 +1,4 @@
+import { outOfSpace } from "./data/free-space";
 import { Capacitor } from "@capacitor/core";
 import { recordException } from "./app-log";
 import { actionName, timed } from "./timing-log";
@@ -40,6 +41,7 @@ export function validLibraryRequest(input: unknown): input is LibraryRequest {
   return ["state", "export", "copy", "storage-usage"].includes(request.type) && fields();
 }
 export function libraryFailure(error: unknown): string {
+  if (outOfSpace(error)) return "Not enough free space: the last change is not saved, and the earlier data is unchanged. Free some space, for example delete downloads you do not need, then retry. / Не хватает свободного места: последнее изменение не сохранено, прежние данные целы. Освободите место, например удалите ненужные загрузки, и повторите.";
   if (error instanceof DataError) {
     if (error.code === "size") return "Use a Shravanam archive below 16 MiB and 20,000 records. / Выберите архив Shravanam размером до 16 МиБ и 20 000 записей.";
     if (error.code === "integrity") return "This archive is damaged. Export it again from the source device. / Архив повреждён. Экспортируйте его снова на исходном устройстве.";

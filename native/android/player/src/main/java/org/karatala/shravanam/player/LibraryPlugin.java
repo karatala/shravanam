@@ -51,6 +51,16 @@ public final class LibraryPlugin extends Plugin {
         return output.toByteArray();
     }
 
+    /** "space" when the memory of the phone is full: the interface then says what to free. The save itself is a transaction, so the earlier data stays. */
+    static String saveFailure(Throwable failure) {
+        int depth = 0;
+        for (Throwable cause = failure; cause != null && depth++ < 8; cause = cause.getCause()) {
+            String message = String.valueOf(cause.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            if (cause instanceof android.database.sqlite.SQLiteFullException || message.contains("enospc") || message.contains("no space left") || message.contains("database or disk is full")) return "space";
+        }
+        return "storage";
+    }
+
     static String libraryDeviceId(android.content.Context context) throws Exception {
         return portableLibrary(context).getString("deviceId");
     }
@@ -88,7 +98,7 @@ public final class LibraryPlugin extends Plugin {
                 // The answer comes after the write, so "saved" in the interface means saved on the device.
                 ProfileData.afterWrite(name, () -> call.resolve(new JSObject().put("version", version).put("savedMs", android.os.SystemClock.elapsedRealtime() - started)));
             } catch (LibraryChanged changed) { call.reject("Library changed", "changed"); }
-            catch (Exception failure) { PlaybackDiagnostics.record("library.write.failed", "Cannot save the library", failure); call.reject("Cannot save library file", "storage"); }
+            catch (Exception failure) { PlaybackDiagnostics.record("library.write.failed", "Cannot save the library", failure); call.reject("Cannot save library file", saveFailure(failure)); }
         });
     }
 
@@ -102,7 +112,7 @@ public final class LibraryPlugin extends Plugin {
             JSObject answer = new JSObject();
             for (String name : new String[] { "added", "conflicts", "duplicates", "failed" }) answer.put(name, result.opt(name));
             call.resolve(answer);
-        } catch (Exception failure) { PlaybackDiagnostics.record("library.import.failed", "Cannot import the archive", failure); call.reject("Cannot save library file", "storage"); }
+        } catch (Exception failure) { PlaybackDiagnostics.record("library.import.failed", "Cannot import the archive", failure); call.reject("Cannot save library file", saveFailure(failure)); }
       });
     }
 
@@ -124,7 +134,7 @@ public final class LibraryPlugin extends Plugin {
             if (result.has("failed")) { call.reject("Cannot join the library file", result.getString("failed")); return; }
             if (replace && !everywhere && !check && result.getBoolean("changed") && LibraryExchange.connected(this.getContext())) LibraryExchange.hold(true);
             call.resolve(new JSObject().put("changed", result.getBoolean("changed")).put("counts", result.getJSONObject("counts")));
-        } catch (Exception failure) { PlaybackDiagnostics.record("library.join.failed", "Cannot join the library file", failure); call.reject("Cannot save library file", "storage"); }
+        } catch (Exception failure) { PlaybackDiagnostics.record("library.join.failed", "Cannot join the library file", failure); call.reject("Cannot save library file", saveFailure(failure)); }
         finally { if (staged != null) staged.delete(); }
       });
     }

@@ -16,6 +16,7 @@
   import LibraryExchangeSettings from "./LibraryExchangeSettings.svelte";
   import ConfirmButton from "./ConfirmButton.svelte";
   import SettingsGroup from "./SettingsGroup.svelte";
+  import { localOnlyReminder } from "./local-only-reminder";
   import WebDavDialog from "./WebDavDialog.svelte";
   import EarlierLibraryDialog from "./EarlierLibraryDialog.svelte";
 
@@ -28,7 +29,7 @@
   // Names the long operation whose button shows the spinner; empty for other actions.
   let busyAction = $state("");
   let failure = $state("");
-  let setup = $state(false), connecting = $state(false);
+  let setup = $state(false), connecting = $state(false), localOnly = $state(false);
   let exchangeSummary = $state("");
   $effect(() => { if (folder) onsummary?.(folder.configured ? [folder.webdav?.url ? "WebDAV" : (folder.label ?? "").split(/[\\/]/).filter(Boolean).at(-1) ?? "", exchangeSummary].filter(Boolean).join(" · ") : text("On this device", "На этом устройстве")); });
 
@@ -54,6 +55,7 @@
       folder = await dataFolder.state();
       if (disposed) return;
       setup = folder.supported && !folder.prompted;
+      localOnly = android && localOnlyReminder(folder);
       // A folder in the cloud can answer slowly, so the other controls do not wait for it.
       if (folder.supported) void dataFolder.earlier().then(found => { if (found && !disposed && !earlier) earlier = found; }, error => { recordLog("warning", "data-folder.earlier", error); });
     });
@@ -83,6 +85,7 @@
 {#if folder}<LibraryExchangeSettings {active} folder={folder.label} server={Boolean(folder.webdav?.url)} {russian} {onrefresh} onsignin={() => { connecting = true; }} onsummary={value => { exchangeSummary = value; }} />{/if}
 {#if connecting && folder?.webdav}<WebDavDialog server={folder.webdav} {russian} onclose={() => { connecting = false; }} ondone={() => { connecting = false; void action(async () => { folder = await dataFolder.state(); }); }} />{/if}
 {#if earlier}<EarlierLibraryDialog {earlier} {busy} {failure} {russian} onanswer={answer} onclose={() => { earlier = null; failure = ""; }} />{:else}<ErrorNotice message={failure} />{/if}
+{#if localOnly && !folder?.configured}<ErrorNotice message={text("Your data is only on this phone: without the phone, the library, notes and positions are lost.", "Данные есть только на этом телефоне: вместе с ним пропадут библиотека, заметки и позиции.")} action={{ label: text("Choose folder", "Выбрать папку"), dismissOnSuccess: true, run: choose }} />{/if}
 {#if setup && !earlier}
 <UiModalDialog layoutKey="data-folder-setup" title={text("Where to keep your library?", "Где хранить библиотеку?")} onclose={() => action(async () => { folder = await dataFolder.dismissSetup(); setup = false; })}>
   <ErrorNotice message={failure} />
