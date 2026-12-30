@@ -5,10 +5,9 @@ import { createLibraryExchange } from "../desktop/library-exchange.js";
 import { linkSource, openLibraryTables } from "../desktop/library-tables.js";
 import { createLibraryStore } from "../desktop/library-store.js";
 import { createMediaPlayer } from "../desktop/media.js";
-import { encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
+import { encryptChunkedBytes, openWithPassword } from "@karatala/karatala-ts/encryption";
 import { plainPath, removedMark } from "../src/folder-file.ts";
 import { validExchangeCommand } from "../src/library-exchange.ts";
-import { openKeyFileForDevice } from "../src/library-key.ts";
 import { recordingStateId, trashTargets } from "../src/recording-trash.ts";
 
 const url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", other = "https://www.youtube.com/watch?v=aBcDeFgHiJk", password = "four words for tests";
@@ -46,7 +45,7 @@ const cover = library => library.snapshot().records.find(record => record.kind =
 
 /** The same as earlier versions: the time of the change and the contents, encrypted with the key of the folder. */
 async function encryptOld(shared, id, content, time = 1000) {
-  const { dataKey } = await openKeyFileForDevice(new Uint8Array(await readFile(join(shared, "sync", "library.key"))), password), bytes = new Uint8Array(8 + content.length);
+  const dataKey = await openWithPassword(new Uint8Array(await readFile(join(shared, "sync", "library.key"))), password), bytes = new Uint8Array(8 + content.length);
   new DataView(bytes.buffer).setFloat64(0, time); bytes.set(content, 8);
   await mkdir(join(shared, id, ".."), { recursive: true });
   await writeFile(join(shared, id), id.startsWith("media/") ? await encryptChunkedBytes(dataKey, content, "media", { chunkSize: 1024 * 1024 }) : await encryptChunkedBytes(dataKey, bytes, id));

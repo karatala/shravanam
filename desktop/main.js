@@ -23,6 +23,8 @@ import { showSystemMessage } from "./system-file-picker.js";
 const showStartFailure = text => showSystemMessage(text.replace(" / ", "\n\n")).catch(error => console.error("Cannot show the message", error.code ?? error.name));
 
 export async function runDesktop(assets, { development = false } = {}) {
+  // system-file-picker.js starts the compiled program again with this argument to show the Windows file chooser.
+  if (Bun.argv.includes("--file-dialog-helper")) { const { runFileDialogHelper } = await import("@karatala/karatala-ts/file-dialog/windows"); await runFileDialogHelper(); return; }
   const origin = "http://127.0.0.1:47870";
   const profile = desktopProfile();
   const sessionPath = join(profile, "open-session.json");

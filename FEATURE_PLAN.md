@@ -78,7 +78,7 @@ Owner: this application owns connection and acceptance. Shared source/contracts/
 - ✅ Desktop: exchange between devices through the chosen folder with snapshots, covers and subtitles. Encryption of the snapshot is a choice, off by default, with a folder password, a recovery key and the key remembered in Windows DPAPI. The local library is not encrypted; a library that an earlier version encrypted asks for its password one time. `desktop/AGENTS.md` and `STORAGE_PLAN.md` own the contract.
 - ✅ Android: `shravanam.db` in private storage and the same exchange, with a plain copy of the settings, restore after a new installation and the folder key in Android Keystore.
 - [ ] Check the Android exchange, restore and Keystore on a real phone.
-- [ ] Add an official function to `@karatala/karatala-ts/encryption` that returns the raw data key for device storage. `src/library-key.ts` now reads the key file layout from the module README.
+- ✅ `openWithPasswordForDevice` of `@karatala/karatala-ts/encryption` gives the raw data key for device storage (2026-12-30). `src/library-key.ts` does not read the key file layout itself.
 
 ## [ ] Stage 1: playback ownership and first playable version
 

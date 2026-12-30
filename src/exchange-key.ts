@@ -1,7 +1,7 @@
-import { changePassword, createKeyEnvelope, EncryptionError, resetPassword } from "@karatala/karatala-ts/encryption";
+import { changePassword, createKeyEnvelope, EncryptionError, openWithPasswordForDevice, resetPassword } from "@karatala/karatala-ts/encryption";
 import type { ExchangeDevice, ExchangeFolder } from "./exchange-device";
 import type { ExchangeKeyStatus } from "./library-exchange";
-import { keyFileId, makeKeyCheck, openKeyFileForDevice, rememberedKey, validKeyFile } from "./library-key";
+import { keyFileId, makeKeyCheck, rememberedKey, validKeyFile } from "./library-key";
 
 export const syncKeyPath = "sync/library.key";
 const localName = "sync.key", settingsName = "sync-key.json";
@@ -36,7 +36,7 @@ export async function createExchangeKey({ readState, writeState, secrets }: Pick
   async function forget() { remembered = false; await secrets.remove().catch(() => {}); }
   /** Opens a key file with the password. The key goes to the protected storage only when the person wants that. */
   async function open(file: Uint8Array, password: string, remember: boolean) {
-    const { raw, dataKey } = await openKeyFileForDevice(file, password);
+    const { raw, dataKey } = await openWithPasswordForDevice(file, password);
     try {
       await writeState(localName, file);
       envelope = file; key = dataKey; status = "open";

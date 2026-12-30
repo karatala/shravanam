@@ -15,8 +15,7 @@ import { connectBrowserLibrary } from "../src/data/browser-store";
 import type { FileIdentity, Library, LibraryRecord } from "../src/data/model";
 import { trashTargets } from "../src/recording-trash";
 import { isLimitProblem } from "../src/exchange-limits";
-import { encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
-import { openKeyFileForDevice } from "../src/library-key";
+import { encryptChunkedBytes, openWithPassword } from "@karatala/karatala-ts/encryption";
 import { memoryIndexedDb, memoryLocalStorage } from "./browser-storage";
 
 const names = ["indexedDB", "localStorage"], originals = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name)), sqlite = loadBrowserSqlite(async () => await readFile(wasmFile));
@@ -230,7 +229,7 @@ test("a browser makes usual files from encrypted ones of an earlier version", as
   const shared = await folder(), page = await browser(shared), online = await page.library.openMedia(book, "audio", 0);
   await page.exchange.request({ type: "set-password", password, remember: false });
   await page.sync();
-  const { dataKey } = await openKeyFileForDevice(new Uint8Array(await readFile(join(shared, "sync", "library.key"))), password), image = Buffer.from(cover.split(",")[1], "base64"), code = "file-book-5000";
+  const dataKey = await openWithPassword(new Uint8Array(await readFile(join(shared, "sync", "library.key"))), password), image = Buffer.from(cover.split(",")[1], "base64"), code = "file-book-5000";
   await mkdir(join(shared, "covers"), { recursive: true });
   await writeFile(join(shared, "covers", `${code}.png`), await encryptChunkedBytes(dataKey as any, new Uint8Array([...new Uint8Array(8), ...image]), `covers/${code}.png`));
   expect(await page.sync()).toMatchObject({ problems: [], locked: { files: 0 } });

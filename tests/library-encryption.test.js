@@ -2,11 +2,11 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createKeyEnvelope, encryptChunkedBytes } from "@karatala/karatala-ts/encryption";
+import { createKeyEnvelope, encryptChunkedBytes, openWithPasswordForDevice } from "@karatala/karatala-ts/encryption";
 import { createBrowserHost } from "../desktop/browser-host.js";
 import { createLibraryEncryption } from "../desktop/library-encryption.js";
 import { libraryFileNames } from "../desktop/library-files.js";
-import { makeKeyCheck, openKeyFileForDevice } from "../src/library-key.ts";
+import { makeKeyCheck } from "../src/library-key.ts";
 import { lockProfile, openLibrary } from "../desktop/library-open.js";
 import { createLibraryStore } from "../desktop/library-store.js";
 import { oldLibrary } from "./old-library.ts";
@@ -60,7 +60,7 @@ test("each encrypted old profile asks for its password one time, and the old fil
 });
 
 test("a key that the earlier version remembered opens the library without a question", async () => {
-  const { directory, envelope } = await encryptedProfile("pw", "Book"), { raw, dataKey } = await openKeyFileForDevice(envelope, "pw");
+  const { directory, envelope } = await encryptedProfile("pw", "Book"), { raw, dataKey } = await openWithPasswordForDevice(envelope, "pw");
   await writeFile(join(directory, "encryption.json"), JSON.stringify({ remember: true, check: await makeKeyCheck(envelope, dataKey) }));
   const secrets = value => () => ({ ...unsupportedDeviceSecrets, supported: true, load: async () => Uint8Array.from(value) });
   expect((await createLibraryEncryption(directory, { secretsOf: secrets(raw) })).state().status).toBe("open");

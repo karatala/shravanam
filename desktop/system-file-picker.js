@@ -1,6 +1,8 @@
 import { execFile, spawn } from "node:child_process";
+import { join } from "node:path";
+import { chooseWithHelper, chooseWithSystemTool } from "@karatala/karatala-ts/file-dialog";
 
-// Same OS-dialog pattern as Rachana's project-folder-picker, without a WebView.
+// Starts a system tool for the windows that the shared module does not have: Save and a message.
 function runPicker(command, args, signal, env = process.env) {
   return new Promise((resolve, reject) => {
     execFile(command, args, { encoding: "utf8", maxBuffer: 1024 * 1024, signal, env, windowsHide: true }, (error, stdout, stderr) => {
@@ -31,31 +33,24 @@ export async function showSystemMessage(text) {
   }
 }
 
+// The Windows chooser blocks its thread, so it runs in a second process: the same program with an argument, or a small script when Bun runs the source.
+const helperCommand = /[\\/](~BUN|\$bunfs)[\\/]/.test(import.meta.path) ? [process.execPath, "--file-dialog-helper"] : [process.execPath, join(import.meta.dir, "file-dialog-helper.js")];
+/** @param {import("@karatala/karatala-ts/file-dialog").FileDialogRequest} request @param {AbortSignal} [signal] */
+const choose = (request, signal) => process.platform === "win32" ? chooseWithHelper(helperCommand, request, process.env, signal) : chooseWithSystemTool(request, process.platform, signal);
+
+/** @param {AbortSignal} [signal] */
 export async function chooseSystemDataFolder(signal) {
-  if (process.platform === "darwin") return await runPicker("osascript", ["-e", 'POSIX path of (choose folder with prompt "Choose the Shravanam library folder")'], signal) || null;
-  if (process.platform === "win32") return await runPicker("powershell.exe", ["-NoProfile", "-STA", "-Command", '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $folderDialog = New-Object System.Windows.Forms.FolderBrowserDialog; $folderDialog.Description = "Choose the Shravanam library folder"; if ($folderDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $folderDialog.SelectedPath }; $folderDialog.Dispose()'], signal) || null;
-  try { return await runPicker("zenity", ["--file-selection", "--directory", "--title=Choose the Shravanam library folder"], signal) || null; }
-  catch (error) { if (error.code !== "ENOENT") throw error; return await runPicker("kdialog", ["--getexistingdirectory", ".", "--title", "Choose the Shravanam library folder"], signal) || null; }
+  const [path] = await choose({ kind: "folder", title: "Choose the Shravanam library folder / Выберите папку библиотеки Shravanam" }, signal);
+  return path ?? null;
 }
 
-export async function chooseSystemMedia(signal) {
-  if (process.platform === "darwin") {
-    const result = await runPicker("osascript", ["-l", "JavaScript", "-e", 'const app = Application.currentApplication(); app.includeStandardAdditions = true; JSON.stringify(app.chooseFile({ withPrompt: "Open audio or video / Открыть аудио или видео", multipleSelectionsAllowed: true }).map(path => path.toString()));'], signal);
-    return result ? JSON.parse(result) : [];
-  }
-  if (process.platform === "win32") {
-    const result = await runPicker("powershell.exe", ["-NoProfile", "-STA", "-Command", '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $mediaDialog = New-Object System.Windows.Forms.OpenFileDialog; $mediaDialog.Title = "Open audio or video"; $mediaDialog.Multiselect = $true; if ($mediaDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ConvertTo-Json -Compress -InputObject @($mediaDialog.FileNames) }; $mediaDialog.Dispose()'], signal);
-    return result ? JSON.parse(result.replace(/^\uFEFF/, "")) : [];
-  }
-  const separator = "\u001f";
-  let result;
-  try { result = await runPicker("zenity", ["--file-selection", "--multiple", `--separator=${separator}`, "--title=Open audio or video"], signal); }
-  catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    result = await runPicker("kdialog", ["--getopenfilename", ".", "", "--multiple", "--separate-output", "--title", "Open audio or video"], signal);
-    return result ? result.split("\n") : [];
-  }
-  return result ? result.split(separator) : [];
+/** @param {AbortSignal} [signal] */
+export const chooseSystemMedia = signal => choose({ kind: "file", title: "Open audio or video / Открыть аудио или видео", multiple: true }, signal);
+
+/** @param {AbortSignal} [signal] */
+export async function chooseSystemMpv(signal) {
+  const [path] = await choose({ kind: "file", title: "Choose mpv executable / Выберите исполняемый файл mpv", ...(process.platform === "win32" ? { filters: [{ name: "Executable", extensions: ["exe"] }] } : {}) }, signal);
+  return path ?? null;
 }
 
 /**
@@ -71,20 +66,4 @@ export async function chooseSystemSave(name, signal) {
   }
   try { return await runPicker("zenity", ["--file-selection", "--save", "--confirm-overwrite", `--filename=${name}`, `--title=${title}`], signal) || null; }
   catch (error) { if (error.code !== "ENOENT") throw error; return await runPicker("kdialog", ["--getsavefilename", name, "", "--title", title], signal) || null; }
-}
-
-export async function chooseSystemMpv(signal) {
-  if (process.platform === "darwin") {
-    const result = await runPicker("osascript", ["-l", "JavaScript", "-e", 'const app = Application.currentApplication(); app.includeStandardAdditions = true; JSON.stringify(app.chooseFile({ withPrompt: "Choose mpv executable / Выберите исполняемый файл mpv" }).toString());'], signal);
-    return result ? JSON.parse(result) : null;
-  }
-  if (process.platform === "win32") {
-    const result = await runPicker("powershell.exe", ["-NoProfile", "-STA", "-Command", '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $playerDialog = New-Object System.Windows.Forms.OpenFileDialog; $playerDialog.Title = "Choose mpv executable"; $playerDialog.Filter = "Executable (*.exe)|*.exe"; if ($playerDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ConvertTo-Json -Compress -InputObject $playerDialog.FileName }; $playerDialog.Dispose()'], signal);
-    return result ? JSON.parse(result.replace(/^\uFEFF/, "")) : null;
-  }
-  try { return await runPicker("zenity", ["--file-selection", "--title=Choose mpv executable"], signal) || null; }
-  catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    return await runPicker("kdialog", ["--getopenfilename", ".", "", "--title", "Choose mpv executable"], signal) || null;
-  }
 }
