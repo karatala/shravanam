@@ -19,33 +19,39 @@ import { nextPageModeHosts, pageModeHost, readerModeScript, validPageModeHosts }
 import { errorFacts } from "./error-facts.js";
 
 /** True when the HTTPS address answers at all. Any HTTP status counts; only a failed connection, TLS error or timeout does not. */
-async function httpsReachable(url) {
+async function httpsReachable(/** @type {string} */ url) {
   try { const response = await fetch(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10000) }); await response.body?.cancel().catch(() => {}); return true; }
   catch { return false; }
 }
 
+/** @import { MediaPlayer } from "./types.d.ts" */
+/** @import { SourceCommand } from "../src/sources.ts" */
+/** @typedef {import("@webviewjs/webview").Application} Application */
+/** @typedef {import("@webviewjs/webview").BrowserWindow} BrowserWindow */
+/** The open website: its window, toolbar and page. HTTP and HTTPS hosts are known only for this session. @typedef {{ window: BrowserWindow, context: ReturnType<Application["createWebContext"]>, toolbar: import("@webviewjs/webview").Webview | null, page: import("@webviewjs/webview").Webview | null, title: string, overlay: boolean, sampledUrl?: string, sampledAt?: number, upgrades: { host: string, time: number }[], insecureHosts: Set<string>, secureHosts: Set<string> }} OpenBrowser */
+/** @param {{ profile: string, origin: string, media: MediaPlayer, getApplication: () => Promise<Application>, chooseFiles?: typeof chooseSystemMedia, embedded?: { window: BrowserWindow, setActive: (active: boolean) => void }, reachable?: typeof httpsReachable }} host */
 export async function createSourceBrowser({ profile, origin, media, getApplication, chooseFiles = chooseSystemMedia, embedded, reachable = httpsReachable }) {
   const scripts = await createSourceScripts(profile);
   const siteConfigs = await siteConfigStore(profile), sessions = await siteSessionStore(profile);
   const preferencesPath = join(profile, "source-preferences.json");
-  let stored = {};
+  let stored = /** @type {{ idRules?: unknown, browserHistory?: unknown, readerHosts?: unknown }} */ ({});
   try { stored = JSON.parse(await readFile(preferencesPath, "utf8")) ?? {}; }
   catch (error) { if (errorFacts(error).code !== "ENOENT") console.error(error); }
   // The download owner continues saved queued jobs at once, so it needs the filename rules from the start.
   let idRules = validSourceIdRules(stored.idRules) ? stored.idRules : [];
   const downloads = await createDownloads(profile, media, () => idRules);
-  media.attachFeedDownloads?.(download => downloads.enqueueFeed(download));
-  media.attachOwnedDownloads?.(urls => downloads.removeRecordings(urls), sourceId => downloads.unfinished(sourceId));
+  media.attachFeedDownloads?.((/** @type {Parameters<typeof downloads.enqueueFeed>[0]} */ download) => downloads.enqueueFeed(download));
+  media.attachOwnedDownloads?.((/** @type {string[]} */ urls) => downloads.removeRecordings(urls), (/** @type {string} */ sourceId) => downloads.unfinished(sourceId));
   // A transcription of a recording without a local copy downloads its audio first (owner decision of 2026-12-28).
-  media.attachTranscriptionDownloads?.({ download: url => downloads.download(url, true, 720), localCopy: url => downloads.localCopy(url), jobsOf: url => downloads.jobsOf(url) });
-  let browser = null;
-  let sourceWindow = null;
-  let opening = null;
+  media.attachTranscriptionDownloads?.({ download: (/** @type {string} */ url) => downloads.download(url, true, 720), localCopy: (/** @type {string} */ url) => downloads.localCopy(url), jobsOf: (/** @type {string} */ url) => downloads.jobsOf(url) });
+  let browser = /** @type {OpenBrowser | null} */ (null);
+  let sourceWindow = /** @type {BrowserWindow | null} */ (null);
+  let opening = /** @type {Promise<void> | null} */ (null);
   let closing = false;
   let scriptQueue = Promise.resolve();
   let lastUrl = "https://www.youtube.com/";
-  let picker = null;
-  let preview = null;
+  let picker = /** @type {AbortController | null} */ (null);
+  let preview = /** @type {AbortController | null} */ (null);
   /** The last recording that the person downloaded from the open Browser. Closing Browser plays it, as on Android. @type {{ url: string, audioOnly: boolean } | null} */
   let chosen = null;
   let profileWrites = Promise.resolve();
@@ -53,6 +59,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   // Sites where the person turned on reading mode in the Browser page settings.
   let readerHosts = validPageModeHosts(stored.readerHosts) ? stored.readerHosts : [];
   media.setSourceIdRules?.(idRules);
+  /** @param {typeof idRules} [nextRules] */
   function savePreferences(nextRules) {
     const next = profileWrites.then(async () => {
       await writeFileAtomic(preferencesPath, JSON.stringify({ idRules: nextRules ?? idRules, browserHistory, readerHosts }));
@@ -61,12 +68,12 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     profileWrites = next.catch(() => {});
     return next;
   }
-  function readerOn(address) { const host = pageModeHost(address); return Boolean(host && readerHosts.includes(host)); }
+  function readerOn(/** @type {string} */ address) { const host = pageModeHost(address); return Boolean(host && readerHosts.includes(host)); }
   /**
    * Keeps the reading view on sites with reading mode. It runs with each toolbar state poll because a new document or a site route
    * change removes the view. The page script does nothing when the view of this address exists and waits for the page load itself.
    */
-  function applyReader(selected, address) {
+  function applyReader(/** @type {OpenBrowser | null} */ selected, /** @type {string} */ address) {
     if (selected?.page?.evaluateScript && readerOn(address)) selected.page.evaluateScript(`${readerModeScript}(true)`);
   }
   function observePlayback() {
@@ -75,8 +82,8 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     try { sessions.capture(page); } catch { /* The page is closing; the previous sign-in stays saved. */ }
     const address = currentUrl();
     applyReader(selected, address);
-    if (!page?.evaluateScriptWithCallback) return;
-    if (selected.sampledUrl === address && Date.now() - selected.sampledAt < 2000) return;
+    if (!selected || !page?.evaluateScriptWithCallback) return;
+    if (selected.sampledUrl === address && Date.now() - (selected.sampledAt ?? 0) < 2000) return;
     selected.sampledAt = Date.now();
     selected.sampledUrl = address;
     page.evaluateScriptWithCallback(
@@ -95,7 +102,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
             const query = idRules.find(rule => rule.host === original.hostname && rule.query)?.query;
             const sourceId = query ? original.searchParams.get(query) : null;
             original.search = "";
-            if (sourceId && /^[A-Za-z0-9_-]{1,80}$/.test(sourceId)) original.searchParams.set(query, sourceId);
+            if (query && sourceId && /^[A-Za-z0-9_-]{1,80}$/.test(sourceId)) original.searchParams.set(query, sourceId);
           }
           const url = youtube ?? original.href;
           const previous = browserHistory[0];
@@ -114,13 +121,13 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   function layout() {
     if (!browser) return;
     const size = browser.window.getInnerSize(true), height = browser.overlay ? size.height : sourceToolbar.height;
-    browser.toolbar.setBounds({ x: 0, y: 0, width: size.width, height });
+    browser.toolbar?.setBounds({ x: 0, y: 0, width: size.width, height });
     browser.page?.setBounds({ x: 0, y: sourceToolbar.height, width: size.width, height: Math.max(1, size.height - sourceToolbar.height) });
   }
   function currentUrl() {
     if (browser) {
       const value = browser.page?.url();
-      if (/^https?:\/\//.test(value ?? "") && value.length <= 2048) { if (lastUrl !== value) preview?.abort(); lastUrl = value; }
+      if (value && /^https?:\/\//.test(value) && value.length <= 2048) { if (lastUrl !== value) preview?.abort(); lastUrl = value; }
     }
     return lastUrl;
   }
@@ -147,13 +154,13 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     chosen = null;
     disposeBrowser();
     // The interface shows a playback error from the playback state.
-    if (next && !closing) void media.command({ type: "open-youtube", ...next }).catch(error => console.error("Cannot play the recording from Browser", error?.code ?? ""));
+    if (next && !closing) void media.command({ type: "open-youtube", ...next }).catch((/** @type {any} */ error) => console.error("Cannot play the recording from Browser", error?.code ?? ""));
   }
   /**
    * Loads a plain http:// address over HTTPS. When HTTPS does not connect at all, the http:// address loads instead and its
    * host stays on HTTP for this Browser session; the toolbar shows a warning while the page is on HTTP.
    */
-  async function loadUpgraded(selected, secure, plain) {
+  async function loadUpgraded(/** @type {OpenBrowser} */ selected, /** @type {string} */ secure, /** @type {string} */ plain) {
     const host = new URL(secure).host;
     let target = secure;
     if (selected.insecureHosts.has(host)) target = plain;
@@ -167,7 +174,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
    * Allows HTTPS. A plain http:// navigation or redirect loads the same HTTPS address instead. HTTP stays allowed for a host
    * whose HTTPS does not connect, or that keeps returning to HTTP after the upgrade.
    */
-  function upgradeNavigation(selected, url) {
+  function upgradeNavigation(/** @type {OpenBrowser} */ selected, /** @type {string} */ url) {
     const decision = sourceNavigation(url);
     if (!decision) return false;
     if (!decision.upgraded) return true;
@@ -180,7 +187,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     return false;
   }
   /** A new-window request opens its address in the same website view; a second window never opens. */
-  function openInPage(selected, url) {
+  function openInPage(/** @type {OpenBrowser} */ selected, /** @type {string} */ url) {
     const address = sourceNewWindow(url);
     if (!address) return false;
     const plain = /^http:\/\//i.test(url) ? url : null;
@@ -188,17 +195,18 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     return false;
   }
   function createPage() {
-    const selected = browser;
-    selected.upgrades = []; selected.insecureHosts ??= new Set(); selected.secureHosts ??= new Set();
-    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => upgradeNavigation(selected, url), newWindowHandler: event => openInPage(selected, event.url) });
-    selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = title.slice(0, 300); });
+    const selected = /** @type {OpenBrowser} */ (browser);
+    selected.upgrades = [];
+    selected.page = selected.window.createWebview({ url: lastUrl, child: true, x: 0, y: sourceToolbar.height, width: selected.window.getInnerSize(true).width, height: Math.max(1, selected.window.getInnerSize(true).height - sourceToolbar.height), webContext: selected.context, preload: scripts.preload(), enableDragRegionHelpers: false, navigationHandler: url => upgradeNavigation(selected, url), newWindowHandler: event => openInPage(selected, event.url ?? "") });
+    selected.page.on("title-changed", ({ title }) => { if (browser === selected) selected.title = (title ?? "").slice(0, 300); });
   }
   function createToolbar() {
-    const selected = browser, window = selected.window;
+    const selected = /** @type {OpenBrowser} */ (browser), window = selected.window;
     selected.toolbar = window.createWebview({ url: `${origin}/?tool=sources`, child: true, transparent: true, x: 0, y: 0, width: window.getInnerSize(true).width, height: sourceToolbar.height, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
     selected.toolbar.expose("shravanamSources", bridge);
     selected.toolbar.expose("shravanamDesktop", { minimizeWindow() { window.setMinimized(true); return null; }, toggleMaximized() { window.setMaximized(!window.isMaximized()); return null; }, requestWindowClose() { closeByPerson(); return null; } });
   }
+  function focusToolbar() { if (embedded) browser?.toolbar?.focus(); }
   async function openBrowser() {
     if (closing) throw new Error("The app is closing. Reopen Shravanam to browse. / Приложение закрывается. Откройте Shravanam снова.");
     if (browser) { browser.window.setMinimized(false); browser.window.focus(); return; }
@@ -217,9 +225,9 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         });
         window.on("close", event => { event.preventDefault(); setImmediate(closeByPerson); });
       }
-      const window = embedded?.window ?? sourceWindow;
+      const window = embedded?.window ?? /** @type {BrowserWindow} */ (sourceWindow);
       const context = app.createWebContext({ dataDirectory: join(profile, "source-browser") });
-      browser = { window, context, toolbar: /** @type {{ focus(): void } | null} */ (null), page: null, title: "YouTube", overlay: false };
+      browser = { window, context, toolbar: null, page: null, title: "YouTube", overlay: false, upgrades: [], insecureHosts: new Set(), secureHosts: new Set() };
       try {
         createPage();
         createToolbar();
@@ -227,7 +235,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
         window.setMinimized(false);
         window.show();
         window.focus();
-        if (embedded) browser.toolbar?.focus();
+        focusToolbar();
       } catch (error) { disposeBrowser(); throw error; }
     })();
     try { await opening; } finally { opening = null; }
@@ -236,19 +244,19 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
     if (!browser) return;
     currentUrl();
     try {
-      browser.toolbar.dispose();
+      browser.toolbar?.dispose();
       browser.toolbar = null;
-      browser.page.dispose();
+      browser.page?.dispose();
       browser.page = null;
       browser.overlay = false;
       createPage();
       createToolbar();
-      if (embedded) browser.toolbar?.focus();
+      focusToolbar();
     } catch (error) { disposeBrowser(); throw error; }
   }
   const bridge = {
     async getState() { observePlayback(); return { browser: { open: Boolean(browser), url: currentUrl(), title: browser?.title ?? "", insecure: Boolean(browser) && currentUrl().startsWith("http://"), reader: readerOn(currentUrl()) }, scripts: scripts.snapshot(), siteConfigs: siteConfigs.snapshot(), downloads: downloads.snapshot(), browserHistory, idRules }; },
-    async command(command) {
+    async command(/** @type {SourceCommand} */ command) {
       if (closing || !validSourceCommand(command)) throw new Error("Cannot use this source action. Reload Shravanam and retry. / Не удалось выполнить действие с источником. Обновите Shravanam и повторите попытку.");
       if (command.type === "open-browser") await openBrowser();
       if (command.type === "close-browser") closeByPerson();
@@ -262,16 +270,16 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
       if (command.type === "navigate") {
         preview?.abort(); lastUrl = sourceAddress(command.address);
         const plain = /^\s*http:\/\//i.test(command.address) ? httpFallback(lastUrl) : null;
-        if (browser && plain) await loadUpgraded(browser, lastUrl, plain); else if (browser) browser.page.loadUrl(lastUrl); else await openBrowser();
+        if (browser && plain) await loadUpgraded(browser, lastUrl, plain); else if (browser) browser.page?.loadUrl(lastUrl); else await openBrowser();
       }
-      if (command.type === "back") { preview?.abort(); browser?.page.evaluateScript("history.back()"); }
-      if (command.type === "forward") { preview?.abort(); browser?.page.evaluateScript("history.forward()"); }
-      if (command.type === "reload") { preview?.abort(); browser?.page.reload(); }
+      if (command.type === "back") { preview?.abort(); browser?.page?.evaluateScript("history.back()"); }
+      if (command.type === "forward") { preview?.abort(); browser?.page?.evaluateScript("history.forward()"); }
+      if (command.type === "reload") { preview?.abort(); browser?.page?.reload(); }
       if (command.type === "play") {
         const url = currentUrl();
         try { youtubeSource(url); }
         catch { throw new Error("Open one YouTube video before selecting Listen or Watch. / Откройте отдельный ролик YouTube перед выбором «Слушать» или «Смотреть»."); }
-        browser?.page.evaluateScript("document.querySelectorAll('video,audio').forEach(media => media.pause())");
+        browser?.page?.evaluateScript("document.querySelectorAll('video,audio').forEach(media => media.pause())");
         const result = await media.command({ type: "open-youtube", url, audioOnly: command.audioOnly });
         if (result.error) throw new Error(sourceFailure(result.error));
       }

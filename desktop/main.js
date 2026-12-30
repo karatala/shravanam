@@ -19,11 +19,12 @@ import { lockProfile, oldProfiles, openLibrary } from "./library-open.js";
 import { stateFolder } from "./library-tables.js";
 import { showSystemMessage } from "./system-file-picker.js";
 import { errorFacts } from "./error-facts.js";
+/** @import { MediaPlayer } from "./types.d.ts" */
 
 /** The start stops before a window exists, so the operating system shows the reason. The texts have the form "English / Русский". @param {string} text */
 const showStartFailure = text => showSystemMessage(text.replace(" / ", "\n\n")).catch(error => console.error("Cannot show the message", error.code ?? error.name));
 
-export async function runDesktop(assets, { development = false } = {}) {
+export async function runDesktop(/** @type {Record<string, string>} */ assets, { development = false } = {}) {
   // system-file-picker.js starts the compiled program again with this argument to show the Windows file chooser.
   if (Bun.argv.includes("--file-dialog-helper")) { const { runFileDialogHelper } = await import("@karatala/karatala-ts/file-dialog/windows"); await runFileDialogHelper(); return; }
   const origin = "http://127.0.0.1:47870";
@@ -40,9 +41,9 @@ export async function runDesktop(assets, { development = false } = {}) {
   if (await forwardToRunningInstance()) return;
   const token = randomBytes(32).toString("hex");
   const pendingBatches = [launchPaths];
-  let acceptPaths = paths => { pendingBatches.push(paths); };
+  let acceptPaths = (/** @type {string[]} */ paths) => { pendingBatches.push(paths); };
   let focusWindow = () => {};
-  let server;
+  let /** @type {ReturnType<typeof Bun.serve>} */ server;
   try {
     server = Bun.serve({ hostname: "127.0.0.1", port: 47870, maxRequestBodySize: 65536, async fetch(request) {
       const url = new URL(request.url);
@@ -99,23 +100,23 @@ export async function runDesktop(assets, { development = false } = {}) {
     const icon = await Bun.file(assets["/icons/icon-512.png"]).arrayBuffer();
     if (process.platform === "darwin") app.setDockIcon(Buffer.from(icon));
     else window.setWindowIcon(Buffer.from(icon));
-    let systemControls;
+    let /** @type {ReturnType<typeof createSystemControls> | undefined} */ systemControls;
     const mediaReady = libraryReady.then(tables => createMediaPlayer(profile, { tables, screenLocked: () => systemControls?.screenLocked() }));
     const exchangeReady = Promise.all([libraryReady, mediaReady]).then(async ([tables, media]) => { exchange = await createLibraryExchange(profile, { tables, media, secrets: createDeviceSecrets(join(profile, stateFolder)), serverSecrets: createDeviceSecrets(join(profile, stateFolder, "webdav")) }); });
     void exchangeReady.catch(() => {});
     let closing = false;
-    let content = null;
-    const embedded = development ? { window, setActive(active) {
+    let content = /** @type {{ webview: import("@webviewjs/webview").Webview, context: ReturnType<typeof app.createWebContext> } | null} */ (null);
+    const embedded = development ? { window, setActive(/** @type {boolean} */ active) {
       if (!content || closing) return;
       content.webview.setWebviewVisibility(!active);
       if (!active) content.webview.focus();
     } } : undefined;
     const sourcesReady = mediaReady.then(media => createSourceBrowser({ profile, origin, media, getApplication: async () => app, embedded }));
-    let sources;
+    let /** @type {Awaited<ReturnType<typeof createSourceBrowser>> | undefined} */ sources;
     void sourcesReady.then(value => { sources = value; }).catch(() => {});
-    let backgroundTimer;
-    let tray;
-    const playbackSnapshot = media => ({ ...media.snapshot(), systemControls: systemControls?.snapshot() });
+    let /** @type {ReturnType<typeof setImmediate> | undefined} */ backgroundTimer;
+    let /** @type {ReturnType<typeof createDesktopTray>} */ tray;
+    const playbackSnapshot = (/** @type {MediaPlayer} */ media) => ({ ...media.snapshot(), systemControls: systemControls?.snapshot() });
     function disposeContent() {
       const previous = content;
       content = null;
@@ -144,7 +145,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       }
       return null;
     }
-    async function backgroundWindow(language) {
+    async function backgroundWindow(/** @type {string | undefined} */ language) {
       if ((language !== undefined && !["en", "ru"].includes(language)) || closing || !await tray.ready(language)) throw new Error("Cannot run in the background: the system tray is unavailable. Keep the player window open or minimize it. / Фоновый режим недоступен: не удалось создать значок в трее. Оставьте окно плеера открытым или сверните его.");
       clearImmediate(backgroundTimer);
       backgroundTimer = setImmediate(() => {
@@ -173,28 +174,28 @@ export async function runDesktop(assets, { development = false } = {}) {
         return { path: paths[0] ?? null };
       },
       async getPlaybackState() { return playbackSnapshot(await mediaReady); },
-      async playbackCommand(command) { const media = await mediaReady; if (!validPlaybackCommand(command)) throw new Error("Invalid playback command"); if (command.type === "system-controls") await systemControls?.configure(command.value); else await media.command(command); return playbackSnapshot(media); },
-      async sleepCommand(command) { const media = await mediaReady; await media.sleepCommand(command); return playbackSnapshot(media); },
-      async libraryRequest(request) {
+      async playbackCommand(/** @type {import("../src/playback.ts").PlaybackCommand} */ command) { const media = await mediaReady; if (!validPlaybackCommand(command)) throw new Error("Invalid playback command"); if (command.type === "system-controls") await systemControls?.configure(command.value); else await media.command(command); return playbackSnapshot(media); },
+      async sleepCommand(/** @type {any} */ command) { const media = await mediaReady; await media.sleepCommand(command); return playbackSnapshot(media); },
+      async libraryRequest(/** @type {unknown} */ request) {
         if (!validLibraryRequest(request)) throw new Error(libraryFailure(null));
         const media = await mediaReady;
         try { return await media.libraryRequest(request); } catch (error) { media.recordLibraryFailure?.(request, error); throw new Error(libraryFailure(error)); }
       },
-      async dataFolderRequest(request) { if (!["profile", "open-profile"].includes(request?.type)) await exchangeReady; return folder.request(request); },
+      async dataFolderRequest(/** @type {any} */ request) { if (!["profile", "open-profile"].includes(request?.type)) await exchangeReady; return folder.request(request); },
       themeRequest: createThemeFiles(profile),
       appLinksRequest: createAppLinks(profile).request,
-      encryptionRequest: request => encryption.request(request),
+      encryptionRequest: (/** @type {any} */ request) => encryption.request(request),
     };
     function createContent() {
       if (content || closing) return;
       const context = app.createWebContext({ dataDirectory: join(profile, "webview") });
-      let webview;
+      let /** @type {import("@webviewjs/webview").Webview | undefined} */ webview;
       try {
         const size = window.getInnerSize(true);
         webview = window.createWebview({ url: origin, child: true, x: 0, y: 0, width: size.width, height: size.height, webContext: context, enableDevtools: development, nativeFileDrop: true, navigationHandler: url => { try { return new URL(url).origin === origin; } catch { return false; } }, newWindowHandler: () => false });
         const selected = { webview, context };
         content = selected;
-        const publishDrag = active => { if (content === selected) webview.evaluateScript(`window.dispatchEvent(new CustomEvent('shravanam-file-drag', { detail: ${active} }))`); };
+        const publishDrag = (/** @type {boolean} */ active) => { if (content === selected) selected.webview.evaluateScript(`window.dispatchEvent(new CustomEvent('shravanam-file-drag', { detail: ${active} }))`); };
         webview.on("drag-enter", () => publishDrag(true));
         webview.on("drag-leave", () => publishDrag(false));
         webview.on("drag-drop", event => { publishDrag(false); acceptPaths(event.paths); });
@@ -230,7 +231,7 @@ export async function runDesktop(assets, { development = false } = {}) {
       if (embedded && paths.length) {
         try { sources?.closeBrowser(); } catch (error) { console.error("Could not close the source browser", error); }
       }
-      const files = paths.filter(path => !isLink(path)), link = paths.find(isLink);
+      const files = paths.filter((/** @type {string} */ path) => !isLink(path)), link = paths.find(isLink);
       void mediaReady.then(async media => { if (files.length) await media.openPaths(files); if (link) await media.openLink(link); }).catch(error => console.error("Could not open media", error));
     };
     tray = createDesktopTray({ app, icon: Buffer.from(icon), getPlaybackState: async () => (await mediaReady).snapshot(), command: async command => (await mediaReady).command(command), openWindow: focusWindow, quit: requestWindowClose, onUnavailable: () => { if (!closing && !content) focusWindow(); } });

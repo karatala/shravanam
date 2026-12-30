@@ -56,6 +56,7 @@ export type CacheEntry = {
 export type OpenEntry = CacheEntry & { source: NonNullable<CacheEntry["source"]> };
 /** The media of a site recording, ready for the player or a download. */
 export type SiteStream = { url: string; title: string; headers: string[]; description?: string; duration?: number; mediaType: string; extension?: string; site: ReturnType<typeof import("../src/sites/resolve.ts").siteMediaFromPage> | null; insecure?: boolean; size?: number; formatId?: string };
+export type DownloadStatus = import("../src/sources.ts").DownloadItem["status"];
 export type DownloadRecord = {
   id: string;
   url: string;
@@ -63,7 +64,7 @@ export type DownloadRecord = {
   audioOnly: boolean;
   quality: number;
   percent: number;
-  status: string;
+  status: DownloadStatus;
   filename?: string;
   /** Only for a ready file of the old development profile. */
   folder?: string;
@@ -76,7 +77,7 @@ export type DownloadRecord = {
   bytes?: number;
   duration?: number;
 };
-export type DownloadJob = { record: DownloadRecord; cancelled: boolean; next: string; child: import("node:child_process").ChildProcess | null; done: Promise<void> | null; killTimer: ReturnType<typeof setTimeout> | undefined; abort: AbortController };
+export type DownloadJob = { record: DownloadRecord; cancelled: boolean; next: DownloadStatus; child: import("node:child_process").ChildProcess | null; done: Promise<void> | null; killTimer: ReturnType<typeof setTimeout> | undefined; abort: AbortController };
 /** What the downloads need from the player host. A test gives only some of the optional functions. */
 export type DownloadMedia = {
   downloadIndex: { read: () => any[]; write: (records: DownloadRecord[]) => unknown };

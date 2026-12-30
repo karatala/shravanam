@@ -235,7 +235,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     queueWrites++;
     const next = enqueueWrites.then(async () => {
       const added = [];
-      /** @type {[DownloadRecord, string][]} */
+      /** @type {[DownloadRecord, DownloadRecord["status"]][]} */
       const restarted = [];
       for (const source of sources) {
         const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
@@ -247,6 +247,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
           continue;
         }
         const id = createHash("sha256").update(`${source.id}\0${audioOnly}\0${quality}`).digest("hex");
+        /** @type {DownloadRecord} */
         const record = { id, url: source.url, name: ("videoId" in source ? source.videoId : undefined) ?? source.url.split(/[?#]/)[0].split("/").pop() ?? source.url, audioOnly, quality, percent: 0, status: "queued", ...(explicit ? { explicit: true } : {}) };
         added.push(record);
         records.push(record);
