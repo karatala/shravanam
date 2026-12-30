@@ -1,5 +1,5 @@
 /** The sections of Settings, their blocks in the section list and the index that the settings search uses. */
-export type SettingsSectionId = "view" | "playback" | "controls" | "sleep" | "speech" | "notifications" | "subtitles" | "library" | "backups" | "storage" | "more" | "logs" | "scripts";
+export type SettingsSectionId = "view" | "playback" | "controls" | "sleep" | "speech" | "notifications" | "subtitles" | "library" | "backups" | "storage" | "more" | "logs" | "timings" | "scripts";
 export type SettingsBlockId = "app" | "listening" | "data" | "more";
 /** Where a setting is: on every host, only in the desktop program, only on Android, or only in a native player (desktop or Android). */
 export type SettingsPlace = "all" | "desktop" | "android" | "native";
@@ -27,12 +27,13 @@ export const settingsTitles: Record<SettingsSectionId, { en: string; ru: string;
   storage: { en: "Storage", ru: "Место", icon: "save" },
   more: { en: "More", ru: "Дополнительно", icon: "more" },
   logs: { en: "Log", ru: "Журнал", icon: "description" },
+  timings: { en: "Action timers", ru: "Таймеры действий", icon: "clock" },
   scripts: { en: "Site scripts and parsers", ru: "Скрипты и парсеры сайтов", icon: "code" },
 };
 
 /** The section that a page opened from inside another one returns to; the sections of the list return to the list (""). */
 export function settingsParent(section: SettingsSectionId | ""): SettingsSectionId | "" {
-  return section === "logs" || section === "scripts" ? "more" : "";
+  return section === "logs" || section === "timings" || section === "scripts" ? "more" : "";
 }
 
 /** Reads a saved or requested section name. Earlier versions saved "player" (General) and "data". An unknown name opens the list. */
@@ -72,7 +73,7 @@ export const settingsEntries: readonly SettingsEntry[] = [
   entry("storage", "Used space", "Занятое место"), entry("storage", "Free on the device", "Свободно на устройстве", "native"), entry("storage", "Library", "Библиотека"),
   entry("storage", "Downloads", "Загрузки", "android"), entry("storage", "Save opened audio", "Сохранять аудио", "android"), entry("storage", "Wi-Fi only", "Только Wi-Fi", "android"), entry("storage", "Offline storage", "Офлайн на устройстве", "android"), entry("storage", "Per file", "На файл", "android"), entry("storage", "Metered network per day", "Платная сеть в день", "android"), entry("storage", "Automatic retries", "Автоматические повторы", "android"),
   entry("storage", "Cache size", "Размер кэша", "native"), entry("storage", "Delete unused cache after", "Удалять старый кэш через", "native"), entry("storage", "Clear cache", "Очистить кэш", "native"), entry("storage", "Delete from Trash after", "Удалять из корзины через"), entry("storage", "App data folder", "Папка данных приложения", "desktop"),
-  entry("more", "Log", "Журнал"), entry("more", "Playback diagnostics", "Диагностика плеера", "android"), entry("more", "Playback help", "Справка о воспроизведении", "android"), entry("more", "Site scripts and parsers", "Скрипты и парсеры сайтов", "native"), entry("more", "Filename source IDs", "ID источника в имени файла", "native"),
+  entry("more", "Log", "Журнал"), entry("more", "Action timers", "Таймеры действий"), entry("more", "Playback diagnostics", "Диагностика плеера", "android"), entry("more", "Playback help", "Справка о воспроизведении", "android"), entry("more", "Site scripts and parsers", "Скрипты и парсеры сайтов", "native"), entry("more", "Filename source IDs", "ID источника в имени файла", "native"),
   entry("logs", "Log level", "Уровень журнала"), entry("logs", "Clear log", "Очистить журнал"), entry("logs", "Copy log", "Копировать журнал"),
   entry("scripts", "Import .user.js", "Импорт .user.js", "native"), entry("scripts", "New script", "Новый скрипт", "native"), entry("scripts", "Site parsers", "Парсеры сайтов", "native"),
 ];

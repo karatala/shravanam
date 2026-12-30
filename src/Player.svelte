@@ -32,6 +32,8 @@
   import { primaryRecords } from "./library";
   import RecordingStatus from "./RecordingStatus.svelte";
   import LogSettings from "./LogSettings.svelte";
+  import TimingSettings from "./TimingSettings.svelte";
+  import { timed, timedMethods } from "./timing-log";
   import LibraryHeader from "./LibraryHeader.svelte";
   import LibraryAddPopup from "./LibraryAddPopup.svelte";
   import DownloadIntake from "./DownloadIntake.svelte";
@@ -157,7 +159,8 @@
   const bunPlayer = window.shravanamBunHost ? createBunPlayer(window.shravanamBunHost.token) : null;
   const nativeDesktop = desktop || Boolean(bunPlayer);
   const androidDownloadsPreview = !!bunPlayer && location.hostname === "127.0.0.1" && new URLSearchParams(location.search).get("downloads") === "android";
-  const desktopPlayer = () => bunPlayer ?? window.shravanamDesktop;
+  const hostPlayer = bunPlayer ?? window.shravanamDesktop, timedHostPlayer = hostPlayer && timedMethods("desktop", hostPlayer);
+  const desktopPlayer = () => timedHostPlayer;
   const android = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
   const nativePlayer = nativeDesktop || android;
   const feedsSupported = sourceFeedsAvailable();
@@ -681,7 +684,7 @@
   function addFiles(files: BrowserMediaFile[]) {
     if (!browserPlayer) return;
     const finish = beginMediaChange();
-    void browserPlayer.addFiles(files).catch(browserFailure).finally(finish);
+    void timed("player.add-files", () => browserPlayer!.addFiles(files)).catch(browserFailure).finally(finish);
   }
 
   /** With opens, later commands do not wait for this one: the desktop host opens links outside its queue, so Pause must reach it at once. */
@@ -733,12 +736,12 @@
         if (!applies()) return false;
         await updatePlayback(() => {
           if (!prepare()) return Promise.resolve(playback);
-          return android ? androidPlayer.playbackCommand({ command: action }) : desktopPlayer()!.playbackCommand(action);
+          return timed(`player.${action.type}`, () => android ? androidPlayer.playbackCommand({ command: action }) : desktopPlayer()!.playbackCommand(action));
         }, applies, nativeDesktop && ["select", "recent", "open-youtube"].includes(action.type));
         return applies() && !playback.error;
       }
       if (!browserPlayer || !prepare()) return false;
-      await browserPlayer.command(action);
+      await timed(`player.${action.type}`, () => browserPlayer!.command(action));
       return applies();
     } catch (error) {
       if (!applies()) return false;
@@ -771,7 +774,7 @@
   function showPanel(next: string, scroll: number) {
     libraryAdding = false;
     const revision = ++navigationRevision;
-    const change = async () => { panel = next; await tick(); if (revision === navigationRevision) window.scrollTo(0, scroll); };
+    const change = () => timed(`page.${next === "saved" ? savedView : next}`, async () => { panel = next; await tick(); if (revision === navigationRevision) window.scrollTo(0, scroll); });
     // Only the change between Player and another page with the mini player moves; other page changes stay immediate.
     if (playerShown && (panel === "player") !== (next === "player")) pageMotion(change); else void change();
     if (next === "saved" || (!nativePlayer && next === "editor")) void refreshLibrary().catch(browserFailure);
@@ -1184,7 +1187,7 @@
     finally { if (request === materialRequest) materialsLoading = false; }
   }
   async function sleepCommand(action: SleepCommand) {
-    await updatePlayback(() => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action));
+    await updatePlayback(() => timed(`sleep.${action.type}`, () => android ? androidPlayer.sleepCommand({ command: action }) : desktopPlayer()!.sleepCommand(action)));
   }
   async function nameMarkers(markers: SleepTimelineMarker[], label: string, mediaId: string | null | undefined, libraryMediaId: string | null) {
     if (!mediaId && !libraryMediaId) return;
@@ -1625,6 +1628,7 @@
     <MoreSettings {russian} {android} diagnostics={!!playback.diagnosticsSupported} scripts={nativeDesktop || android && !!playback.sourceScriptsSupported} active={panel === "settings" && settingsShown === "more"} onopen={section => navigate("settings", { settingsPage: section })} ondiagnostics={openDiagnostics} />
     </div>
     <div class="settings-section" data-settings-section="logs" data-notice-settings="logs" hidden={settingsShown !== "logs"}><LogSettings bottomOffset={(playerShown ? miniHeight : 0) + bannerSpace} active={panel === "settings" && settingsShown === "logs"} /></div>
+    <div class="settings-section" data-settings-section="timings" hidden={settingsShown !== "timings"}><TimingSettings {russian} active={panel === "settings" && settingsShown === "timings"} /></div>
   </SettingsLayout>
   {#if nativeDesktop || android && playback.sourceScriptsSupported}<div class="workspace-panel" class:source-panel={panel === "settings"} hidden={!sourcesVisible}><SourcesPanel bind:this={desktopDownloadsPanel} onplayplaylist={playSavedPlaylist} onopenplaylist={openSavedPlaylist} sort={librarySort} onqueue={queueSupported ? enqueue : undefined} onlibraryrefresh={refreshLibrary} cardView={libraryView} onread={readSaved} onedit={editSaved} onshare={shareSaved} query={libraryQuery} playback={cardPlayback} onplaybackcommand={command} library={savedLibrary} view={panel === "settings" ? "scripts" : "downloads"} active={sourcesVisible} /></div>{/if}
   {#if libraryError}<ErrorNotice message={libraryError} action={{label: text("Retry", "Повторить"), run: refreshLibrary}} />{/if}
