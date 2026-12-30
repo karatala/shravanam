@@ -127,10 +127,10 @@ public final class SystemControlsTest {
         assertEquals(11.5, this.service.snapshot().getDouble("time"), 0.0001);
         assertEquals(11500, SavedPlayback.position(settings, saved));
         assertEquals(null, ReflectionHelpers.getField(this.service, "youtubeTask"));
-        assertTrue(this.service.canApplyLibraryValues());
-        this.service.applyLibraryValues(new JSObject().put("positions", new JSONObject().put(saved.id, new JSONObject().put("position", 7.25).put("duration", 120).put("completed", false))));
+        assertTrue(this.service.library.canApplyLibraryValues());
+        this.service.library.applyLibraryValues(new JSObject().put("positions", new JSONObject().put(saved.id, new JSONObject().put("position", 7.25).put("duration", 120).put("completed", false))));
         assertEquals(7.25, this.service.snapshot().getDouble("time"), 0.0001);
-        assertEquals(saved.id, this.service.libraryFacts().getString("currentId"));
+        assertEquals(saved.id, this.service.library.libraryFacts().getString("currentId"));
     }
 
     @Test public void interfaceStartupDoesNotSubstituteAnotherFileForAMissingLastSource() throws Exception {
@@ -397,7 +397,7 @@ public final class SystemControlsTest {
             assertEquals("rewind", markers.getJSONObject(markers.length() - 1).getString("kind"));
             assertEquals(markerTime, markers.getJSONObject(markers.length() - 1).getDouble("time"), 0);
             this.service.userActivity("bookmark");
-            assertEquals(1, this.service.libraryFacts().getJSONArray("bookmarks").length());
+            assertEquals(1, this.service.library.libraryFacts().getJSONArray("bookmarks").length());
             this.service.userActivity("screen");
             this.service.userActivity("volume");
             assertFalse(this.audio.getPlayWhenReady());

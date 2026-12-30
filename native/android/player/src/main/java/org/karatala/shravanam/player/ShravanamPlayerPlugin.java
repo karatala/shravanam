@@ -131,7 +131,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     @PluginMethod
     public void libraryFacts(PluginCall call) {
         this.run(call, service -> {
-            try { call.resolve(service.libraryFacts()); }
+            try { call.resolve(service.library.libraryFacts()); }
             catch (Exception failure) { call.reject("Cannot read saved playback data"); }
         });
     }
@@ -139,7 +139,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     @PluginMethod
     public void libraryValues(PluginCall call) {
         this.run(call, service -> {
-            try { if (call.getBoolean("onlyPaused", false)) { String expected = call.getString("expectedRevision"); if (expected != null && !expected.equals(service.libraryFacts().optString("revision"))) { call.resolve(new JSObject().put("applied", false).put("stale", true)); return; } if (!service.canApplyLibraryValues()) { call.resolve(new JSObject().put("applied", false)); return; } } service.applyLibraryValues(call.getData()); call.resolve(new JSObject().put("applied", true)); }
+            try { if (call.getBoolean("onlyPaused", false)) { String expected = call.getString("expectedRevision"); if (expected != null && !expected.equals(service.library.libraryFacts().optString("revision"))) { call.resolve(new JSObject().put("applied", false).put("stale", true)); return; } if (!service.library.canApplyLibraryValues()) { call.resolve(new JSObject().put("applied", false)); return; } } service.library.applyLibraryValues(call.getData()); call.resolve(new JSObject().put("applied", true)); }
             catch (Exception failure) { call.reject("Cannot apply playback data. Wait until the current recording is ready and try again."); }
         });
     }
@@ -147,7 +147,7 @@ public final class ShravanamPlayerPlugin extends Plugin {
     @PluginMethod
     public void acknowledgeHistory(PluginCall call) {
         this.run(call, service -> {
-            try { service.acknowledgeHistory(call.getObject("records")); call.resolve(); }
+            try { service.library.acknowledgeHistory(call.getObject("records")); call.resolve(); }
             catch (Exception failure) { call.reject("Cannot finish saving listening history"); }
         });
     }

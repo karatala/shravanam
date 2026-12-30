@@ -14,14 +14,15 @@ describe("recording details actions", () => {
     expect(player).not.toContain("detailsMenuItems");
     expect(await readFile("src/LibraryPanel.svelte", "utf8")).not.toContain("export function menuItems");
     // The pencil sits at the right of the title in the Player and on the recording page (owner note of 2026-12-29), not on the cover.
-    expect(player).toContain('<span class="recording-cover"');
-    expect(player.match(/class="edit-toggle"/g)?.length).toBe(2);
+    const heading = await readFile("src/RecordingHeading.svelte", "utf8");
+    expect(heading).toContain('<span class="recording-cover"');
+    for (const page of [player, heading]) expect(page.match(/class="edit-toggle"/g)?.length).toBe(1);
     expect(player).not.toContain("cover-editor-button");
   });
 
   test("the player More menu has no Library and no Customize buttons items", async () => {
     const player = await readFile("src/Player.svelte", "utf8");
-    const more = player.slice(player.indexOf("function intakeActions()"), player.indexOf("let moreOpen"));
+    const more = player.slice(player.indexOf("function intakeActions()"), player.indexOf("const modeSupported"));
     expect(more).not.toContain('"Library", "Библиотека"');
     expect(more).not.toContain("Customize buttons");
   });

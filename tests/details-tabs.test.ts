@@ -48,8 +48,10 @@ test("five tabs in order, Description instead of About, the Note after it, and F
 
 test("the recording page replaces the Editor: tabs, common More, Play this recording, no Editor timeline and no Editor button", () => {
   const player = readFileSync(new URL("../src/Player.svelte", import.meta.url), "utf8");
-  expect(player).toContain("recordingOptions");
-  expect(player).toContain("Играть эту запись");
+  const heading = readFileSync(new URL("../src/RecordingHeading.svelte", import.meta.url), "utf8");
+  expect(player).toContain("<RecordingHeading ");
+  expect(heading).toContain("recordingOptions");
+  expect(heading).toContain("Играть эту запись");
   expect(player).toContain("ownMarks");
   const panel = readFileSync(new URL("../src/LibraryPanel.svelte", import.meta.url), "utf8");
   expect(panel).not.toContain("EditorTimeline");

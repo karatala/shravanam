@@ -39,5 +39,5 @@ test("Search is a page with its panel, and the recording details have a search b
   expect(appPageIds).toContain("search");
   const player = readFileSync(new URL("../src/Player.svelte", import.meta.url), "utf8");
   expect(player).toContain('<SearchPanel library={savedLibrary} active={panel === "search"}');
-  expect(player.match(/<RecordingSearchButton /g)).toHaveLength(2);
+  for (const page of [player, readFileSync(new URL("../src/RecordingHeading.svelte", import.meta.url), "utf8")]) expect(page.match(/<RecordingSearchButton /g)).toHaveLength(1);
 });

@@ -163,7 +163,7 @@ final class PlaybackQueue {
         String id = playlist == null ? "" : playlist.optString("id");
         if (playlist != null && (items == null || items.length() > 20000 || idx < 0 || idx >= items.length() || !id.matches("[a-z][a-z0-9_-]{0,95}"))) throw new IllegalArgumentException("Invalid playlist");
         if (items != null) this.validatePlaylistTargets(items);
-        this.service.openLibraryTarget(values);
+        this.service.library.openLibraryTarget(values);
         this.setPlaylist(id, items, idx);
     }
 
@@ -235,7 +235,7 @@ final class PlaybackQueue {
         JSONArray order = this.playlistOrder == null || !picked ? this.playlistOrder : (JSONArray) this.service.mode(new JSObject().put("type", "pick").put("order", this.playlistOrder).put("idx", this.playlistIndex).put("chosen", index));
         JSObject item = new JSObject(this.playlistItems.optJSONObject(index).toString());
         item.put("time", 0);
-        this.service.openLibraryTarget(item);
+        this.service.library.openLibraryTarget(item);
         this.setPlaylist(this.playlistId, this.playlistItems, index, order);
     }
 

@@ -46,7 +46,7 @@ describe("Player page sources", () => {
   test("without a cover the player is full at the top, becomes compact after a short scroll, and the header takes the collapse gesture", () => {
     expect(player).toContain("const lead = Math.max(compactLead, playerSection?.querySelector<HTMLElement>(\".recording-art\")?.offsetHeight ?? 0)");
     expect(player).toContain("(compactDock ? scrolled > lead - 24 : room > lead + dockHeight / 2 + 16 && scrolled > lead + 8)");
-    expect(player).toContain("use:coverSwipeArea={true}");
+    expect(player).toContain("use:coverSwipeArea={headerSwipe}");
   });
   test("the demo library is only in a development build", () => {
     const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
@@ -76,12 +76,12 @@ test("pointer seeks snap to bookmarks and keyboard seeks do not", () => {
 // Button groups (owner request of 2026-12-29): the player groups are shared segment groups in the pill shape, and no player file paints an "on" button with its own color.
 test("player button groups use the shared pill group and the theme accent for an on button", () => {
   const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
-  const player = source("Player.svelte"), group = readFileSync(new URL("../vendor/shared/packages/ui/src/UiSegmentedGroup.svelte", import.meta.url), "utf8");
+  const player = source("PlayerControls.svelte"), group = readFileSync(new URL("../vendor/shared/packages/ui/src/UiSegmentedGroup.svelte", import.meta.url), "utf8");
   expect(player.match(/<UiSegmentedGroup[^>]*shape="pill"[^>]*hover="color"/g)?.length).toBe(3);
   expect(player).not.toMatch(/\.row-side \{[^}]*background/);
   expect(group).toContain('shape === "pill" ? "is-pill" : ""');
   // Only the shared rule colors a pressed button: no local rule gives a pressed or active button a background.
-  for (const name of ["Player.svelte", "PlaybackModes.svelte", "MiniPlayer.svelte", "MiniPlayerCompact.svelte"]) expect(source(name)).not.toMatch(/(\.is-active|aria-pressed="true"\])[^{,]*\)?\s*\{[^}]*background\s*:(?!\s*(?:transparent|none))/);
+  for (const name of ["Player.svelte", "PlayerControls.svelte", "PlayerButton.svelte", "PlaybackModes.svelte", "MiniPlayer.svelte", "MiniPlayerCompact.svelte"]) expect(source(name)).not.toMatch(/(\.is-active|aria-pressed="true"\])[^{,]*\)?\s*\{[^}]*background\s*:(?!\s*(?:transparent|none))/);
   // The strip draws the rounded top of each colored part.
   expect(source("TimelineStrip.svelte")).toMatch(/\.mark \{[^}]*border-radius: 1\.5px/);
 });
@@ -95,5 +95,5 @@ test("chapters are selectable and check boxes are bare marks in one column", () 
   const row = readFileSync(new URL("../src/MarkerRow.svelte", import.meta.url), "utf8");
   expect(row).toContain('<UiCheckboxButton compact appearance="mark"');
   const player = readFileSync(new URL("../src/Player.svelte", import.meta.url), "utf8");
-  expect(player).toContain("ondeletechapters={deleteCurrentChapters}");
+  expect(player).toContain("ondeletechapters={marks.removeChapters}");
 });

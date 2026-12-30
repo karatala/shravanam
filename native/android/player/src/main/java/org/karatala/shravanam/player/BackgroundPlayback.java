@@ -22,7 +22,7 @@ final class BackgroundPlayback {
     static Sample capture(Context context) throws Exception { return main(() -> {
         PlaybackService service = PlaybackService.instance;
         if (service == null) return new Sample(withDownloads(context, cold(context)), true);
-        JSObject state = service.snapshot(); return new Sample(withDownloads(context, service.libraryFacts()), state.getBoolean("paused", false) && !state.getBoolean("loading", true));
+        JSObject state = service.snapshot(); return new Sample(withDownloads(context, service.library.libraryFacts()), state.getBoolean("paused", false) && !state.getBoolean("loading", true));
     }); }
     private static JSObject withDownloads(Context context, JSObject facts) throws Exception {
         JSONArray files = facts.getJSONArray("files"); SharedPreferences settings = ProfilePreferences.get(context, "shravanam.playback");
@@ -48,7 +48,7 @@ final class BackgroundPlayback {
         return new JSObject().put("revision", "r" + settings.getLong("activityRevision", 0)).put("currentId", JSONObject.NULL).put("files", items).put("history", history).put("bookmarks", bookmarks).put("settings", new JSONObject().put("speed", PlaybackService.steppedSpeed(settings.getFloat("speed", 1))).put("backward", settings.getInt("backward", 15)).put("forward", settings.getInt("forward", 30)));
     }
     static void acknowledge(Context context, JSONObject records) throws Exception { main(() -> {
-        if (PlaybackService.instance != null) { PlaybackService.instance.acknowledgeHistory(records); return null; }
+        if (PlaybackService.instance != null) { PlaybackService.instance.library.acknowledgeHistory(records); return null; }
         SharedPreferences history = ProfilePreferences.get(context, "shravanam.listening"); SharedPreferences.Editor edit = history.edit();
         for (java.util.Iterator<String> keys = records.keys(); keys.hasNext();) { String id = keys.next(), current = history.getString(id, null); if (current != null && new JSONObject(current).getJSONObject("value").getLong("endedAt") == records.getLong(id)) edit.remove(id); }
         if (!edit.commit()) throw new IllegalStateException("Cannot acknowledge listening history"); return null;
@@ -65,14 +65,14 @@ final class BackgroundPlayback {
     }
     /** Speed and seek steps of another device. False: the player is busy. */
     static boolean applySettings(Context context, JSONObject settings) throws Exception { return main(() -> {
-        if (PlaybackService.instance != null) { if (!PlaybackService.instance.canApplyLibraryValues()) return false; PlaybackService.instance.applyLibraryValues(new JSObject().put("positions", new JSObject()).put("settings", new JSObject(settings.toString()))); return true; }
+        if (PlaybackService.instance != null) { if (!PlaybackService.instance.library.canApplyLibraryValues()) return false; PlaybackService.instance.library.applyLibraryValues(new JSObject().put("positions", new JSObject()).put("settings", new JSObject(settings.toString()))); return true; }
         return ProfilePreferences.get(context, "shravanam.playback").edit().putFloat("speed", (float) settings.getDouble("speed")).putInt("backward", settings.getInt("backward")).putInt("forward", settings.getInt("forward")).commit();
     }); }
     static boolean project(Context context, JSONObject pending, Sample expected) throws Exception { return main(() -> {
         if (BackgroundTransfers.interfaceVisible()) return false;
         Sample current = capture(context);
         if (!current.paused || !current.facts.toString().equals(expected.facts.toString()) || pending.has("expectedRevision") && !pending.getString("expectedRevision").equals(current.facts.optString("revision"))) return false;
-        if (PlaybackService.instance != null) { if (!PlaybackService.instance.canApplyLibraryValues()) return false; PlaybackService.instance.applyLibraryValues(new JSObject(pending.toString())); return true; }
+        if (PlaybackService.instance != null) { if (!PlaybackService.instance.library.canApplyLibraryValues()) return false; PlaybackService.instance.library.applyLibraryValues(new JSObject(pending.toString())); return true; }
         SharedPreferences.Editor edit = ProfilePreferences.get(context, "shravanam.playback").edit(); JSONObject positions = pending.getJSONObject("positions"), settings = pending.optJSONObject("settings");
         for (java.util.Iterator<String> keys = positions.keys(); keys.hasNext();) {
             String key = keys.next(); if (!key.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid media identity"); JSONObject value = positions.getJSONObject(key); double time = value.getDouble("position"), duration = value.getDouble("duration");
