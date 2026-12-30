@@ -227,13 +227,13 @@ To keep the library folder on your server, press **WebDAV…** in **Settings →
 
 - [ ] Verify local playback, saved positions, OS drops, and file associations on target desktops.
 - [ ] Build and check Android native playback, system opening, notification controls, screen lock, and headset actions on a device. See `FEATURE_PLAN.md` for the check list.
-- [ ] Replace the temporary Rachana icons with Shravanam assets and configure native launch icons.
+- ✅ Shravanam has its own icons on the web and on Android; `public/AGENTS.md` names their source.
 - [ ] Verify dependency installation, source checks, PWA offline use, and each requested native target.
-- [ ] Verify browser data recovery and exchange library data between a desktop and an Android phone on a real WebDAV server.
+- [ ] Verify browser data recovery and exchange library data between a desktop and an Android phone on a real WebDAV server. The desktop side passed with a local rclone server on 2026-12-30.
 
 ## Source and license
 
-This repository retains its existing GPL license in `LICENSE`. The startup layout, offline-cache approach, and native-host approach are adapted from Rachana. The three PNG assets in `public/icons` are temporary copies of Rachana's application icon. The local pointer helpers retain the behavior previously supplied by the shared UI package.
+This repository retains its existing GPL license in `LICENSE`. The startup layout, offline-cache approach, and native-host approach are adapted from Rachana. The icons in `public/icons` are the Shravanam design. The local pointer helpers retain the behavior previously supplied by the shared UI package.
 
 ## Library folder
 
@@ -251,7 +251,7 @@ Use **Audio and video copies** to put a recording into the folder as a usual fil
 
 Library search covers saved text bodies and subtitle/transcript lines, groups matches by recording and opens timed results at their source position. Select materials to export a checked JSON archive with required linked records, or use Markdown and SRT/VTT convenience exports. These text exports do not replace a full library backup.
 
-On desktop, Editor's transcription view can run an explicitly configured local whisper.cpp executable and model. Choose their paths and the spoken language, then start or cancel transcription. Valid timed output becomes a linked subtitle/transcript record. No model or executable is bundled or downloaded, and no media is sent to a remote service. The process integration has fixture tests; actual whisper inference has not been checked because no binary/model is installed. On Android the same view has a Model button: download a whisper.cpp ggml model (for example ggml-tiny.bin or ggml-base.bin) yourself and choose it; the app keeps a private copy. A local file or a downloaded copy is decoded with the Android codecs and recognized in five-minute parts on the device. Keep the app open while it works.
+On desktop, Editor's transcription view can run an explicitly configured local whisper.cpp executable and model. Choose their paths and the spoken language, then start or cancel transcription. Valid timed output becomes a linked subtitle/transcript record. The Windows package includes whisper.cpp. A model from the list is downloaded only when you press its button, and no media is sent to a remote service. The process integration has fixture tests; actual whisper inference has not been checked. On Android the same view downloads a model from the list or takes a ggml file that you choose (for example ggml-tiny.bin or ggml-base.bin); the app keeps a private copy. A local file or a downloaded copy is decoded with the Android codecs and recognized in five-minute parts on the device. Keep the app open while it works.
 
 ## Website scripts
 

@@ -8,7 +8,7 @@ Default `bun run dev` is a control interface for the local Bun/mpv player and re
 
 Open the production app online and wait for the ready message before disconnecting. Clearing browser storage removes this cache and requires online preparation again. An installed update waits until all old app windows close; the next launch activates it. The worker removes only old Shravanam shell caches for the same scope.
 
-Desktop and Capacitor use bundled application files without a service worker. This says nothing about offline book availability, which is not implemented yet.
+Desktop and Capacitor use bundled application files without a service worker. This cache holds only the interface. Saved recordings on desktop and Android are separate from it.
 
 ## Manual checks
 
