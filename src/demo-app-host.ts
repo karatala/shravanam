@@ -96,7 +96,8 @@ export function installDemoHost() {
     if (command.type === "save") {
       const id = command.id ?? `demo-${command.kind}-${Date.now()}`, next = { id, kind: command.kind, updatedAt: Date.now(), value: command.value } as LibraryRecord;
       library = validateLibrary({ ...library, records: [...library.records.filter(entry => entry.id !== id), next] });
-    } else if (command.type === "remove-bookmarks") library = { ...library, records: library.records.filter(entry => !command.ids.includes(entry.id)) };
+    } else if (command.type === "save-marks") library = validateLibrary({ ...library, records: [...library.records, ...command.marks.map((mark, idx) => ({ id: `demo-${mark.kind}-${Date.now()}-${idx}`, ...mark, updatedAt: Date.now() }) as LibraryRecord)] });
+    else if (command.type === "remove-bookmarks") library = { ...library, records: library.records.filter(entry => !command.ids.includes(entry.id)) };
     else if (command.type === "play") await open(command.mediaId, command.time ?? 0);
   }
   async function answer(body: { method: string; command?: unknown; request?: { type: string; command?: unknown } }): Promise<unknown> {

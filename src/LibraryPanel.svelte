@@ -60,7 +60,7 @@ import LinkedText from "./LinkedText.svelte";
   import { appearAgain, rowIn, rowOut } from "./expand-motion";
   import { picturesOff } from "./night-pictures";
   import { MAX_IMAGE_BYTES, validImageDataUrl, type Library, type LibraryRecord, type Values } from "./data/model";
-  import { primaryRecords, type LibraryCommand } from "./library";
+  import { primaryRecords, saveMarkCommands, type LibraryCommand, type NewMark } from "./library";
   import { inferRecordingAlbum, playlistTitlesByMedia } from "./playlist-view";
   import { validSubtitleLanguage, savedCommentEditorText, youtubeCommentRecord, type YouTubeComment } from "./youtube-library";
   import { requestLibrary } from "./library-client";
@@ -337,11 +337,14 @@ import LinkedText from "./LinkedText.svelte";
     else if (!fileChapters) showStatus(text("No new chapters found.", "Новых глав не нашлось."));
     if (fileChapters) await importLocalChapters();
   }
+  const chapterMark = (mediaId: string, entry: FoundChapter): NewMark => ({ kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+  /** One save for all marks of one action, so a long list appears at once. */
+  async function addMarks(marks: readonly NewMark[]) { for (const command of saveMarkCommands(marks)) await oncommand(command); }
   async function addFoundChapters(mediaId: string, entries: readonly FoundChapter[], automatic: boolean) {
     addingChapters = true;
     try {
       const before = new Set(chapters.map(chapter => chapter.id));
-      for (const entry of entries) await oncommand({ type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+      await addMarks(entries.map(entry => chapterMark(mediaId, entry)));
       rememberOfferedChapters(mediaId, entries.map(entry => entry.start));
       await tick();
       const ids = records.filter(record => record.kind === "chapter" && record.value.mediaId === mediaId && !before.has(record.id)).map(record => record.id);
@@ -678,7 +681,7 @@ import LinkedText from "./LinkedText.svelte";
     const mediaId = currentMediaId;
     if (!mediaId) return;
     await pasteFromClipboard({ title: ["Paste bookmarks", "Вставить закладки"], multiline: true, placeholder: ["00:52 Bookmark", "00:52 Закладка"], apply: async copied => {
-      for (const entry of parseMarkerClipboard(copied, duration)) await oncommand({ type: "save", kind: "bookmark", value: { mediaId, time: entry.time, label: entry.label } });
+      await addMarks(parseMarkerClipboard(copied, duration).map(entry => ({ kind: "bookmark", value: { mediaId, time: entry.time, label: entry.label } })));
     } });
   }
   function rowActions(target: Element) {
@@ -705,7 +708,7 @@ import LinkedText from "./LinkedText.svelte";
       apply: async (copied, kind) => {
         const entries = pasteEntries(copied, kind ?? "chapter");
         if (!entries.length) return "No new lines with a time. Use lines such as 05:12 Name. / Новых строк со временем нет. Нужны строки вида 05:12 Название.";
-        await recorded("marks", async () => { for (const entry of entries) await oncommand(kind === "bookmark" ? { type: "save", kind: "bookmark", value: { mediaId, time: entry.start, label: entry.title.slice(0, 160) } } : { type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } }); });
+        await recorded("marks", () => addMarks(entries.map(entry => kind === "bookmark" ? { kind: "bookmark", value: { mediaId, time: entry.start, label: entry.title.slice(0, 160) } } : chapterMark(mediaId, entry))));
       } });
   }
   /**
@@ -1017,7 +1020,7 @@ import LinkedText from "./LinkedText.svelte";
   async function addTimestamps(mediaId: string, source: string) {
     const entries = timestampChapters([source], duration, chapters.map(chapter => chapter.value.start));
     if (!entries.length) return "No new timestamps found. Use lines such as 05:12 Chapter name. / Новых таймстампов не найдено. Нужны строки вида 05:12 Название главы.";
-    for (const entry of entries) await oncommand({ type: "save", kind: "chapter", value: { ...entry, mediaId, title: entry.title || formatTime(entry.start) } });
+    await addMarks(entries.map(entry => chapterMark(mediaId, entry)));
     if (mediaId === currentMediaId && view !== "marks" && !embedded) view = "chapters";
   }
   async function loadComments(limit: number) {

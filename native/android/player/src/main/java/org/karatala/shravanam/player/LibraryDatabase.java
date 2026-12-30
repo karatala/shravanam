@@ -71,6 +71,7 @@ final class LibraryDatabase implements AutoCloseable {
             catch (IOException failure) { throw new IllegalStateException("Cannot load the bundled library rules", failure); }
             return scope;
         });
+        long took = android.os.SystemClock.elapsedRealtime() - (this.deadline - DEADLINE_MS); if (took >= SLOW_MS) PlaybackDiagnostics.record("library.slow", "rules: " + took + " ms");
         this.library = new Connection(new File(folder, "shravanam.db"));
         this.host = this.createHost();
     }

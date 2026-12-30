@@ -1,6 +1,6 @@
 import { writable } from "svelte/store";
 import type { LibraryRecord } from "./data/model";
-import type { LibraryCommand } from "./library";
+import { saveMarkCommands, type LibraryCommand, type NewMark } from "./library";
 import type { DetailsTab } from "./details-tabs";
 
 /**
@@ -127,7 +127,7 @@ export function revertValue(current: unknown, from: unknown, to: unknown): unkno
  * A record that someone changed after the action keeps that change.
  */
 export function revertCommands(changes: readonly RecordChange[], current: readonly LibraryRecord[], redo = false): LibraryCommand[] {
-  const byId = new Map(current.map(record => [record.id, record])), used = new Set<string>(), removals: string[] = [], saves: LibraryCommand[] = [];
+  const byId = new Map(current.map(record => [record.id, record])), used = new Set<string>(), removals: string[] = [], saves: LibraryCommand[] = [], marks: NewMark[] = [];
   const find = (record: LibraryRecord) => {
     const exact = byId.get(record.id);
     if (exact && exact.kind === record.kind && !used.has(exact.id)) return exact;
@@ -140,7 +140,8 @@ export function revertCommands(changes: readonly RecordChange[], current: readon
       if (found && same(found.value, from.value)) { used.add(found.id); removals.push(found.id); }
     } else if (!from && to) {
       if (current.some(item => item.kind === to.kind && same(item.value, to.value))) continue;
-      saves.push({ type: "save", kind: to.kind, value: copy(to.value) } as LibraryCommand);
+      if (to.kind === "chapter" || to.kind === "bookmark") marks.push({ kind: to.kind, value: copy(to.value) } as NewMark);
+      else saves.push({ type: "save", kind: to.kind, value: copy(to.value) } as LibraryCommand);
     } else if (from && to) {
       const found = find(from) ?? find(to);
       if (!found) continue;
@@ -151,7 +152,7 @@ export function revertCommands(changes: readonly RecordChange[], current: readon
   }
   const commands: LibraryCommand[] = [];
   for (let offset = 0; offset < removals.length; offset += 500) commands.push({ type: "remove-bookmarks", ids: removals.slice(offset, offset + 500) });
-  return [...commands, ...saves];
+  return [...commands, ...saves, ...saveMarkCommands(marks)];
 }
 
 export type CaptureOptions = {

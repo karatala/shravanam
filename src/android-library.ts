@@ -159,7 +159,7 @@ async function changeLibrary(change: () => void) {
   catch (error) { if ((error as { code?: string }).code !== "changed") throw error; await once(); }
 }
 /** A saved or removed record: the person waits for it, so it has one save and no other work before the answer. */
-async function recordCommand(command: LibraryCommand & { type: "save" | "remove-bookmarks" }) {
+async function recordCommand(command: LibraryCommand & { type: "save" | "save-marks" | "remove-bookmarks" }) {
   let added: Values["bookmark"] | null = null;
   await changeLibrary(() => {
     if (command.type === "remove-bookmarks") {
@@ -167,6 +167,10 @@ async function recordCommand(command: LibraryCommand & { type: "save" | "remove-
       if (next.records.length === store.library.records.length) return;
       store.previous = { createdAt: Date.now(), library: store.library };
       store.library = next;
+      return;
+    }
+    if (command.type === "save-marks") {
+      for (const mark of command.marks) putPrimary(store.library, { id: newRecordId(), ...mark, updatedAt: Date.now() } as LibraryRecord);
       return;
     }
     if (!validLibrarySave(store.library, command)) throw new DataError("changed");
@@ -219,7 +223,7 @@ function state(): NativeLibraryState {
 
 async function dispatch(request: LibraryRequest) {
   if (!validLibraryRequest(request)) throw new DataError("format");
-  if (request.type === "command" && (request.command.type === "remove-bookmarks" || request.command.type === "save")) return recordCommand(request.command);
+  if (request.type === "command" && (request.command.type === "remove-bookmarks" || request.command.type === "save-marks" || request.command.type === "save")) return recordCommand(request.command);
   await load();
   switch (request.type) {
     case "state": break;

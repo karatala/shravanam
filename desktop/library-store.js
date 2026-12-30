@@ -272,6 +272,8 @@ export async function createLibraryStore(tables) {
       const record = target ? current.library.records.find(saved => saved.id === target) : undefined;
       return record?.kind === kind && canonical(record.value) === canonical(value) ? record : undefined;
     } : undefined),
+    /** Adds all marks in one step. @param {import("../src/library.ts").NewMark[]} marks */
+    addMarks: marks => transaction(draft => { for (const mark of marks) putRecord(draft, mark.kind, mark.value); }),
     removeBookmarks(ids) {
       return transaction(draft => {
         const next = removeBookmarksById(draft.library, ids);

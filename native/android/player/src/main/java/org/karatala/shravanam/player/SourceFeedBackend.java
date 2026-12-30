@@ -19,7 +19,9 @@ import org.json.JSONObject;
 final class SourceFeedBackend {
     private static final AtomicLong processes = new AtomicLong();
     private final Context context;
-    private final BackgroundRuntime runtime;
+    /** Own rules, not the ones of the transfer queue: a check of the subscriptions reads the complete library for seconds, and the queue must answer the interface during this time. */
+    private BackgroundRuntime runtime;
+    private boolean recovered;
     private volatile String process;
     private volatile Thread extraction;
     private volatile boolean cancelled;
@@ -27,7 +29,8 @@ final class SourceFeedBackend {
     private final java.util.concurrent.atomic.AtomicBoolean cancelStarted = new java.util.concurrent.atomic.AtomicBoolean();
     private JSONObject cached;
     private long cachedVersion = -1;
-    SourceFeedBackend(Context context, BackgroundRuntime runtime) { this.context = context.getApplicationContext(); this.runtime = runtime; }
+    SourceFeedBackend(Context context) { this.context = context.getApplicationContext(); }
+    private synchronized BackgroundRuntime rules() throws Exception { if (this.runtime == null) this.runtime = BackgroundRuntime.subscriptions(this.context); return this.runtime; }
     static boolean scheduled(Context context) { try { return context.getSharedPreferences("source-feeds-background", 0).getBoolean("scheduled", false); } catch (ClassCastException failure) { PlaybackDiagnostics.record("feed.schedule.failed", "Malformed subscription wake flag; existing data is kept", failure); return false; } }
     private String deviceId() { byte[] bytes = new byte[16]; new SecureRandom().nextBytes(bytes); StringBuilder value = new StringBuilder("d"); for (byte part : bytes) value.append(Character.forDigit((part >>> 4) & 15, 16)).append(Character.forDigit(part & 15, 16)); return value.toString(); }
     private org.json.JSONArray metadataLanguages() {
@@ -40,12 +43,18 @@ final class SourceFeedBackend {
     }
     /** Waits before each new attempt after another writer changed the library. The interface often saves several times in a row (for example after a YouTube metadata import), so immediate retries can all collide. */
     static final long[] conflictDelaysMs = { 0, 150, 400, 800, 1500, 2500 };
-    synchronized JSONObject apply(JSONObject action) throws Exception {
+    synchronized JSONObject apply(JSONObject action) throws Exception { this.recover(); return this.change(action); }
+    /** One time in a process, before the first use: work that the end of the last process stopped can start again. It needs the library, so the start of the transfer queue does not wait for it. */
+    synchronized void recover() throws InterruptedException {
+        if (this.recovered) return;
+        BackgroundTransfers.isolateFeedWork(() -> this.change(new JSONObject().put("type", "recover")), BackgroundTransfers::feedProblem); this.recovered = true;
+    }
+    private JSONObject change(JSONObject action) throws Exception {
         for (int attempt = 0; attempt < conflictDelaysMs.length; attempt++) {
             if (conflictDelaysMs[attempt] > 0) Thread.sleep(conflictDelaysMs[attempt]);
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
             JSONObject document = LibraryPlugin.readDocument(this.context, "library"); String before = document.isNull("data") ? null : document.getString("data");
-            JSONObject result = this.runtime.feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("siteConfigs", SiteConfigs.load(this.context)).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
+            JSONObject result = this.rules().feeds(new JSONObject().put("store", before == null ? JSONObject.NULL : before).put("deviceId", this.deviceId()).put("action", action).put("languages", this.metadataLanguages()).put("siteConfigs", SiteConfigs.load(this.context)).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("now", System.currentTimeMillis()));
             synchronized (LibraryPlugin.fileLock) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
                 if (LibraryPlugin.documentVersion(this.context, "library") != document.getLong("version")) continue;
@@ -79,7 +88,7 @@ final class SourceFeedBackend {
             if (siteRequest != null && "http".equals(siteRequest.optString("type"))) {
                 // Configured sites: one bounded page read. Packaged TS owns redirects, cookie eligibility and parsing.
                 org.json.JSONArray configs = SiteConfigs.load(this.context);
-                String text = SiteHttp.read(siteRequest.getString("url"), siteRequest.getString("auth"), input -> this.runtime.sitePolicy(input.put("siteConfigs", configs)), address -> SiteCookies.header(address), () -> this.cancelled || Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline);
+                String text = SiteHttp.read(siteRequest.getString("url"), siteRequest.getString("auth"), input -> this.rules().sitePolicy(input.put("siteConfigs", configs)), address -> SiteCookies.header(address), () -> this.cancelled || Thread.currentThread().isInterrupted() || SystemClock.elapsedRealtime() >= deadline);
                 this.check(deadline); long bytes = text.getBytes(StandardCharsets.UTF_8).length; progress.accept(bytes);
                 this.apply(new JSONObject().put("type", "complete").put("id", operationId).put("raw", text)); return bytes;
             }

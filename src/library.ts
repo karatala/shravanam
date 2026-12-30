@@ -4,14 +4,25 @@ import { playbackQueueLimit, type PlaybackQueueEdit } from "./playback-queue";
 import { recordingStateId, trashedRecordingIds, validTrashTargets, type TrashTarget } from "./recording-trash";
 
 export type EditableKind = "recording-state" | "audio-effects" | "note" | "chapter" | "playlist" | "text" | "bookmark" | "segment" | "media" | "image";
+/** A new chapter or bookmark. */
+export type NewMark = { [Kind in "chapter" | "bookmark"]: { kind: Kind; value: Values[Kind] } }["chapter" | "bookmark"];
+export const marksInCommand = 500;
 export type LibraryCommand = { [Kind in EditableKind]: { type: "save"; kind: Kind; id?: string; value: Values[Kind] } }[EditableKind]
   | { type: "play"; mediaId: string; playlistId?: string; time?: number }
   | { type: "queue"; mediaIds: string[]; afterCurrent: boolean }
   | { type: "queue-play"; mediaId: string; index: number }
   | ({ type: "queue-edit" } & PlaybackQueueEdit)
   | { type: "import-youtube"; mediaId: string; language: string }
+  | { type: "save-marks"; marks: NewMark[] }
   | { type: "remove-bookmarks"; ids: string[] }
   | { type: "purge-recordings"; targets: TrashTarget[] };
+
+/** The commands that add these marks. A host saves all marks of one command in one step. */
+export function saveMarkCommands(marks: readonly NewMark[]): LibraryCommand[] {
+  const commands: LibraryCommand[] = [];
+  for (let offset = 0; offset < marks.length; offset += marksInCommand) commands.push({ type: "save-marks", marks: marks.slice(offset, offset + marksInCommand) });
+  return commands;
+}
 
 export function primaryRecords(library: Library): LibraryRecord[] {
   const seen = new Set<string>();
@@ -23,6 +34,8 @@ export function validLibraryCommand(input: unknown): input is LibraryCommand {
   const command = input as LibraryCommand;
   const validId = (value: unknown) => typeof value === "string" && /^[a-z][a-z0-9_-]{0,95}$/.test(value);
   if (command.type === "purge-recordings") return Object.keys(command).every(key => key === "type" || key === "targets") && validTrashTargets(command.targets);
+  if (command.type === "save-marks") return Object.keys(command).every(key => ["type", "marks"].includes(key)) && Array.isArray(command.marks) && command.marks.length > 0 && command.marks.length <= marksInCommand
+    && command.marks.every(mark => !!mark && Object.keys(mark).every(key => ["kind", "value"].includes(key)) && ["chapter", "bookmark"].includes(mark.kind) && validLibraryCommand({ type: "save", ...mark }));
   if (command.type === "remove-bookmarks") return Object.keys(command).every(key => ["type", "ids"].includes(key)) && Array.isArray(command.ids) && command.ids.length > 0 && command.ids.length <= 500 && new Set(command.ids).size === command.ids.length && command.ids.every(validId);
   if (command.type === "import-youtube") return Object.keys(command).every(key => ["type", "mediaId", "language"].includes(key)) && validId(command.mediaId) && validSubtitleLanguage(command.language);
   if (command.type === "queue") return Object.keys(command).every(key => ["type", "mediaIds", "afterCurrent"].includes(key)) && typeof command.afterCurrent === "boolean" && Array.isArray(command.mediaIds) && command.mediaIds.length > 0 && command.mediaIds.length <= playbackQueueLimit && command.mediaIds.every(validId);

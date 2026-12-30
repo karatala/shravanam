@@ -51,11 +51,16 @@ final class BackgroundRuntime {
             } catch (Exception failure) { throw new IllegalArgumentException("Invalid background primitive", failure); }
         }
     }; }
-    BackgroundRuntime(android.content.Context application) throws Exception {
+    /** All packaged rules. */
+    BackgroundRuntime(android.content.Context application) throws Exception { this(application, new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers, R.raw.shravanam_feeds }); }
+    static BackgroundRuntime transfers(android.content.Context application) throws Exception { return new BackgroundRuntime(application, new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers }); }
+    static BackgroundRuntime subscriptions(android.content.Context application) throws Exception { return new BackgroundRuntime(application, new int[] { R.raw.shravanam_background, R.raw.shravanam_feeds }); }
+    /** The first script prepares the runtime, so every selection has it. */
+    private BackgroundRuntime(android.content.Context application, int[] scripts) throws Exception {
         this.deadline = android.os.SystemClock.elapsedRealtime() + 30000;
         this.scope = this.factory.call(runtime -> {
             ScriptableObject scope = runtime.initSafeStandardObjects(); ScriptableObject.putProperty(scope, "globalThis", scope);
-            for (int resource : new int[] { R.raw.shravanam_background, R.raw.shravanam_transfers, R.raw.shravanam_feeds }) {
+            for (int resource : scripts) {
                 try (InputStreamReader reader = new InputStreamReader(application.getResources().openRawResource(resource), StandardCharsets.UTF_8)) { runtime.evaluateReader(scope, reader, "bundled-background.js", 1, null); }
                 catch (Exception failure) { throw new IllegalStateException("Cannot load bundled background policy", failure); }
             }

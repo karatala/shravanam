@@ -48,7 +48,8 @@ final class BackgroundTransfers {
     private static volatile boolean visible;
     static boolean interfaceVisible() { return visible; }
     static void interfaceVisible(Context context, boolean value) { visible = value; if (!value) { scheduleAsync(context); LibraryExchange.soon(context); } }
-    static void scheduleAsync(Context context) { new Thread(() -> { try { get(context).schedule(); } catch (Exception failure) { TransferLog.failure("background.schedule", "Cannot schedule background work", failure); } }, "shravanam-background-schedule").start(); }
+    /** Runs when the person leaves the interface or changes the folder. The wake of the subscriptions is brought up to date first, also for those that came with an imported library. */
+    static void scheduleAsync(Context context) { new Thread(() -> { try { BackgroundTransfers transfers = get(context); transfers.feeds.recover(); transfers.schedule(); } catch (Exception failure) { TransferLog.failure("background.schedule", "Cannot schedule background work", failure); } }, "shravanam-background-schedule").start(); }
     static synchronized BackgroundTransfers get(Context context) throws Exception { if (instance == null) instance = new BackgroundTransfers(context.getApplicationContext()); return instance; }
     private final Context context;
     private final BackgroundRuntime runtime;
@@ -68,12 +69,12 @@ final class BackgroundTransfers {
     private long progressPersistedAt;
 
     private BackgroundTransfers(Context context) throws Exception {
-        this.context = context; this.runtime = new BackgroundRuntime(context); this.file = new AtomicFile(new File(context.getNoBackupFilesDir(), "background-transfers.json"));
+        this.context = context; this.runtime = BackgroundRuntime.transfers(context); this.file = new AtomicFile(new File(context.getNoBackupFilesDir(), "background-transfers.json"));
         try { byte[] bytes = this.file.readFully(); if (bytes.length > 2 * 1024 * 1024) throw new IllegalStateException("Background settings are too large"); this.state = new JSONObject(new String(bytes, StandardCharsets.UTF_8)); }
         catch (FileNotFoundException missing) { this.state = new JSONObject().put("intervalMinutes", 15).put("lastRun", JSONObject.NULL).put("lastSuccess", JSONObject.NULL).put("lastError", JSONObject.NULL).put("queue", JSONObject.NULL); }
         if (this.state.optInt("intervalMinutes", 0) < 15 || this.state.optInt("intervalMinutes", 0) > 1440) throw new IllegalStateException("Cannot read background settings. Existing data was kept");
         this.dispatch(new JSONObject().put("type", "recover"));
-        this.feeds = new SourceFeedBackend(context, this.runtime); isolateFeedWork(() -> this.feeds.apply(new JSONObject().put("type", "recover")), this::feedProblem);
+        this.feeds = new SourceFeedBackend(context);
     }
     private void persist() throws Exception {
         String text = this.state.toString(); if (text.equals(this.persisted)) return; byte[] bytes = text.getBytes(StandardCharsets.UTF_8); if (bytes.length > 2 * 1024 * 1024) throw new IllegalStateException("Transfer queue is full"); FileOutputStream output = this.file.startWrite();
@@ -114,12 +115,15 @@ final class BackgroundTransfers {
         for (int index = 0; index < obsolete.length(); index++) this.dispatch(new JSONObject().put("type", "cancel").put("id", obsolete.getString(index)));
         if (pending) this.enqueue(new JSONObject().put("type", "feed").put("operationId", current).put("title", operation.optString("url")), operation.optBoolean("automatic") ? "auto" : "manual");
     }
+    private boolean hasFeedJob() throws Exception { synchronized (this.lock) { JSONArray jobs = this.state.getJSONObject("queue").getJSONArray("jobs"); for (int idx = 0; idx < jobs.length(); idx++) if ("feed".equals(jobs.getJSONObject(idx).getJSONObject("request").optString("type"))) return true; return false; } }
     private void feedMaintenance(boolean due) throws Exception {
-        isolateFeedWork(() -> this.maintainFeeds(due), this::feedProblem);
+        isolateFeedWork(() -> this.maintainFeeds(due), BackgroundTransfers::feedProblem);
     }
-    private void feedProblem(Exception failure) { PlaybackDiagnostics.record("feed.maintenance.failed", "Subscriptions are unavailable; other transfers continue and existing data is kept", failure); }
+    static void feedProblem(Exception failure) { PlaybackDiagnostics.record("feed.maintenance.failed", "Subscriptions are unavailable; other transfers continue and existing data is kept", failure); }
     private void maintainFeeds(boolean due) throws Exception {
         if (this.stopping || Thread.currentThread().isInterrupted()) throw new InterruptedException("Feed work stopped");
+        // Without subscriptions and their work there is nothing to read the complete library for.
+        if (!due && !SourceFeedBackend.scheduled(this.context) && !this.hasFeedJob()) return;
         synchronized (this.feeds) {
         JSONObject result = due ? this.feeds.apply(new JSONObject().put("type", "due")) : this.feeds.state(); this.reconcileFeedOperation(result);
         JSONArray pending = result.getJSONArray("pending");
@@ -146,7 +150,7 @@ final class BackgroundTransfers {
             if ("enqueue".equals(queue.optString("type"))) { JSONObject request = queue.getJSONObject("request"); if ("folder-sync".equals(request.optString("type"))) queue.put("requiresNetwork", this.networkFolder()); }
             JSONObject feedJob = java.util.Arrays.asList("cancel", "retry").contains(queue.optString("type")) ? this.job(queue.optString("id")) : null;
             if (feedJob != null && "feed".equals(feedJob.getJSONObject("request").optString("type"))) {
-                synchronized (this.feeds) { long operationId = feedJob.getJSONObject("request").getLong("operationId"); if ("retry".equals(queue.optString("type"))) this.feeds.retryOperation(operationId); this.dispatch(queue); if ("cancel".equals(queue.optString("type"))) isolateFeedWork(() -> this.feeds.cancelOperation(operationId), this::feedProblem); }
+                synchronized (this.feeds) { long operationId = feedJob.getJSONObject("request").getLong("operationId"); if ("retry".equals(queue.optString("type"))) this.feeds.retryOperation(operationId); this.dispatch(queue); if ("cancel".equals(queue.optString("type"))) isolateFeedWork(() -> this.feeds.cancelOperation(operationId), BackgroundTransfers::feedProblem); }
             } else this.dispatch(queue);
         } else if ("run".equals(type)) this.enqueue(new JSONObject().put("type", "folder-sync"), "manual");
         else throw new IllegalArgumentException("Unknown background command");
@@ -248,14 +252,17 @@ final class BackgroundTransfers {
             try {
                 synchronized (this.lock) { this.state.put("lastRun", System.currentTimeMillis()).put("lastError", JSONObject.NULL); this.persist(); }
                 if (periodic && LibraryExchange.minutes(this.context) > 0) this.enqueue(new JSONObject().put("type", "folder-sync"), "auto");
-                this.feedMaintenance(periodic);
+                // A check of the subscriptions reads the complete library, so downloads go first. Work of a list needs the check before it and after each of its pages.
+                boolean checked = periodic; if (periodic) this.feedMaintenance(true);
                 while (!this.stopping && SystemClock.elapsedRealtime() < deadline) {
-                    JSONObject next = this.dispatch(new JSONObject().put("type", "tick")); if (next.isNull("next")) break; JSONObject selected = next.getJSONObject("next");
+                    JSONObject next = this.dispatch(new JSONObject().put("type", "tick")); if (next.isNull("next") && checked) break;
+                    JSONObject selected = next.optJSONObject("next"); boolean feed = selected != null && "feed".equals(selected.getJSONObject("request").optString("type"));
+                    if (selected == null || feed && !checked) { checked = true; this.feedMaintenance(false); continue; }
                     this.dispatch(new JSONObject().put("type", "start").put("id", selected.getString("id")));
                     synchronized (this.lock) { this.active = this.job(selected.getString("id")); } if (this.active == null || !"running".equals(this.active.optString("status"))) break;
                     this.execute(this.active);
                     synchronized (this.lock) { this.active = null; }
-                    this.feedMaintenance(false);
+                    checked = feed; if (feed) this.feedMaintenance(false);
                 }
             } catch (Exception failure) { if (!this.stopping && !(failure instanceof InterruptedException)) this.failure("queue", failure); }
             finally {
@@ -295,7 +302,7 @@ final class BackgroundTransfers {
             if (failure instanceof DownloadFailure) {
                 DownloadFailure issue = (DownloadFailure) failure;
                 TransferLog.failure("download." + issue.stage, (request.optBoolean("audioOnly") ? "Audio " : "Video ") + job.getString("id") + " failed during " + issue.stage + " (" + issue.code + ")", issue);
-            } else if ("feed".equals(request.optString("type"))) this.feedProblem(failure);
+            } else if ("feed".equals(request.optString("type"))) feedProblem(failure);
             else this.failure(request.optString("type"), failure);
         }
     }

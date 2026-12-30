@@ -36,6 +36,8 @@ import java.util.function.Consumer;
 public final class ShravanamPlayerPlugin extends Plugin {
     private ListenableFuture<MediaController> connection;
     private boolean destroyed;
+    /** Capacitor calls all methods of all plugins on one thread. Work that can wait for a file, a lock or packaged rules has its own thread, or every other request waits with it. */
+    private static final java.util.concurrent.ExecutorService downloadReads = java.util.concurrent.Executors.newSingleThreadExecutor(), siteScripts = java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean importing;
     private boolean choosing;
     private final ArrayDeque<ImportBatch> incoming = new ArrayDeque<>();
@@ -184,10 +186,10 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void getDownloads(PluginCall call) {
+    public void getDownloads(PluginCall call) { downloadReads.execute(() -> {
         try { call.resolve(this.downloadsSnapshot(OfflineDownloads.get(this.getContext()))); }
-        catch (java.io.IOException failure) { PlaybackDiagnostics.record("offline.index.failed", "Cannot read offline library", failure); call.reject("Cannot read offline downloads. Check free storage and reopen the app.", "download-storage"); }
-    }
+        catch (Exception failure) { PlaybackDiagnostics.record("offline.index.failed", "Cannot read offline library", failure); call.reject("Cannot read offline downloads. Check free storage and reopen the app.", "download-storage"); }
+    }); }
 
     private JSObject downloadsSnapshot(OfflineDownloads store) throws java.io.IOException {
         String playing = PlaybackService.instance == null ? "" : PlaybackService.instance.offlineDownload();
@@ -387,14 +389,14 @@ public final class ShravanamPlayerPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void sourceScripts(PluginCall call) {
+    public void sourceScripts(PluginCall call) { siteScripts.execute(() -> {
             try { call.resolve(SourceScripts.get(this.getContext()).command(call.getObject("command"))); }
             catch (Exception failure) {
                 PlaybackDiagnostics.record("browser.scripts.failed", "Cannot read or save site scripts", failure);
                 String message = failure.getMessage();
                 call.reject(message != null && message.contains(" / ") ? message : "Cannot read or save site scripts. Check free storage and script metadata, then retry. Existing scripts are kept. / Не удалось прочитать или сохранить скрипты сайтов. Проверьте свободное место и заголовок скрипта, затем повторите. Сохранённые скрипты остаются на месте.");
             }
-    }
+    }); }
 
     @PluginMethod
     public void chooseMedia(PluginCall call) {

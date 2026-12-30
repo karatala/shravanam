@@ -651,6 +651,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         if (purgedKeys.has(lastId)) lastId = null;
         forgetRecordings(purgedKeys, ids);
       }
+      else if (command.type === "save-marks") { await library.addMarks(command.marks); await sleepActivity("button"); }
       else if (command.type === "remove-bookmarks") await library.removeBookmarks(command.ids);
       else if (command.type === "queue") {
         const candidates = queueCandidates();

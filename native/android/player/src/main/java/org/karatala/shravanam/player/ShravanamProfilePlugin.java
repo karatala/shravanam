@@ -16,6 +16,8 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "NativeProfile")
 public final class ShravanamProfilePlugin extends NativeProfilePlugin {
     private final ProfileData.FailureListener failures = message -> this.notifyListeners("saveFailure", new JSObject().put("message", message));
+    /** A save waits for the library thread, which can be busy for seconds. The bridge has one thread for all requests of the interface, so it must not wait here. */
+    private static final java.util.concurrent.ExecutorService saves = java.util.concurrent.Executors.newSingleThreadExecutor();
     @Override public void load() { PlaybackDiagnostics.initialize(this.getContext()); ProfileData.listen(this.failures); }
     @Override protected void handleOnDestroy() { ProfileData.unlisten(this.failures); super.handleOnDestroy(); }
 
@@ -42,7 +44,7 @@ public final class ShravanamProfilePlugin extends NativeProfilePlugin {
         catch (java.io.IOException error) { call.reject(error.getMessage(), error); }
     }
     @PluginMethod public void saveNow(PluginCall call) {
-        this.getBridge().execute(() -> {
+        saves.execute(() -> {
             try { ProfileData.save(); call.resolve(); }
             catch (Exception error) { call.reject(error.getMessage(), error); }
         });
@@ -56,7 +58,7 @@ public final class ShravanamProfilePlugin extends NativeProfilePlugin {
         JSObject source = call.getObject("values", new JSObject()); Map<String, Object> values = new HashMap<>();
         for (Iterator<String> keys = source.keys(); keys.hasNext();) { String key = keys.next(); Object value = source.opt(key); if (!key.startsWith("shravanam") || key.contains("=") || !(value instanceof String)) { call.reject("Invalid settings values."); return; } values.put(key, value); }
         ProfileData.edit(SettingsFile.INTERFACE, true, values);
-        this.getBridge().execute(() -> {
+        saves.execute(() -> {
             try { ProfileData.save(); call.resolve(); }
             catch (Exception error) { call.reject(error.getMessage(), error); }
         });

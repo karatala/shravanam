@@ -13,6 +13,7 @@ function fakeLibrary(start: LibraryRecord[]) {
   let records = start.map(record => structuredClone(record)), sequence = 0;
   const apply = async (command: LibraryCommand) => {
     if (command.type === "remove-bookmarks") records = records.filter(record => !command.ids.includes(record.id));
+    else if (command.type === "save-marks") records = [...records, ...command.marks.map(mark => ({ id: `new-${++sequence}`, ...structuredClone(mark) }) as LibraryRecord)];
     else if (command.type === "save") {
       const id = command.id ?? `new-${++sequence}`, next = { id, kind: command.kind, value: structuredClone(command.value) } as LibraryRecord;
       records = records.some(record => record.id === id) ? records.map(record => record.id === id ? next : record) : [...records, next];
