@@ -37,9 +37,16 @@ describe("Player page sources", () => {
     expect(section).toContain("style:transform={coverShift");
     expect(player).toContain("@media (prefers-reduced-motion: reduce)");
   });
-  test("the compact player keeps the place of the dock, so the scroll position does not change", () => {
-    expect(player).toContain(".compact-dock :global(.player-dock) { margin-bottom: var(--dock-reserve, 0px); }");
+  test("the compact player really gets lower in one motion, without scroll anchoring, so no empty place stays under the buttons", () => {
+    expect(player).not.toContain("--dock-reserve");
+    expect(player).toContain(".player { overflow-anchor: none; }");
+    expect(player).toContain("void tick().then(() => { heightMotion(dock, from); appearAgain(dock, 0); });");
     expect(player).toContain("compactStrip={compactDock}");
+  });
+  test("without a cover the player is full at the top, becomes compact after a short scroll, and the header takes the collapse gesture", () => {
+    expect(player).toContain("const lead = Math.max(compactLead, playerSection?.querySelector<HTMLElement>(\".recording-art\")?.offsetHeight ?? 0)");
+    expect(player).toContain("(compactDock ? scrolled > lead - 24 : room > lead + dockHeight / 2 + 16 && scrolled > lead + 8)");
+    expect(player).toContain("use:coverSwipeArea={true}");
   });
   test("the demo library is only in a development build", () => {
     const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");

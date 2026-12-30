@@ -18,6 +18,15 @@ export function appearAgain(element: Element | null | undefined, offset = 4) {
   element.animate([{ opacity: 0.4, transform: `translateY(${offset}px)` }, { opacity: 1, transform: "none" }], { duration: motionMs, easing: "cubic-bezier(.2, 0, 0, 1)" });
 }
 
+/** An element that changed its content changes its height in the same short motion, so the content under it moves with it and no empty place stays. `from` is the height before the change. */
+export function heightMotion(element: HTMLElement | null | undefined, from: number) {
+  if (!element || reducedMotion() || typeof element.animate !== "function") return;
+  const to = element.offsetHeight;
+  if (Math.abs(to - from) < 2) return;
+  element.style.overflow = "clip";
+  element.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: motionMs, easing: "cubic-bezier(.2, 0, 0, 1)" }).finished.catch(() => {}).finally(() => { element.style.overflow = ""; });
+}
+
 /** The icon of a button that changed its state (Play and Pause) grows in from 80 percent. */
 export function popIcon(element: Element | null | undefined) {
   if (!element || reducedMotion() || typeof element.animate !== "function") return;

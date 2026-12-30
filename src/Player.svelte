@@ -87,7 +87,7 @@
   import { formatTime, initialPlaybackState, playbackSpeed, mediaAccept, tapeCorrection, validPlaybackCommand, type PlaybackState, type PlaybackCommand, type PlaybackError } from "./playback";
   import { DataError, type Library, type LibraryRecord } from "./data/model";
   import { largeCover } from "./large-cover";
-  import { appearAgain, pageMotion, popIcon } from "./expand-motion";
+  import { appearAgain, heightMotion, pageMotion, popIcon } from "./expand-motion";
   import { coverSwipeCanStart, coverSwipeCollapses, coverSwipeDirection, coverSwipeOffset, type CoverSwipeStart, type CoverSwipeState } from "./cover-swipe";
   import { browserLibrary } from "./data/browser-store";
   import { purgeBrowserRecordings } from "./browser-data-folder";
@@ -858,18 +858,21 @@
   let dockHeight = $state(0), detailsBar = $state(0);
   /**
    * The compact player of a phone (owner request of 2026-12-29): when the cover has scrolled away, or a text field of the details has the keyboard, the sticky part keeps only a one-line title, a thin timeline with its times and the button row.
-   * The dock keeps its full place in the page through its bottom margin (`--dock-reserve`), so the change never moves the content or the scroll position and cannot switch back and forth. A page that cannot scroll past the cover and the saved place of the dock never becomes compact, so the tabs always reach their place under the compact dock.
+   * The dock really gets lower: the tabs and the content come up under it with the same motion, so no empty place stays under the buttons (owner note of 2026-12-30; an earlier bottom margin kept the full place and left a gap).
+   * The scroll position does not change, because the page has no scroll anchoring here (`overflow-anchor: none`), so the change cannot switch back and forth. Without a cover (no cover, or pictures hidden at night) the player is full at the top and becomes compact after a short scroll.
    */
-  let compactDock = $state(false), dockFull = 0;
-  const dockReserve = $derived(compactDock ? Math.max(0, dockFull - dockHeight) : 0);
+  let compactDock = $state(false);
+  /** The scroll distance after which the player becomes compact: the cover, or a short scroll when there is no cover. */
+  const compactLead = 32;
   function updateCompactDock() {
     if (panel !== "player" || stageMode !== "phone") { compactDock = false; return; }
-    const cover = playerSection?.querySelector<HTMLElement>(".recording-art")?.offsetHeight ?? 0, scrolled = window.scrollY, room = document.documentElement.scrollHeight - innerHeight;
+    const lead = Math.max(compactLead, playerSection?.querySelector<HTMLElement>(".recording-art")?.offsetHeight ?? 0), scrolled = window.scrollY, room = document.documentElement.scrollHeight - innerHeight;
     const keyboard = !!window.visualViewport && window.visualViewport.height < innerHeight * 0.75 && !!document.activeElement?.closest(".player .details-body, .player .details");
-    const next = keyboard || room > cover + dockHeight / 2 + 16 && (compactDock ? scrolled > cover - 8 : scrolled > cover + 8);
-    if (next && !compactDock) dockFull = dockHeight;
-    // The change between the full and the compact player fades in, so it does not jump (owner note of 2026-12-30).
-    if (next !== compactDock) void tick().then(() => appearAgain(playerSection?.querySelector(".player-dock"), 0));
+    const next = keyboard || (compactDock ? scrolled > lead - 24 : room > lead + dockHeight / 2 + 16 && scrolled > lead + 8);
+    if (next === compactDock) return;
+    // The dock changes its height in the short motion, and its content fades in, so nothing jumps (owner note of 2026-12-30).
+    const dock = playerSection?.querySelector<HTMLElement>(".player-dock"), from = dock?.offsetHeight ?? 0;
+    void tick().then(() => { heightMotion(dock, from); appearAgain(dock, 0); });
     compactDock = next;
   }
   let playerSection = $state<HTMLElement>();
@@ -973,11 +976,12 @@
   // a release before the threshold, a cancelled touch or a second finger returns it. After a collapse the shift stays until the page is hidden, so the page motion starts from the place under the finger.
   let coverShift = $state(0), coverReturning = $state(false);
   $effect(() => { if (panel !== "player") untrack(() => { coverShift = 0; coverReturning = false; }); });
-  function coverSwipeArea(node: HTMLElement) {
+  /** On the header the gesture works only when the Player shows no cover (no cover, or pictures hidden at night). */
+  function coverSwipeArea(node: HTMLElement, onlyWithoutCover = false) {
     let drag: { start: CoverSwipeStart; state: CoverSwipeState } | null = null;
     const start = (event: TouchEvent) => {
       const touch = event.touches[0];
-      drag = event.touches.length === 1 && touch && stageMode === "phone" && !(event.target instanceof Element && event.target.closest("button")) && coverSwipeCanStart({ x: touch.clientX }, innerWidth, window.scrollY) ? { start: { x: touch.clientX, y: touch.clientY, time: event.timeStamp }, state: "waiting" } : null;
+      drag = !(onlyWithoutCover && playerSection?.querySelector(".recording-art")) && event.touches.length === 1 && touch && stageMode === "phone" && !(event.target instanceof Element && event.target.closest("button")) && coverSwipeCanStart({ x: touch.clientX }, innerWidth, window.scrollY) ? { start: { x: touch.clientX, y: touch.clientY, time: event.timeStamp }, state: "waiting" } : null;
     };
     const move = (event: TouchEvent) => {
       const touch = event.touches[0];
@@ -1431,7 +1435,7 @@
   <div class="nav-menu"><UiContextMenu bind:this={pageMenu} label={text("Menu", "Меню")} holdOnControls={false} actionsFor={pageMenuActions}><UiButton size="medium" label={text("Menu", "Меню")} path={iconPaths.menu} variant="icon" active={!!currentPage && pageSplit.menu.includes(currentPage)} aria-haspopup="menu" onclick={event => pageMenu?.openFromTrigger(event.currentTarget as HTMLElement, event.detail === 0)} /></UiContextMenu></div>
 </nav>
 
-<section data-ui-owner="Player" data-notice-page="player" bind:this={playerSection} class="player" class:dragging class:swipe-returning={coverReturning} class:compact-dock={compactDock} style:--dock-reserve={`${dockReserve}px`} style:--dock-height={`${dockHeight}px`} hidden={panel !== "player"} aria-label={text("Player", "Плеер")} style:transform={coverShift ? `translateY(${coverShift}px)` : undefined} ontransitionend={event => { if (event.target === event.currentTarget) coverReturning = false; }}>
+<section data-ui-owner="Player" data-notice-page="player" bind:this={playerSection} class="player" class:dragging class:swipe-returning={coverReturning} class:compact-dock={compactDock} style:--dock-height={`${dockHeight}px`} hidden={panel !== "player"} aria-label={text("Player", "Плеер")} style:transform={coverShift ? `translateY(${coverShift}px)` : undefined} ontransitionend={event => { if (event.target === event.currentTarget) coverReturning = false; }}>
   <input bind:this={fileInput} type="file" accept={mediaAccept} multiple hidden onchange={() => { addFiles(Array.from(fileInput.files ?? [], file => ({ file }))); fileInput.value = ""; }} />
 
   <PlayerStage {russian} enabled={panel === "player" && !(nativePlayer && !ready && !playback.error && !interfaceError) && !(ready && !playerShown)} withCover={((!!playerCover && playerCover !== failedCover) || coverPending) && !inlineVideo} video={inlineVideo} bind:mode={stageMode} bind:short={stageShort} queue={queueSupported || playlistQueue ? dockedQueue : undefined}
@@ -1457,7 +1461,7 @@
   {#key current?.id}<PlaybackTimeline bind:this={markerEditor} time={openingCard ? 0 : displayedTime} previewing={seekPending} duration={openingCard ? openingCard.duration ?? 0 : playback.duration} navigationDisabled={!canSeek || !!openingCard} paused={playback.paused} timeline={openingCard ? [] : currentSleep?.timeline ?? []} bookmarks={openingCard ? [] : libraryMarkers} sleepMarker={openingCard ? undefined : currentSleep?.marker} chapters={openingCard ? [] : currentChapters} returnPoints={openingCard ? [] : returnPoints} abLoop={openingCard ? null : playback.abLoop} stickyTop={navigationHeight || 40} kinds={markerFilter.length ? markerFilter : undefined} onkinds={kinds => { markerFilter = saveMarkerFilter(kinds); }} editMode={detailsEditing} bind:selection={markerSelection} listTools={detailsEditing && detailsPanel ? markerEditTools : undefined} bind:dockHeight listOffset={stageMode === "phone" ? detailsBar : 0} compactStrip={compactDock} compact={controlsWidth > 0 && controlsWidth < 260} onseek={seekTo} onresume={time => seekTo(time, true)} onloop={loopSegment} onname={nameCurrentMarkers} onpaste={nativePlayer ? pasteCurrentMarkers : undefined} ondelete={deleteCurrentMarkers} ondeletechapters={deleteCurrentChapters} onchaptername={renameCurrentChapter} ongroup={groupMarkers} footer={controls}>
     {#snippet header()}
       <!-- Block E on every layout (owner choice of 2026-12-27): the title at the left with the album and the state under it, the tools at the right; the control capsules go under the timeline. A phone has no separate markup. -->
-      <div class="player-header is-wide" bind:clientWidth={controlsWidth}>
+      <div class="player-header is-wide" bind:clientWidth={controlsWidth} use:coverSwipeArea={true}>
         <!-- The title row (owner note of 2026-12-29): the edit pencil at the right of the first title line; the compact player also shows the times here instead of beside its strip. -->
         <div class="title-row">{@render playerTitle(false)}{#if compactDock && playerShown}<span class="compact-time" class:seek-preview={seekPending}>{formatTime(displayedTime)}</span>{/if}{#if current && (!compactDock || detailsEditing)}<UiButton class="edit-toggle" size="medium" variant="icon" active={detailsEditing} label={detailsEditing ? text("Finish editing", "Закончить правку") : text("Edit the recording", "Править запись")} aria-pressed={detailsPanel ? detailsEditing : undefined} path={iconPaths.edit} disabled={!currentLibraryId} onclick={toggleDetailsEdit} />{/if}</div>
         <div class="player-meta-row"><div class="player-meta">{@render album()}{@render status()}</div>
@@ -1751,7 +1755,8 @@
   /* The edit pencil: a flat icon; while the edit mode is on it has the pressed surface, which only gets lighter on hover (hover rule). */
   .player-meta-row { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); min-width: 0; }
   /* The compact phone player: see compactDock. Only the title line, the thin timeline with its times and the buttons stay; the buttons take the normal size. */
-  .compact-dock :global(.player-dock) { margin-bottom: var(--dock-reserve, 0px); }
+  /* No scroll anchoring on the Player page: a change of the dock height moves the content under it and keeps the scroll position (see compactDock). */
+  .player { overflow-anchor: none; }
   .compact-dock .player-meta-row { display: none; }
   .compact-dock .is-wide h2 { -webkit-line-clamp: 1; line-clamp: 1; }
   /* The times of the compact player: tabular digits that never shrink. */
