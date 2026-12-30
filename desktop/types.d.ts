@@ -34,6 +34,60 @@ export type DownloaderTools = {
 export type YouTubeSource = { url: string; videoId: string };
 /** A track of the open media, as mpv reports it. */
 export type VideoTrack = { id: number; type: "video" | "audio" | "sub"; external?: boolean; "external-filename"?: string; removed?: boolean };
+/** A filled part of a stored file: [first byte, byte after the last]. */
+export type ByteRange = number[];
+/** Gives a new address of the same stream after the earlier one expired. */
+export type RenewStream = (signal?: AbortSignal) => Promise<{ url: string; headers?: string[]; formatId?: string }>;
+export type CachedStream = { url: string; headers?: string[]; formatId?: string; size?: number; extension?: string | null; title?: string; hasVideo?: boolean; mediaType?: string };
+/** One stored stream. `transfers` holds each request that runs now; `broken` means that the last missing range did not arrive. `source` is set when a player or a download opens the entry. */
+export type CacheEntry = {
+  key: string;
+  length: number;
+  extension: string | null;
+  facts: { title: string; page?: string; mediaType?: string; hasVideo?: boolean };
+  ranges: ByteRange[];
+  lastUsed: number;
+  readers: number;
+  fills: number;
+  transfers: Set<{ start: number; bytes: number }>;
+  broken: boolean;
+  source?: { url: string | null; headers: string[]; refresh?: RenewStream };
+};
+export type OpenEntry = CacheEntry & { source: NonNullable<CacheEntry["source"]> };
+/** The media of a site recording, ready for the player or a download. */
+export type SiteStream = { url: string; title: string; headers: string[]; description?: string; duration?: number; mediaType: string; extension?: string; site: ReturnType<typeof import("../src/sites/resolve.ts").siteMediaFromPage> | null; insecure?: boolean; size?: number; formatId?: string };
+export type DownloadRecord = {
+  id: string;
+  url: string;
+  name: string;
+  audioOnly: boolean;
+  quality: number;
+  percent: number;
+  status: string;
+  filename?: string;
+  /** Only for a ready file of the old development profile. */
+  folder?: string;
+  error?: string;
+  explicit?: boolean;
+  insecure?: boolean;
+  trashedAt?: number;
+  height?: number;
+  audioBitrateKbps?: number;
+  bytes?: number;
+  duration?: number;
+};
+export type DownloadJob = { record: DownloadRecord; cancelled: boolean; next: string; child: import("node:child_process").ChildProcess | null; done: Promise<void> | null; killTimer: ReturnType<typeof setTimeout> | undefined; abort: AbortController };
+/** What the downloads need from the player host. A test gives only some of the optional functions. */
+export type DownloadMedia = {
+  downloadIndex: { read: () => any[]; write: (records: DownloadRecord[]) => unknown };
+  registerDownloaded?: (path: string, url: string, title: string) => unknown;
+  releaseDownloaded?: (path: string, url: string) => unknown;
+  openDownloaded: (path: string, url: string, audioOnly: boolean, title: string) => unknown;
+  trashDays?: () => number;
+  typedRecordingUrl?: (url: string) => boolean;
+  cacheAudio?: (url: string, destinationFor: (extension: string, title?: string) => string, signal: AbortSignal, onProgress: (filled: number, total: number) => void) => Promise<string | null>;
+  fillSiteDownload?: (source: any, stream: any, destination: string, signal: AbortSignal, onProgress: (filled: number, total: number) => void) => Promise<boolean>;
+};
 export type MediaKind = "audio" | "video";
 /** The link of a key of this device (a file or an address) to a recording. */
 export type StoreBinding = { mediaId: string; progressId: string; path?: string; source?: string };

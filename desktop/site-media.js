@@ -6,7 +6,7 @@ import { httpsUpgrade } from "../src/sites/https.ts";
 import { siteSessionHeader } from "./site-sessions.js";
 import { errorFacts } from "./error-facts.js";
 /** @import { SiteAuth } from "../src/sites/provider.ts" */
-/** @import { FetchPage, PageTools } from "./types.d.ts" */
+/** @import { FetchPage, PageTools, SiteStream } from "./types.d.ts" */
 /** @import { SiteSource } from "../src/sites/resolve.ts" */
 
 /**
@@ -68,7 +68,7 @@ async function finalMediaUrl(/** @type {string} */ url, /** @type {SiteAuth | un
  * dependencies.fallback is given only for a link that the person pasted or chose to download: when the generic
  * provider finds no media on an unknown site, it asks installed yt-dlp once. Subscriptions never pass it.
  * dependencies.typed is false for a link that came from a feed: then also the link itself must not be a local address.
- * @param {SiteSource} source @param {AbortSignal} [signal] @param {PageTools} [dependencies]
+ * @param {SiteSource} source @param {AbortSignal} [signal] @param {PageTools} [dependencies] @returns {Promise<SiteStream>}
  */
 export async function resolveSite(source, signal, dependencies = {}) {
   const fetchPage = dependencies.fetch ?? fetch, cookieHeader = dependencies.cookieHeader ?? (async (/** @type {string} */ address) => siteSessionHeader(address));

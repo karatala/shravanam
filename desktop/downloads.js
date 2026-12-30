@@ -14,27 +14,30 @@ import { contentRange, fileVersion, isSiteSource, resolveSite, siteSource } from
 import { siteMediaExtension } from "../src/sites/resolve.ts";
 import { keptLongEnough } from "../src/storage-policy.ts";
 import { errorFacts } from "./error-facts.js";
+/** @import { DownloadJob, DownloadRecord } from "./types.d.ts" */
 
 /** A download link is a YouTube video or a recording of another site. */
-const downloadSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
+const downloadSource = (/** @type {string} */ url) => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
 const maxSiteDownloadBytes = 20 * 1024 ** 3;
 
+/** @import { DownloaderTools, DownloadMedia } from "./types.d.ts" */
+/** @param {string} url @param {boolean} audioOnly @param {number} quality @param {AbortSignal} [signal] @param {DownloaderTools} [dependencies] */
 export async function previewDownload(url, audioOnly, quality, signal, dependencies = {}) {
   // Site recordings have one original file and no format list, so their size stays unknown until download.
   if (isSiteSource(url)) { downloadFormat(audioOnly, quality); return { url: siteSource(url).url, audioOnly, quality }; }
   const source = youtubeSource(url), format = downloadFormat(audioOnly, quality);
   const executable = await (dependencies.findDownloader ?? findDownloader)();
   const args = [...downloaderArguments(), "--simulate", "--skip-download", "--no-color", "--no-check-formats", "-f", format, ...downloadPreviewPrints.flatMap(template => ["--print", template]), "--", source.url];
-  const raw = await new Promise((resolvePreview, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 40000, maxBuffer: 65536, killSignal: "SIGKILL", windowsHide: true, shell: false }, (error, output) => error ? reject(new Error("Cannot read download size. You can still download the selected format. / Не удалось узнать размер. Выбранный формат всё равно можно скачать.")) : resolvePreview(output)));
+  const raw = await new Promise((resolvePreview, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 40000, maxBuffer: 65536, killSignal: "SIGKILL", windowsHide: true, shell: false }, (/** @type {Error | null} */ error, /** @type {string} */ output) => error ? reject(new Error("Cannot read download size. You can still download the selected format. / Не удалось узнать размер. Выбранный формат всё равно можно скачать.")) : resolvePreview(output)));
   return parseDownloadPreview(raw, source.url, audioOnly, quality);
 }
 
-export function downloadFormat(audioOnly, quality) {
+export function downloadFormat(/** @type {boolean} */ audioOnly, /** @type {number} */ quality) {
   if (typeof audioOnly !== "boolean" || ![480, 720, 1080].includes(quality)) throw new Error("Choose audio or video up to 480p, 720p or 1080p. / Выберите аудио или видео до 480p, 720p или 1080p.");
   return audioOnly ? mediaCachePolicy.audioFormat : `bestvideo[height<=${quality}][protocol=https]+bestaudio[protocol=https]/best[height<=${quality}][protocol=https]`;
 }
 
-export async function checkedDownloadPath(root, filename) {
+export async function checkedDownloadPath(/** @type {string} */ root, /** @type {unknown} */ filename) {
   if (typeof filename !== "string" || isAbsolute(filename) || filename.includes("\0")) throw new Error("Invalid saved download");
   const rootPath = await realpath(root);
   const path = await realpath(resolve(rootPath, filename));
@@ -43,7 +46,7 @@ export async function checkedDownloadPath(root, filename) {
   return path;
 }
 
-async function inspectDownloadFacts(path, saved = {}, probe = true) {
+async function inspectDownloadFacts(/** @type {string} */ path, saved = {}, probe = true) {
   const facts = { ...checkedDownloadFacts(saved), bytes: (await stat(path)).size };
   if (!probe) return facts;
   const executable = Bun.which(process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
@@ -52,8 +55,8 @@ async function inspectDownloadFacts(path, saved = {}, probe = true) {
     const contents = await new Promise((resolveProbe, reject) => execFile(executable, ["-v", "error", "-show_entries", "stream=codec_type,height,bit_rate:format=duration", "-of", "json", "-i", path], { windowsHide: true, timeout: 3000, maxBuffer: 65536 }, (error, stdout) => error ? reject(error) : resolveProbe(stdout)));
     const metadata = JSON.parse(contents);
     if (!Array.isArray(metadata.streams) || metadata.streams.length > 100) return facts;
-    const height = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "video").map(stream => Number(stream.height) || 0));
-    const audioBitrateKbps = Math.max(0, ...metadata.streams.filter(stream => stream.codec_type === "audio").map(stream => Number(stream.bit_rate) / 1000 || 0));
+    const height = Math.max(0, ...metadata.streams.filter((/** @type {any} */ stream) => stream.codec_type === "video").map((/** @type {any} */ stream) => Number(stream.height) || 0));
+    const audioBitrateKbps = Math.max(0, ...metadata.streams.filter((/** @type {any} */ stream) => stream.codec_type === "audio").map((/** @type {any} */ stream) => Number(stream.bit_rate) / 1000 || 0));
     const duration = Number(metadata.format?.duration) || 0;
     Object.assign(facts, checkedDownloadFacts({ height, audioBitrateKbps, duration }));
   } catch { /* A missing probe or unknown track fields must not invalidate a checked copy. */ }
@@ -69,17 +72,20 @@ export async function findFfmpeg() {
   throw new Error("Video download needs ffmpeg to join audio and video. Install ffmpeg and add it to PATH, then retry, or choose audio. / Для объединения видео и звука нужен ffmpeg. Установите ffmpeg и добавьте его в PATH, затем повторите попытку или выберите аудио.");
 }
 
+/** @param {string} profile @param {DownloadMedia} media @param {() => import("../src/source-file-id.ts").SourceIdRule[]} [idRules] @param {{ resolveSite?: typeof resolveSite }} [dependencies] */
 export async function createDownloads(profile, media, idRules = () => [], dependencies = {}) {
   const root = join(profile, "downloads");
   // The library keeps the list. A ready file of the old development profile stays in its own folder.
   const index = media.downloadIndex;
-  const folderOf = record => record.folder ?? root;
+  const folderOf = (/** @type {DownloadRecord} */ record) => record.folder ?? root;
+  /** @type {DownloadRecord[]} */
   let records = [];
+  /** @type {DownloadJob | null} */
   let active = null;
   let closing = false;
   let factsReady = Promise.resolve();
   try {
-    records = index.read().map(entry => {
+    records = index.read().map((/** @type {DownloadRecord} */ entry) => {
       const source = downloadSource(entry.url);
       downloadFormat(entry.audioOnly, entry.quality);
       const id = createHash("sha256").update(`${source.id}\0${entry.audioOnly}\0${entry.quality}`).digest("hex");
@@ -89,7 +95,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   } catch (error) { throw new Error("Cannot read the list of downloads in shravanam.db. Close Shravanam and start it again. If the error stays, restore the library from a backup copy. / Не удалось прочитать список загрузок в shravanam.db. Закройте Shravanam и запустите снова. Если ошибка останется, восстановите библиотеку из резервной копии.", { cause: error }); }
   const persist = async () => index.write(records);
   let refreshedFacts = false;
-  for (const record of records.filter(entry => entry.status === "ready" && entry.filename && !entry.trashedAt)) {
+  for (const record of records.filter((/** @type {DownloadRecord} */ entry) => entry.status === "ready" && entry.filename && !entry.trashedAt)) {
     try {
       const path = await checkedDownloadPath(folderOf(record), record.filename);
       try { await media.registerDownloaded?.(path, record.url, record.name); } catch (error) { console.error(error); }
@@ -99,7 +105,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   }
   if (refreshedFacts) await persist();
   factsReady = (async () => {
-    for (const record of records.filter(entry => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.duration || !entry.audioOnly && !entry.height))) {
+    for (const record of records.filter((/** @type {DownloadRecord} */ entry) => entry.status === "ready" && entry.filename && (!entry.audioBitrateKbps || !entry.duration || !entry.audioOnly && !entry.height))) {
       if (closing) break;
       try {
         const facts = await inspectDownloadFacts(await checkedDownloadPath(folderOf(record), record.filename), record);
@@ -107,7 +113,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       } catch { /* Optional inspection does not change readiness or interrupt playback. */ }
     }
   })();
-  async function run(record, job) {
+  async function run(/** @type {DownloadRecord} */ record, /** @type {DownloadJob} */ job) {
     try {
       await persist();
       const directory = join(root, record.id);
@@ -121,10 +127,10 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       // Audio fills the shared stream cache, so bytes that already played are not transferred again. Without a stable cache key, or after a cache failure, yt-dlp downloads as before.
       if (record.audioOnly && media.cacheAudio) {
         await mkdir(directory, { recursive: true, mode: 0o700 });
-        finalPath = await media.cacheAudio(record.url, (extension, title) => {
+        finalPath = await media.cacheAudio(record.url, (/** @type {string} */ extension, /** @type {string | undefined} */ title) => {
           if (title) record.name = title.slice(0, 300);
           return join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${extension}`);
-        }, job.abort.signal, (filled, total) => { record.percent = Math.min(99, filled / total * 100); }).catch(error => { if (!job.cancelled) console.warn("Stream cache download failed; using yt-dlp", error.code ?? error.name); return null; });
+        }, job.abort.signal, (/** @type {number} */ filled, /** @type {number} */ total) => { record.percent = Math.min(99, filled / total * 100); }).catch((/** @type {any} */ error) => { if (!job.cancelled) console.warn("Stream cache download failed; using yt-dlp", error.code ?? error.name); return null; });
         if (job.cancelled) return;
       }
       if (!finalPath) {
@@ -137,10 +143,10 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       args.push("--", record.url);
       const child = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
       job.child = child;
-      const readLines = stream => {
+      const readLines = (/** @type {import("node:stream").Readable} */ stream) => {
         let buffer = "";
         stream.setEncoding("utf8");
-        stream.on("data", chunk => {
+        stream.on("data", (/** @type {string} */ chunk) => {
           buffer += chunk;
           if (buffer.length > 32768) { buffer = ""; stop(job, true); return; }
           let newline;
@@ -164,7 +170,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       if (code !== 0 || typeof finalPath !== "string") throw new Error("Download failed. Check the connection and free space, update yt-dlp, then retry. / Загрузка не завершена. Проверьте подключение и свободное место, обновите yt-dlp и повторите попытку.");
       }
       }
-      const filename = relative(root, finalPath).split(sep).join("/");
+      const filename = relative(root, /** @type {string} */ (finalPath)).split(sep).join("/");
       const checked = await checkedDownloadPath(root, filename);
       if (!checked.startsWith(await realpath(directory) + sep)) throw new Error("Download returned an invalid file");
       record.filename = filename;
@@ -191,14 +197,14 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     const next = records.find(record => record.status === "queued");
     if (next) start(next);
   }
-  function start(record) {
+  function start(/** @type {DownloadRecord} */ record) {
     if (closing || active) throw new Error("Another download is active. Wait or cancel it, then retry. / Другая загрузка ещё идёт. Дождитесь её завершения или отмените её, затем повторите попытку.");
     record.status = "downloading";
     record.percent = 0;
     delete record.height; delete record.audioBitrateKbps; delete record.bytes; delete record.duration;
     delete record.error;
-    /** @type {{ record: typeof record, cancelled: boolean, next: string, child: import("node:child_process").ChildProcess | null, done: Promise<void> | null, killTimer: ReturnType<typeof setTimeout> | null, abort: AbortController }} */
-    const job = { record, cancelled: false, next: "interrupted", child: null, done: null, killTimer: null, abort: new AbortController() };
+    /** @type {DownloadJob} */
+    const job = { record, cancelled: false, next: "interrupted", child: null, done: null, killTimer: undefined, abort: new AbortController() };
     active = job;
     job.done = run(record, job);
   }
@@ -210,7 +216,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     job.killTimer = setTimeout(() => stop(job, true), 3000);
     job.killTimer.unref();
   }
-  function stop(job, force = false) {
+  function stop(/** @type {DownloadJob | null} */ job, force = false) {
     job?.abort?.abort();
     const child = job?.child;
     if (!child?.pid) return;
@@ -219,15 +225,17 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     catch (error) { if (errorFacts(error).code !== "ESRCH") child.kill(force ? "SIGKILL" : "SIGTERM"); }
   }
   let queueWrites = 0;
+  /** @type {Promise<unknown>} */
   let enqueueWrites = Promise.resolve();
   // explicit marks a link that the person pasted or chose in Browser; only those may use the yt-dlp site fallback.
-  function queueDownloads(urls, audioOnly, quality, restart, explicit = false) {
+  function queueDownloads(/** @type {string[]} */ urls, /** @type {boolean} */ audioOnly, /** @type {number} */ quality, /** @type {boolean} */ restart, explicit = false) {
     if (closing) return Promise.reject(new Error("Download queue is closing"));
     downloadFormat(audioOnly, quality);
     const sources = [...new Set(urls)].map(downloadSource);
     queueWrites++;
     const next = enqueueWrites.then(async () => {
       const added = [];
+      /** @type {[DownloadRecord, string][]} */
       const restarted = [];
       for (const source of sources) {
         const existing = records.find(record => record.url === source.url && record.audioOnly === audioOnly && (audioOnly || record.quality === quality));
@@ -254,7 +262,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     return next.finally(() => { queueWrites--; pump(); });
   }
   /** The file is used again. A file that is missing now must be downloaded again. */
-  async function restoreFile(record) {
+  async function restoreFile(/** @type {DownloadRecord} */ record) {
     delete record.trashedAt;
     if (record.status !== "ready") return;
     let path;
@@ -263,7 +271,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     await media.registerDownloaded?.(path, record.url, record.name);
   }
   /** Deletes the own folder of each download. A folder that cannot be deleted now stays in Trash. */
-  async function removeFiles(chosen) {
+  async function removeFiles(/** @type {DownloadRecord[]} */ chosen) {
     const failed = [];
     for (const record of chosen) {
       try {
@@ -277,7 +285,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
     if (failed.length) throw new Error(`Cannot delete the file of "${failed[0]}". It stays in Trash. Close the programs that use it, then delete it again. / Не удалось удалить файл «${failed[0]}». Он остался в корзине. Закройте программы, которые его используют, и удалите снова.`);
   }
   /** Runs a change of the list after the earlier ones. */
-  function change(task) {
+  function change(/** @type {() => unknown} */ task) {
     const next = enqueueWrites.then(async () => { if (closing) throw new Error("Download queue is closing"); return task(); });
     enqueueWrites = next.catch(() => {});
     return next.finally(pump);
@@ -307,20 +315,20 @@ export async function createDownloads(profile, media, idRules = () => [], depend
    * media.part.json keeps the size and version of that file, so Retry never joins parts of two different files. The
    * cookie header comes only from the shared site-session policy. The signed media address stays in memory.
    */
-  async function downloadSiteFile(record, job, source, directory) {
+  async function downloadSiteFile(/** @type {DownloadRecord} */ record, /** @type {DownloadJob} */ job, /** @type {ReturnType<typeof siteSource>} */ source, /** @type {string} */ directory) {
     const stream = await (dependencies.resolveSite ?? resolveSite)(source, job.abort.signal, { typed: media.typedRecordingUrl?.(source.url) ?? true, fallback: record.explicit ? resolveSiteFallback : undefined });
     if (stream.title) record.name = stream.title.slice(0, 300);
     // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
     if (stream.insecure) record.insecure = true; else delete record.insecure;
     const partPath = join(directory, "media.part"), partFactsPath = join(directory, "media.part.json");
-    if (stream.size > maxSiteDownloadBytes) throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ.");
-    let offset = 0, saved = {};
+    if ((stream.size ?? 0) > maxSiteDownloadBytes) throw new Error("Download failed: the file is larger than 20 GiB. / Загрузка не удалась: файл больше 20 ГиБ.");
+    let offset = 0, saved = /** @type {{ version?: unknown, total?: number }} */ ({});
     try { offset = (await stat(partPath)).size; } catch { /* A new download starts at zero. */ }
     // Playback and this download use the same stored bytes. An older .part file, or a site without a file size, continues below.
     if (!offset && stream.size && media.fillSiteDownload) {
       const destination = join(directory, `${sourceFileId(record.url, idRules()) ?? "media"}.${stream.extension ?? (stream.mediaType === "video" ? "mp4" : "mp3")}`);
       let filled;
-      try { filled = await media.fillSiteDownload(source, stream, destination, job.abort.signal, (bytes, total) => { record.percent = Math.min(99, bytes / total * 100); }); }
+      try { filled = await media.fillSiteDownload(source, stream, destination, job.abort.signal, (/** @type {number} */ bytes, /** @type {number} */ total) => { record.percent = Math.min(99, bytes / total * 100); }); }
       catch (error) {
         if (job.cancelled || errorFacts(error).code === "ENOSPC" || errorFacts(error).message.includes(" / ") || String(errorFacts(error).code).startsWith("site-")) throw error;
         console.warn("Site download stopped", errorFacts(error).code ?? errorFacts(error).name);
@@ -329,11 +337,12 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       if (filled || job.cancelled) return filled ? destination : null;
     }
     try { saved = JSON.parse(await readFile(partFactsPath, "utf8")) ?? {}; } catch { /* An older part has no saved facts. */ }
+    /** @type {Record<string, string>} */
     const headers = { "user-agent": "Mozilla/5.0 Shravanam", "accept-encoding": "identity" };
     for (const line of stream.headers) { const split = line.indexOf(":"); headers[line.slice(0, split).toLowerCase()] = line.slice(split + 1).trim(); }
     // The resolver already followed redirects; a new one could carry the cookie to another host, so it fails here.
-    const request = extra => fetch(stream.url, { signal: job.abort.signal, headers: { ...headers, ...extra }, redirect: "manual" });
-    const versionOf = answer => fileVersion(answer.headers);
+    const request = (/** @type {Record<string, string>} */ extra) => fetch(stream.url, { signal: job.abort.signal, headers: { ...headers, ...extra }, redirect: "manual" });
+    const versionOf = (/** @type {Response} */ answer) => fileVersion(answer.headers);
     let response = await request(offset > 0 ? { range: `bytes=${offset}-`, ...(typeof saved.version === "string" ? { "if-range": saved.version } : {}) } : {});
     let range = response.status === 206 ? contentRange(response.headers.get("content-range")) : null;
     // Continue only when the site sends exactly the next bytes of the same file. Otherwise download it again from the start.
@@ -374,15 +383,15 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   pump();
   return {
     snapshot: () => records.map(({ filename, folder, ...record }) => ({ ...record })),
-    async enqueueFeed({ url, audioOnly, quality }) { await queueDownloads([url], audioOnly, quality, false); return true; },
-    download(url, audioOnly, quality) { return queueDownloads([url], audioOnly, quality, true, true); },
+    async enqueueFeed(/** @type {{ url: string, audioOnly: boolean, quality: number }} */ { url, audioOnly, quality }) { await queueDownloads([url], audioOnly, quality, false); return true; },
+    download(/** @type {string} */ url, /** @type {boolean} */ audioOnly, /** @type {number} */ quality) { return queueDownloads([url], audioOnly, quality, true, true); },
     /** The person asked for the whole playlist, so its stopped downloads start again. */
-    playlist(urls, audioOnly, quality) { return queueDownloads(urls, audioOnly, quality, true); },
+    playlist(/** @type {string[]} */ urls, /** @type {boolean} */ audioOnly, /** @type {number} */ quality) { return queueDownloads(urls, audioOnly, quality, true); },
     /** Changes the order or the state of several downloads as one saved change. */
-    control(action, ids, beforeId = null) {
+    control(/** @type {string} */ action, /** @type {string[]} */ ids, beforeId = /** @type {string | null} */ (null)) {
       const next = enqueueWrites.then(async () => {
         if (closing) throw new Error("Download queue is closing");
-        const previous = records.map(record => [record, record.status]);
+        const previous = records.map(record => /** @type {const} */ ([record, record.status]));
         const chosen = records.filter(record => ids.includes(record.id));
         if (action === "move") {
           const moving = chosen.filter(record => ["queued", "paused"].includes(record.status) && record.id !== beforeId);
@@ -418,16 +427,16 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       if (job && chosen.includes(job.record)) { cancel(); await job.done; }
       await removeFiles(chosen);
     }),
-    async retry(id) {
+    async retry(/** @type {string} */ id) {
       const record = records.find(entry => entry.id === id);
       if (record && ["interrupted", "failed"].includes(record.status)) await queueDownloads([record.url], record.audioOnly, record.quality, true);
     },
-    async cancel(id) {
+    async cancel(/** @type {string} */ id) {
       const record = records.find(entry => entry.id === id);
       if (record?.status === "downloading" && active) cancel();
       else if (record?.status === "queued" || record?.status === "paused") { record.status = "interrupted"; await persist(); }
     },
-    async open(id) {
+    async open(/** @type {string} */ id) {
       const record = records.find(entry => entry.id === id && entry.status === "ready" && !entry.trashedAt);
       if (!record) throw new Error("This download is not ready. Complete or retry it first. / Загрузка ещё не готова. Дождитесь завершения или повторите её.");
       let path;
