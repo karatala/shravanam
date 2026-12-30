@@ -29,6 +29,7 @@ import { errorFacts } from "./error-facts.js";
 /** @typedef {import("../src/data/model.ts").LibraryRecord} LibraryRecord */
 /** @typedef {import("../src/data/db/convert.ts").ConvertedFile} ConvertedFile */
 /** @typedef {import("../src/data/db/schema.ts").Sql} Sql */
+/** @import { LibraryState, SavedCopy } from "./types.d.ts" */
 /** @typedef {Awaited<ReturnType<typeof openLibraryTables>>} OpenTables */
 /** What this device keeps outside the tables: subscription tasks, lists that the person changed and notes of lists. @typedef {{ operations?: any, items: Record<string, any>, other: LibraryRecord[] }} DeviceState */
 /** @typedef {{ media: number, kind: number, flags: number, quality: number | null, status: number, path: string, size: number, used: number }} FileRow */
@@ -37,13 +38,13 @@ import { errorFacts } from "./error-facts.js";
 export const stateFolder = "state";
 const stateName = "feeds.json", previousName = "previous.json";
 const recentLimit = 20;
-const hash = text => createHash("sha256").update(text).digest("hex");
+const hash = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
 const downloadFailed = "The download is not complete. Check the connection and free space, then retry. / Загрузка не завершена. Проверьте подключение и свободное место, затем повторите.";
 
 /** The device key of an address: the same one that playback and downloads use. @param {string} url */
 export function linkSource(url) { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } }
-const linkKey = url => { try { return linkSource(url).id; } catch { return null; } };
-export const downloadId = (sourceId, audioOnly, quality) => hash(`${sourceId}\0${audioOnly}\0${quality}`);
+const linkKey = (/** @type {string} */ url) => { try { return linkSource(url).id; } catch { return null; } };
+export const downloadId = (/** @type {string} */ sourceId, /** @type {boolean} */ audioOnly, /** @type {string | number} */ quality) => hash(`${sourceId}\0${audioOnly}\0${quality}`);
 
 /** The row of the recording at an address. A download can exist without a library record: its new row has \`changed\` 0. @param {Sql} sql @param {string} url @param {string} title @param {boolean} video @returns {number} */
 export function mediaAt(sql, url, title, video) {
@@ -87,7 +88,7 @@ export async function openLibraryTables(profile) {
   let device = readState(profile), savedState = JSON.stringify(device), savedPrevious = "null", lastRow = 0, savedSettings = "";
   /** Files of this device with the key that playback gives to the same file. @type {{ row: FileRow, path: string, key: string, name: string, size: number, lastModified: number }[]} */
   let present = [];
-  const absolute = path => isAbsolute(path) ? path : join(profile, path);
+  const absolute = (/** @type {string} */ path) => isAbsolute(path) ? path : join(profile, path);
 
   async function findFiles() {
     const rows = /** @type {FileRow[]} */ (sql.all("SELECT * FROM media_file WHERE status = ? AND kind IN (?, ?) AND flags & ? = 0 ORDER BY media", fileStatus.ready, mediaFileKinds.own, mediaFileKinds.downloaded, mediaFileFlags.trashed));
@@ -102,7 +103,7 @@ export async function openLibraryTables(profile) {
   }
   /** Texts and covers from the folders. `added` are files that are not written yet. @param {ConvertedFile[]} [added] */
   function parts(added = []) {
-    const read = folder => readdirSync(join(profile, folder), { withFileTypes: true }).filter(entry => entry.isFile() && !added.some(file => file.folder === folder && file.name === entry.name)).map(entry => entry.name);
+    const read = (/** @type {string} */ folder) => readdirSync(join(profile, folder), { withFileTypes: true }).filter(entry => entry.isFile() && !added.some(file => file.folder === folder && file.name === entry.name)).map(entry => entry.name);
     const covers = [...read("covers").map(name => ({ name, data: new Uint8Array(readFileSync(join(profile, "covers", name))) })), ...added.filter(file => file.folder === "covers").map(({ name, data }) => ({ name, data: /** @type {Uint8Array} */ (data) }))];
     const subs = [...read("subs").map(name => ({ name, text: readFileSync(join(profile, "subs", name), "utf8") })), ...added.filter(file => file.folder === "subs").map(({ name, data }) => ({ name, text: String(data) }))];
     const { Speed, SeekBack, SeekForward } = config.read().Shared;
@@ -118,11 +119,12 @@ export async function openLibraryTables(profile) {
   function writeFiles(files) {
     for (const { folder, name, data } of files) { const path = join(profile, folder, name); writeFileSync(`${path}.pending`, data, { mode: 0o600 }); renameSync(`${path}.pending`, path); }
   }
-  const removeFiles = files => { for (const { folder, name } of files) rmSync(join(profile, folder, name), { force: true }); };
+  const removeFiles = (/** @type {{ folder: string, name: string }[]} */ files) => { for (const { folder, name } of files) rmSync(join(profile, folder, name), { force: true }); };
   async function saveState() {
     const text = JSON.stringify(device);
     if (text !== savedState) { await writeState(profile, device); savedState = text; }
   }
+  /** @param {SavedCopy | null} previous */
   async function savePrevious(previous) {
     const text = JSON.stringify(previous);
     if (text !== savedPrevious) { await writeFileAtomic(join(profile, stateFolder, previousName), text); savedPrevious = text; }
@@ -138,7 +140,7 @@ export async function openLibraryTables(profile) {
     } catch (error) { if (errorFacts(error).code !== "ENOENT") console.warn("Cannot read the copy of the library before the last change", errorFacts(error).name); return null; }
   }
 
-  /** The paths of own files follow the device links of the library. @param {any} draft @param {(mediaId: string) => number | undefined} mediaRow */
+  /** The paths of own files follow the device links of the library. @param {LibraryState} draft @param {(mediaId: string) => number | undefined} mediaRow */
   function saveFiles(draft, mediaRow) {
     const known = new Set(sql.all("SELECT path FROM media_file WHERE kind = ?", mediaFileKinds.downloaded).map(row => absolute(row.path))), wanted = new Map();
     for (const binding of Object.values(draft.bindings)) {
@@ -156,7 +158,7 @@ export async function openLibraryTables(profile) {
     }
   }
 
-  /** The complete state for library-store.js. */
+  /** The complete state for library-store.js. @returns {Promise<LibraryState>} */
   async function load() {
     await findFiles();
     const library = withMarks(tables.load(parts()));
@@ -171,7 +173,7 @@ export async function openLibraryTables(profile) {
     for (const file of present) { const mediaId = tables.mediaId(file.row.media); if (mediaId && used.has(mediaId)) bindings[file.key] = { mediaId, progressId: tableProgressId(mediaId), path: file.path }; }
     return { version: 1, identity: { prefix: `d${randomBytes(16).toString("hex")}`, counter: 0, generation: 0, revision: 0 }, library, bindings, previous: await readPrevious(), migrated: true, sync: newSyncState(), ...(device.operations ? { sourceFeeds: device.operations } : {}) };
   }
-  /** Saves the difference of two states. The draft gets the marks of removed recordings. */
+  /** Saves the difference of two states. The draft gets the marks of removed recordings. @param {LibraryState} before @param {LibraryState} draft */
   async function save(before, draft) {
     await savePrevious(draft.previous);
     const changes = tables.save(before.library, draft.library, (result, mediaRow) => { writeFiles(result.write); saveFiles(draft, mediaRow); });
@@ -245,10 +247,11 @@ export async function openLibraryTables(profile) {
     /** @type {{ device: string, error: unknown }[]} */
     const failed = [];
     for (const { device: name, bytes } of snapshots) {
+      /** @type {ReturnType<typeof openSnapshot> | undefined} */
       let other;
       try {
-        other = openSnapshot(bytes);
-        const joined = transaction(sql, () => { const result = mergeSnapshot(sql, other, openId === undefined ? undefined : tables.mediaRow(openId)); if (result) validateLibrary(withMarks(new LibraryTables(sql).load(parts()))); return result; });
+        const opened = other = openSnapshot(bytes);
+        const joined = transaction(sql, () => { const result = mergeSnapshot(sql, opened, openId === undefined ? undefined : tables.mediaRow(openId)); if (result) validateLibrary(withMarks(new LibraryTables(sql).load(parts()))); return result; });
         changed ||= joined;
       } catch (error) { failed.push({ device: name, error }); }
       finally { other?.close(); }
@@ -305,7 +308,9 @@ export async function openLibraryTables(profile) {
   const playback = {
     read() {
       const { Shared, Player } = config.read(), opened = sql.all("SELECT media.id, media.title, recent.opened FROM recent JOIN media ON media.id = recent.media ORDER BY recent.opened DESC");
-      const recent = [], links = [], sourceBindings = {}, urls = new Map();
+      /** @type {Record<string, string>} */
+      const sourceBindings = {};
+      const recent = [], links = [], urls = new Map();
       let lastId = null;
       for (const row of sql.all("SELECT media.id, provider.url_template, media.ext, media.title FROM media JOIN provider ON provider.id = media.provider WHERE provider.url_template IS NOT NULL")) urls.set(row.id, row.url_template.replace("{ext}", () => row.ext));
       for (const file of present) { const url = urls.get(file.row.media), key = url && linkKey(url); if (key) sourceBindings[file.key] = key; }
@@ -322,9 +327,9 @@ export async function openLibraryTables(profile) {
     },
     /** @param {any} value @param {(key: string) => string | undefined} mediaIdOf */
     async write(value, mediaIdOf) {
-      const row = mediaId => mediaId === undefined ? undefined : tables.mediaRow(mediaId), last = row(mediaIdOf(value.lastId ?? ""));
-      const newest = [...value.recent.map(entry => entry.id), ...value.links.map(entry => entry.id).reverse()].flatMap(key => row(mediaIdOf(key)) ?? []), wanted = new Set([...(last === undefined ? [] : [last]), ...newest]);
-      const queue = value.queue ? value.queue.mediaIds.flatMap((mediaId, idx) => { const media = row(mediaId); return media === undefined ? [] : [{ pos: idx - value.queue.idx, media }]; }) : [];
+      const row = (/** @type {string | undefined} */ mediaId) => mediaId === undefined ? undefined : tables.mediaRow(mediaId), last = row(mediaIdOf(value.lastId ?? ""));
+      const newest = [...value.recent.map((/** @type {{ id: string }} */ entry) => entry.id), ...value.links.map((/** @type {{ id: string }} */ entry) => entry.id).reverse()].flatMap(key => row(mediaIdOf(key)) ?? []), wanted = new Set([...(last === undefined ? [] : [last]), ...newest]);
+      const queue = value.queue ? value.queue.mediaIds.flatMap((/** @type {string} */ mediaId, /** @type {number} */ idx) => { const media = row(mediaId); return media === undefined ? [] : [{ pos: idx - value.queue.idx, media }]; }) : [];
       transaction(sql, () => {
         const saved = sql.all("SELECT media, opened FROM recent ORDER BY opened DESC"), known = new Set(saved.map(item => item.media));
         for (const { media } of saved) if (!wanted.has(media)) sql.run("DELETE FROM recent WHERE media = ?", media);
@@ -341,6 +346,7 @@ export async function openLibraryTables(profile) {
       savedSettings = text;
     },
   };
+  /** @param {any} value */
   const settingsText = value => JSON.stringify([value.speed, value.backward, value.forward, value.audioOnly, value.repeat, value.shuffle, value.preloadNext]);
 
   /** The list of downloads in the form that downloads.js uses. The requested quality is a part of the folder name of a download. */
@@ -348,7 +354,7 @@ export async function openLibraryTables(profile) {
     read() {
       const rows = sql.all("SELECT media_file.*, media.title, media.duration, media.ext, provider.url_template FROM media_file JOIN media ON media.id = media_file.media JOIN provider ON provider.id = media.provider WHERE media_file.kind = ? ORDER BY media_file.used", mediaFileKinds.downloaded);
       return rows.flatMap(row => {
-        const parts = absolute(row.path).split(/[\\/]/), at = parts.findLastIndex(part => /^[a-f0-9]{64}$/.test(part)), id = parts[at], audioOnly = (row.flags & mediaFileFlags.video) === 0;
+        const parts = absolute(row.path).split(/[\\/]/), at = parts.findLastIndex((/** @type {string} */ part) => /^[a-f0-9]{64}$/.test(part)), id = parts[at], audioOnly = (row.flags & mediaFileFlags.video) === 0;
         let source;
         try { source = linkSource(row.url_template.replace("{ext}", () => row.ext)); } catch { return []; }
         const quality = [480, 720, 1080].find(value => downloadId(source.id, audioOnly, value) === id);

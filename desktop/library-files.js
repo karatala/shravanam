@@ -11,7 +11,7 @@ const decoder = new TextDecoder();
 
 /** A library file is encrypted, but the application has no key in memory. */
 export class LibraryLockedError extends Error {
-  constructor(name) {
+  constructor(/** @type {string} */ name) {
     super(`The file ${name} is encrypted and the library is locked. Type the library password first.`);
     this.name = "LibraryLockedError";
     this.code = "locked";
@@ -23,10 +23,11 @@ export class LibraryLockedError extends Error {
  * It writes plain text. With a key it also reads the encrypted files of an earlier version, for their move to `shravanam.db`.
  * All actions run one after another. Each write replaces the complete file.
  */
-export function createLibraryFiles(profile) {
-  let key = null;
+export function createLibraryFiles(/** @type {string} */ profile) {
+  let /** @type {CryptoKey | null} */ key = null;
+  /** @type {Promise<unknown>} */
   let serial = Promise.resolve();
-  const path = name => { if (!libraryFileNames.includes(name)) throw new Error(`"${name}" is not a library file.`); return join(profile, name); };
+  const path = (/** @type {string} */ name) => { if (!libraryFileNames.includes(name)) throw new Error(`"${name}" is not a library file.`); return join(profile, name); };
   /**
    * @template Result
    * @param {() => Result | Promise<Result>} task
@@ -37,23 +38,23 @@ export function createLibraryFiles(profile) {
     serial = result.then(() => {}, () => {});
     return result;
   }
-  async function decode(name, bytes) {
+  async function decode(/** @type {string} */ name, /** @type {Uint8Array} */ bytes) {
     if (readEncryptedKind(bytes) === null) return decoder.decode(bytes);
     if (!key) throw new LibraryLockedError(name);
     // The file name binds the encrypted data to its place: a file that was renamed to another library file does not open.
     return decoder.decode(await decryptChunkedBytes(key, bytes, name));
   }
-  async function storedKind(name) {
+  async function storedKind(/** @type {string} */ name) {
     try { return readEncryptedKind(await readFile(path(name))) === null ? "plain" : "encrypted"; }
     catch (error) { if (errorFacts(error).code === "ENOENT") return "missing"; throw error; }
   }
   return {
     /** Sets the key that reads encrypted files. */
-    setKey(next) { return run(() => { key = next; }); },
+    setKey(/** @type {CryptoKey | null} */ next) { return run(() => { key = next; }); },
     /** Gives the text of a file. A missing file gives the usual ENOENT error. */
-    read(name) { const file = path(name); return run(async () => decode(name, await readFile(file))); },
-    write(name, text) { const file = path(name); return run(() => writeFileAtomic(file, text)); },
-    remove(name) { const file = path(name); return run(() => unlink(file).catch(error => { if (error.code !== "ENOENT") throw error; })); },
+    read(/** @type {string} */ name) { const file = path(name); return run(async () => decode(name, await readFile(file))); },
+    write(/** @type {string} */ name, /** @type {string} */ text) { const file = path(name); return run(() => writeFileAtomic(file, text)); },
+    remove(/** @type {string} */ name) { const file = path(name); return run(() => unlink(file).catch(error => { if (error.code !== "ENOENT") throw error; })); },
     /** Names of the files that are stored encrypted now. */
     async encryptedNames() {
       const names = [];

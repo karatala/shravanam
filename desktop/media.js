@@ -137,7 +137,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   /** The web address of a recording, for its audio download. @param {string} mediaId */
   const recordingUrl = mediaId => { const records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media?.kind === "media" && media.value.sourceId ? records.find(record => record.id === media.value.sourceId && record.kind === "source") : undefined; return source?.kind === "source" ? source.value.url : null; };
   /** How a job finds the local audio of a recording, or downloads it first: transcription and clips. */
-  const recordingAudio = { localCopy: async mediaId => { const url = recordingUrl(mediaId); return url && transcriptionDownloads ? transcriptionDownloads.localCopy(url) : null; }, downloadAudio: async mediaId => { const url = recordingUrl(mediaId); if (!url || !transcriptionDownloads) return null; await transcriptionDownloads.download(url); return url; }, audioJobs: url => transcriptionDownloads?.jobsOf(url) ?? [], resolveMedia: mediaId => {const source=library.resolve(mediaId),media=library.snapshot().records.find(record=>record.id===mediaId&&record.kind==="media");return source?{...source,file:media?.value.file??null}:source;} };
+  const recordingAudio = { localCopy: async mediaId => { const url = recordingUrl(mediaId); return url && transcriptionDownloads ? transcriptionDownloads.localCopy(url) : null; }, downloadAudio: async mediaId => { const url = recordingUrl(mediaId); if (!url || !transcriptionDownloads) return null; await transcriptionDownloads.download(url); return url; }, audioJobs: url => transcriptionDownloads?.jobsOf(url) ?? [], resolveMedia: mediaId => {const source=library.resolve(mediaId),media=recordOf(library.snapshot().records,"media",mediaId);return source?{...source,file:media?.value.file??null}:source;} };
   const clipper = await createClipper(profile, { ...recordingAudio, library: () => library.snapshot() }, dependencies.clip);
   const transcription = await createTranscription(profile, { ...recordingAudio, generation: () => library.generation(), saveResult: (mediaId, value, generation, source) => { if (closing) throw new DataError("changed"); return library.put("text", value, undefined, generation, source); } }, dependencies.transcription);
   const history = createListeningHistory(library.deviceId());
@@ -338,8 +338,8 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   }
   /** The place where a link starts, as a part of the whole recording. */
   function startShare(source, position) {
-    const binding = library.binding(source.id), duration = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value.duration ?? 0 : 0;
-    return duration > 0 ? Math.min(1, (position ?? library.position(binding)) / duration) : position ? null : 0;
+    const binding = library.binding(source.id), duration = binding ? recordOf(library.snapshot().records, "progress", binding.progressId)?.value.duration ?? 0 : 0;
+    return binding && duration > 0 ? Math.min(1, (position ?? library.position(binding)) / duration) : position ? null : 0;
   }
   async function resolveLink({ source, explicit, position }, signal) {
     const cache = streamCache && tables.config.read().Downloads.AudioCache ? streamCache : null, recordingId = source.site ? source.id : source.videoId;
@@ -574,9 +574,9 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     forgetRecordings(new Set(known.filter(key => !library.binding(key))), new Set([...before].filter(id => !present.has(id))));
     journal.progress = null;
     // The open recording moves to the later position of another device. Without this step the old position would replace it at the next save.
-    const binding = library.binding(currentId), progress = binding && library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value;
+    const binding = library.binding(currentId), progress = binding && recordOf(library.snapshot().records, "progress", binding.progressId)?.value;
     const time = progress && (progress.completed && progress.duration > 0 ? progress.duration : progress.position);
-    if (time !== undefined && Math.abs(time - player.state.time) > 1) {
+    if (progress && time !== undefined && Math.abs(time - player.state.time) > 1) {
       history.reset();
       if (player.loaded) { await player.request(["seek", time, "absolute+exact"]); if (!player.state.duration || time < player.state.duration) { player.ended = false; endedHandled = false; } }
       player.state.time = time;
@@ -702,7 +702,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     /** Links a file that came from the library folder with its recording. @param {string} mediaId @param {string} path @returns {Promise<void>} */
     attachCopy(mediaId, path) {
       const result = serial.then(async () => {
-        const entry = await inspectPath(path), records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media && records.find(record => record.id === media.value.sourceId && record.kind === "source");
+        const entry = await inspectPath(path), records = library.snapshot().records, media = recordOf(records, "media", mediaId), source = media && recordOf(records, "source", media.value.sourceId);
         await library.bindCopy(entry.id, mediaId, entry.path);
         if (source) sourceBindings[entry.id] = linkSource(source.value.url).id;
       });
@@ -772,14 +772,14 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       const id = lastId && !purged.has(lastId) ? lastId : recent.find(entry => !purged.has(entry.id))?.id ?? [...links.keys()].filter(key => !purged.has(key)).at(-1);
       if (!id) return;
       const source = links.get(id), binding = library.binding(id);
-      const progress = binding ? library.snapshot().records.find(record => record.id === binding.progressId && record.kind === "progress")?.value : null;
+      const progress = binding ? recordOf(library.snapshot().records, "progress", binding.progressId)?.value : null;
       const position = progress ? progress.completed && progress.duration > 0 ? progress.duration : progress.position : 0;
       // The saved queue belongs to the last recording: restore it whole instead of a one-item session.
       const restoredQueue = id === lastId && savedQueue && (savedQueue.idx < 0 || savedQueue.mediaIds[savedQueue.idx] === binding?.mediaId) ? savedQueue : null;
       savedQueue = null;
       if (restoredQueue) activePlaylist = restoredQueue;
       if (source && binding) {
-        const record = library.snapshot().records.find(record => record.id === binding.mediaId && record.kind === "media");
+        const record = recordOf(library.snapshot().records, "media", binding.mediaId);
         state.items = [{ id, name: record?.value.title ?? source.name, kind: source.kind }];
         currentId = id;
         Object.assign(player.state, { time: position, duration: progress?.duration ?? 0, paused: true, loading: false });

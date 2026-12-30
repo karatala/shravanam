@@ -25,7 +25,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     if ((saved.path !== null && typeof saved.path !== "string") || typeof saved.prompted !== "boolean") throw failure();
     config = { path: saved.path, prompted: saved.prompted };
   } catch (error) { if (errorFacts(error).code !== "ENOENT") throw failure(); }
-  async function save(next) {
+  async function save(/** @type {typeof config} */ next) {
     await writeFileAtomic(configPath, JSON.stringify(next));
     config = next;
   }
@@ -48,7 +48,7 @@ export async function createDataFolder(profile, picker = chooseSystemDataFolder,
     return { supported: true, configured: Boolean(path), label: path, ...(webdav ? { webdav } : {}), prompted: config.prompted || Boolean(path), available };
   }
   /** @returns {Promise<any>} */
-  async function perform(request) {
+  async function perform(/** @type {unknown} */ request) {
     if (!validFolderRequest(request)) throw failure();
     if (request.type === "exchange") { const library = exchange(); if (!library) throw failure(); return library.request(request.command); }
     if (request.type === "state") return state();

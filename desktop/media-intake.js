@@ -7,7 +7,7 @@ import { primaryRecords } from "../src/library.ts";
 import { recordsOf } from "./library-links.js";
 import { youtubeSource } from "./youtube.js";
 
-/** Checks one media file and gives its private identity. */
+/** Checks one media file and gives its private identity. @param {string} candidate @returns {Promise<{ id: string, path: string, name: string, title?: string, kind: "audio" | "video", file: import("../src/data/model.ts").FileIdentity }>} */
 export async function inspectPath(candidate) {
   const path = await realpath(candidate);
   const metadata = await stat(path);

@@ -38,7 +38,7 @@ const oldSettings = [
 
 /** @param {import("../src/system-controls.ts").SystemControlSettings} settings */
 export function hotkeyChanges(settings) {
-  const key = action => settings.shortcuts.find(shortcut => shortcut.action === action)?.key ?? "";
+  const key = (/** @type {string} */ action) => settings.shortcuts.find(shortcut => shortcut.action === action)?.key ?? "";
   return { MediaKeys: settings.mediaEnabled, PlayPause: key("toggle"), Back: key("back"), Forward: key("forward"), Open: key("open") };
 }
 
@@ -52,7 +52,7 @@ export function createConfigFile(profile) {
   const path = resolve(join(profile, configName));
   /** @type {Set<string>} */
   const reported = new Set();
-  const warn = text => { if (!reported.has(text)) { reported.add(text); console.warn(text); } };
+  const warn = (/** @type {string} */ text) => { if (!reported.has(text)) { reported.add(text); console.warn(text); } };
   function open() {
     const text = readText(path);
     const document = new IniDocument(configName, text ?? "");

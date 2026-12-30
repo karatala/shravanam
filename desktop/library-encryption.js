@@ -19,7 +19,7 @@ const messages = {
   storage: "Cannot read the library files. Check access to the app data folder, then try again. Nothing was changed. / Не удалось прочитать файлы библиотеки. Проверьте доступ к папке данных приложения и повторите. Ничего не изменено.",
 };
 /** An error with a text for the person in the form "English / Русский". It never has a password, a key or data. */
-const failure = (code, cause) => Object.assign(new Error(messages[code], cause ? { cause } : undefined), { code });
+const failure = (/** @type {keyof typeof messages} */ code, /** @type {unknown} */ cause = undefined) => Object.assign(new Error(messages[code], cause ? { cause } : undefined), { code });
 
 /**
  * Opens libraries that an earlier version encrypted, one time, so they can move to `shravanam.db`. The old files are only read.
@@ -35,7 +35,7 @@ export async function createLibraryEncryption(profile, { sources = [profile], se
   let current = { status: "open", damagedFile: null, folder: profile };
   /** @type {Uint8Array | null} */
   let envelope = null;
-  let finish = value => {};
+  let finish = (/** @type {typeof opened} */ value) => {};
   /** @type {Promise<typeof opened>} */
   const open = new Promise(resolve => { finish = resolve; });
   /** @type {Promise<unknown>} */
@@ -80,7 +80,7 @@ export async function createLibraryEncryption(profile, { sources = [profile], se
         if (request.type === "state") return current;
         if (!envelope || current.status !== "locked" && current.status !== "data-damaged") throw failure("state");
         try { await openWith(await (request.type === "unlock" ? openWithPassword(envelope, request.password) : openWithRecoveryKey(envelope, request.recoveryKey))); }
-        catch (error) { throw error instanceof EncryptionError && Object.hasOwn(messages, error.code) ? failure(error.code) : failure("storage", error); }
+        catch (error) { throw error instanceof EncryptionError && Object.hasOwn(messages, error.code) ? failure(/** @type {keyof typeof messages} */ (error.code)) : failure("storage", error); }
         return current;
       });
       serial = result.catch(() => {});

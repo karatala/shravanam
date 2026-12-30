@@ -25,7 +25,7 @@ export function recordsOf(records, kind) {
 export const recordOf = (records, kind, id) => recordsOf(records, kind).find(record => record.id === id);
 /** @param {string} url */
 export const linkSource = url => { try { return youtubeSource(url); } catch (error) { if (isSiteSource(url)) return siteSource(url); throw error; } };
-/** Sources of the recent links in the settings. An invalid link is left out. */
+/** Sources of the recent links in the settings. An invalid link is left out. @param {unknown} links */
 export function savedLinks(links) {
   return (Array.isArray(links) ? links.slice(0, 20) : []).flatMap(saved => {
     try {

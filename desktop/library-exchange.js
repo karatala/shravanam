@@ -18,7 +18,7 @@ import { errorFacts } from "./error-facts.js";
 /** @typedef {import("../src/exchange-device.ts").PendingFile} PendingFile */
 /** A recording with its ready files on this computer. @typedef {import("../src/exchange-device.ts").MediaItem & { files: { path: string, size: number }[] }} DesktopItem */
 
-const missing = error => { if (error.code !== "ENOENT") throw error; return null; };
+const missing = (/** @type {unknown} */ error) => { if (errorFacts(error).code !== "ENOENT") throw error; return null; };
 /** @param {import("node:fs").Stats} info */
 const factOf = info => ({ fact: `${info.size}:${Math.trunc(info.mtimeMs)}`, size: info.size, time: Math.trunc(info.mtimeMs) });
 /** @param {string} path */
@@ -64,8 +64,8 @@ const diskFolder = root => ({
  * @param {{ tables: import("./library-tables.js").OpenTables, media: Pick<Awaited<ReturnType<typeof import("./media.js").createMediaPlayer>>, "joinDevices" | "saveLibrary" | "attachCopy">, secrets?: import("../src/device-secret.ts").DeviceSecretStore, serverSecrets?: import("../src/device-secret.ts").DeviceSecretStore, fetcher?: import("../src/webdav-folder.ts").DavFetch, iterations?: number }} options `secrets` keeps the key of the folder and `serverSecrets` the WebDAV login.
  */
 export async function createLibraryExchange(profile, { tables, media, secrets = unsupportedDeviceSecrets, serverSecrets = unsupportedDeviceSecrets, fetcher, iterations }) {
-  const statePath = name => join(profile, stateFolder, name), copyPath = (code, name) => join(profile, "media", code, name);
-  const factHere = id => { const info = statSync(join(profile, id), { throwIfNoEntry: false }); return info ? factOf(info).fact : null; };
+  const statePath = (/** @type {string} */ name) => join(profile, stateFolder, name), copyPath = (/** @type {string} */ code, /** @type {string} */ name) => join(profile, "media", code, name);
+  const factHere = (/** @type {string} */ id) => { const info = statSync(join(profile, id), { throwIfNoEntry: false }); return info ? factOf(info).fact : null; };
   /** @type {import("../src/exchange-device.ts").MediaDevice} */
   const mediaDevice = {
     async recordings() {

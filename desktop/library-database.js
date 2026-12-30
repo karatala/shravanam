@@ -32,13 +32,14 @@ export function openLibraryDatabase(path) {
   return sql;
 }
 
+/** @import { SqlValue } from "../src/data/db/schema.ts" */
 /** Opens the snapshot of another device in memory. @param {Uint8Array} bytes @returns {import("../src/data/db/schema.ts").Sql & { close(): void }} */
 export function openSnapshot(bytes) {
   const database = Database.deserialize(bytes, { readonly: true });
   const sql = {
-    exec(text) { database.exec(text); },
-    run(text, ...values) { database.query(text).run(...values); },
-    all(text, ...values) { return /** @type {any[]} */ (database.query(text).all(...values)); },
+    exec(/** @type {string} */ text) { database.exec(text); },
+    run(/** @type {string} */ text, /** @type {SqlValue[]} */ ...values) { database.query(text).run(...values); },
+    all(/** @type {string} */ text, /** @type {SqlValue[]} */ ...values) { return /** @type {any[]} */ (database.query(text).all(...values)); },
     close() { database.close(); },
   };
   try {
