@@ -156,7 +156,7 @@ function videoPlayer() {
   player.audioHeaders = ["User-Agent: audio-client"];
   player.state.time = 90;
   player.state.paused = false;
-  player.request = async (command, timeout, asynchronous) => { commands.push({ command, asynchronous }); if (command[0] === "video-add") { await addition.promise; attached = true; } if (command[0] === "get_property" && command[1] === "track-list") return attached ? [{ id: 3, type: "video", external: true, "external-filename": "https://video.example.test/track" }, { id: 4, type: "audio", external: true, "external-filename": "https://video.example.test/track" }] : []; };
+  player.request = async (command, timeout, asynchronous) => { commands.push({ command, asynchronous }); if (command[0] === "video-add") { await addition.promise; attached = true; } if (command[1] === "video-params") return { w: 1920 }; if (command[0] === "get_property" && command[1] === "track-list") return attached ? [{ id: 3, type: "video", external: true, "external-filename": "https://video.example.test/track" }, { id: 4, type: "audio", external: true, "external-filename": "https://video.example.test/track" }] : []; };
   return { player, commands, addition };
 }
 
@@ -172,7 +172,31 @@ test("mpv video attachment uses asynchronous IPC, restores audio headers, and le
   expect(player.state.time).toBe(90);
   expect(player.state.paused).toBe(false);
   expect(player.videoTrackId).toBe(3);
+  // The track is selected again after its first data, so its picture starts at the present time.
+  expect(commands.filter(item => item.command[1] === "vid").map(item => item.command[2])).toEqual([3, "no", 3]);
 });
+
+test("a video window that is already open is not started again", async () => {
+  const { player, commands, addition } = videoPlayer();
+  player.videoWindowOpen = true;
+  addition.resolve();
+  expect(await player.addVideo({ url: "https://video.example.test/track", headers: [] })).toBe(true);
+  expect(commands.filter(item => item.command[1] === "vid").map(item => item.command[2])).toEqual([3]);
+});
+
+test("a link of a downloaded recording plays its file, and Watch asks for a video file", () => fixture(async ({ profile, media, engine, resolutions }) => {
+  const path = join(profile, "talk.mp3"), url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", asked = [];
+  await writeFile(path, "fixture");
+  media.attachTranscriptionDownloads({ download: async () => {}, localCopy: async () => null, jobsOf: () => [], playableCopy: async (address, audioOnly) => { asked.push([address, audioOnly]); return audioOnly ? { path, title: "Talk" } : null; } });
+  const state = await media.command({ type: "open-youtube", url: url + "&t=30", audioOnly: true });
+  expect(state).toMatchObject({ error: null, offline: true, time: 30 });
+  expect(engine.loads).toHaveLength(1);
+  expect(engine.loads[0].endsWith("talk.mp3")).toBe(true);
+  expect(resolutions).toEqual([]);
+  await media.command({ type: "open-youtube", url, audioOnly: false });
+  expect(engine.loads.at(-1)).toBe("https://audio.example.test/track");
+  expect(asked).toEqual([[url, true], [url, false]]);
+}));
 
 test("disabling video removes a late-added external track without selecting it", async () => {
   const { player, commands, addition } = videoPlayer();
@@ -203,6 +227,7 @@ test("mpv audio and video tracks can share the same numeric ID", async () => {
   let attached = false;
   player.request = async command => {
     if (command[0] === "video-add") attached = true;
+    if (command[1] === "video-params") return { w: 1920 };
     if (command[1] === "track-list") return [{ id: 1, type: "audio" }, ...(attached ? [{ id: 1, type: "video", external: true, "external-filename": "https://video.example.test/track" }] : [])];
   };
   expect(await player.addVideo({ url: "https://video.example.test/track", headers: [] })).toBe(true);

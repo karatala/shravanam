@@ -89,7 +89,7 @@ export async function resolveSite(source, signal, dependencies = {}) {
           try { stream = await dependencies.fallback(source.url, signal); }
           catch (problem) { if (signal?.aborted) throw problem; throw failure("missing", source.url); }
           await guard(stream.url);
-          return { url: stream.url, title: stream.title || hostName(source.url), headers: stream.headers, duration: stream.duration, mediaType: stream.mediaType ?? "audio", extension: stream.extension, site: null };
+          return { url: stream.url, title: stream.title || hostName(source.url), headers: stream.headers, duration: stream.duration, mediaType: stream.mediaType ?? "audio", extension: stream.extension, site: null, ...(stream.list ? { list: true } : {}) };
         }
       }
       else media = { url: page.media, auth: source.auth };

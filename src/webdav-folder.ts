@@ -21,6 +21,7 @@ const problem = {
   login: (user: string) => `The server did not accept the user name "${user}" or the password. Check both. Many servers need a separate application password: create it in the security settings of your account there. / Сервер не принял имя «${user}» или пароль. Проверьте их. Многим серверам нужен отдельный пароль приложения: создайте его там в настройках безопасности вашего аккаунта.`,
   folder: (url: string) => `The server answers, but the folder ${url} cannot be used. Check the address in the WebDAV section of your server settings and create the parent folder, for example ${addressExample} / Сервер отвечает, но папку ${url} использовать нельзя. Сверьте адрес с разделом WebDAV в настройках сервера и создайте родительскую папку, например ${addressExample}`,
   server: (host: string) => `Cannot connect to the server ${host}. Check the internet connection and the address, then try again. / Не удалось подключиться к серверу ${host}. Проверьте интернет и адрес, затем повторите.`,
+  certificate: (host: string) => `The server ${host} answers, but its security certificate is not trusted, so the password was not sent. Put a valid certificate for ${host} on the server, for example a free one from Let's Encrypt, then try again. / Сервер ${host} отвечает, но его сертификат безопасности не доверенный, поэтому пароль не отправлен. Установите на сервере действующий сертификат для ${host}, например бесплатный от Let's Encrypt, и повторите.`,
 };
 const requestLimit = 30_000, stallLimit = 120_000, listingLimit = 32 * 1024 * 1024;
 class DavStatus extends Error { constructor(readonly status: number) { super(`The WebDAV server answered ${status}`); } }
@@ -162,7 +163,8 @@ export function createWebDavConnection(secrets: DeviceSecretStore, fetcher?: Dav
       catch (error) {
         console.warn("Cannot connect to the WebDAV folder", (error as Error).message);
         if (error instanceof DavStatus) throw new Error(error.status === 401 || error.status === 403 ? problem.login(next.user) : problem.folder(next.url));
-        throw new Error(problem.server(new URL(next.url).host));
+        const host = new URL(next.url).host;
+        throw new Error(/CERT|LEAF_SIGNATURE/.test(String((error as { code?: unknown }).code)) ? problem.certificate(host) : problem.server(host));
       }
       login = next; loaded = true;
       if (remember && secrets.supported) await secrets.store(new TextEncoder().encode(JSON.stringify(next))); else await secrets.remove();

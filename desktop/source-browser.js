@@ -43,7 +43,7 @@ export async function createSourceBrowser({ profile, origin, media, getApplicati
   media.attachFeedDownloads?.((/** @type {Parameters<typeof downloads.enqueueFeed>[0]} */ download) => downloads.enqueueFeed(download));
   media.attachOwnedDownloads?.((/** @type {string[]} */ urls) => downloads.removeRecordings(urls), (/** @type {string} */ sourceId) => downloads.unfinished(sourceId));
   // A transcription of a recording without a local copy downloads its audio first (owner decision of 2026-12-28).
-  media.attachTranscriptionDownloads?.({ download: (/** @type {string} */ url) => downloads.download(url, true, 720), localCopy: (/** @type {string} */ url) => downloads.localCopy(url), jobsOf: (/** @type {string} */ url) => downloads.jobsOf(url) });
+  media.attachTranscriptionDownloads?.({ download: (/** @type {string} */ url) => downloads.download(url, true, 720), localCopy: (/** @type {string} */ url) => downloads.localCopy(url), playableCopy: (/** @type {string} */ url, /** @type {boolean} */ audioOnly) => downloads.playableCopy(url, audioOnly), jobsOf: (/** @type {string} */ url) => downloads.jobsOf(url) });
   let browser = /** @type {OpenBrowser | null} */ (null);
   let sourceWindow = /** @type {BrowserWindow | null} */ (null);
   let opening = /** @type {Promise<void> | null} */ (null);

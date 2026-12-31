@@ -1,5 +1,7 @@
 import type { FileAction } from "./storage-policy";
 export const defaultDownloadPreferences = { autoAudio: true };
+/** For a site that gives only a list of parts (HLS) instead of one file. */
+export const siteListFormat = "bestaudio[protocol^=m3u8]/best[protocol^=m3u8]";
 // Streaming and audio downloads select the same format, so cached stream bytes are reused by the download.
 export const mediaCachePolicy = { audioFormat: "bestaudio[protocol=https]/best[protocol=https]", cacheBytes: 4 * 1024 ** 3, keepDays: 14, saveAfterSeconds: 30 } as const;
 export type DownloadStatus = { url: string; audioOnly: boolean; quality: number; status: string; error?: string; /** Saved by the application itself. It can disappear, so it is not a download yet. */ cached?: boolean };

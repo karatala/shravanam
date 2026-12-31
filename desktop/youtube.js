@@ -8,7 +8,7 @@ import { metadataOptions, validSubtitleLanguage, commentExtractorArguments, vali
 import { validImageDataUrl } from "../src/data/model.ts";
 import { feedArguments } from "../src/source-feeds.ts";
 import { redactLog } from "../src/local-log.ts";
-import { mediaCachePolicy } from "../src/offline-downloads.ts";
+import { mediaCachePolicy, siteListFormat } from "../src/offline-downloads.ts";
 import { youtubeAddress } from "../src/youtube-address.ts";
 import { errorFacts } from "./error-facts.js";
 /** @import { DownloaderTools, YouTubeSource } from "./types.d.ts" */
@@ -145,6 +145,9 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
   } finally { await rm(directory, { recursive: true, force: true }); }
 }
 
+/** A usual file first. Some sites, for example SoundCloud, give only a list of parts (HLS): the player reads it, and yt-dlp joins the parts of a download. */
+const siteStreamFormat = "bestaudio[protocol=https]/best[protocol=https]/" + siteListFormat;
+
 /**
  * Last attempt for a page of an unknown site that the person pasted or chose to download themselves, after the site
  * parsers, RSS, JSON-LD and audio tags found no media. Never call it for subscriptions or other automatic work.
@@ -154,7 +157,7 @@ export async function extractLibraryMetadata(url, language, signal, request = {}
 export async function resolveSiteFallback(url, signal, dependencies = {}) {
   if (typeof url !== "string" || url.length > 2048 || !/^https:\/\/[A-Za-z0-9.-]+\/[^\s#]*$/.test(url)) throw new Error("Invalid site link");
   const executable = await (dependencies.findDownloader ?? findDownloader)();
-  const args = [...(dependencies.arguments ?? downloaderArguments)(), "--skip-download", "--dump-single-json", "-f", "bestaudio[protocol=https]/best[protocol=https]", "--", url];
+  const args = [...(dependencies.arguments ?? downloaderArguments)(), "--skip-download", "--dump-single-json", "-f", siteStreamFormat, "--", url];
   const stdout = await new Promise((resolveOutput, reject) => (dependencies.execFile ?? execFile)(executable, args, { signal, timeout: 60000, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: false }, (/** @type {(Error & { code?: unknown }) | null} */ error, /** @type {string} */ output) => error ? reject(Object.assign(new Error("Site extraction failed"), { code: error.code === "missing-downloader" ? error.code : undefined })) : resolveOutput(output)));
   const info = JSON.parse(stdout);
   if (!info || info._type === "playlist" || info.is_live || info.live_status === "is_upcoming") throw new Error("Unsupported site media");
@@ -166,7 +169,7 @@ export async function resolveSiteFallback(url, signal, dependencies = {}) {
     return `${name}: ${value}`;
   });
   const hasVideo = Boolean(format.vcodec && format.vcodec !== "none");
-  return { url: address.href, headers, title: typeof info.title === "string" ? info.title.slice(0, 300) : "", duration: Number.isFinite(info.duration) ? info.duration : undefined, mediaType: hasVideo ? "video" : "audio", extension: typeof format.ext === "string" && /^[a-z0-9]{2,5}$/.test(format.ext) ? format.ext : null };
+  return { url: address.href, headers, title: typeof info.title === "string" ? info.title.slice(0, 300) : "", duration: Number.isFinite(info.duration) ? info.duration : undefined, mediaType: hasVideo ? "video" : "audio", extension: typeof format.ext === "string" && /^[a-z0-9]{2,5}$/.test(format.ext) ? format.ext : null, ...(String(format.protocol).startsWith("m3u8") ? { list: true } : {}) };
 }
 
 async function resolveStreams(/** @type {YouTubeSource} */ source, /** @type {"audio" | "video" | "watch"} */ mode, /** @type {AbortSignal | undefined} */ signal) {

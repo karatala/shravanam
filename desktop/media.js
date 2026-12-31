@@ -132,7 +132,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
   const streamCache = dependencies.mediaCache !== undefined ? dependencies.mediaCache : dependencies.Player ? null : await createMediaCache(profile, { inUse: cacheInUse, keepDays: tables.config.read().Cache.KeepDays, limitBytes: tables.config.read().Cache.MaxMb * 1024 ** 2, saveLimit: bytes => tables.config.save({ Cache: { MaxMb: Math.round(bytes / 1024 ** 2) } }) }).catch(error => { console.warn("Cannot start the stream cache; streams play directly", error.code ?? ""); return null; });
   const relinker = createRelinker(library, dependencies.chooseRelink);
   const coverCache = createCoverCache(profile, dependencies.fetchCover ? { fetchCover: dependencies.fetchCover } : {});
-  /** The download owner of source-browser.js, for transcription of a recording without a local copy. @type {{ download: (url: string) => Promise<unknown>, localCopy: (url: string) => Promise<string | null>, jobsOf: (url: string) => { status: string, request: { type: string, url: string }, bytes: number, total: number }[] } | null} */
+  /** The download owner of source-browser.js, for transcription of a recording without a local copy and for playback of a downloaded one. @type {{ download: (url: string) => Promise<unknown>, localCopy: (url: string) => Promise<string | null>, playableCopy?: (url: string, audioOnly: boolean) => Promise<{ path: string, title: string } | null>, jobsOf: (url: string) => { status: string, request: { type: string, url: string }, bytes: number, total: number }[] } | null} */
   let transcriptionDownloads = null;
   /** The web address of a recording, for its audio download. @param {string} mediaId */
   const recordingUrl = mediaId => { const records = library.snapshot().records, media = records.find(record => record.id === mediaId && record.kind === "media"), source = media?.kind === "media" && media.value.sourceId ? records.find(record => record.id === media.value.sourceId && record.kind === "source") : undefined; return source?.kind === "source" ? source.value.url : null; };
@@ -458,6 +458,20 @@ export async function createMediaPlayer(profile, dependencies = {}) {
     }).map(record => record.id));
     return new Set(records.filter(record => record.kind === "media" && !trashed.has(record.id) && (local.has(record.id) || sources.has(record.value.sourceId ?? ""))).map(record => record.id));
   }
+  /** Plays the downloaded file of a link. */
+  async function playDownloaded(/** @type {string} */ path, /** @type {LinkSource} */ source, /** @type {boolean} */ audioOnly, /** @type {string} */ title, position = /** @type {number | undefined} */ (undefined)) {
+    const entry = await inspectPath(path);
+    if (typeof title === "string") entry.title = title.slice(0, 300);
+    await saveSettings();
+    register(entry);
+    remember([entry]);
+    sourceBindings[entry.id] = source.id;
+    const binding = await bindLibrarySource(source, title ?? entry.name);
+    await library.bindAlias(entry.id, binding.mediaId, entry.path);
+    positions[source.id] ??= positions[entry.id] ?? 0;
+    await player.setAudioOnly(audioOnly);
+    await select(entry.id, true, position);
+  }
   async function playLibraryMedia(/** @type {string} */ mediaId, /** @type {number} */ position, explicit = false) {
     const record = recordOf(primaryRecords(library.snapshot()), "media", mediaId);
     if (!record) throw new Error("Cannot find this library item. Refresh the library. / Элемент библиотеки не найден. Обновите библиотеку.");
@@ -752,18 +766,7 @@ export async function createMediaPlayer(profile, dependencies = {}) {
       openedExplicitly = true;
       return queue(async () => {
         activePlaylist = null;
-        const source = linkSource(url);
-        const entry = await inspectPath(path);
-        if (typeof title === "string") entry.title = title.slice(0, 300);
-        await saveSettings();
-        register(entry);
-        remember([entry]);
-        sourceBindings[entry.id] = source.id;
-        const binding = await bindLibrarySource(source, title ?? entry.name);
-        await library.bindAlias(entry.id, binding.mediaId, entry.path);
-        positions[source.id] ??= positions[entry.id] ?? 0;
-        await player.setAudioOnly(audioOnly);
-        await select(entry.id);
+        await playDownloaded(path, linkSource(url), audioOnly, title);
       });
     },
     restoreLast() { return queue(async () => {
@@ -844,7 +847,11 @@ export async function createMediaPlayer(profile, dependencies = {}) {
         }
         if (command.type === "open-youtube") {
           const source = linkSource(command.url);
-          await selectLink(source, true, "start" in source ? source.start : undefined, command.audioOnly, true);
+          const start = "start" in source ? source.start : undefined, audioOnly = command.audioOnly ?? player.audioOnly;
+          // A downloaded recording plays from its file, also without a network.
+          const copy = await transcriptionDownloads?.playableCopy?.(source.url, audioOnly);
+          if (copy) await playDownloaded(copy.path, source, audioOnly, copy.title, start);
+          else await selectLink(source, true, start, command.audioOnly, true);
         }
         if (command.type === "recent") await openRecent(command.id, true);
         if (command.type === "select") await select(command.id, true, undefined, true);

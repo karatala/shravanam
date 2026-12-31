@@ -19,7 +19,7 @@ export type PageTools = {
   onInsecure?: () => void;
   allowMedia?: boolean;
   typed?: boolean;
-  fallback?: (url: string, signal?: AbortSignal) => Promise<{ url: string; title: string; headers: string[]; duration?: number; mediaType?: string; extension?: string }>;
+  fallback?: (url: string, signal?: AbortSignal) => Promise<{ url: string; title: string; headers: string[]; duration?: number; mediaType?: string; extension?: string; list?: boolean }>;
 };
 /** What a yt-dlp run can get from its caller. */
 export type DownloaderTools = {
@@ -55,7 +55,7 @@ export type CacheEntry = {
 };
 export type OpenEntry = CacheEntry & { source: NonNullable<CacheEntry["source"]> };
 /** The media of a site recording, ready for the player or a download. */
-export type SiteStream = { url: string; title: string; headers: string[]; description?: string; duration?: number; mediaType: string; extension?: string; site: ReturnType<typeof import("../src/sites/resolve.ts").siteMediaFromPage> | null; insecure?: boolean; size?: number; formatId?: string };
+export type SiteStream = { url: string; title: string; headers: string[]; description?: string; duration?: number; mediaType: string; extension?: string; site: ReturnType<typeof import("../src/sites/resolve.ts").siteMediaFromPage> | null; insecure?: boolean; size?: number; formatId?: string; /** The address is a list of parts (HLS), not a file. */ list?: boolean };
 export type DownloadStatus = import("../src/sources.ts").DownloadItem["status"];
 export type DownloadRecord = {
   id: string;

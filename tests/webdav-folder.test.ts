@@ -94,6 +94,7 @@ test("a wrong connection says what to change and keeps the earlier folder", asyn
     server.state.offline = true;
     await expect(first.connect()).rejects.toThrow("Cannot connect to the server dav.test");
     server.state.offline = false;
+    for (const code of ["DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID"]) await expect(createWebDavConnection(memorySecrets(), () => Promise.reject(Object.assign(new Error("tls"), { code }))).connect({ url: server.url, user: "anna", password: "secret" }, false)).rejects.toThrow("certificate is not trusted");
     expect(first.exchange.folder()).toBe(shared);
     expect(first.exchange.webdav()).toMatchObject({ url: "" });
     await first.connect();

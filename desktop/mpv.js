@@ -325,6 +325,21 @@ export class MpvPlayer {
     }
   }
 
+  /**
+   * mpv reads a track that was added during playback from its first second, so a picture for the present time would come only after all earlier parts.
+   * When the track has its first data, selecting it again moves only this track to the present time. The sound does not stop, as it would with a seek.
+   * @param {number} trackId @param {() => boolean} wanted
+   */
+  async moveVideoToNow(trackId, wanted) {
+    for (let attempt = 0; attempt < 200 && wanted() && !this.videoWindowOpen; attempt++) {
+      if (await this.request(["get_property", "video-params"]).catch(() => null)) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!wanted() || this.videoWindowOpen) return;
+    await this.request(["set_property", "vid", "no"]);
+    if (wanted()) await this.request(["set_property", "vid", trackId]);
+  }
+
   async addVideo(/** @type {{ url: string, headers: string[] }} */ stream) {
     if (!this.loaded || this.audioOnly) return false;
     const mediaGeneration = this.mediaGeneration;
@@ -360,6 +375,7 @@ export class MpvPlayer {
       await this.request(["set_property", "video-sync", "audio"]);
       if (!wanted()) return false;
       await this.request(["set_property", "vid", track.id]);
+      await this.moveVideoToNow(track.id, wanted);
       if (!wanted()) return false;
       activated = true;
       return true;

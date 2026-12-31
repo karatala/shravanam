@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveSite, siteSource } from "../desktop/site-media.js";
 import { resolveSiteFallback } from "../desktop/youtube.js";
+import { sourceFailure } from "../src/sources.ts";
 
 const fixture = name => readFileSync(join(import.meta.dir, "fixtures", "sites", name), "utf8").replace(/\r\n/g, "\n");
 const guest = fixture("audioveda-item-guest.html");
@@ -89,6 +90,22 @@ test("the yt-dlp site fallback sends no cookies and keeps only safe stream facts
   expect(stream).toEqual({ url: "https://media.example.org/a.mp3", headers: ["User-Agent: UA"], title: "Talk", duration: 61, mediaType: "audio", extension: "mp3" });
   await expect(resolveSiteFallback("https://example.org/list", undefined, { findDownloader: async () => "yt-dlp", arguments: () => [], execFile: (file, values, options, done) => done(null, JSON.stringify({ _type: "playlist" })) })).rejects.toThrow();
 });
+
+test("a site that gives only a list of parts plays, and its stream is marked", async () => {
+  let args;
+  const output = JSON.stringify({ title: "Track", duration: 216, url: "https://media.example.org/track/playlist.m3u8", protocol: "m3u8_native", ext: "m4a", acodec: "mp4a.40.2", vcodec: "none" });
+  const fallback = (url, signal) => resolveSiteFallback(url, signal, { findDownloader: async () => "yt-dlp", arguments: () => [], execFile: (file, values, options, done) => { args = values; done(null, output); } });
+  const stream = await resolveSite(siteSource("https://example.org/empty"), undefined, { ...network({ "https://example.org/empty": { body: "<html><title>Nothing</title></html>" } }), fallback });
+  expect(stream).toMatchObject({ url: "https://media.example.org/track/playlist.m3u8", list: true, mediaType: "audio" });
+  // A usual file is still the first choice.
+  expect(args[args.indexOf("-f") + 1]).toStartWith("bestaudio[protocol=https]/best[protocol=https]/");
+});
+
+test("a failed site download says what to do", () => {
+  expect(sourceFailure(Object.assign(new Error("Site recording failed: auth"), { code: "site-auth", mediaName: "audioveda.ru" }))).toContain("Откройте audioveda.ru в Browser, войдите на сайт");
+  expect(sourceFailure({ code: "site-network", name: "example.org" })).toContain("Cannot read example.org");
+});
+
 /** Fake network where HTTPS does not connect for the given hosts, as for a site without a certificate. */
 function plainOnly(routes, hosts) {
   const fake = network(routes), requests = [];

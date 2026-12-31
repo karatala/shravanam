@@ -1,6 +1,7 @@
 import { validSourceIdRules, type SourceIdRule } from "./source-file-id";
 import { feedAddress, feedTitleLanguage } from "./source-feeds";
 import { httpsUpgrade } from "./sites/https";
+import { siteMediaErrorText } from "./sites/resolve";
 
 export type BrowserMediaVisit = { url: string; title: string; thumbnail?: string; playedAt: number; kind: "audio" | "video" };
 
@@ -53,6 +54,8 @@ export function sourceFailure(error: unknown): string {
   if (error && typeof error === "object" && "code" in error && error.code === "missing-downloader") return "Cannot open YouTube: yt-dlp is missing. Install yt-dlp or update IINA, then retry. / Не удалось открыть YouTube: yt-dlp не найден. Установите yt-dlp или обновите IINA и повторите попытку.";
   if (error && typeof error === "object" && "code" in error && error.code === "youtube-live") return "This live stream is not supported yet. Select a recorded video. / Прямой эфир пока не поддерживается. Выберите записанный ролик.";
   if (error && typeof error === "object" && "code" in error && error.code === "ENOSPC") return "Not downloaded: this disk has no free space. Delete files that you do not need or clear the cache in Settings, Storage, then retry; finished bytes are kept. / Не скачано: на диске нет места. Удалите ненужные файлы или очистите кэш в разделе «Настройки → Хранилище» и повторите; скачанная часть сохранена.";
+  const { code, mediaName, name } = (error && typeof error === "object" ? error : {}) as { code?: unknown; mediaName?: string; name?: string };
+  if (typeof code === "string" && code.startsWith("site-")) return siteMediaErrorText(code.slice(5), `https://${mediaName ?? name ?? ""}`);
   return "Cannot use sources. Check the connection, free space and profile access, then restart Shravanam and retry. / Не удалось открыть источники. Проверьте подключение, свободное место и доступ к профилю, затем перезапустите Shravanam и повторите попытку.";
 }
 

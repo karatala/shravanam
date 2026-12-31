@@ -9,7 +9,7 @@ import { mediaKind } from "../src/playback.ts";
 import { sourceFailure } from "../src/sources.ts";
 import { checkedDownloadFacts, parseDownloadFormatFacts } from "../src/download-facts.ts";
 import { downloadPreviewPrints, parseDownloadPreview } from "../src/download-preview.ts";
-import { mediaCachePolicy } from "../src/offline-downloads.ts";
+import { mediaCachePolicy, siteListFormat } from "../src/offline-downloads.ts";
 import { contentRange, fileVersion, isSiteSource, resolveSite, siteSource } from "./site-media.js";
 import { siteMediaExtension } from "../src/sites/resolve.ts";
 import { keptLongEnough } from "../src/storage-policy.ts";
@@ -123,9 +123,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
         await mkdir(directory, { recursive: true, mode: 0o700 });
         finalPath = await downloadSiteFile(record, job, source, directory);
         if (job.cancelled) return;
-      } else {
       // Audio fills the shared stream cache, so bytes that already played are not transferred again. Without a stable cache key, or after a cache failure, yt-dlp downloads as before.
-      if (record.audioOnly && media.cacheAudio) {
+      } else if (record.audioOnly && media.cacheAudio) {
         await mkdir(directory, { recursive: true, mode: 0o700 });
         finalPath = await media.cacheAudio(record.url, (/** @type {string} */ extension, /** @type {string | undefined} */ title) => {
           if (title) record.name = title.slice(0, 300);
@@ -138,7 +137,7 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const ffmpeg = record.audioOnly ? null : await findFfmpeg();
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (job.cancelled) return;
-      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s|%(duration)s", "--output", join(directory, (sourceFileId(record.url, idRules()) ?? "media") + ".%(ext)s"), "-f", downloadFormat(record.audioOnly, record.quality)];
+      const args = [...downloaderArguments(), "--no-simulate", "--no-color", "--newline", "--progress", "--progress-delta", "0.5", "--progress-template", "download:PROGRESS:%(progress._percent_str)s", "--print", "before_dl:TITLE:%(title)j", "--print", "after_move:FILE:%(filepath)j", "--print", "after_move:FACTS:%(height)s|%(abr)s|%(duration)s", "--output", join(directory, (sourceFileId(record.url, idRules()) ?? "media") + ".%(ext)s"), "-f", "site" in source ? siteListFormat : downloadFormat(record.audioOnly, record.quality)];
       if (ffmpeg) args.push("--ffmpeg-location", ffmpeg, "--merge-output-format", "mkv");
       args.push("--", record.url);
       const child = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
@@ -168,7 +167,6 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       const code = await new Promise((resolveExit, reject) => { child.once("error", reject); child.once("close", resolveExit); });
       if (job.cancelled) return;
       if (code !== 0 || typeof finalPath !== "string") throw new Error("Download failed. Check the connection and free space, update yt-dlp, then retry. / Загрузка не завершена. Проверьте подключение и свободное место, обновите yt-dlp и повторите попытку.");
-      }
       }
       const filename = relative(root, /** @type {string} */ (finalPath)).split(sep).join("/");
       const checked = await checkedDownloadPath(root, filename);
@@ -319,6 +317,8 @@ export async function createDownloads(profile, media, idRules = () => [], depend
   async function downloadSiteFile(/** @type {DownloadRecord} */ record, /** @type {DownloadJob} */ job, /** @type {ReturnType<typeof siteSource>} */ source, /** @type {string} */ directory) {
     const stream = await (dependencies.resolveSite ?? resolveSite)(source, job.abort.signal, { typed: media.typedRecordingUrl?.(source.url) ?? true, fallback: record.explicit ? resolveSiteFallback : undefined });
     if (stream.title) record.name = stream.title.slice(0, 300);
+    // yt-dlp joins the parts of such a recording into one file.
+    if (stream.list) return null;
     // The site answered only over plain HTTP; the snapshot carries this so the interface can warn.
     if (stream.insecure) record.insecure = true; else delete record.insecure;
     const partPath = join(directory, "media.part"), partFactsPath = join(directory, "media.part.json");
@@ -456,6 +456,15 @@ export async function createDownloads(profile, media, idRules = () => [], depend
       for (const record of records.filter(entry => entry.status === "ready" && !entry.trashedAt && downloadSource(entry.url).id === id)) {
         const path = await checkedDownloadPath(folderOf(record), record.filename).catch(() => null);
         if (path) return path;
+      }
+      return null;
+    },
+    /** A ready copy for playback of this address. Watch needs a video file; Listen takes the audio file first. @param {string} url @param {boolean} audioOnly */
+    async playableCopy(url, audioOnly) {
+      const id = downloadSource(url).id, ready = records.filter(entry => entry.status === "ready" && !entry.trashedAt && downloadSource(entry.url).id === id && (audioOnly || !entry.audioOnly));
+      for (const record of ready.sort((left, right) => Number(right.audioOnly) - Number(left.audioOnly))) {
+        const path = await checkedDownloadPath(folderOf(record), record.filename).catch(() => null);
+        if (path) return { path, title: record.name };
       }
       return null;
     },

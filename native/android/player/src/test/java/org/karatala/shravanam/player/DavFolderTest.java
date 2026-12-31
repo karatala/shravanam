@@ -82,6 +82,8 @@ public final class DavFolderTest {
         assertTrue(assertThrows(FolderKey.KeyException.class, () -> server.folder("wrong").connect()).getMessage().contains("did not accept the user name"));
         server.folders.clear(); assertTrue(assertThrows(FolderKey.KeyException.class, () -> server.folder(server.password).connect()).getMessage().contains("cannot be used"));
         server.offline = true; assertTrue(assertThrows(FolderKey.KeyException.class, () -> server.folder(server.password).connect()).getMessage().contains("Cannot connect to the server dav.test"));
+        okhttp3.OkHttpClient untrusted = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> { throw new javax.net.ssl.SSLHandshakeException("Trust anchor for certification path not found."); }).build();
+        assertTrue(assertThrows(FolderKey.KeyException.class, () -> new DavFolder(HttpUrl.get("https://dav.test/dav/"), "anna", "secret", "phone1", untrusted).connect()).getMessage().contains("certificate is not trusted"));
         for (String wrong : new String[] { "", "dav.test", "http://dav.test/", "https://dav.test/?a=1", "https://dav.test/#a" }) assertTrue(assertThrows(FolderKey.KeyException.class, () -> DavFolder.address(wrong)).getMessage().contains("for example https://"));
         assertFalse(assertThrows(FolderKey.KeyException.class, () -> DavFolder.address("https://anna:hidden@dav.test/")).getMessage().contains("hidden"));
     }
